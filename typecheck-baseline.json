@@ -61,6 +61,5 @@
   "src/server/local-activity.ts|error TS2352|Conversion of type 'RelayActivityEntry' to type 'Record<string, unknown>' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.": 2,
   "src/server/local-auth.ts|error TS2322|Type 'Uint8Array<ArrayBufferLike>' is not assignable to type 'BufferSource'.": 1,
   "src/server/local-auth.ts|error TS2345|Argument of type 'Uint8Array<ArrayBufferLike>' is not assignable to parameter of type 'BufferSource'.": 2,
-  "src/server/local-rest.ts|error TS2678|Type 'RegExpMatchArray' is not comparable to type 'true'.": 1,
-  "src/server/websocket.ts|error TS2322|Type '\"automation\"' is not assignable to type '\"event\" | \"response\" | \"request\"'.": 2
+  "src/server/local-rest.ts|error TS2678|Type 'RegExpMatchArray' is not comparable to type 'true'.": 1
 }

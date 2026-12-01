@@ -95,7 +95,7 @@ const STEPS: TourStep[] = [
     target: 'sidebar-collections',
     openTrigger: 'sidebar-menu',
     title: 'Collections',
-    description: 'Group accessories from different rooms into custom views. Right-click a home or use the menu to create one — great for "All Lights" or "Bedtime" shortcuts.',
+    description: 'Group accessories from different rooms into custom views, like "All Lights" or "Bedtime". Make one from Create in the top-right menu.',
     mobileDescription: 'Group accessories from different rooms into custom views like "All Lights" or "Bedtime" — right here below your homes.',
     docPath: '/guides/collections',
     position: 'right',

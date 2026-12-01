@@ -1,4 +1,4 @@
-import { Blocks, ChevronRight, Layers, Sparkles, Zap } from 'lucide-react';
+import { Blocks, ChevronRight, Folder, Layers, Sparkles, Zap } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -23,6 +23,7 @@ const ICONS: Record<CreateOptionId, typeof Zap> = {
   automation: Zap,
   scene: Sparkles,
   'room-group': Layers,
+  collection: Folder,
   'virtual-accessory': Blocks,
 };
 

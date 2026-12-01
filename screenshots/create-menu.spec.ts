@@ -80,6 +80,7 @@ test.describe('Create, from the top-right menu', () => {
   for (const [id, title] of [
     ['scene', /Create Scene/],
     ['room-group', /Room Group/],
+    ['collection', /Collection/],
     ['virtual-accessory', /virtual accessory/i],
   ] as const) {
     test(`${id} opens its own dialog`, async ({ page }, testInfo) => {
