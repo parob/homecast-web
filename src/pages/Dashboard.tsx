@@ -256,7 +256,7 @@ import {
   LayoutGrid, Grid3X3, List, Settings, LogOut, SquarePen, Maximize2, Minimize2, AlertTriangle, FolderPlus, Plus,
   Eye, EyeOff, Trash2, Share2, MoreHorizontal, Bug, ImageIcon, WifiOff, Search, ArrowDown, Pin, PinOff, FlaskConical, Cloud, LineChart, Zap, Sparkles} from 'lucide-react';
 import { CreateDialog } from '@/components/create/CreateDialog';
-import { AGENT_COLUMN_WIDTH, AGENT_DOCK_MIN_WIDTH, onAgentLaunch, setAgentAvailable as publishAgentAvailable, type AgentLaunch } from '@/lib/agent-launch';
+import { AGENT_DOCK_MIN_WIDTH, AGENT_ROOMY_MIN_WIDTH, agentColumnWidth, onAgentLaunch, setAgentAvailable as publishAgentAvailable, type AgentLaunch } from '@/lib/agent-launch';
 import { visibleCreateOptions, type CreateOptionId } from '@/lib/create-options';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent, DropdownMenuLabel } from '@/components/ui/dropdown-menu';
 import {
@@ -1295,8 +1295,10 @@ const Dashboard = () => {
 
   // Check if mobile viewport
   const isMobile = useIsMobile();
-  // Room for Agent's own column beside the page; see AGENT_DOCK_MIN_WIDTH.
+  // Room for Agent's own column beside the page, and whether there is enough
+  // of it for the panel's full width; see lib/agent-launch.
   const agentFits = useMinWidth(AGENT_DOCK_MIN_WIDTH);
+  const agentRoomy = useMinWidth(AGENT_ROOMY_MIN_WIDTH);
   // Turned sideways an iPhone is wider than the md: breakpoint — see useIsPhone.
   const isPhone = useIsPhone();
   // Router hooks for admin panel
@@ -6413,6 +6415,7 @@ const Dashboard = () => {
   // Agent sits beside the page on a window with room for it, and over it otherwise.
   const agentDocked = agentFits && !isMobile;
   const agentColumnOpen = agentDocked && agentOpen && agentAvailable;
+  const agentColumn = agentColumnWidth(agentRoomy);
 
   const dashboardScenes = useSceneCards({
     homeId: selectedHomeId ?? '', accessories: actionAccessories, homeLayout, rooms,
@@ -8057,7 +8060,7 @@ const Dashboard = () => {
           Local Mode has to survive the states where search does not, and
           leftBadge is passed unconditionally, outside the hasContentAccess
           guard that gates the search button. */}
-      <AppHeader nativeTitle={statusHomeName ?? undefined} nativeHeading={nativeHeading} nativeLargeTitle={isMobile} nativeShowMenu={isMobile && hasContentAccess} nativeHomes={nativeHomes} nativeCurrentHomeId={statusHomeId} onNativeSelectHome={handleSelectHome} nativeMenu={nativeMenu} onNativeMenuAction={handleNativeMenuAction} nativeAppearance={nativeAppearance} nativeNavigation={nativeNavigation} onNativeNavigate={handleNativeNavigate} onNativeRefresh={handleNativeRefresh} centerTitle={compactTitle} isInMacApp={isInMacApp} isInMobileApp={isInMobileApp} fullWidth={fullWidth} rightInset={agentColumnOpen ? AGENT_COLUMN_WIDTH : 0} rightMenu={headerRightMenu} leftBadge={<><StagingSyncLabel isDarkBackground={headerInkLight} /></>} isDarkBackground={isDarkBackground}>
+      <AppHeader nativeTitle={statusHomeName ?? undefined} nativeHeading={nativeHeading} nativeLargeTitle={isMobile} nativeShowMenu={isMobile && hasContentAccess} nativeHomes={nativeHomes} nativeCurrentHomeId={statusHomeId} onNativeSelectHome={handleSelectHome} nativeMenu={nativeMenu} onNativeMenuAction={handleNativeMenuAction} nativeAppearance={nativeAppearance} nativeNavigation={nativeNavigation} onNativeNavigate={handleNativeNavigate} onNativeRefresh={handleNativeRefresh} centerTitle={compactTitle} isInMacApp={isInMacApp} isInMobileApp={isInMobileApp} fullWidth={fullWidth} rightInset={agentColumnOpen ? agentColumn : 0} rightMenu={headerRightMenu} leftBadge={<><StagingSyncLabel isDarkBackground={headerInkLight} /></>} isDarkBackground={isDarkBackground}>
           <div className="flex items-center gap-[max(0.75rem,12px)]">
             {headerBackButton}
             {/* Mobile menu button - hidden during onboarding (no content) */}
@@ -10092,7 +10095,7 @@ const Dashboard = () => {
             className={agentColumnOpen
               ? `flex flex-col flex-none min-h-0 ${isInMacApp ? 'pt-[calc(2rem+5px)]' : 'pt-[calc(0.75rem+5px)]'} pr-[calc(0.75rem+5px)] pl-1 pb-3 ${!(isInMobileApp || isInMacApp) ? 'sticky top-0 self-start h-screen' : ''}`
               : 'contents'}
-            style={agentColumnOpen ? { width: AGENT_COLUMN_WIDTH } : undefined}
+            style={agentColumnOpen ? { width: agentColumn } : undefined}
           >
             <AgentHost
               open={agentOpen}
@@ -10101,6 +10104,7 @@ const Dashboard = () => {
               launch={agentLaunch}
               onUpgrade={() => { setAgentOpen(false); openSettingsTo('plan'); }}
               docked={agentDocked}
+              compact={!agentRoomy}
               dark={isDarkBackground}
             />
           </div>
