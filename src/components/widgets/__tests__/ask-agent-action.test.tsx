@@ -1,0 +1,81 @@
+// @vitest-environment jsdom
+//
+// "Ask Agent" in an accessory's expanded panel. It names the accessory so the
+// person can finish the sentence, and it takes the panel down first because
+// Agent's pane sits underneath it.
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import type { HomeKitAccessory } from '@/lib/graphql/types';
+
+window.matchMedia = window.matchMedia || (((query: string) => ({
+  matches: false, media: query, onchange: null,
+  addListener: () => {}, removeListener: () => {},
+  addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => false,
+})) as unknown as typeof window.matchMedia);
+
+const agent = vi.hoisted(() => ({ available: false, launch: vi.fn((_launch: unknown) => true), order: [] as string[] }));
+vi.mock('@/lib/agent-launch', () => ({
+  useAgentAvailable: () => agent.available,
+  launchAgent: (launch: unknown) => { agent.order.push('launch'); return agent.launch(launch); },
+}));
+vi.mock('@/components/shared/ExpandedOverlay', () => ({
+  dismissExpandedOverlays: () => { agent.order.push('dismiss'); },
+}));
+vi.mock('@/lib/config', () => ({ isCommunity: false, config: { version: 'test', isStaging: false } }));
+vi.mock('@/lib/accessoryRefresh', () => ({ requestAccessoryRefresh: vi.fn() }));
+vi.mock('@/contexts/DealsContext', () => ({
+  useDeals: () => ({ isTracked: () => false, openPriceHistory: vi.fn() }),
+}));
+vi.mock('@/contexts/HistoryContext', () => ({
+  useHistory: () => ({
+    historyAvailable: () => false, analyticsAvailable: false, analyticsAvailableFor: () => false,
+    openHistory: vi.fn(), openGroupHistory: vi.fn(), openAnalytics: vi.fn(),
+  }),
+}));
+
+import { WidgetCard } from '../WidgetCard';
+
+const accessory = {
+  id: 'ACC-1', name: 'Heating', roomName: 'Hallway', isReachable: true,
+  services: [{
+    id: 's', name: 'Heating', serviceType: 'switch',
+    characteristics: [{ id: 'c', characteristicType: 'power_state', value: true, isReadable: true, isWritable: true }],
+  }],
+} as HomeKitAccessory;
+
+beforeEach(() => { agent.available = false; agent.launch.mockClear(); agent.order.length = 0; });
+afterEach(cleanup);
+
+function renderPanel(target: HomeKitAccessory = accessory) {
+  return render(
+    <WidgetCard title={target.name} icon={<span />} accessory={target} expanded hero={<div>rocker</div>} />,
+  );
+}
+
+describe('Ask Agent on an accessory', () => {
+  it('is absent where there is no Agent', () => {
+    renderPanel();
+    expect(screen.queryByLabelText('Ask Agent')).toBeNull();
+  });
+
+  it('opens Agent with the accessory named and the sentence left open', () => {
+    agent.available = true;
+    renderPanel();
+    fireEvent.click(screen.getByLabelText('Ask Agent'));
+    expect(agent.launch).toHaveBeenCalledWith({ text: 'About Heating in Hallway: ', send: false });
+  });
+
+  it('takes the panel down before Agent opens, so Agent is not hidden under it', () => {
+    agent.available = true;
+    renderPanel();
+    fireEvent.click(screen.getByLabelText('Ask Agent'));
+    expect(agent.order).toEqual(['dismiss', 'launch']);
+  });
+
+  it('leaves the room out when the accessory has none', () => {
+    agent.available = true;
+    renderPanel({ ...accessory, roomName: undefined } as unknown as HomeKitAccessory);
+    fireEvent.click(screen.getByLabelText('Ask Agent'));
+    expect(agent.launch).toHaveBeenCalledWith({ text: 'About Heating: ', send: false });
+  });
+});

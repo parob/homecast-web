@@ -217,7 +217,7 @@ describe('MCP endpoint (handleMCP)', () => {
     expect(response.result.capabilities).toHaveProperty('tools');
   });
 
-  it('responds to tools/list with exactly 19 tools matching cloud', async () => {
+  it('responds to tools/list with exactly 20 tools matching cloud', async () => {
     const response = JSON.parse(await handleMCP(JSON.stringify({
       jsonrpc: '2.0',
       id: 2,
@@ -227,7 +227,7 @@ describe('MCP endpoint (handleMCP)', () => {
     expect(response.jsonrpc).toBe('2.0');
     expect(response.id).toBe(2);
     const tools = response.result.tools;
-    expect(tools).toHaveLength(19);
+    expect(tools).toHaveLength(20);
 
     const toolNames = tools.map((t: any) => t.name).sort();
     expect(toolNames).toEqual([
@@ -240,6 +240,7 @@ describe('MCP endpoint (handleMCP)', () => {
       'delete_scene',
       'delete_virtual_accessory',
       'get_automations',
+      'get_hc_automation_runs',
       'get_hc_automations',
       'get_history',
       'get_state',

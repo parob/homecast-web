@@ -23,6 +23,7 @@ import type {
   ToggleAutomationAction,
   CallScriptAction,
   NotifyAction,
+  AgentAction,
   CodeAction,
   MergeAction,
   VirtualAccessoryAction,
@@ -33,6 +34,9 @@ import type { StepTags } from '../types/execution';
 import { capLarge } from './trace-summaries';
 import type { NotifyDelivery } from '../types/notify';
 import { NOTIFY_DELIVERY_UNKNOWN, NOTIFY_DELIVERY_PENDING } from '../types/notify';
+import type { AgentStepRequest, AgentStepResult } from '../types/agent';
+import { AGENT_STEP_UNAVAILABLE, normaliseAgentStepResult } from '../types/agent';
+import { buildAgentInput } from './agent-input';
 import { describeError } from '../../lib/describe-error';
 import { ExpressionEngine } from '../expression/ExpressionEngine';
 import type { ExpressionContext } from '../expression/ExpressionEngine';
@@ -58,6 +62,13 @@ export interface EngineCallbacks {
    * trace records as unknown rather than as success.
    */
   sendNotification(message: string, title?: string, data?: Record<string, unknown>, automationId?: string): Promise<NotifyDelivery | void>;
+  /**
+   * Ask Homecast Agent. Optional: an engine with no Agent to ask (Community,
+   * tests) simply has none, and the step records itself as skipped.
+   * Rejecting means the request itself failed; an Agent that declined to act
+   * resolves with `skipped` set.
+   */
+  runAgent?(request: AgentStepRequest): Promise<AgentStepResult>;
   setAutomationEnabled(automationId: string, enabled: boolean): void;
   /**
    * Trigger another automation. `ancestorIds` lists the IDs of automations
@@ -249,6 +260,8 @@ export class ActionExecutor {
         return this.executeCallScript(action, ctx, tags);
       case 'notify':
         return this.executeNotify(action, ctx, tags);
+      case 'agent':
+        return this.executeAgent(action, ctx, tags);
       case 'wait_for_trigger':
         return this.executeWaitForTrigger(action, ctx, tags);
       case 'wait_for_template':
@@ -705,6 +718,66 @@ export class ActionExecutor {
       ctx.awaitStepDetail(stepIdx, delivery);
     } catch (e) {
       ctx.setNodeOutput(action.id, { message: action.message, title: action.title, success: false, error: describeError(e) });
+      ctx.endStep(stepIdx, 'error', undefined, describeError(e));
+      throw e;
+    }
+  }
+
+  // ============================================================
+  // Agent
+  // ============================================================
+
+  private async executeAgent(action: AgentAction, ctx: ExecutionContext, tags?: StepTags): Promise<void> {
+    const access = action.access === 'control' ? 'control' : 'read';
+    // The raw prompt goes in the step's input, as with Notify: a template that
+    // resolved to the wrong thing is only diagnosable if the trace shows what
+    // it resolved from.
+    const stepIdx = ctx.beginStep('action', action.id, 'agent',
+      `Agent: ${String(action.prompt ?? '').slice(0, 50)}`, { prompt: action.prompt, access }, tags);
+
+    try {
+      const prompt = this.resolveTemplateString(action.prompt ?? '', ctx);
+      const request: AgentStepRequest = {
+        automationId: ctx.automationId,
+        homeId: ctx.homeId,
+        stepId: action.id,
+        prompt,
+        access,
+        input: buildAgentInput(ctx.triggerData, ctx.nodeOutputs),
+      };
+
+      // Awaited, unlike Notify: the nodes after this one exist to use its
+      // answer. An author who puts an Agent step before a light switch has
+      // asked for the wait.
+      const pending = this.callbacks.runAgent
+        ? this.callbacks.runAgent(request).then(normaliseAgentStepResult)
+        : Promise.resolve(AGENT_STEP_UNAVAILABLE);
+      const result = await new Promise<AgentStepResult | null>((resolve, reject) => {
+        const onAbort = () => resolve(null);
+        ctx.signal.addEventListener('abort', onAbort, { once: true });
+        pending.then(resolve, reject).finally(() => ctx.signal.removeEventListener('abort', onAbort));
+      });
+      if (result === null) {
+        // The run was stopped while Agent was still working; there is nobody
+        // left to hand the answer to.
+        ctx.endStep(stepIdx, 'skipped', { ...AGENT_STEP_UNAVAILABLE, aborted: true });
+        return;
+      }
+
+      const output = { text: result.text, ok: result.ok, skipped: result.skipped, changed: result.changed };
+      ctx.setNodeOutput(action.id, output);
+      if (result.ok) {
+        ctx.endStep(stepIdx, 'executed', output);
+      } else if (result.skipped) {
+        // Agent chose not to act — out of allowance, rate limited, switched
+        // off, not there. Nothing is wrong with the automation, so the run
+        // carries on and later nodes can branch on `skipped`.
+        ctx.endStep(stepIdx, 'skipped', output);
+      } else {
+        throw new Error('Agent did not complete the step');
+      }
+    } catch (e) {
+      ctx.setNodeOutput(action.id, { text: '', ok: false, skipped: null, changed: 0, error: describeError(e) });
       ctx.endStep(stepIdx, 'error', undefined, describeError(e));
       throw e;
     }

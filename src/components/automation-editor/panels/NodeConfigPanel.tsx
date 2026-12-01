@@ -881,6 +881,27 @@ function renderConfigForm(
           </>
         );
 
+      case 'agent':
+        return (
+          <>
+            <ConfigField label="What should Agent do?" hint="Its answer is this node's output, so a Notify after it can send {{ nodes.<this node>.data.text }}.">
+              <Textarea value={(config.prompt as string) ?? ''} onChange={(e) => updateConfig('prompt', e.target.value)} placeholder="Check whether anything was left on downstairs" className="text-xs min-h-[84px]" />
+            </ConfigField>
+            <ConfigField
+              label="It may"
+              hint="Runs in the background never unlock, open, disarm, delete or run scenes, and spend from the same daily allowance as your own messages."
+            >
+              <Select value={config.access === 'control' ? 'control' : 'read'} onValueChange={(v) => updateConfig('access', v)}>
+                <SelectTrigger className="h-8 text-xs" aria-label="What Agent may do"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="read">May read</SelectItem>
+                  <SelectItem value="control">May read and control</SelectItem>
+                </SelectContent>
+              </Select>
+            </ConfigField>
+          </>
+        );
+
       case 'http_request':
         return (
           <>
@@ -2107,6 +2128,9 @@ function buildSummary(
       }
       case 'notify':
         if (config.message) return `${(config.message as string).slice(0, 30)}`;
+        break;
+      case 'agent':
+        if (config.prompt) return `${(config.prompt as string).slice(0, 30)}`;
         break;
       case 'http_request':
         if (config.url) return `${config.method ?? 'POST'} ${(config.url as string).slice(0, 25)}`;

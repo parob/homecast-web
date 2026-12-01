@@ -254,8 +254,9 @@ import {
   Plug, Speaker, Tv, Globe, Layers, ChevronDown, ChevronUp, ChevronRight, ChevronLeft, Blinds,
   Copy, Check, Link, Key, Menu, X, LockOpen, LockKeyhole, GripVertical, Pencil, Server, RotateCcw,
   LayoutGrid, Grid3X3, List, Settings, LogOut, SquarePen, Maximize2, Minimize2, AlertTriangle, FolderPlus, Plus,
-  Eye, EyeOff, Trash2, Share2, MoreHorizontal, Bug, ImageIcon, WifiOff, Search, ArrowDown, Pin, PinOff, FlaskConical, Cloud, LineChart, Zap} from 'lucide-react';
+  Eye, EyeOff, Trash2, Share2, MoreHorizontal, Bug, ImageIcon, WifiOff, Search, ArrowDown, Pin, PinOff, FlaskConical, Cloud, LineChart, Zap, Sparkles} from 'lucide-react';
 import { CreateDialog } from '@/components/create/CreateDialog';
+import { AGENT_COLUMN_WIDTH, AGENT_DOCK_MIN_WIDTH, onAgentLaunch, setAgentAvailable as publishAgentAvailable, type AgentLaunch } from '@/lib/agent-launch';
 import { visibleCreateOptions, type CreateOptionId } from '@/lib/create-options';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent, DropdownMenuLabel } from '@/components/ui/dropdown-menu';
 import {
@@ -269,7 +270,7 @@ import { toast } from 'sonner';
 import { switchEnvironment, stagingServerIsUp } from '@/lib/environment-switch';
 import { useStagingWake } from '@/hooks/useStagingWake';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
-import { useIsMobile, useIsPhone } from '@/hooks/use-mobile';
+import { useIsMobile, useMinWidth, useIsPhone } from '@/hooks/use-mobile';
 import { useEdgeSwipeOpen } from '@/hooks/useDrawerSwipe';
 import { CollectionList, CollectionDetail } from '@/components/collections';
 import { ShareDialog } from '@/components/shared/ShareDialog';
@@ -1291,10 +1292,15 @@ const Dashboard = () => {
   const AdminAnalytics = _cloud?.AdminAnalytics ?? null;
   const AdminSidebar = _cloud?.AdminSidebar ?? null;
   const TaskDialog = _cloud?.TaskDialog ?? null;
+  // Homecast Agent ships in the cloud package and decides for itself whether
+  // it exists for this person (see `agentAvailable` below).
+  const AgentHost = _cloud?.AgentHost ?? null;
   const ManagedRelayDashboard = _cloud?.ManagedRelayDashboard ?? null;
 
   // Check if mobile viewport
   const isMobile = useIsMobile();
+  // Room for Agent's own column beside the page; see AGENT_DOCK_MIN_WIDTH.
+  const agentFits = useMinWidth(AGENT_DOCK_MIN_WIDTH);
   // Turned sideways an iPhone is wider than the md: breakpoint — see useIsPhone.
   const isPhone = useIsPhone();
   // Router hooks for admin panel
@@ -1515,6 +1521,19 @@ const Dashboard = () => {
 
   // Search
   const [searchOpen, setSearchOpen] = useState(false);
+  // Agent. `agentAvailable` stays false until the server says Agent is on for
+  // this account, and for ever on a server that predates it — so nothing of
+  // Agent shows unless it will actually work.
+  const [agentOpen, setAgentOpen] = useState(false);
+  const [agentAvailable, setAgentAvailable] = useState(false);
+  // Other parts of the app (an accessory's panel, the automation editor) can
+  // open Agent with something to say; see lib/agent-launch.
+  const [agentLaunch, setAgentLaunch] = useState<(AgentLaunch & { id: number }) | null>(null);
+  useEffect(() => { publishAgentAvailable(agentAvailable); }, [agentAvailable]);
+  useEffect(() => onAgentLaunch((launch) => {
+    setAgentLaunch({ ...launch, id: Date.now() });
+    setAgentOpen(true);
+  }), []);
   const searchInitialKeyRef = useRef('');
 
   // Delay showing the "Connecting..." overlay by 3s to avoid flashing during brief reconnects
@@ -6400,6 +6419,9 @@ const Dashboard = () => {
 
   // Determine if there's an active background and if it's dark enough for light text
   const { hasBackground, isDarkBackground, effectiveLuminance } = useBackgroundDarkness(displayedBackground, bgImageLuminance);
+  // Agent sits beside the page on a window with room for it, and over it otherwise.
+  const agentDocked = agentFits && !isMobile;
+  const agentColumnOpen = agentDocked && agentOpen && agentAvailable;
 
   const dashboardScenes = useSceneCards({
     homeId: selectedHomeId ?? '', accessories: actionAccessories, homeLayout, rooms,
@@ -7289,6 +7311,12 @@ const Dashboard = () => {
   if (isTouchDevice && hasContentAccess) {
     generalItems.push({ id: 'edit-layout', label: editMode ? 'Done Editing' : 'Edit Layout', icon: Pencil, symbol: 'pencil', onSelect: () => setEditModeAndTidy(!editMode) });
   }
+  // Agent has its own button in the header at every width. The iOS native
+  // bar draws its own controls and has no such button, so there, and only
+  // there, Agent is reached from this menu.
+  if (agentAvailable && hasContentAccess && nativeHeaderActive) {
+    generalItems.push({ id: 'agent', label: 'Agent', icon: Sparkles, symbol: 'sparkles', onSelect: () => setAgentOpen(true) });
+  }
   generalItems.push({ id: 'settings', label: 'Settings', icon: Settings, symbol: 'gearshape', onSelect: () => setSettingsOpen(true) });
   if (hasStagingAccess) {
     generalItems.push({ id: 'environment', label: config.isStaging ? 'Switch to Production' : 'Switch to Staging', icon: FlaskConical, symbol: 'flask', onSelect: async () => {
@@ -7721,6 +7749,11 @@ const Dashboard = () => {
       <Search className="h-5 w-5" />
     </Button>
     )}
+    {agentAvailable && hasContentAccess && (
+    <Button variant="ghost" size="icon" aria-label="Agent" aria-pressed={agentOpen} className={`h-[max(2.25rem,36px)] w-[max(2.5rem,40px)] rounded-full focus-visible:ring-0 focus-visible:ring-offset-0 transition-colors duration-300 ${agentOpen ? 'bg-primary text-primary-foreground hover:bg-primary/90' : headerGlassControlClass(headerInkLight)}`} disabled={isConnectingOverlay} onClick={() => setAgentOpen(open => !open)}>
+      <Sparkles className="h-5 w-5" />
+    </Button>
+    )}
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button data-native-header="overflow" data-tour="header-menu" variant="ghost" size="icon" className={`relative h-[max(2.25rem,36px)] w-[max(2.5rem,40px)] rounded-full focus-visible:ring-0 focus-visible:ring-offset-0 transition-colors duration-300 ${headerGlassControlClass(headerInkLight)}`}>
@@ -7973,7 +8006,7 @@ const Dashboard = () => {
           Local Mode has to survive the states where search does not, and
           leftBadge is passed unconditionally, outside the hasContentAccess
           guard that gates the search button. */}
-      <AppHeader nativeTitle={statusHomeName ?? undefined} nativeHeading={nativeHeading} nativeLargeTitle={isMobile} nativeShowMenu={isMobile && hasContentAccess} nativeHomes={nativeHomes} nativeCurrentHomeId={statusHomeId} onNativeSelectHome={handleSelectHome} nativeMenu={nativeMenu} onNativeMenuAction={handleNativeMenuAction} nativeAppearance={nativeAppearance} nativeNavigation={nativeNavigation} onNativeNavigate={handleNativeNavigate} onNativeRefresh={handleNativeRefresh} centerTitle={compactTitle} isInMacApp={isInMacApp} isInMobileApp={isInMobileApp} fullWidth={fullWidth} rightMenu={headerRightMenu} leftBadge={<><StagingSyncLabel isDarkBackground={headerInkLight} /></>} isDarkBackground={isDarkBackground}>
+      <AppHeader nativeTitle={statusHomeName ?? undefined} nativeHeading={nativeHeading} nativeLargeTitle={isMobile} nativeShowMenu={isMobile && hasContentAccess} nativeHomes={nativeHomes} nativeCurrentHomeId={statusHomeId} onNativeSelectHome={handleSelectHome} nativeMenu={nativeMenu} onNativeMenuAction={handleNativeMenuAction} nativeAppearance={nativeAppearance} nativeNavigation={nativeNavigation} onNativeNavigate={handleNativeNavigate} onNativeRefresh={handleNativeRefresh} centerTitle={compactTitle} isInMacApp={isInMacApp} isInMobileApp={isInMobileApp} fullWidth={fullWidth} rightInset={agentColumnOpen ? AGENT_COLUMN_WIDTH : 0} rightMenu={headerRightMenu} leftBadge={<><StagingSyncLabel isDarkBackground={headerInkLight} /></>} isDarkBackground={isDarkBackground}>
           <div className="flex items-center gap-[max(0.75rem,12px)]">
             {headerBackButton}
             {/* Mobile menu button - hidden during onboarding (no content) */}
@@ -8365,6 +8398,7 @@ const Dashboard = () => {
                 reopens Settings on whatever the last deep link asked for when the
                 header menu meant to open the index. */}
             <SettingsDialog
+              agentAvailable={agentAvailable}
               open={settingsOpen}
               onOpenChange={(open) => { setSettingsOpen(open); if (!open) { setCloudCheckoutJustCompleted(false); setSettingsInitialTab(undefined); setSettingsInitialHome(null); updateUrlParams({ settings: null }); } }}
               initialTab={settingsInitialTab}
@@ -8628,7 +8662,7 @@ const Dashboard = () => {
         >
           <div className={`rounded-2xl scroll-clip flex flex-col min-h-0 transition-all duration-300 ${!isDarkBackground ? 'shadow-[0_4px_20px_rgba(0,0,0,0.04)]' : ''}`}>
             <div
-              className={`rounded-2xl p-3 min-h-0 overflow-y-auto scrollbar-hidden scroll-clip-inner transition-all duration-300 ${isDarkBackground ? 'material-regular-dark text-white' : ''}`}
+              className={`rounded-2xl p-3 min-h-0 overflow-y-auto scrollbar-hidden scroll-clip-inner transition-all duration-300 ${isDarkBackground ? 'material-menu-dark text-white' : 'material-menu-light'}`}
               style={{ '--scroll-clip-pad': '0.75rem' } as React.CSSProperties}
             >
               {/* Header in sidebar */}
@@ -9998,6 +10032,29 @@ const Dashboard = () => {
             </PullToRefresh>
           </div>
         </main>
+        {/* Agent. Where the window has the room it is a column of the page,
+            mirroring the sidebar, so the home stays in view while you talk;
+            otherwise the host draws it as a sheet and this wrapper is not a
+            box at all. The host stays mounted either way: it is what asks the
+            server whether Agent exists for this person. */}
+        {AgentHost && !isCommunity && hasContentAccess && (
+          <div
+            className={agentColumnOpen
+              ? `flex flex-col flex-none min-h-0 ${isInMacApp ? 'pt-[calc(2rem+5px)]' : 'pt-[calc(0.75rem+5px)]'} pr-[calc(0.75rem+5px)] pl-1 pb-3 ${!(isInMobileApp || isInMacApp) ? 'sticky top-0 self-start h-screen' : ''}`
+              : 'contents'}
+            style={agentColumnOpen ? { width: AGENT_COLUMN_WIDTH } : undefined}
+          >
+            <AgentHost
+              open={agentOpen}
+              onOpenChange={setAgentOpen}
+              onAvailableChange={setAgentAvailable}
+              launch={agentLaunch}
+              onUpgrade={() => { setAgentOpen(false); openSettingsTo('plan'); }}
+              docked={agentDocked}
+              dark={isDarkBackground}
+            />
+          </div>
+        )}
         {showAdsenseBanner && <AdBanner onUpgrade={handleUpgrade} />}
         </div>
       </div>

@@ -460,6 +460,26 @@ All colors MUST be HSL.
 .material-regular-dark { background-color: rgb(0 0 0 / 0.4); }
 .material-thick-dark { background-color: rgb(0 0 0 / 0.55); }
 
+/* The two columns either side of the dashboard: the left menu, and Agent.
+   Agent's is half as solid again as the menu's, on either kind of page —
+   a column of words needs a steadier ground than a list of rooms. The ratio
+   lives here so the two cannot drift apart. */
+:root {
+  --menu-glass-dark: 0.4;
+  --menu-glass-light: 0.6;
+}
+.material-menu-dark,
+.material-menu-light,
+.material-agent-dark,
+.material-agent-light {
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+}
+.material-menu-dark { background-color: rgb(0 0 0 / var(--menu-glass-dark)); }
+.material-menu-light { background-color: rgb(255 255 255 / var(--menu-glass-light)); }
+.material-agent-dark { background-color: rgb(0 0 0 / calc(var(--menu-glass-dark) * 1.5)); }
+.material-agent-light { background-color: rgb(255 255 255 / calc(var(--menu-glass-light) * 1.5)); }
+
 /* Extends a fixed element behind safe areas (iOS Safari).
    On Safari, fixed inset-0 stops at safe area boundaries.
    Negative insets push past them to the true screen edge.

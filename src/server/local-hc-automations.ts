@@ -481,8 +481,22 @@ async function compileAction(raw: Record<string, any>, ctx: CompileContext): Pro
     return [action as unknown as Action];
   }
 
+  if (type === 'agent') {
+    if (typeof raw.prompt !== 'string' || !raw.prompt.trim()) {
+      throw new Error('agent action requires "prompt"');
+    }
+    // Read-only unless control is asked for by name: an unattended step that
+    // can change the home is something to opt into, never to arrive at through
+    // a typo.
+    const access = raw.access === undefined ? 'read' : raw.access;
+    if (access !== 'read' && access !== 'control') {
+      throw new Error('agent action "access" must be "read" or "control"');
+    }
+    return [{ ...base, type: 'agent', prompt: raw.prompt, access } as unknown as Action];
+  }
+
   throw new Error(
-    `Unsupported action type: ${type}. Supported: [device, virtual, scene, delay, notify]`
+    `Unsupported action type: ${type}. Supported: [device, virtual, scene, delay, notify, agent]`
   );
 }
 
@@ -662,6 +676,9 @@ function describeAutomation(automation: Automation, ctx: {
       if (a.title !== undefined) out.title = a.title;
       return out;
     }
+    if (a.type === 'agent') {
+      return { type: 'agent', prompt: a.prompt, access: a.access === 'control' ? 'control' : 'read' };
+    }
     complete = false;
     return { type: a.type, _unsupported: true };
   });
@@ -720,6 +737,102 @@ export async function handleGetHcAutomations(filterByHome?: string): Promise<Rec
     note: 'These run in the Homecast engine on the relay Mac. HomeKit-native automations are separate — use get_automations for those.',
   };
   return out;
+}
+
+// --- Run history ---
+// Every finished run is saved as an ExecutionTrace (IndexedDB here, an
+// `hc_trace` row in the cloud). It is the only record anywhere of *why*
+// something happened, so it is what answers "why didn't it run?".
+
+const MAX_RUNS = 20;
+
+/** The simple values of an object. A trace carries whole payloads; a reader
+ *  of run history wants what triggered it, not every byte that came with it. */
+function plainValues(values: unknown): Record<string, string | number | boolean> {
+  const out: Record<string, string | number | boolean> = {};
+  if (!values || typeof values !== 'object') return out;
+  for (const [key, value] of Object.entries(values as Record<string, unknown>)) {
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') out[key] = value;
+  }
+  return out;
+}
+
+/** One run, as an assistant or a person would want it told. Mirrors
+ *  describe_run in homecast-cloud (api/homes_hc_automations.py). */
+export function describeRun(trace: Record<string, unknown>): Record<string, unknown> {
+  const steps: Record<string, unknown>[] = [];
+  for (const raw of Array.isArray(trace.steps) ? trace.steps : []) {
+    if (!raw || typeof raw !== 'object') continue;
+    const step = raw as Record<string, unknown>;
+    const described: Record<string, unknown> = {
+      kind: step.type ?? null,
+      what: step.nodeSummary || step.nodeType || null,
+      result: step.result ?? null,
+    };
+    if (step.error) described.error = step.error;
+    if (typeof step.durationMs === 'number') described.duration_ms = step.durationMs;
+    if (step.branch !== undefined && step.branch !== null) described.branch = step.branch;
+    steps.push(described);
+  }
+  const run: Record<string, unknown> = {
+    started_at: trace.startedAt ?? null,
+    finished_at: trace.finishedAt ?? null,
+    status: trace.status ?? null,
+    triggered_by: plainValues(trace.triggerData),
+    steps,
+  };
+  if (trace.error) run.error = trace.error;
+  // The run never started: rate limited, already running, or disabled.
+  if (trace.blockedReason) run.blocked_reason = trace.blockedReason;
+  return run;
+}
+
+export async function handleGetHcAutomationRuns(args: {
+  home: string;
+  id: string;
+  limit?: number;
+}): Promise<{
+  automation: { id: string; name: string | null; enabled: boolean };
+  runs: Record<string, unknown>[];
+  _meta: { message: string; engine: 'homecast' };
+}> {
+  const { homeId } = await resolveHome(args.home);
+  const wanted = args.id.trim().toUpperCase();
+  let found: Automation | undefined;
+  for (const row of await db.getHcAutomations(homeId)) {
+    let automation: Automation;
+    try {
+      automation = JSON.parse(row.data) as Automation;
+    } catch {
+      continue;
+    }
+    if (
+      row.id.toUpperCase() === wanted ||
+      String(automation.id ?? '').toUpperCase() === wanted ||
+      String(automation.name ?? '').trim().toUpperCase() === wanted
+    ) {
+      found = { ...automation, id: automation.id ?? row.id };
+      break;
+    }
+  }
+  if (!found) {
+    throw new Error(`Homecast automation not found: ${args.id}. Use get_hc_automations to list them.`);
+  }
+
+  const limit = Math.max(1, Math.min(Math.trunc(args.limit ?? 5) || 1, MAX_RUNS));
+  const runs: Record<string, unknown>[] = [];
+  for (const stored of await db.getExecutionTraces(found.id, limit)) {
+    try {
+      runs.push(describeRun(JSON.parse(stored.traceJson)));
+    } catch {
+      // A corrupt trace shouldn't hide the rest.
+    }
+  }
+  return {
+    automation: { id: found.id, name: found.name ?? null, enabled: found.enabled ?? true },
+    runs,
+    _meta: { message: `${runs.length} recent run${runs.length === 1 ? '' : 's'}`, engine: 'homecast' },
+  };
 }
 
 export async function handleCreateHcAutomation(args: {

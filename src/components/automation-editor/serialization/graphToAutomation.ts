@@ -31,6 +31,7 @@ import type {
   ExecuteSceneAction,
   DelayAction,
   NotifyAction,
+  AgentAction,
   FireEventAction,
   FireWebhookAction,
   VariablesAction,
@@ -561,6 +562,16 @@ function nodeToActionInner(
         iconColor: iconColor && isNotificationIconColor(iconColor) ? iconColor : undefined,
       } satisfies NotifyAction;
     }
+
+    case 'agent':
+      return {
+        type: 'agent',
+        id: node.id,
+        prompt: (config.prompt as string) ?? '',
+        // Anything but an explicit 'control' is read-only: the safe reading of
+        // a value that came from a blueprint or an import, not from the form.
+        access: config.access === 'control' ? 'control' : 'read',
+      } satisfies AgentAction;
 
     case 'http_request':
     case 'fire_webhook': {
