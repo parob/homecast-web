@@ -8698,12 +8698,15 @@ const Dashboard = () => {
           // Nudged 5px in and down from the window edge — the panel reads as
           // floating rather than tucked into the corner. Written as calc so the
           // rem stays the rem the rest of the padding uses.
+          // In the Mac app the top is 2rem with no nudge: everything at the
+          // top of that window came up 5px together (see MAC_TITLE_BAR_INSET
+          // in AppHeader), and Agent's column on the other side mirrors this.
           // A flex column, so the panel inside can be no taller than this
           // aside and scrolls instead. As a block the panel's scroller capped
           // itself with `max-height: 100%` of a wrapper that had no height of
           // its own; the percentage resolved to nothing and a window too short
           // for the menu simply cut it off, with nothing to scroll.
-          className={`hidden ${hasContentAccess ? 'md:flex' : ''} flex-col min-h-0 ${isInMacApp ? 'pt-[calc(2rem+5px)]' : isInMobileApp ? '' : 'pt-[calc(0.75rem+5px)]'} pl-[calc(0.75rem+5px)] pr-1 pb-3 ${!(isInMobileApp || isInMacApp) ? 'sticky top-0 self-start h-screen' : ''}`}
+          className={`hidden ${hasContentAccess ? 'md:flex' : ''} flex-col min-h-0 ${isInMacApp ? 'pt-[2rem]' : isInMobileApp ? '' : 'pt-[calc(0.75rem+5px)]'} pl-[calc(0.75rem+5px)] pr-1 pb-3 ${!(isInMobileApp || isInMacApp) ? 'sticky top-0 self-start h-screen' : ''}`}
           style={{
             width: sidebarWidth,
             ...(isInMobileApp ? {
@@ -10093,7 +10096,7 @@ const Dashboard = () => {
         {AgentHost && !isCommunity && hasContentAccess && (
           <div
             className={agentColumnOpen
-              ? `flex flex-col flex-none min-h-0 ${isInMacApp ? 'pt-[calc(2rem+5px)]' : 'pt-[calc(0.75rem+5px)]'} pr-[calc(0.75rem+5px)] pl-1 pb-3 ${!(isInMobileApp || isInMacApp) ? 'sticky top-0 self-start h-screen' : ''}`
+              ? `flex flex-col flex-none min-h-0 ${isInMacApp ? 'pt-[2rem]' : 'pt-[calc(0.75rem+5px)]'} pr-[calc(0.75rem+5px)] pl-1 pb-3 ${!(isInMobileApp || isInMacApp) ? 'sticky top-0 self-start h-screen' : ''}`
               : 'contents'}
             style={agentColumnOpen ? { width: agentColumn } : undefined}
           >
