@@ -120,6 +120,26 @@ function recordedSeries(homeId: unknown): Json[] {
   return series;
 }
 
+// ── Automations ──────────────────────────────────────────────────────────────
+
+// The household's Homecast automations. A copy, so one added here (Agent's
+// demo creates one) is not written into the fixtures the screenshots use.
+const hcAutomations: Json[] = [...(MOCK_HC_AUTOMATIONS as unknown as Json[])];
+
+/** Add a Homecast automation to the demo home, stored as the server stores one. */
+export function demoAddHcAutomation(automation: { id: string; name: string } & Json): void {
+  if (hcAutomations.some((row) => row.entityId === automation.id)) return;
+  const now = new Date().toISOString();
+  hcAutomations.push({
+    id: `se-${automation.id}`,
+    entityType: 'hc_automation',
+    entityId: automation.id,
+    parentId: HOME_ID,
+    dataJson: JSON.stringify({ ...automation, homeId: HOME_ID, metadata: { createdAt: now, updatedAt: now, triggerCount: 0 } }),
+    updatedAt: now,
+  });
+}
+
 // ── Broadcasts ───────────────────────────────────────────────────────────────
 
 type Listener = (message: Json) => void;
@@ -341,7 +361,7 @@ export function demoGraphQL(opName: string | null | undefined, variables?: Json)
     case 'GetAutomations':
       return { automations: MOCK_HOMEKIT_AUTOMATIONS };
     case 'HcAutomations':
-      return { hcAutomations: MOCK_HC_AUTOMATIONS };
+      return { hcAutomations };
     case 'VirtualAccessories':
       return { virtualAccessories: MOCK_VIRTUAL_ACCESSORIES };
     case 'SaveHcAutomation':
@@ -363,12 +383,11 @@ export function demoGraphQL(opName: string | null | undefined, variables?: Json)
   }
 }
 
-// ── For the page that frames the demo ────────────────────────────────────────
+// ── For Agent ────────────────────────────────────────────────────────────────
 
 /**
- * What the public page may do to the sandbox from outside the frame: read a
- * value, set one, and hear changes. It is how the Agent pane beside the app
- * acts on the same household the app is showing.
+ * The household as the demo's Agent reads and changes it (agent.ts): what is
+ * there, a value, a write, and word of anything changing.
  */
 export interface DemoSandbox {
   accessories(): { id: string; name: string; roomName: string; homeId: string }[];
@@ -377,7 +396,7 @@ export interface DemoSandbox {
   subscribe(listener: () => void): () => void;
 }
 
-const sandbox: DemoSandbox = {
+export const demoSandbox: DemoSandbox = {
   accessories: () => Object.entries(homeAccessories).flatMap(([homeId, list]) =>
     (list as unknown as { id: string; name: string; roomName: string }[]).map((a) => ({ id: a.id, name: a.name, roomName: a.roomName, homeId }))),
   get: (accessoryId, characteristicType) => {
@@ -391,7 +410,3 @@ const sandbox: DemoSandbox = {
   set: demoSetCharacteristic,
   subscribe: (listener) => onDemoBroadcast(() => listener()),
 };
-
-if (typeof window !== 'undefined') {
-  (window as unknown as { __homecastDemoSandbox?: DemoSandbox }).__homecastDemoSandbox = sandbox;
-}

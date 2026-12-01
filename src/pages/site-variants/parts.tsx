@@ -1,6 +1,6 @@
 /**
  * The pieces the redesigned landing page is assembled from. Copy lives in
- * content.ts; the app is the real one (RealApp) and Agent beside it is AgentDemo.
+ * content.ts; the app, and Agent inside it, are the real ones (RealApp).
  */
 import { useEffect, useRef, useState } from 'react';
 import { Monitor, Smartphone } from 'lucide-react';
@@ -9,12 +9,10 @@ import { PlanSection } from '@/components/marketing/plans/PlanSection';
 import { FAQ, FAQItem } from '@/components/FAQ';
 import { getPricing, usePricing } from '@/lib/pricing';
 import { Wallpaper } from '@/components/marketing/landing/demos/scaled';
-import { AgentFrame } from './AgentDemo';
 import { RealApp } from './RealApp';
-import { useSandboxHome } from './useSandboxHome';
 import { FORMS, HERO, QUESTIONS, type Form } from './content';
 
-/** Whether there is room for the app's desktop layout beside Agent. */
+/** Whether there is room for the app's desktop layout, with Agent's column. */
 function useIsWide(): boolean {
   const query = '(min-width: 1024px)';
   const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches);
@@ -66,27 +64,34 @@ const SWITCH_OUT_MS = 180;
 const SWITCH_IN_MS = 420;
 
 /**
- * The app, with Agent open — the whole pitch.
+ * The widths the app is laid out at. A desktop gets enough for the sidebar,
+ * the home and Agent's own column beside it (the app docks Agent from 1100);
+ * a phone gets a phone's.
+ */
+const DESKTOP_WIDTH = 1280;
+const PHONE_WIDTH = 320;
+
+/**
+ * The app, with Agent open: the whole pitch.
  *
- * The app is the real one, in a frame, on a sandbox household (RealApp). It
- * shows off what Homecast does the way the product itself does: its own
- * sidebar, its Automations page, its ⋯ menu and Settings, sharing, deals —
- * nothing here points at any of it.
- *
- * Agent is beside it, acting on the same household: what it changes, the app
- * shows. It is a replica for now, because the real panel is not in this build.
+ * It is the real app, in a frame, on a sandbox household (RealApp), and the
+ * Agent in it is the real panel. On the demo the panel answers a fixed set of
+ * requests from the sandbox (src/demo/agent.ts), so what Agent changes, the
+ * tiles beside it show. The app shows off what Homecast does the way the
+ * product itself does: its own sidebar, its Automations page, its menu and
+ * Settings, sharing, deals. Nothing here points at any of it.
  *
  * On a wide screen it is one window, and a switch beneath it shows the app as
- * it is on a desktop or on a phone. It is one frame throughout — the switch
+ * it is on a desktop or on a phone. It is one frame throughout: the switch
  * only changes the room the app is given, and the app answers with its own
- * other layout — so the home, and the conversation, carry across. The app is
- * taken out of sight for the moment it spends rearranging itself.
+ * other layout, so the home and the conversation carry across. On a desktop
+ * Agent has its column; on a phone it is behind its button in the header, as
+ * it is in the product. The app is taken out of sight for the moment it
+ * spends rearranging itself.
  *
- * On a narrow screen there is only the phone shape, stacked, and no switch.
+ * On a narrow screen there is only the phone shape, and no switch.
  */
 export function AppWithAgent() {
-  const frame = useRef<HTMLIFrameElement>(null);
-  const home = useSandboxHome(frame);
   const wide = useIsWide();
   const [form, setForm] = useState<Form>('desktop');
   const [switching, setSwitching] = useState(false);
@@ -105,10 +110,9 @@ export function AppWithAgent() {
   if (!wide) {
     return (
       <div className="flex flex-col items-center gap-6">
-        <AgentFrame home={home} phone className="h-[660px] w-full max-w-[390px]" />
         <div className="relative h-[740px] w-full max-w-[390px] overflow-hidden rounded-[36px] border border-border/50 shadow-lg">
           <Wallpaper />
-          <RealApp ref={frame} minWidth={320} className="h-full w-full" />
+          <RealApp minWidth={PHONE_WIDTH} className="h-full w-full" />
         </div>
         <Platforms form="mobile" all />
       </div>
@@ -120,13 +124,10 @@ export function AppWithAgent() {
     <div className="flex flex-col items-center gap-4">
       <div className="relative w-full overflow-hidden rounded-xl border border-border/50 shadow-lg">
         <Wallpaper />
-        {/* Side by side with no gap as one app on a desktop; two phones apart on mobile. */}
-        <div className={`relative flex h-[700px] items-center justify-center ${phone ? 'gap-8' : ''}`}>
+        <div className="relative flex h-[700px] items-center justify-center">
           <div className={`relative transition-opacity ${switching ? 'opacity-0 duration-150' : 'opacity-100 duration-300'} ${phone ? 'h-[660px] w-[390px] flex-none overflow-hidden rounded-[36px] border border-white/20 shadow-2xl' : 'h-full min-w-0 flex-1'}`}>
-            <RealApp ref={frame} minWidth={phone ? 320 : 1040} className="h-full w-full" />
+            <RealApp minWidth={phone ? PHONE_WIDTH : DESKTOP_WIDTH} className="h-full w-full" />
           </div>
-          <AgentFrame home={home} phone={phone}
-            className={phone ? 'h-[660px] w-[390px] flex-none !border-white/20 !shadow-2xl' : 'h-full w-[22rem] flex-none py-3 pr-3 xl:w-[25.25rem]'} />
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">

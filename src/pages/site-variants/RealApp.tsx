@@ -19,7 +19,7 @@
  * out of sight until the app has its controls, its wallpaper and its fonts,
  * and has held still for a moment; then it fades in over the same wallpaper.
  */
-import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { cx } from '@/components/marketing/landing/demos/util';
 
@@ -28,7 +28,7 @@ const QUIET_MS = 700;
 /** Shown regardless after this long: a slow start must not leave the hero empty for ever. */
 const GIVE_UP_MS = 12_000;
 
-export const RealApp = forwardRef<HTMLIFrameElement, {
+export function RealApp({ minWidth = 1040, className }: {
   /**
    * The narrowest the app is laid out at. The default is the least its desktop
    * layout needs to show a full sidebar and three tiles across; a phone frame
@@ -36,10 +36,9 @@ export const RealApp = forwardRef<HTMLIFrameElement, {
    */
   minWidth?: number;
   className?: string;
-}>(function RealApp({ minWidth = 1040, className }, outer) {
+}) {
   const box = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
-  useImperativeHandle(outer, () => frame.current as HTMLIFrameElement, []);
   const [size, setSize] = useState<{ width: number; height: number; scale: number } | null>(null);
   const [settled, setSettled] = useState(false);
 
@@ -104,4 +103,4 @@ export const RealApp = forwardRef<HTMLIFrameElement, {
       )}
     </div>
   );
-});
+}

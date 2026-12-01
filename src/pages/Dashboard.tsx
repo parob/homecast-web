@@ -1529,7 +1529,15 @@ const Dashboard = () => {
   // Other parts of the app (an accessory's panel, the automation editor) can
   // open Agent with something to say; see lib/agent-launch.
   const [agentLaunch, setAgentLaunch] = useState<(AgentLaunch & { id: number }) | null>(null);
-  useEffect(() => { publishAgentAvailable(agentAvailable); }, [agentAvailable]);
+  // On the demo there is no server to answer, so the panel is handed the
+  // sandbox's own Agent instead. Fetched only there, so nobody else carries it.
+  const [demoAgent, setDemoAgent] = useState<unknown>(null);
+  useEffect(() => {
+    if (isDemo) void import('@/demo/agent').then((module) => setDemoAgent(module.demoAgent));
+  }, []);
+  // Not on the demo: those openings hand Agent words to send, and the demo's
+  // Agent answers only its own fixed requests (see demo/agent.ts).
+  useEffect(() => { publishAgentAvailable(agentAvailable && !isDemo); }, [agentAvailable]);
   useEffect(() => onAgentLaunch((launch) => {
     setAgentLaunch({ ...launch, id: Date.now() });
     setAgentOpen(true);
@@ -6422,6 +6430,11 @@ const Dashboard = () => {
   // Agent sits beside the page on a window with room for it, and over it otherwise.
   const agentDocked = agentFits && !isMobile;
   const agentColumnOpen = agentDocked && agentOpen && agentAvailable;
+  // The demo is there to be looked at, so Agent is open wherever it has a
+  // column of its own, and out of the way where it would cover the home.
+  useEffect(() => {
+    if (isDemo) setAgentOpen(agentDocked);
+  }, [agentDocked]);
 
   const dashboardScenes = useSceneCards({
     homeId: selectedHomeId ?? '', accessories: actionAccessories, homeLayout, rooms,
@@ -10037,7 +10050,7 @@ const Dashboard = () => {
             otherwise the host draws it as a sheet and this wrapper is not a
             box at all. The host stays mounted either way: it is what asks the
             server whether Agent exists for this person. */}
-        {AgentHost && !isCommunity && hasContentAccess && (
+        {AgentHost && !isCommunity && hasContentAccess && (!isDemo || demoAgent) && (
           <div
             className={agentColumnOpen
               ? `flex flex-col flex-none min-h-0 ${isInMacApp ? 'pt-[calc(2rem+5px)]' : 'pt-[calc(0.75rem+5px)]'} pr-[calc(0.75rem+5px)] pl-1 pb-3 ${!(isInMobileApp || isInMacApp) ? 'sticky top-0 self-start h-screen' : ''}`
@@ -10052,6 +10065,7 @@ const Dashboard = () => {
               onUpgrade={() => { setAgentOpen(false); openSettingsTo('plan'); }}
               docked={agentDocked}
               dark={isDarkBackground}
+              demo={demoAgent ?? undefined}
             />
           </div>
         )}
