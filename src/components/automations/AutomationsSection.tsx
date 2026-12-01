@@ -53,6 +53,13 @@ interface AutomationsSectionProps {
    * screen to be right-clicked.
    */
   showHidden?: boolean;
+  /**
+   * Open straight onto the "which kind?" picker — the dashboard's Create
+   * chooser sets this when Automation is picked there. `onCreateStarted` hands
+   * the request back so it is not replayed the next time the dialog opens.
+   */
+  startCreating?: boolean;
+  onCreateStarted?: () => void;
 }
 
 /**
@@ -117,6 +124,7 @@ const cardKey = (c: AutomationCard) => automationCardKey(c.kind, c.id);
 export function AutomationsSection({
   homeId, compact, isDarkBackground, open: expanded, demoAutomations,
   homeLayout, onReorderCards, onToggleAutomationHidden, showHidden,
+  startCreating, onCreateStarted,
 }: AutomationsSectionProps) {
   const { editMode, touchMode } = useLayoutEdit();
   /**
@@ -136,6 +144,11 @@ export function AutomationsSection({
   const openEditor = () => { setEditorMounted(true); setEditorOpen(true); };
   const [editingHcAutomation, setEditingHcAutomation] = useState<Automation | undefined>(undefined);
   const [newTypeOpen, setNewTypeOpen] = useState(false);
+  useEffect(() => {
+    if (!startCreating) return;
+    setNewTypeOpen(true);
+    onCreateStarted?.();
+  }, [startCreating, onCreateStarted]);
 
   const [saveHcAutomation] = useMutation(SAVE_HC_AUTOMATION);
   const [deleteHcAutomation] = useMutation(DELETE_HC_AUTOMATION);

@@ -92,10 +92,39 @@ describe('OnboardingOverlay copy', () => {
     expect(text).not.toMatch(PROSE_DASH);
   });
 
-  // The old line was "Free · 10 accessories · Standard · $8/mo · unlimited":
-  // four middots doing two different jobs, wrapping mid-thought on a phone.
-  it('states the two plans as one sentence rather than a run of middots', () => {
-    const text = renderStep('intent');
-    expect(text).toContain('Free for 10 accessories, or $8/mo on Standard for unlimited.');
+  // The first screen is a question and three answers. What each costs is on
+  // the step the answer leads to, so no variant of it may quote a price.
+  it('asks what you have at home, and quotes no price on the first screen', () => {
+    for (const props of [
+      {},
+      { isInMacApp: true },
+      { accountType: 'standard' },
+      { accountType: 'cloud', hasHomes: true, onAddHomeInSettings: () => {} },
+      { cloudSignupsAvailable: false },
+    ]) {
+      const text = renderStep('intent', props);
+      expect(text, `variant ${JSON.stringify(props)}`).toContain('What do you have at home?');
+      expect(text, `variant ${JSON.stringify(props)}`).not.toMatch(/[$£€]|\/mo/);
+      cleanup();
+    }
+  });
+
+  it('offers a Mac, an Apple TV or HomePod, and an invitation', () => {
+    renderStep('intent');
+    const titles = [...document.querySelectorAll('[data-testid^="setup-option-"]')]
+      .map(el => el.getAttribute('data-testid'));
+    expect(titles.slice().sort()).toEqual(['setup-option-hub', 'setup-option-invitation', 'setup-option-mac']);
+  });
+
+  // The price and the requirement moved; they did not go away.
+  it('states both Mac plans and the cloud price on the steps after the answer', () => {
+    const mac = renderStep('mac-setup');
+    expect(mac).toContain('Free');
+    expect(mac).toContain('$8/mo');
+    expect(mac).toContain('Your Mac must stay on');
+    cleanup();
+    const cloud = renderStep('cloud-setup');
+    expect(cloud).toMatch(/\$\d+\/mo/);
+    expect(cloud).toContain('Requires an Apple Home Hub');
   });
 });

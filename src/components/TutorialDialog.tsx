@@ -101,10 +101,11 @@ const STEPS: TourStep[] = [
     position: 'right',
   },
   {
-    target: 'header-menu',
+    target: 'sidebar-automations',
+    openTrigger: 'sidebar-menu',
     title: 'Automations',
-    description: 'Automations run your accessories on a trigger — time of day, a sensor changing state, a webhook, or sunrise/sunset. Open the top-right menu and choose Automations to create one from scratch or use a template.',
-    position: 'bottom',
+    description: 'Automations run your accessories on a trigger — time of day, a sensor changing state, a webhook, or sunrise/sunset. Choose Automations under your home to see them and create one.',
+    position: 'right',
   },
   {
     target: 'header-menu',
@@ -177,6 +178,15 @@ export function TutorialDialog({ open, onOpenChange, onComplete, onDemoActiveCha
       openTrigger: 'home-selector',
       description: 'Collections combine accessories from different rooms. Find them in the home name’s menu, below the rooms.',
       mobileDescription: undefined,
+    };
+    // Automations is a page of the home, so on a phone it is in the same menu
+    // as the rooms.
+    if (isMobile && index === 6) return {
+      ...item,
+      target: 'home-navigation-menu',
+      openTrigger: 'home-selector',
+      description: 'Automations run your accessories on a trigger — time of day, a sensor changing state, a webhook, or sunrise/sunset. Find them in the home name’s menu, with the rooms.',
+      position: 'bottom',
     };
     return item;
   }), [isMobile, touchMode]);

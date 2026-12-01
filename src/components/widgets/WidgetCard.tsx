@@ -206,7 +206,6 @@ interface WidgetCardProps {
   /** Whether hidden items are currently being shown */
   showHiddenItems?: boolean;
   /** Callback to toggle showing hidden items */
-  onToggleShowHidden?: () => void;
   /** Callback to share this accessory */
   onShare?: () => void;
   /** When true, controls are disabled and show as view-only */
@@ -261,7 +260,6 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   hideLabel,
   isHidden = false,
   showHiddenItems,
-  onToggleShowHidden,
   onShare,
   disabled = false,
   locationSubtitle,
@@ -883,16 +881,17 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   const pins = usePinnedTabs();
   const canPin = pins.enabled && !!accessory;
   // On touch, hiding is Edit Layout's job — the tile carries a ⊘ badge there, so
-  // the menu doesn't repeat it. Desktop has no edit mode and keeps both items.
+  // the menu doesn't repeat it. Desktop has no edit mode and keeps Hide here.
+  // Show Hidden Items is not a tile's business: it is one switch for the whole
+  // dashboard, and it lives in the top-right menu.
   const { touchMode } = useLayoutEdit();
   const menuOnHide = touchMode ? undefined : onHide;
-  const menuOnToggleShowHidden = touchMode ? undefined : onToggleShowHidden;
 
   // `canResize` belongs in this list or Size is unreachable on the one tile
   // that has nothing else in its menu — the menu is not rendered at all unless
   // something wants to be in it, so a size-only widget would silently have no
   // desktop route. Caught by a fixture whose camera had no other menu items.
-  const hasContextMenuContent = hasCharacteristics || homeName || accessory?.roomName || effectiveOnRemove || effectiveOnEdit || menuOnHide || menuOnToggleShowHidden || onShare || onDebug || canShowPrices || canShowHistory || canPin || canResize;
+  const hasContextMenuContent = hasCharacteristics || homeName || accessory?.roomName || effectiveOnRemove || effectiveOnEdit || menuOnHide || onShare || onDebug || canShowPrices || canShowHistory || canPin || canResize;
   if (hasContextMenuContent && !touchMode && !editMode && !isDragging && !disableTooltip) {
     return (
       <WidgetColorContext.Provider value={colorContextValue}>
@@ -1013,13 +1012,6 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
                 <ContextMenuItem onClick={effectiveOnRemove} className="text-destructive focus:text-destructive">
                   <Trash2 className="h-4 w-4 mr-2" />
                   {effectiveRemoveLabel}
-                </ContextMenuItem>
-              )}
-              {(onShare || menuOnHide || onDebug || effectiveOnRemove || effectiveOnEdit) && menuOnToggleShowHidden && <ContextMenuSeparator />}
-              {menuOnToggleShowHidden && (
-                <ContextMenuItem onClick={menuOnToggleShowHidden}>
-                  {showHiddenItems ? <EyeOff className="h-4 w-4 mr-2" /> : <Eye className="h-4 w-4 mr-2" />}
-                  {showHiddenItems ? 'Hide Hidden Items' : 'Show Hidden Items'}
                 </ContextMenuItem>
               )}
             </ContextMenuContent>

@@ -30,7 +30,7 @@ import type { HomeKitHome, UserSettingsData, GetSettingsResponse } from '@/lib/g
 import { isCommunity, getRelayAddress } from '@/lib/config';
 import { isMQTTAvailable } from '@/lib/mqtt-bridge';
 import { invalidateHomeKitCache } from '@/hooks/useHomeKitData';
-import { visibleHomeSettingsSections } from '@/lib/home-settings-sections';
+import { canManageHome, visibleHomeSettingsSections } from '@/lib/home-settings-sections';
 import { isCloudManagedHome } from '@/lib/camera-snapshot';
 import { Input } from '@/components/ui/input';
 import { RelayInfoCard } from './RelayInfoCard';
@@ -361,13 +361,15 @@ export function SettingsDialog(props: SettingsDialogProps) {
     : null;
 
   // Which sections the open home's page stacks.
+  const selectedHomeRole = selectedHome?.role;
   const homeSections = useMemo(
     () => visibleHomeSettingsSections({
       isCommunity,
       developerMode,
       mqttBridgeAvailable: isMQTTAvailable(),
+      canManageMembers: canManageHome(selectedHomeRole),
     }),
-    [developerMode],
+    [developerMode, selectedHomeRole],
   );
 
   const selectHome = (homeId: string) => {

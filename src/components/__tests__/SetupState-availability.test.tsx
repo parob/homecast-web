@@ -53,7 +53,19 @@ it('updates the waiting countdown and route without remounting the card', () => 
 });
 
 it('keeps the first-run chooser for an account that has no homes', () => {
-  render(<SetupState homes={[]} accountType="standard" isDarkBackground={false} isInMacApp={false} />);
-  expect(screen.getByRole('heading', { name: 'Welcome to Homecast' })).toBeTruthy();
-  expect(screen.getByText('Self-hosted relay')).toBeTruthy();
+  render(<SetupState homes={[]} accountType="standard" isDarkBackground={false} isInMacApp={false} onSetupMac={() => {}} />);
+  expect(screen.getByRole('heading', { name: 'What do you have at home?' })).toBeTruthy();
+  expect(screen.getByText('A Mac')).toBeTruthy();
+});
+
+it('offers the chooser in the welcome dialog\'s own words, and only answers that lead somewhere', () => {
+  render(<SetupState homes={[]} accountType="standard" isDarkBackground={false} isInMacApp={false}
+    onSetupMac={() => {}} onSetupCloud={() => {}} />);
+  expect(screen.getByRole('button', { name: /An Apple TV or HomePod/ })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /A Mac/ })).toBeTruthy();
+  // No handler for it, so it stays a line of advice rather than a dead button.
+  expect(screen.queryByRole('button', { name: /An invitation/ })).toBeNull();
+  expect(screen.getByText('Invited to a home?')).toBeTruthy();
+  expect(screen.queryByText('Self-hosted relay')).toBeNull();
+  expect(document.body.textContent).not.toMatch(/[$£€]/);
 });

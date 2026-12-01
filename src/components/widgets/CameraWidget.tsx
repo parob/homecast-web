@@ -165,7 +165,6 @@ export const CameraWidget: React.FC<WidgetProps> = memo(({
   hideLabel,
   isHidden,
   showHiddenItems,
-  onToggleShowHidden,
   onShare,
   locationSubtitle,
   size,
@@ -233,7 +232,6 @@ export const CameraWidget: React.FC<WidgetProps> = memo(({
       hideLabel={hideLabel}
       isHidden={isHidden}
       showHiddenItems={showHiddenItems}
-      onToggleShowHidden={onToggleShowHidden}
       onShare={onShare}
       locationSubtitle={locationSubtitle}
     />

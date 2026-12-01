@@ -34,7 +34,6 @@ export const SensorWidget: React.FC<SensorWidgetProps> = memo(({
   hideLabel,
   isHidden,
   showHiddenItems,
-  onToggleShowHidden,
   onShare,
   locationSubtitle,
 }) => {
@@ -204,7 +203,6 @@ export const SensorWidget: React.FC<SensorWidgetProps> = memo(({
       hideLabel={hideLabel}
       isHidden={isHidden}
       showHiddenItems={showHiddenItems}
-      onToggleShowHidden={onToggleShowHidden}
       onShare={onShare}
       locationSubtitle={locationSubtitle}
     />

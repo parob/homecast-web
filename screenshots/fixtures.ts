@@ -334,10 +334,12 @@ export const SERVICE_GROUPS = [
 
 // ── Home Members ─────────────────────────────────────────────────────────────
 
+// Shape must match GET_HOME_MEMBERS. The owner is not a member row on the real
+// server — a home has one owner, held on the home — so it is not one here.
 export const HOME_MEMBERS = [
-  { id: 'member-1', homeId: HOME_ID, userId: USER_ID, email: 'alex@example.com', name: 'Alex', role: 'owner', createdAt: '2025-06-01T00:00:00Z' },
-  { id: 'member-2', homeId: HOME_ID, userId: 'user-2', email: 'jordan@example.com', name: 'Jordan', role: 'control', createdAt: '2025-07-15T00:00:00Z' },
-  { id: 'member-3', homeId: HOME_ID, userId: null, email: 'sam@example.com', name: null, role: 'view', createdAt: '2025-08-01T00:00:00Z' },
+  { id: 'member-2', homeId: HOME_ID, email: 'jordan@example.com', name: 'Jordan', role: 'control', isPending: false, status: 'active', createdAt: '2025-07-15T00:00:00Z' },
+  { id: 'member-3', homeId: HOME_ID, email: 'sam@example.com', name: null, role: 'view', isPending: true, status: 'awaiting_signup', createdAt: '2025-08-01T00:00:00Z' },
+  { id: 'member-4', homeId: HOME_ID, email: 'riley@example.com', name: 'Riley', role: 'admin', isPending: false, status: 'awaiting_acceptance', createdAt: '2025-08-03T00:00:00Z' },
 ];
 
 // ── Collections ──────────────────────────────────────────────────────────────

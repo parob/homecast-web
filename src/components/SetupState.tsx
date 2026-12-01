@@ -13,7 +13,9 @@ import type { SetupPath } from '@/components/OnboardingOverlay';
 import { isRelayCapable, isRelayEnabled } from '@/native/homekit-bridge';
 import { serverConnection } from '@/server/connection';
 import { buildDiagnosticsBundle, buildRelayOfflineSnapshot } from '@/lib/relay-diagnostics';
-import { CLOUD_SIGNUPS_PAUSED, CLOUD_RELAY_SIGNUPS_PAUSED, CLOUD_PLAN_HOMES_SHORT } from '@/lib/cloud-relay-copy';
+import { CLOUD_RELAY_SIGNUPS_PAUSED } from '@/lib/cloud-relay-copy';
+import { isMacDevice } from '@/lib/platform';
+import { setupOptions, type SetupOptionId } from '@/lib/setup-options';
 import { HomeConnectionSummary } from '@/components/layout/status/HomeConnectionSummary';
 
 function openExternalUrl(url: string) {
@@ -60,6 +62,8 @@ interface SetupStateProps {
   isInMobileApp?: boolean;
   onSetupCloud?: () => void;
   onSetupMac?: () => void;
+  /** Opens the welcome dialog on its invitation step. */
+  onSetupInvitation?: () => void;
   onSwitchToCloud?: () => void;
   accountType?: string;
   pendingEnrollmentId?: string;
@@ -402,100 +406,95 @@ function WaitingForInvite({ isDarkBackground, userEmail, onSetupCloud, onSetupMa
   );
 }
 
-function GetStarted({ isDarkBackground, onSetupCloud, onSetupMac, cloudSignupsAvailable = true, accountType }: {
+const GET_STARTED_ICONS: Record<SetupOptionId, typeof Monitor> = {
+  mac: Monitor,
+  hub: Cloud,
+  invitation: Users,
+};
+
+/**
+ * The same question the welcome dialog asks, for someone who closed it without
+ * answering. It used to offer "Self-hosted relay" and "Cloud relay" with a
+ * price under each — a second vocabulary for the choice the dialog had just
+ * put a different way. Both screens now read their answers from
+ * `lib/setup-options.ts`, so they cannot drift apart again.
+ */
+function GetStarted({ isDarkBackground, isInMacApp, onSetupCloud, onSetupMac, onSetupInvitation, cloudSignupsAvailable = true, accountType }: {
   isDarkBackground: boolean;
+  isInMacApp: boolean;
   onSetupCloud?: () => void;
   onSetupMac?: () => void;
+  onSetupInvitation?: () => void;
   cloudSignupsAvailable?: boolean;
-  isInMobileApp?: boolean;
   accountType?: string;
 }) {
-  const pricing = usePricing();
-
-  if (!pricing) return null;
+  const actions: Record<SetupOptionId, (() => void) | undefined> = {
+    mac: onSetupMac,
+    hub: onSetupCloud,
+    invitation: onSetupInvitation,
+  };
+  // An answer with nowhere to lead is not offered as a button. The invitation
+  // falls back to the line of advice below.
+  const options = setupOptions({ onMac: isMacDevice(), isInMacApp, accountType, cloudSignupsAvailable })
+    .filter(option => actions[option.id]);
+  const muted = isDarkBackground ? 'text-white/60' : 'text-muted-foreground';
 
   return (
-    <div className="space-y-5 max-w-lg mx-auto">
+    <div className="space-y-5 max-w-lg mx-auto" data-testid="get-started">
       <div className="text-center space-y-3">
         <img src="/icon-192.png" alt="Homecast" className="h-14 w-14 mx-auto rounded-2xl" />
         <h3 className={`text-xl font-bold ${isDarkBackground ? 'text-white' : ''}`}>
-          Welcome to Homecast
+          What do you have at home?
         </h3>
-        <p className={`text-sm ${isDarkBackground ? 'text-white/60' : 'text-muted-foreground'}`}>
-          Choose how you'd like to connect your HomeKit devices.
+        <p className={`text-sm ${muted}`}>
+          Homecast reaches your Apple Home through one of these.
         </p>
       </div>
 
-      <Card className={`cursor-pointer hover:border-primary/50 transition-colors ${isDarkBackground ? 'bg-black/30 border-white/20 hover:border-white/40' : ''}`}
-        onClick={() => onSetupMac?.()}>
-        <CardContent className={`py-5 ${isDarkBackground ? 'text-white' : ''}`}>
-          <div className="flex items-center justify-between">
-            <div className="flex-1">
-              <div className="flex items-center gap-3 mb-1.5">
-                <div className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 ${isDarkBackground ? 'bg-white/10' : 'bg-muted'}`}>
-                  <Monitor className={`h-4 w-4 ${isDarkBackground ? 'text-white/70' : 'text-muted-foreground'}`} />
-                </div>
-                <span className="font-semibold text-sm">Self-hosted relay</span>
-              </div>
-              <p className={`text-xs ml-11 ${isDarkBackground ? 'text-white/60' : 'text-muted-foreground'}`}>
-                Run the Homecast Mac app on your home network to bridge your devices.
-              </p>
-              {accountType === 'standard' ? (
-                <>
-                  <p className={`text-xs mt-1.5 ml-11 font-medium flex items-center gap-1 ${isDarkBackground ? 'text-green-400' : 'text-green-600'}`}>
+      <div className="space-y-2">
+        {options.map(option => {
+          const Icon = GET_STARTED_ICONS[option.id];
+          return (
+            <button
+              key={option.id}
+              type="button"
+              data-testid={`setup-option-${option.id}`}
+              disabled={option.disabled}
+              onClick={actions[option.id]}
+              className={`flex w-full items-center gap-3 rounded-xl border p-4 text-left transition-colors ${
+                isDarkBackground ? 'border-white/20 bg-black/30 text-white' : 'bg-card'
+              } ${option.disabled ? 'cursor-default opacity-60' : isDarkBackground ? 'hover:border-white/40' : 'hover:border-primary/50'}`}
+            >
+              <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${isDarkBackground ? 'bg-white/10' : 'bg-muted'}`}>
+                <Icon className={`h-4 w-4 ${isDarkBackground ? 'text-white/70' : 'text-muted-foreground'}`} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold">{option.title}</span>
+                <span className={`block text-xs ${muted}`}>{option.detail}</span>
+                {option.planNote && (
+                  <span className={`mt-0.5 flex items-center gap-1 text-xs font-medium ${isDarkBackground ? 'text-green-400' : 'text-green-600'}`}>
                     <Check className="h-3 w-3" />
-                    Standard plan active · unlimited accessories
-                  </p>
-                  <p className={`text-xs mt-0.5 ml-11 ${isDarkBackground ? 'text-white/50' : 'text-muted-foreground'}`}>
-                    Free tier · up to 10 accessories
-                  </p>
-                </>
-              ) : (
-                <p className={`text-xs mt-1.5 ml-11 font-medium ${isDarkBackground ? 'text-green-400' : 'text-green-600'}`}>
-                  Free · up to 10 accessories
-                </p>
-              )}
-            </div>
-            <ArrowRight className={`h-4 w-4 shrink-0 ml-3 ${isDarkBackground ? 'text-white/30' : 'text-muted-foreground/50'}`} />
-          </div>
-        </CardContent>
-      </Card>
-
-      {onSetupCloud && (
-        <Card className={`transition-colors ${cloudSignupsAvailable ? `cursor-pointer hover:border-primary/50 ${isDarkBackground ? 'hover:border-white/40' : ''}` : 'opacity-60'} ${isDarkBackground ? 'bg-black/30 border-white/20' : ''}`}
-          onClick={cloudSignupsAvailable ? onSetupCloud : undefined}>
-          <CardContent className={`py-5 ${isDarkBackground ? 'text-white' : ''}`}>
-            <div className="flex items-center justify-between">
-              <div className="flex-1">
-                <div className="flex items-center gap-3 mb-1.5">
-                  <div className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 ${isDarkBackground ? 'bg-blue-500/15' : 'bg-blue-50'}`}>
-                    <Cloud className={`h-4 w-4 ${isDarkBackground ? 'text-blue-400' : 'text-blue-500'}`} />
-                  </div>
-                  <span className="font-semibold text-sm">Cloud relay</span>
-                </div>
-                <p className={`text-xs ml-11 ${isDarkBackground ? 'text-white/60' : 'text-muted-foreground'}`}>
-                  We run the relay for you. Always on, no Mac needed. Requires an Apple Home Hub.
-                </p>
-                <p className={`text-xs mt-1.5 ml-11 font-medium ${isDarkBackground ? 'text-blue-400' : 'text-blue-500'}`}>
-                  {cloudSignupsAvailable ? `${pricing.cloud.formatted}/mo · unlimited accessories · ${CLOUD_PLAN_HOMES_SHORT}` : CLOUD_SIGNUPS_PAUSED}
-                </p>
-              </div>
-              {cloudSignupsAvailable && <ArrowRight className={`h-4 w-4 shrink-0 ml-3 ${isDarkBackground ? 'text-white/30' : 'text-muted-foreground/50'}`} />}
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      <div className={`flex flex-col items-center pt-1 ${isDarkBackground ? 'text-white/40' : 'text-muted-foreground'}`}>
-        <div className="flex items-center gap-1.5">
-          <Users className="h-3.5 w-3.5" />
-          <p className="text-xs font-medium">Invited to a home?</p>
-        </div>
-        <p className="text-xs mt-0.5 text-center">
-          Check your email or ask the owner to invite you.
-        </p>
+                    {option.planNote}
+                  </span>
+                )}
+              </span>
+              {!option.disabled && <ArrowRight className={`h-4 w-4 shrink-0 ${isDarkBackground ? 'text-white/30' : 'text-muted-foreground/50'}`} />}
+            </button>
+          );
+        })}
       </div>
 
+      {!onSetupInvitation && (
+        <div className={`flex flex-col items-center pt-1 ${isDarkBackground ? 'text-white/40' : 'text-muted-foreground'}`}>
+          <div className="flex items-center gap-1.5">
+            <Users className="h-3.5 w-3.5" />
+            <p className="text-xs font-medium">Invited to a home?</p>
+          </div>
+          <p className="text-xs mt-0.5 text-center">
+            Check your email or ask the owner to invite you.
+          </p>
+        </div>
+      )}
     </div>
   );
 }
@@ -507,9 +506,9 @@ export function SetupState({
   isDarkBackground,
   userEmail,
   isInMacApp,
-  isInMobileApp = false,
   onSetupCloud,
   onSetupMac,
+  onSetupInvitation,
   onSwitchToCloud,
   accountType,
   pendingEnrollmentId,
@@ -556,7 +555,7 @@ export function SetupState({
       return (
         <>
           <EnableRelayHereBanner isDarkBackground={isDarkBackground} />
-          <GetStarted isDarkBackground={isDarkBackground} onSetupCloud={onSetupCloud} onSetupMac={onSetupMac} cloudSignupsAvailable={cloudSignupsAvailable} isInMobileApp={isInMobileApp} accountType={accountType} />
+          <GetStarted isDarkBackground={isDarkBackground} isInMacApp={isInMacApp} onSetupCloud={onSetupCloud} onSetupMac={onSetupMac} onSetupInvitation={onSetupInvitation} cloudSignupsAvailable={cloudSignupsAvailable} accountType={accountType} />
         </>
       );
   }

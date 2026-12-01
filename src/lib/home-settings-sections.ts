@@ -14,14 +14,19 @@
  */
 
 export type HomeSettingsSectionId =
+  | 'members'
   | 'home-screen'
   | 'notifications'
   | 'analytics'
   | 'cameras'
   | 'mqtt';
 
-/** Render order, top to bottom. Display preferences first, plumbing last. */
+/**
+ * Render order, top to bottom. Who can use the home comes straight after what
+ * the home is (the overview), then display preferences, with plumbing last.
+ */
 export const HOME_SETTINGS_SECTION_ORDER: HomeSettingsSectionId[] = [
+  'members',
   'home-screen',
   'notifications',
   'analytics',
@@ -35,6 +40,17 @@ export interface HomeSettingsSectionFlags {
   developerMode: boolean;
   /** `isMQTTAvailable()` — whether this build has the native MQTT bridge. */
   mqttBridgeAvailable: boolean;
+  /**
+   * `canManageHome(role)` for the home being shown. The server gives the member
+   * list to owners and admins only, so for anyone else the section would be a
+   * heading over a refusal.
+   */
+  canManageMembers: boolean;
+}
+
+/** Owner or admin. A home with no role is the signed-in user's own. */
+export function canManageHome(role?: string | null): boolean {
+  return !role || role === 'owner' || role === 'admin';
 }
 
 /**
@@ -45,10 +61,14 @@ export interface HomeSettingsSectionFlags {
  * used to render a bare "MQTT" heading with nothing beneath it, so it is hidden.
  */
 export function visibleHomeSettingsSections(flags: HomeSettingsSectionFlags): HomeSettingsSectionId[] {
-  const { isCommunity, developerMode, mqttBridgeAvailable } = flags;
+  const { isCommunity, developerMode, mqttBridgeAvailable, canManageMembers } = flags;
 
   return HOME_SETTINGS_SECTION_ORDER.filter(id => {
     switch (id) {
+      case 'members':
+        // Membership is a cloud concept — Community has one set of logins for
+        // the whole relay, not per-home roles.
+        return !isCommunity && canManageMembers;
       case 'notifications':
         // Push is a cloud feature; the whole Notifications surface is hidden in CE.
         return !isCommunity;

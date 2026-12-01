@@ -203,7 +203,6 @@ export interface ServiceGroupWidgetProps {
   /** Whether hidden items are currently being shown */
   showHiddenItems?: boolean;
   /** Callback to toggle showing hidden items */
-  onToggleShowHidden?: () => void;
   /** Icon style for colourful theme */
   iconStyle?: IconStyle;
   /** Callback to share this service group */
@@ -237,7 +236,6 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
   hideLabel,
   isHidden,
   showHiddenItems,
-  onToggleShowHidden,
   iconStyle = 'standard',
   onShare,
   onDebug,
@@ -578,7 +576,6 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
   // On touch, hiding is Edit Layout's job — see WidgetCard.
   const { touchMode } = useLayoutEdit();
   const menuOnHide = touchMode ? undefined : onHide;
-  const menuOnToggleShowHidden = touchMode ? undefined : onToggleShowHidden;
 
   // Right-click only. On touch a long press lifts the tile into Edit Layout, and
   // an open Radix menu would take the pointer with it — see WidgetCard.
@@ -1284,7 +1281,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                 </>
               )}
               <div className="flex justify-between px-2 py-1.5 text-sm">
-                <span className="text-muted-foreground">Devices</span>
+                <span className="text-muted-foreground">Accessories</span>
                 <span>{accessories.length}</span>
               </div>
               {!isBlindsGroup && (
@@ -1357,7 +1354,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                 }
               }}>
                 <Eye className="h-4 w-4 mr-2" />
-                {(showCompact ? (isExpanded && isWidgetExpanded) : isExpanded) ? 'Hide Devices' : 'Show Devices'}
+                {(showCompact ? (isExpanded && isWidgetExpanded) : isExpanded) ? 'Hide Accessories' : 'Show Accessories'}
               </ContextMenuItem>
               {menuOnHide && (
                 <ContextMenuItem onClick={menuOnHide}>
@@ -1369,13 +1366,6 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                 <ContextMenuItem onClick={onRemove} className="text-destructive focus:text-destructive">
                   <Trash2 className="h-4 w-4 mr-2" />
                   {removeLabel || 'Remove Accessory Group'}
-                </ContextMenuItem>
-              )}
-              {menuOnToggleShowHidden && <ContextMenuSeparator />}
-              {menuOnToggleShowHidden && (
-                <ContextMenuItem onClick={menuOnToggleShowHidden}>
-                  {showHiddenItems ? <EyeOff className="h-4 w-4 mr-2" /> : <Eye className="h-4 w-4 mr-2" />}
-                  {showHiddenItems ? 'Hide Hidden Items' : 'Show Hidden Items'}
                 </ContextMenuItem>
               )}
             </ContextMenuContent>

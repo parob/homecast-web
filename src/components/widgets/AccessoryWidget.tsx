@@ -82,7 +82,7 @@ const accessoryWidgetPropsAreEqual = (
   // is compared, not `sizeOptions` — that array is rebuilt every render, and
   // it changes nothing visible until the menu is opened, which reads it fresh.
   if (prevProps.size !== nextProps.size) return false;
-  // onShare, onHide, onToggleShowHidden are intentionally excluded from comparison —
+  // onShare and onHide are intentionally excluded from comparison —
   // they are closures that change identity every render but their behavior only depends
   // on props already compared above (accessory.id, selectedHomeId, showHiddenItems).
   if (prevProps.disabled !== nextProps.disabled) return false;

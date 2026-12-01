@@ -316,7 +316,7 @@ export const VirtualAccessoryWidget: React.FC<WidgetProps> = memo((props) => {
     accessory, getEffectiveValue, onSetValue, onSlider, compact, expanded, disabled,
     onExpandToggle, onDebug, iconStyle, editMode, editModeType, isHiddenUi,
     homeName, disableTooltip, onRemove, removeLabel, onHide, hideLabel,
-    isHidden, showHiddenItems, onToggleShowHidden, onShare, locationSubtitle,
+    isHidden, showHiddenItems, onShare, locationSubtitle,
     onEdit, editLabel, onFinishEditing,
   } = props;
 
@@ -529,7 +529,6 @@ export const VirtualAccessoryWidget: React.FC<WidgetProps> = memo((props) => {
       hideLabel={hideLabel}
       isHidden={isHidden}
       showHiddenItems={showHiddenItems}
-      onToggleShowHidden={onToggleShowHidden}
       onShare={onShare}
       locationSubtitle={locationSubtitle}
       onEdit={onEdit}

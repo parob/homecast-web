@@ -3,8 +3,8 @@ import { useQuery, useMutation } from '@apollo/client/react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { CLOUD_PLAN_HOMES, CLOUD_PLAN_HOMES_SHORT } from '@/lib/cloud-relay-copy';
-import { Monitor, Cloud, Users, ArrowLeft, Copy, Check, ChevronDown, ChevronUp } from 'lucide-react';
+import { CLOUD_PLAN_HOMES } from '@/lib/cloud-relay-copy';
+import { Monitor, Cloud, Users, ArrowLeft, Copy, Check, ChevronDown, ChevronUp, ChevronRight } from 'lucide-react';
 import { usePricing } from '@/lib/pricing';
 import { purchasePlan } from '@/lib/purchase';
 import { ACCEPT_HOME_INVITATION, REJECT_HOME_INVITATION } from '@/lib/graphql/mutations';
@@ -14,6 +14,8 @@ import { toast } from 'sonner';
 import { config, isCommunity, getRelayAddress } from '@/lib/config';
 import { probeRelay, type RelayHealth } from '@/lib/relay-probe';
 import { isRelayCapable } from '@/native/homekit-bridge';
+import { isMacDevice } from '@/lib/platform';
+import { setupOptions, type SetupOptionId } from '@/lib/setup-options';
 
 export type SetupPath = 'mac-relay' | 'cloud-relay' | 'shared-home' | 'skipped';
 
@@ -72,137 +74,75 @@ function CollapsibleHelp({ title, children }: { title: string; children: React.R
   );
 }
 
-/**
- * One of the three ways in. Numbered on purpose: people arrive here having been
- * told "download the app and join my home", and a list of similar-looking cards
- * gave them no way to tell which one that was. The number orders them, and the
- * requirement line under each says plainly what you need before it will work.
- */
-function OptionCard({ n, icon, title, requirement, children, onClick, disabled }: {
-  n: number;
-  icon: React.ReactNode;
-  title: string;
-  /** What you must already have. The single most common reason to rule one out. */
-  requirement?: string;
-  children?: React.ReactNode;
-  onClick: () => void;
-  disabled?: boolean;
-}) {
-  return (
-    <button
-      onClick={() => { if (!disabled) onClick(); }}
-      className={`w-full text-left rounded-lg border p-4 space-y-1.5 transition-colors ${disabled ? 'opacity-60 cursor-default' : 'hover:border-primary/50'}`}
-    >
-      <div className="flex items-center gap-2">
-        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-semibold text-muted-foreground">
-          {n}
-        </span>
-        {icon}
-        <span className="text-sm font-medium">{title}</span>
-      </div>
-      {children}
-      {requirement && <p className="text-xs text-amber-600">{requirement}</p>}
-    </button>
-  );
-}
+const SETUP_OPTION_ICONS: Record<SetupOptionId, typeof Monitor> = {
+  mac: Monitor,
+  hub: Cloud,
+  invitation: Users,
+};
 
-function IntentStep({ isInMacApp, isInMobileApp, onSelect, onSkip, pricing, cloudSignupsAvailable = true, accountType, hasHomes, onAddHomeInSettings }: {
+const SETUP_OPTION_STEP: Record<SetupOptionId, WizardStep> = {
+  mac: 'mac-setup',
+  hub: 'cloud-setup',
+  invitation: 'shared-home',
+};
+
+/**
+ * "What do you have at home?" — one question, three answers.
+ *
+ * The answers are nouns because that is what the person knows. They arrive
+ * knowing there is a Mac on the desk, an Apple TV under the television, or an
+ * email from whoever set the home up; "relay" and "cloud" are our words for
+ * what happens next. What each one costs and needs is on the step it leads to.
+ * The wording, order and every account variant live in `lib/setup-options.ts`.
+ */
+function IntentStep({ isInMacApp, onSelect, onSkip, cloudSignupsAvailable = true, accountType, hasHomes, onAddHomeInSettings }: {
   isInMacApp: boolean;
-  isInMobileApp?: boolean;
   onSelect: (step: WizardStep) => void;
   onSkip: () => void;
-  pricing: NonNullable<ReturnType<typeof usePricing>>;
   cloudSignupsAvailable?: boolean;
   accountType?: string;
   hasHomes?: boolean;
   onAddHomeInSettings?: () => void;
 }) {
-  const hasCloud = accountType === 'cloud' || accountType === 'managed';
-  // Nothing left to sell and nothing to decide: adding a further home is a
-  // Settings task, so go straight there rather than through a setup step.
-  const cloudGoesToSettings = Boolean(onAddHomeInSettings) && (hasCloud || Boolean(hasHomes));
-  const macLabel = isInMacApp ? 'Use this Mac as your relay' : 'I have a Mac at home';
-  const macDescription = isInMacApp
-    ? 'Your Mac needs to stay switched on for remote access.'
-    : 'Your Mac acts as the HomeKit relay. It needs to stay switched on for remote access.';
+  const options = setupOptions({
+    onMac: isMacDevice(),
+    isInMacApp,
+    accountType,
+    hasHomes,
+    canAddInSettings: Boolean(onAddHomeInSettings),
+    cloudSignupsAvailable,
+  });
 
   return (
-    <div className="space-y-3 py-2">
-      <p className="text-xs text-muted-foreground">
-        Three ways to get started. Pick the one that matches your situation.
-      </p>
-
-      <OptionCard
-        n={1}
-        icon={<Monitor className="h-4 w-4 text-muted-foreground" />}
-        title={macLabel}
-        requirement="Requires a Mac that stays switched on"
-        onClick={() => onSelect('mac-setup')}
-      >
-        <p className="text-xs text-muted-foreground">{macDescription}</p>
-        {accountType === 'standard' ? (
-          <>
-            <p className="text-xs font-medium text-green-600 flex items-center gap-1">
-              <Check className="h-3 w-3" />
-              Standard plan active · unlimited accessories
-            </p>
-            <p className="text-xs text-muted-foreground">Free tier · 10 accessories</p>
-          </>
-        ) : (
-          <p className="text-xs text-muted-foreground">
-            Free for 10 accessories, or {pricing.standard.formatted}/mo on Standard for unlimited.
-          </p>
-        )}
-      </OptionCard>
-
-      <OptionCard
-        n={2}
-        icon={<Cloud className="h-4 w-4 text-blue-500" />}
-        title={cloudGoesToSettings ? (hasCloud ? 'Register a home on your cloud relay' : 'Add another home') : 'Set up a cloud relay'}
-        requirement="Requires an Apple Home Hub (Apple TV or HomePod)"
-        onClick={() => (cloudGoesToSettings ? onAddHomeInSettings!() : onSelect('cloud-setup'))}
-        disabled={!cloudSignupsAvailable && !hasCloud}
-      >
-        <p className="text-xs text-muted-foreground">
-          {isInMacApp
-            ? "Always on, so your Mac doesn't need to stay running."
-            : 'We run the relay for you. No Mac needed, and it stays on even when your computer is off.'}
-        </p>
-        {/* Somebody already paying for this should be told they have it, not
-            quoted the price of it again. */}
-        {hasCloud ? (
-          <>
-            <p className="text-xs font-medium text-green-600 flex items-center gap-1">
-              <Check className="h-3 w-3" />
-              Cloud plan active · unlimited accessories
-            </p>
-            {cloudGoesToSettings && (
-              <p className="text-xs text-muted-foreground">Nothing to pay. Opens Settings to register the home.</p>
-            )}
-          </>
-        ) : cloudGoesToSettings ? (
-          <p className="text-xs text-muted-foreground">
-            Opens Settings, alongside the homes you already have · {pricing.cloud.formatted}/mo
-          </p>
-        ) : (
-          <p className="text-xs text-muted-foreground">
-            {cloudSignupsAvailable ? `${pricing.cloud.formatted}/mo · unlimited accessories · ${CLOUD_PLAN_HOMES_SHORT}` : 'Signups paused while we are at capacity'}
-          </p>
-        )}
-      </OptionCard>
-
-      <OptionCard
-        n={3}
-        icon={<Users className="h-4 w-4 text-muted-foreground" />}
-        title="I want to join an existing home"
-        requirement="Requires an invitation from whoever set the home up"
-        onClick={() => onSelect('shared-home')}
-      >
-        <p className="text-xs text-muted-foreground">
-          Someone else has already set Homecast up and shared their home with you.
-          Nothing to install or pay for. You just need their invitation.
-        </p>
-      </OptionCard>
+    <div className="space-y-2 py-2" data-testid="setup-intent">
+      {options.map(option => {
+        const Icon = SETUP_OPTION_ICONS[option.id];
+        return (
+          <button
+            key={option.id}
+            type="button"
+            data-testid={`setup-option-${option.id}`}
+            disabled={option.disabled}
+            onClick={() => (option.opensSettings ? onAddHomeInSettings!() : onSelect(SETUP_OPTION_STEP[option.id]))}
+            className={`flex w-full items-center gap-3 rounded-lg border p-3 text-left transition-colors ${option.disabled ? 'cursor-default opacity-60' : 'hover:border-primary/50 hover:bg-muted/40'}`}
+          >
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted">
+              <Icon className="h-4 w-4 text-muted-foreground" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-medium">{option.title}</span>
+              <span className="block text-xs text-muted-foreground">{option.detail}</span>
+              {option.planNote && (
+                <span className="mt-0.5 flex items-center gap-1 text-xs font-medium text-green-600">
+                  <Check className="h-3 w-3" />
+                  {option.planNote}
+                </span>
+              )}
+            </span>
+            {!option.disabled && <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />}
+          </button>
+        );
+      })}
 
       {!isInMacApp && (
         <button onClick={onSkip} className="w-full text-center text-xs text-muted-foreground hover:text-foreground transition-colors py-2">
@@ -257,7 +197,7 @@ function MacSetupStep({ isInMacApp, isInMobileApp, onComplete, onUpgradeStandard
 
       {isInMacApp && (
         <p className="text-sm text-center text-muted-foreground">
-          Your Mac is connected and ready to relay your HomeKit devices. Keep it running for remote access.
+          Your Mac is connected and ready to relay your Apple Home accessories. Keep it running for remote access.
         </p>
       )}
 
@@ -390,7 +330,7 @@ function CloudSetupStep({ onComplete, onBack, pricing, cloudSignupsAvailable = t
   return (
     <div className="space-y-4 py-2">
       <p className="text-sm text-muted-foreground">
-        We'll run a relay for you, so your smart home stays reachable even when your Mac is off.
+        We run the relay for you, so your home stays reachable all the time. No Mac needed.
       </p>
 
       <p className="text-xs text-muted-foreground">
@@ -536,16 +476,16 @@ function SharedHomeStep({ userEmail, onComplete, onBack, onInvalidateHomes }: {
 }
 
 const stepTitles: Record<WizardStep, string> = {
-  intent: 'Welcome to Homecast',
+  intent: 'What do you have at home?',
   'mac-setup': 'Set up your Mac relay',
   'cloud-setup': 'Set up your cloud relay',
   'shared-home': 'Join a shared home',
 };
 
 const stepDescriptions: Record<WizardStep, string> = {
-  intent: 'How would you like to connect your smart home?',
+  intent: 'Homecast reaches your Apple Home through one of these.',
   'mac-setup': 'Get started with your Mac as a HomeKit relay',
-  'cloud-setup': 'Enter your Apple Home name to get started',
+  'cloud-setup': 'Always on, and run by us',
   'shared-home': 'Check for home invitations',
 };
 
@@ -711,6 +651,10 @@ export function OnboardingOverlay({ isInMacApp, isInMobileApp, onComplete, onUpg
           zIndex: 10050,
           ...(isInMacApp ? { marginTop: 33, maxHeight: 'calc(100dvh - 4rem)' } : null),
         }}
+        // Radix focuses the first button, which drew a ring round the top
+        // answer as though it were already chosen. The dialog itself still
+        // takes focus, so Tab starts at the first answer.
+        onOpenAutoFocus={event => event.preventDefault()}
       >
         <DialogHeader>
           <DialogTitle className="text-center text-lg">
@@ -728,10 +672,8 @@ export function OnboardingOverlay({ isInMacApp, isInMobileApp, onComplete, onUpg
         {step === 'intent' && (
           <IntentStep
             isInMacApp={isInMacApp}
-            isInMobileApp={isInMobileApp}
             onSelect={handleIntentSelect}
             onSkip={handleSkip}
-            pricing={pricing}
             cloudSignupsAvailable={cloudSignupsAvailable}
             accountType={accountType}
             hasHomes={hasHomes}

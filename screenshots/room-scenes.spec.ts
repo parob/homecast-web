@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { setupMocks, overrideSettings } from './mocks';
+import { setupMocks, overrideSettings, openAutomationsPage } from './mocks';
 import { HOME_ID } from './fixtures';
 
 const sceneName = 'Relax with warm evening lighting throughout the living room';
@@ -57,9 +57,7 @@ test('room scenes, readable names, inline status and automation menu', async ({ 
   await page.keyboard.press('Escape');
   await expect(page.getByRole('tooltip')).toHaveCount(0);
   await page.screenshot({ path: `test-results/room-scenes-${info.project.name}.png`, fullPage: true });
-  await page.locator('[data-tour="header-menu"]').click();
-  await page.getByRole('menuitem', { name: 'Automations', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Automations', exact: true })).toBeVisible();
+  await openAutomationsPage(page);
   await expect(page.getByText('Motion Light - Living Room', { exact: true }).first()).toBeVisible();
   await page.screenshot({ path: `test-results/automations-${info.project.name}.png` });
   expect(errors).toEqual([]);
