@@ -255,9 +255,16 @@ interface CollectionListProps {
   editMode?: boolean;
   /** Builds the pin descriptor for a collection; omit to hide the pin item. */
   pinTabFor?: (collection: Collection) => PinnedTab;
+  /**
+   * Draw the heading even with nothing under it. Off by default: an account
+   * with no collections gets no "Collections" heading at all, and makes its
+   * first one from Create in the top-right menu. The tour turns this on so the
+   * step that points here has something to point at.
+   */
+  showWhenEmpty?: boolean;
 }
 
-export function CollectionList({ selectedId, onSelect, onLoadFromUrl, onRefetchReady, onLoadingChange, groups, selectedGroupId, onGroupSelect, groupItemCounts, hideAccessoryCounts, groupsContent, groupsExpanded = true, onShare, onSelectAccessories, onRename, onDelete, onReorder, onCreateGroup, onBackgroundSettings, isDarkBackground, dragDisabled, touchMode, disableContextMenu, editMode, pinTabFor }: CollectionListProps) {
+export function CollectionList({ selectedId, onSelect, onLoadFromUrl, onRefetchReady, onLoadingChange, groups, selectedGroupId, onGroupSelect, groupItemCounts, hideAccessoryCounts, groupsContent, groupsExpanded = true, onShare, onSelectAccessories, onRename, onDelete, onReorder, onCreateGroup, onBackgroundSettings, isDarkBackground, dragDisabled, touchMode, disableContextMenu, editMode, pinTabFor, showWhenEmpty }: CollectionListProps) {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [loadedFromUrl, setLoadedFromUrl] = useState(false);
   const [isRefetching, setIsRefetching] = useState(false);
@@ -388,9 +395,16 @@ export function CollectionList({ selectedId, onSelect, onLoadFromUrl, onRefetchR
     onReorder?.(newOrderIds);
   };
 
+  // Nothing to list, so nothing to head. Five of the accounts measured on
+  // 2026-12-01 had ever made a collection; every one of the others carried an
+  // empty heading and a "+" in its left menu. The dialog below stays mounted
+  // either way, so creating the first one still lands here.
+  const hideSection = collections.length === 0 && !showWhenEmpty;
+
   return (
     <>
-      <div className="mb-6">
+      {!hideSection && (
+      <div className="mb-6" data-testid="collections-section">
         <div className="flex items-center justify-between mb-3">
           <h3 className={cn("text-xs font-semibold", isDarkBackground ? "text-white/70" : "text-muted-foreground")}>
             Collections
@@ -519,6 +533,7 @@ export function CollectionList({ selectedId, onSelect, onLoadFromUrl, onRefetchR
           </DndContext>
         )}
       </div>
+      )}
 
       <CreateCollectionDialog
         open={createDialogOpen}

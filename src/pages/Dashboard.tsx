@@ -273,6 +273,7 @@ import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/s
 import { useIsMobile, useMinWidth, useIsPhone } from '@/hooks/use-mobile';
 import { useEdgeSwipeOpen } from '@/hooks/useDrawerSwipe';
 import { CollectionList, CollectionDetail } from '@/components/collections';
+import { CreateCollectionDialog } from '@/components/collections/CreateCollectionDialog';
 import { ShareDialog } from '@/components/shared/ShareDialog';
 import { SettingsDialog, type SettingsTab } from '@/components/settings/SettingsDialog';
 import { DeleteAccountSection } from '@/components/settings/DeleteAccountSection';
@@ -295,6 +296,7 @@ import { getAutoPresetId } from '@/lib/colorUtils';
 // Cloud admin components — resolved at render time (not module-load time)
 // because initCloud() is async and hasn't completed when static imports run.
 import { OnboardingOverlay } from '@/components/OnboardingOverlay';
+import { DeveloperModeProvider } from '@/contexts/DeveloperModeContext';
 import { TutorialDialog } from '@/components/TutorialDialog';
 import type { SetupPath } from '@/components/OnboardingOverlay';
 import { SetupState, EnrollmentTrackerCard } from '@/components/SetupState';
@@ -2096,6 +2098,7 @@ const Dashboard = () => {
   useEffect(() => () => window.clearTimeout(liftWatchdogRef.current), []);
   // "Create" in the top-right menu opens one chooser for everything you can make.
   const [createOpen, setCreateOpen] = useState(false);
+  const [createCollectionOpen, setCreateCollectionOpen] = useState(false);
   // Choosing Automation there goes to the Automations page and straight onto
   // its Apple Home / Homecast picker; the section clears this once it has.
   const [automationCreatePending, setAutomationCreatePending] = useState(false);
@@ -2896,7 +2899,7 @@ const Dashboard = () => {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- run once on mount
 
   // Collections query (for "apply to all" background feature)
-  const { data: allCollectionsData } = useQuery<GetCollectionsResponse>(
+  const { data: allCollectionsData, refetch: refetchAllCollections } = useQuery<GetCollectionsResponse>(
     GET_COLLECTIONS,
     { skip: !isAuthenticated, fetchPolicy: 'cache-first' }
   );
@@ -7342,6 +7345,9 @@ const Dashboard = () => {
           if (home) { setCreateRoomGroupHome(home); setCreateRoomGroupDialogOpen(true); }
           break;
         }
+        case 'collection':
+          setCreateCollectionOpen(true);
+          break;
         case 'virtual-accessory':
           // Pre-selects the room you are in, since that is where you asked.
           openHelperEditor({ roomId: selectedRoomId || undefined });
@@ -7873,6 +7879,7 @@ const Dashboard = () => {
 
   return (
     <LayoutEditProvider value={layoutEditState}>
+    <DeveloperModeProvider value={developerMode}>
     <PinnedTabsProvider value={pinnedTabsActions}>
     <VirtualAccessoryEditProvider value={virtualAccessoryActions}>
     <DealsProvider
@@ -8121,7 +8128,7 @@ const Dashboard = () => {
                       {homesLoading ? (
                         <SidebarRowsSkeleton rows={getCachedListLength('homes') ?? 2} tone="dark" />
                       ) : visibleHomes.length === 0 && pendingEnrollments.length === 0 ? (
-                        <p className="px-3 py-2 text-xs text-white/40">No homes found.</p>
+                        <p className="px-3 py-2 text-xs text-white/40">No homes yet</p>
                       ) : (
                         <DndContext
                           sensors={activeSensors}
@@ -8354,6 +8361,7 @@ const Dashboard = () => {
                     {/* Collections Section */}
                     <div data-tour="sidebar-collections">
                     <CollectionList
+                      showWhenEmpty={tutorialDemoActive}
                       selectedId={selectedCollectionId}
                       onSelect={(collection) => {
                         // The id guard here existed to keep handleSelectCollection off
@@ -8735,7 +8743,7 @@ const Dashboard = () => {
                   <SidebarRowsSkeleton rows={getCachedListLength('homes') ?? 2} tone={isDarkBackground ? 'dark' : 'light'} />
                 ) : visibleHomes.length === 0 && pendingEnrollments.length === 0 ? (
                   <p className={`px-3 py-2 text-xs ${isDarkBackground ? 'text-white/40' : 'text-muted-foreground/50'}`}>
-                    No homes found.
+                    No homes yet
                   </p>
                 ) : (
                   <DndContext
@@ -8944,6 +8952,7 @@ const Dashboard = () => {
               {/* Collections Section - after Homes */}
               <div data-tour="sidebar-collections">
               <CollectionList
+                showWhenEmpty={tutorialDemoActive}
                 selectedId={selectedCollectionId}
                 onSelect={handleSelectCollection}
                 onLoadFromUrl={(collection) => setSelectedCollection(collection)}
@@ -9310,21 +9319,56 @@ const Dashboard = () => {
                   compact={compactMode}
                   label={'Loading accessories…'}
                 />
+              ) : homes.length === 0 && !!homesData && !homesLoading && pendingEnrollments.length === 0 && !tutorialDemoActive ? (
+                /* A relay is there and Apple Home has given it nothing. The
+                   left menu said "No homes found." and this page was blank: a
+                   heading reading "Home", a green dot, and nothing else. The
+                   card further down that was written for this ("No HomeKit
+                   homes found") tests `filteredRooms.length === 0`, which has
+                   not been true on a whole-home page since the home-level
+                   section became a permanent entry in that list. So this asks
+                   about homes directly. Which Mac to go and look at depends on
+                   whether this is it. */
+                <Card className={isDarkBackground ? "bg-black/30 border-white/20" : ""} data-testid="no-homes">
+                  <CardContent className={`flex flex-col items-center py-12 ${isDarkBackground ? "text-white" : ""}`}>
+                    <House className={`mb-4 h-12 w-12 ${isDarkBackground ? "text-white/60" : "text-muted-foreground"}`} />
+                    <h3 className="mb-2 text-center text-lg font-semibold">
+                      {isRelayCapable() ? 'This Mac has no Apple Home homes yet' : 'Your relay has no homes yet'}
+                    </h3>
+                    <p className={`max-w-md text-center ${isDarkBackground ? "text-white/70" : "text-muted-foreground"}`}>
+                      {isRelayCapable()
+                        ? 'Homecast shows the homes in the Apple Home app on this Mac. Open Home and check that it is signed in and can see your home.'
+                        : "Homecast shows the homes that Apple Home gives your relay. On the relay's Mac, open the Home app and check that it is signed in and can see your home."}
+                    </p>
+                    <div className="mt-5 flex flex-wrap justify-center gap-2">
+                      <Button size="sm" onClick={() => { void refetchHomes(); }}>
+                        <RefreshCw className="h-4 w-4 mr-2" />
+                        Check again
+                      </Button>
+                      {!isCommunity && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className={isDarkBackground ? "bg-white/10 border-white/30 text-white hover:bg-white/20" : ""}
+                          onClick={() => { setOnboardingInitialStep('intent'); setShowOnboarding(true); }}
+                        >
+                          Set up a different way
+                        </Button>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
               ) : filteredRooms.length === 0 && !tutorialDemoActive ? (
                 <Card className={isDarkBackground ? "bg-black/30 border-white/20" : ""}>
                   <CardContent className={`flex flex-col items-center py-12 ${isDarkBackground ? "text-white" : ""}`}>
                     <Lightbulb className={`mb-4 h-12 w-12 ${isDarkBackground ? "text-white/60" : "text-muted-foreground"}`} />
-                    <h3 className="mb-2 text-lg font-semibold">
-                      {homes.length === 0 ? 'No HomeKit homes found' : 'No accessories found'}
-                    </h3>
+                    <h3 className="mb-2 text-lg font-semibold">No accessories found</h3>
                     <p className={`text-center ${isDarkBackground ? "text-white/70" : "text-muted-foreground"}`}>
-                      {homes.length === 0
-                        ? 'Add a home and accessories in the Apple Home app to get started.'
-                        : selectedRoomId
-                          ? 'No accessories in this room.'
-                          : selectedRoomGroup
-                            ? 'No accessories in this room group.'
-                            : 'Select a home to view accessories.'}
+                      {selectedRoomId
+                        ? 'No accessories in this room.'
+                        : selectedRoomGroup
+                          ? 'No accessories in this room group.'
+                          : 'Select a home to view accessories.'}
                     </p>
                   </CardContent>
                 </Card>
@@ -10116,6 +10160,19 @@ const Dashboard = () => {
         contextName={(selectedRoomId ? rooms.find(r => r.id === selectedRoomId)?.name : undefined) ?? homes.find(home => home.id === selectedHomeId)?.name}
         options={createOptions}
         onChoose={handleCreateChoice}
+      />
+      {/* Create → Collection. The left menu's list owns a copy of this dialog
+          behind its "+", but that list is not mounted on a phone until the
+          menu is opened, and has no heading to hold a "+" until a first
+          collection exists. */}
+      <CreateCollectionDialog
+        open={createCollectionOpen}
+        onOpenChange={setCreateCollectionOpen}
+        onCreated={(collection) => {
+          void refetchAllCollections();
+          void refetchCollectionsRef.current?.();
+          handleSelectCollection(collection);
+        }}
       />
 
       {/* Price & Deals — reachable from the widget context menu and the
@@ -11094,6 +11151,7 @@ const Dashboard = () => {
     </DealsProvider>
     </VirtualAccessoryEditProvider>
     </PinnedTabsProvider>
+    </DeveloperModeProvider>
     </LayoutEditProvider>
   );
 };

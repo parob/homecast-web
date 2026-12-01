@@ -20,6 +20,7 @@ import { PendingRing } from '@/components/widgets/shared/PendingRing';
 import { groupKey } from '@/lib/pending-writes';
 import { usePinnedTabs } from '@/contexts/PinnedTabsContext';
 import { useLayoutEdit } from '@/contexts/LayoutEditContext';
+import { useDeveloperMode } from '@/contexts/DeveloperModeContext';
 import { PinTabMenuItem } from '@/components/shared/PinTabMenuItem';
 import { TileEditActions, HiddenLabel, type PrimaryEditAction } from '@/components/shared/EditActions';
 import type { PinnedTab } from '@/lib/pinned-tabs';
@@ -576,6 +577,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
   // On touch, hiding is Edit Layout's job — see WidgetCard.
   const { touchMode } = useLayoutEdit();
   const menuOnHide = touchMode ? undefined : onHide;
+  const developerMode = useDeveloperMode();
 
   // Right-click only. On touch a long press lifts the tile into Edit Layout, and
   // an open Radix menu would take the pointer with it — see WidgetCard.
@@ -1270,39 +1272,40 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
               {cardContent}
             </ContextMenuTrigger>
             <ContextMenuContent className="w-56">
-              {(homeName || roomName) && (
+              <ContextMenuLabel className="text-xs text-muted-foreground font-normal">
+                {[group.name, homeName, roomName].filter(Boolean).join(' · ')}
+              </ContextMenuLabel>
+              <ContextMenuSeparator />
+              {/* Counts and averages are a Developer Mode readout, as on an
+                  accessory tile — see WidgetCard. The tile already carries
+                  "3 of 4 on". */}
+              {developerMode && (
                 <>
-                  <ContextMenuLabel className="text-xs text-muted-foreground font-normal">
-                    {homeName && roomName
-                      ? `${homeName} · ${roomName}`
-                      : homeName || roomName}
-                  </ContextMenuLabel>
+                  <div className="flex justify-between px-2 py-1.5 text-sm">
+                    <span className="text-muted-foreground">Accessories</span>
+                    <span>{accessories.length}</span>
+                  </div>
+                  {!isBlindsGroup && (
+                    <div className="flex justify-between px-2 py-1.5 text-sm">
+                      <span className="text-muted-foreground">On</span>
+                      <span>{onCount} / {powerTotal}</span>
+                    </div>
+                  )}
+                  {isLightsGroup && brightness !== null && (
+                    <div className="flex justify-between px-2 py-1.5 text-sm">
+                      <span className="text-muted-foreground">Brightness (avg)</span>
+                      <span>{brightness}%</span>
+                    </div>
+                  )}
+                  {isBlindsGroup && (
+                    <div className="flex justify-between px-2 py-1.5 text-sm">
+                      <span className="text-muted-foreground">Position (avg)</span>
+                      <span>{position}%</span>
+                    </div>
+                  )}
                   <ContextMenuSeparator />
                 </>
               )}
-              <div className="flex justify-between px-2 py-1.5 text-sm">
-                <span className="text-muted-foreground">Accessories</span>
-                <span>{accessories.length}</span>
-              </div>
-              {!isBlindsGroup && (
-                <div className="flex justify-between px-2 py-1.5 text-sm">
-                  <span className="text-muted-foreground">On</span>
-                  <span>{onCount} / {powerTotal}</span>
-                </div>
-              )}
-              {isLightsGroup && brightness !== null && (
-                <div className="flex justify-between px-2 py-1.5 text-sm">
-                  <span className="text-muted-foreground">Brightness (avg)</span>
-                  <span>{brightness}%</span>
-                </div>
-              )}
-              {isBlindsGroup && (
-                <div className="flex justify-between px-2 py-1.5 text-sm">
-                  <span className="text-muted-foreground">Position (avg)</span>
-                  <span>{position}%</span>
-                </div>
-              )}
-              <ContextMenuSeparator />
               {canShowHistory && (
                 <ContextMenuItem onClick={() => openGroupHistory(group, accessories)}>
                   <LineChart className="h-4 w-4 mr-2" />

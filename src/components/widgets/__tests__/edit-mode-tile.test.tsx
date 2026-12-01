@@ -296,7 +296,8 @@ describe('what a long press means, by platform', () => {
   it('opens the menu on a right-click, on a device with a mouse', () => {
     renderIn({ touchMode: false, editMode: false });
     fireEvent.contextMenu(screen.getByText('Ceiling Light'));
-    expect(screen.getByText('Beach House · Kitchen')).toBeTruthy();
+    // The menu names the tile, then where it is.
+    expect(screen.getByText('Ceiling Light · Beach House · Kitchen')).toBeTruthy();
   });
 
   it('opens nothing on touch, where the same press is a lift', () => {

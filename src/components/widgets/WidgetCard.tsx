@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/context-menu';
 import { Trash2, Eye, EyeOff, Share2, Bug, Pencil, Tag, LineChart, Check } from 'lucide-react';
 import { useLayoutEdit } from '@/contexts/LayoutEditContext';
+import { useDeveloperMode } from '@/contexts/DeveloperModeContext';
 import { PinTabMenuItem } from '@/components/shared/PinTabMenuItem';
 import { TileEditActions, HiddenLabel, type PrimaryEditAction, type SizeEditAction } from '@/components/shared/EditActions';
 import type { PinnedTab } from '@/lib/pinned-tabs';
@@ -910,12 +911,17 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   // dashboard, and it lives in the top-right menu.
   const { touchMode } = useLayoutEdit();
   const menuOnHide = touchMode ? undefined : onHide;
+  const developerMode = useDeveloperMode();
 
   // `canResize` belongs in this list or Size is unreachable on the one tile
   // that has nothing else in its menu — the menu is not rendered at all unless
   // something wants to be in it, so a size-only widget would silently have no
   // desktop route. Caught by a fixture whose camera had no other menu items.
-  const hasContextMenuContent = hasCharacteristics || homeName || accessory?.roomName || effectiveOnRemove || effectiveOnEdit || menuOnHide || onShare || onDebug || canShowPrices || canShowHistory || canPin || canResize;
+  // Developer Mode only: see the menu below.
+  const showReadout = developerMode && hasCharacteristics;
+  // What the menu is about, said once at the top: the tile, then where it is.
+  const menuTitle = [accessory?.name, homeName, accessory?.roomName].filter(Boolean).join(' · ');
+  const hasContextMenuContent = showReadout || menuTitle || effectiveOnRemove || effectiveOnEdit || menuOnHide || onShare || onDebug || canShowPrices || canShowHistory || canPin || canResize;
   if (hasContextMenuContent && !touchMode && !editMode && !isDragging && !disableTooltip) {
     return (
       <WidgetColorContext.Provider value={colorContextValue}>
@@ -933,17 +939,20 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
               </Card>
             </ContextMenuTrigger>
             <ContextMenuContent className="w-56">
-              {(homeName || accessory?.roomName) && (
+              {menuTitle && (
                 <>
                   <ContextMenuLabel className="text-xs text-muted-foreground font-normal">
-                    {homeName && accessory?.roomName
-                      ? `${homeName} · ${accessory.roomName}`
-                      : homeName || accessory?.roomName}
+                    {menuTitle}
                   </ContextMenuLabel>
                   <ContextMenuSeparator />
                 </>
               )}
-              {characteristics.length > 5 ? (
+              {/* The raw readout — "Power State: Yes", "Color Temperature: 320".
+                  It used to open every tile's menu, above the two or three
+                  things the menu is for; the tile already says what a person
+                  wants to know ("80% brightness"). It is still one switch away
+                  for anyone checking what the relay reports. */}
+              {showReadout && (characteristics.length > 5 ? (
                 <ScrollArea className="h-[180px]">
                   {characteristics.map((char, i) => (
                     <div key={i} className="flex justify-between px-2 py-1.5 text-sm">
@@ -963,8 +972,8 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
                     <span>{formatCharacteristicValue(char.type, char.value)}</span>
                   </div>
                 ))
-              )}
-              {(onShare || effectiveOnRemove || effectiveOnEdit || onHide || onDebug) && characteristics.length > 0 && <ContextMenuSeparator />}
+              ))}
+              {(onShare || effectiveOnRemove || effectiveOnEdit || onHide || onDebug) && showReadout && <ContextMenuSeparator />}
               {effectiveOnEdit && (
                 <ContextMenuItem onClick={effectiveOnEdit}>
                   <Pencil className="h-4 w-4 mr-2" />

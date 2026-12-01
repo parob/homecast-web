@@ -1,5 +1,8 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
+import { cn } from '@/lib/utils';
 import {
   TAB_BAR_MODES, TAB_BAR_MODE_LABELS, TAB_BAR_MODE_HINTS, type TabBarMode,
 } from '@/lib/tab-bar-mode';
@@ -40,6 +43,64 @@ interface DisplaySectionProps {
   isInMobileApp: boolean;
 }
 
+/**
+ * The settings behind "More display options", by the key their save error is
+ * reported under. A failed save in there has to open the section — otherwise
+ * the switch snaps back with its "Failed to save" hidden inside a closed fold.
+ */
+const MORE_SETTING_KEYS = new Set([
+  'hideAccessoryCounts',
+  'groupByRoom',
+  'showHomeStatus',
+  'fullWidth',
+  'autoBackgrounds',
+  'hideInfoDevices',
+]);
+
+function SaveError({ inline = false }: { inline?: boolean }) {
+  return (
+    <div className={cn(
+      'whitespace-nowrap rounded bg-destructive px-2 py-1 text-xs text-destructive-foreground shadow-lg',
+      !inline && 'absolute right-full mr-2',
+    )}>
+      Failed to save
+    </div>
+  );
+}
+
+/** One switch, with its name, a line on what it does, and its save error. */
+function ToggleRow({ title, description, checked, onChange, failed, disabled, ariaLabel }: {
+  title: string;
+  description: ReactNode;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  failed?: boolean;
+  disabled?: boolean;
+  ariaLabel?: string;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <div>
+        <p className="text-sm font-medium">{title}</p>
+        <p className="text-xs text-muted-foreground">{description}</p>
+      </div>
+      <div className="relative flex items-center">
+        {failed && <SaveError />}
+        <Switch checked={checked} disabled={disabled} onCheckedChange={onChange} aria-label={ariaLabel ?? title} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Settings → Display.
+ *
+ * Three settings on top — the ones that change how the whole app reads on this
+ * device — and the rest behind "More display options". It was one flat list of
+ * ten switches of very different weight: text size sat eighth, under a switch
+ * for range extenders. Nothing was removed, and nothing changes value; the
+ * fold only decides what you read first.
+ */
 export function DisplaySection({
   hideInfoDevices,
   toggleHideInfoDevices,
@@ -50,8 +111,6 @@ export function DisplaySection({
   showHomeStatus,
   toggleShowHomeStatus,
   smartDeals,
-  layoutMode,
-  changeLayoutMode,
   fullWidth,
   toggleFullWidth,
   compactMode,
@@ -60,158 +119,64 @@ export function DisplaySection({
   changeTabBarMode,
   fontSize,
   changeFontSize,
-  iconStyle,
-  changeIconStyle,
   autoBackgrounds,
   toggleAutoBackgrounds,
   settingSaveError,
   isInMacApp,
   isInMobileApp,
 }: DisplaySectionProps) {
-  return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <p className="text-sm font-medium">Hide info-only devices</p>
-          <p className="text-xs text-muted-foreground">Hide bridges, range extenders, and non-controllable devices</p>
-        </div>
-        <div className="relative flex items-center">
-          {settingSaveError === 'hideInfoDevices' && (
-            <div className="absolute right-full mr-2 whitespace-nowrap rounded bg-destructive px-2 py-1 text-xs text-destructive-foreground shadow-lg">
-              Failed to save
-            </div>
-          )}
-          <Switch
-            checked={hideInfoDevices}
-            onCheckedChange={toggleHideInfoDevices}
-          />
-        </div>
-      </div>
-      <div className="flex items-center justify-between">
-        <div>
-          <p className="text-sm font-medium">Show counts</p>
-          <p className="text-xs text-muted-foreground">Show counts in the sidebar, room headers, collections, scenes and automations</p>
-        </div>
-        <div className="relative flex items-center">
-          {settingSaveError === 'hideAccessoryCounts' && (
-            <div className="absolute right-full mr-2 whitespace-nowrap rounded bg-destructive px-2 py-1 text-xs text-destructive-foreground shadow-lg">
-              Failed to save
-            </div>
-          )}
-          <Switch
-            checked={!hideAccessoryCounts}
-            onCheckedChange={(checked) => toggleHideAccessoryCounts(!checked)}
-          />
-        </div>
-      </div>
-      <div className="flex items-center justify-between">
-        <div>
-          <p className="text-sm font-medium">Group by room</p>
-          <p className="text-xs text-muted-foreground">Show room headers and group accessories by room</p>
-        </div>
-        <div className="relative flex items-center">
-          {settingSaveError === 'groupByRoom' && (
-            <div className="absolute right-full mr-2 whitespace-nowrap rounded bg-destructive px-2 py-1 text-xs text-destructive-foreground shadow-lg">
-              Failed to save
-            </div>
-          )}
-          <Switch
-            checked={groupByRoom}
-            onCheckedChange={toggleGroupByRoom}
-          />
-        </div>
-      </div>
-      <div className="flex items-center justify-between">
-        <div>
-          <p className="text-sm font-medium">Home status</p>
-          <p className="text-xs text-muted-foreground">Temperature, humidity and sensor readings under each home's name</p>
-        </div>
-        <div className="relative flex items-center">
-          {settingSaveError === 'showHomeStatus' && (
-            <div className="absolute right-full mr-2 whitespace-nowrap rounded bg-destructive px-2 py-1 text-xs text-destructive-foreground shadow-lg">
-              Failed to save
-            </div>
-          )}
-          <Switch
-            checked={showHomeStatus}
-            onCheckedChange={toggleShowHomeStatus}
-          />
-        </div>
-      </div>
-      {/* Layout picker hidden — always masonry for now (may reintroduce later)
-      <div className="border-t pt-4" />
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreHasError = settingSaveError !== null && MORE_SETTING_KEYS.has(settingSaveError);
+  useEffect(() => {
+    if (moreHasError) setMoreOpen(true);
+  }, [moreHasError]);
 
+  const showFullWidth = !isInMacApp && !isInMobileApp;
+  // What is inside, said on the closed fold so nobody has to open it to find
+  // out whether the thing they want is there.
+  const moreSummary = [
+    'Counts',
+    'room grouping',
+    'home status',
+    ...(showFullWidth ? ['full width'] : []),
+    'backgrounds',
+    'info-only accessories',
+    ...(smartDeals ? ['Smart Deals'] : []),
+  ].join(', ');
+
+  return (
+    <div className="space-y-4" data-testid="display-settings">
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <div>
-            <p className="text-sm font-medium">Layout</p>
-            <p className="text-xs text-muted-foreground">How widgets are arranged on the page</p>
+            <p className="text-sm font-medium">Text size</p>
+            <p className="text-xs text-muted-foreground">How large text is. Buttons and controls stay the same size.</p>
           </div>
-          {settingSaveError === 'layoutMode' && (
-            <div className="whitespace-nowrap rounded bg-destructive px-2 py-1 text-xs text-destructive-foreground shadow-lg">
-              Failed to save
-            </div>
-          )}
+          {settingSaveError === 'fontSize' && <SaveError inline />}
         </div>
         <div className="flex gap-2">
-          <Button
-            variant={layoutMode === 'grid' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => changeLayoutMode('grid')}
-            className="flex-1"
-          >
-            Grid
-          </Button>
-          <Button
-            variant={layoutMode === 'masonry' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => changeLayoutMode('masonry')}
-            className="flex-1"
-          >
-            Masonry
-          </Button>
-        </div>
-        {compactMode && (
-          <p className="text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded px-2 py-1">Layout options are disabled in compact mode</p>
-        )}
-      </div>
-      */}
-      {!isInMacApp && !isInMobileApp && (
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="text-sm font-medium">Full width</p>
-            <p className="text-xs text-muted-foreground">Expand the portal to fill the full browser width</p>
-          </div>
-          <div className="relative flex items-center">
-            {settingSaveError === 'fullWidth' && (
-              <div className="absolute right-full mr-2 whitespace-nowrap rounded bg-destructive px-2 py-1 text-xs text-destructive-foreground shadow-lg">
-                Failed to save
-              </div>
-            )}
-            <Switch
-              checked={fullWidth}
-              onCheckedChange={toggleFullWidth}
-            />
-          </div>
-        </div>
-      )}
-      <div className="flex items-center justify-between">
-        <div>
-          <p className="text-sm font-medium">Compact view</p>
-          <p className="text-xs text-muted-foreground">Show smaller widget cards</p>
-        </div>
-        <div className="relative flex items-center">
-          {settingSaveError === 'compactMode' && (
-            <div className="absolute right-full mr-2 whitespace-nowrap rounded bg-destructive px-2 py-1 text-xs text-destructive-foreground shadow-lg">
-              Failed to save
-            </div>
-          )}
-          <Switch
-            checked={compactMode}
-            onCheckedChange={toggleCompactMode}
-          />
+          {(['small', 'medium', 'large'] as const).map(size => (
+            <Button
+              key={size}
+              variant={fontSize === size ? 'default' : 'outline'}
+              size="sm"
+              onClick={() => changeFontSize(size)}
+              className="flex-1 capitalize"
+            >
+              {size}
+            </Button>
+          ))}
         </div>
       </div>
+
+      <ToggleRow
+        title="Compact view"
+        description="Show smaller widget cards"
+        checked={compactMode}
+        onChange={toggleCompactMode}
+        failed={settingSaveError === 'compactMode'}
+      />
+
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <div>
@@ -220,11 +185,7 @@ export function DisplaySection({
               How much of each pinned tab to show
             </p>
           </div>
-          {settingSaveError === 'tabBarMode' && (
-            <div className="whitespace-nowrap rounded bg-destructive px-2 py-1 text-xs text-destructive-foreground shadow-lg">
-              Failed to save
-            </div>
-          )}
+          {settingSaveError === 'tabBarMode' && <SaveError inline />}
         </div>
         <div className="flex gap-2">
           {TAB_BAR_MODES.map(mode => (
@@ -241,83 +202,94 @@ export function DisplaySection({
         </div>
         <p className="text-xs text-muted-foreground">{TAB_BAR_MODE_HINTS[tabBarMode]}</p>
       </div>
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="text-sm font-medium">Text size</p>
-            <p className="text-xs text-muted-foreground">How large text is. Buttons and controls stay the same size.</p>
-          </div>
-          {settingSaveError === 'fontSize' && (
-            <div className="whitespace-nowrap rounded bg-destructive px-2 py-1 text-xs text-destructive-foreground shadow-lg">
-              Failed to save
-            </div>
-          )}
-        </div>
-        <div className="flex gap-2">
-          <Button
-            variant={fontSize === 'small' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => changeFontSize('small')}
-            className="flex-1"
-          >
-            Small
-          </Button>
-          <Button
-            variant={fontSize === 'medium' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => changeFontSize('medium')}
-            className="flex-1"
-          >
-            Medium
-          </Button>
-          <Button
-            variant={fontSize === 'large' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => changeFontSize('large')}
-            className="flex-1"
-          >
-            Large
-          </Button>
-        </div>
-      </div>
-      {/* Icon style hidden — always colourful */}
-      <div className="flex items-center justify-between">
-        <div>
-          <p className="text-sm font-medium">Auto backgrounds</p>
-          <p className="text-xs text-muted-foreground">Automatically assign backgrounds based on entity</p>
-        </div>
-        {settingSaveError === 'autoBackgrounds' && (
-          <div className="whitespace-nowrap rounded bg-destructive px-2 py-1 text-xs text-destructive-foreground shadow-lg">
-            Failed to save
+
+      {/* The layout picker (always masonry for now) and icon style (always
+          colourful) are not offered; their props are kept for when they are. */}
+
+      <div className="rounded-lg border">
+        <button
+          type="button"
+          onClick={() => setMoreOpen(open => !open)}
+          aria-expanded={moreOpen}
+          aria-controls="display-more-settings"
+          data-testid="display-more-toggle"
+          className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-muted/40"
+        >
+          <span>
+            <span className="block text-sm font-medium">More display options</span>
+            {!moreOpen && <span className="block text-xs text-muted-foreground">{moreSummary}</span>}
+          </span>
+          <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', moreOpen && 'rotate-180')} />
+        </button>
+
+        {moreOpen && (
+          <div id="display-more-settings" className="space-y-4 border-t px-3 py-3" data-testid="display-more-settings">
+            <ToggleRow
+              title="Show counts"
+              description="Show counts in the sidebar, room headers, collections, scenes and automations"
+              checked={!hideAccessoryCounts}
+              onChange={checked => toggleHideAccessoryCounts(!checked)}
+              failed={settingSaveError === 'hideAccessoryCounts'}
+            />
+            <ToggleRow
+              title="Group by room"
+              description="Show room headers and group accessories by room"
+              checked={groupByRoom}
+              onChange={toggleGroupByRoom}
+              failed={settingSaveError === 'groupByRoom'}
+            />
+            <ToggleRow
+              title="Home status"
+              description="Temperature, humidity and sensor readings under each home's name"
+              checked={showHomeStatus}
+              onChange={toggleShowHomeStatus}
+              failed={settingSaveError === 'showHomeStatus'}
+            />
+            {showFullWidth && (
+              <ToggleRow
+                title="Full width"
+                description="Expand the portal to fill the full browser width"
+                checked={fullWidth}
+                onChange={toggleFullWidth}
+                failed={settingSaveError === 'fullWidth'}
+              />
+            )}
+            <ToggleRow
+              title="Auto backgrounds"
+              description="Automatically assign backgrounds based on entity"
+              checked={autoBackgrounds}
+              onChange={toggleAutoBackgrounds}
+              failed={settingSaveError === 'autoBackgrounds'}
+            />
+            <ToggleRow
+              title="Hide info-only accessories"
+              description="Hide bridges, range extenders and other accessories with nothing to control"
+              checked={hideInfoDevices}
+              onChange={toggleHideInfoDevices}
+              failed={settingSaveError === 'hideInfoDevices'}
+            />
+            {smartDeals && (
+              <ToggleRow
+                title="Smart Deals"
+                description={(
+                  <>
+                    Personalised deals on your accessories
+                    {smartDeals.locked && (
+                      <>
+                        {' · '}
+                        <button className="text-primary hover:underline" onClick={smartDeals.onUpgrade}>Upgrade to turn off</button>
+                      </>
+                    )}
+                  </>
+                )}
+                checked={smartDeals.locked || smartDeals.enabled}
+                disabled={smartDeals.locked}
+                onChange={smartDeals.onChange}
+              />
+            )}
           </div>
         )}
-        <Switch
-          checked={autoBackgrounds}
-          onCheckedChange={toggleAutoBackgrounds}
-        />
       </div>
-      {smartDeals && (
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="text-sm font-medium">Smart Deals</p>
-            <p className="text-xs text-muted-foreground">
-              Personalised deals on your accessories
-              {smartDeals.locked && (
-                <>
-                  {' · '}
-                  <button className="text-primary hover:underline" onClick={smartDeals.onUpgrade}>Upgrade to turn off</button>
-                </>
-              )}
-            </p>
-          </div>
-          <Switch
-            checked={smartDeals.locked || smartDeals.enabled}
-            disabled={smartDeals.locked}
-            onCheckedChange={smartDeals.onChange}
-            aria-label="Smart Deals"
-          />
-        </div>
-      )}
     </div>
   );
 }

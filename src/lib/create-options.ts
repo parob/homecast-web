@@ -12,13 +12,14 @@
  * DOM. The chooser supplies the icons, the dashboard the actions.
  */
 
-export type CreateOptionId = 'automation' | 'scene' | 'room-group' | 'virtual-accessory';
+export type CreateOptionId = 'automation' | 'scene' | 'room-group' | 'collection' | 'virtual-accessory';
 
 /** Top to bottom. What people make most comes first. */
 export const CREATE_OPTION_ORDER: CreateOptionId[] = [
   'automation',
   'scene',
   'room-group',
+  'collection',
   'virtual-accessory',
 ];
 
@@ -34,6 +35,14 @@ export const CREATE_OPTION_META: Record<CreateOptionId, { label: string; descrip
   'room-group': {
     label: 'Room Group',
     description: 'Show several rooms together as one',
+  },
+  // The one thing here that does not belong to the home you are looking at: a
+  // collection is yours, and can hold accessories from every home. It used to
+  // be made from a "+" beside a "Collections" heading that every account
+  // carried in its left menu, empty, whether or not it had ever made one.
+  collection: {
+    label: 'Collection',
+    description: 'Your own page of accessories, from any room or home',
   },
   'virtual-accessory': {
     label: 'Virtual Accessory',
