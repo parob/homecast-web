@@ -30,6 +30,8 @@ import { useHistory } from '@/contexts/HistoryContext';
 import { usePinnedTabs } from '@/contexts/PinnedTabsContext';
 import { WidgetWrapper } from './WidgetWrapper';
 import ExpandedActionBar, { type ExpandedAction } from './ExpandedActionBar';
+import { launchAgent, useAgentAvailable } from '@/lib/agent-launch';
+import { dismissExpandedOverlays } from '@/components/shared/ExpandedOverlay';
 import { WIDGET_SIZE_LABELS, type WidgetSize } from '@/lib/widget-sizes';
 import { useTileTone } from './useTileTone';
 
@@ -275,6 +277,7 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   // forgotten prop silently stops the tile re-rendering.
   const { isTracked, openPriceHistory } = useDeals();
   const canShowPrices = !!accessory && isTracked(accessory);
+  const agentAvailable = useAgentAvailable();
 
   const effectiveDisabled = disabled || interactionCtx.disabled || false;
   const effectiveOnDisabledClick = interactionCtx.onDisabledClick;
@@ -682,6 +685,27 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   }
   if (onShare) {
     expandedActions.push({ key: 'share', icon: 'share', label: 'Share', onClick: onShare });
+  }
+  // Ask Agent about this accessory. Only where there is an Agent: a Community
+  // build has none, and a cloud account only has it once the server says so.
+  //
+  // The words are a start, not a question — it names the accessory so the
+  // person can finish with "why is this on?" without saying which one. And
+  // the panel closes first: Agent's pane sits under it, so opening Agent with
+  // the panel still up would look like the button did nothing.
+  if (agentAvailable && accessory) {
+    // The name on the tile, which is the one the person knows it by.
+    const about = accessory.roomName ? `About ${displayTitle} in ${accessory.roomName}: ` : `About ${displayTitle}: `;
+    expandedActions.push({
+      key: 'agent',
+      icon: 'agent',
+      label: 'Agent',
+      ariaLabel: 'Ask Agent',
+      onClick: () => {
+        dismissExpandedOverlays();
+        launchAgent({ text: about, send: false });
+      },
+    });
   }
   // Pin is deliberately NOT here, for the same reason Size is not: it was a
   // third route to one setting. On a phone — the only place pinning is offered

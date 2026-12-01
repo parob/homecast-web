@@ -8,7 +8,7 @@
 // resolved at render time from live HomeKit data (entity-labels.ts), which
 // humanizes old traces too and keeps the engine free of name lookups.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@apollo/client/react';
 import { GET_EXECUTION_HISTORY } from '@/lib/graphql/queries';
 import { subscribeExecutionEvents } from '@/automation/live-execution';
@@ -16,11 +16,14 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import {
   Check, X, Clock, ChevronDown, ChevronRight, BellOff, SkipForward, Loader2,
-  RefreshCw, FlaskConical, Ban, Info,
+  RefreshCw, FlaskConical, Ban, Info, Sparkles,
 } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { cn } from '@/lib/utils';
 import { resolveEntityName, characteristicLabel, characteristicValueLabel } from '../entity-labels';
+import { launchAgent, useAgentAvailable } from '@/lib/agent-launch';
+import { EditorCloseContext } from '../editor-close';
+import { explainFailurePrompt } from '../agent-prompts';
 
 /** Names for whatever a trace step points at, resolved at render time. */
 export interface TraceEntitySource {
@@ -187,6 +190,25 @@ function undeliveredLabel(step: any): string | null {
   return UNDELIVERED_LABELS[out.reason as string] ?? 'Not delivered';
 }
 
+const AGENT_SKIP_LABELS: Record<string, string> = {
+  allowance: 'Out of allowance',
+  rate_limit: 'Ran too often this hour',
+  disabled: 'Background Agent is off',
+  unavailable: 'Agent unavailable',
+  error: 'Agent failed',
+};
+
+/**
+ * An Agent step that did nothing, and why. The run carries on past it, so
+ * without this the row reads as a plain "skipped" and the reason — the one
+ * thing worth knowing — is a key in the collapsed JSON.
+ */
+function agentSkipLabel(step: any): string | null {
+  if (step.nodeType !== 'agent' || step.result !== 'skipped') return null;
+  if (step.output?.aborted) return 'Run stopped';
+  return AGENT_SKIP_LABELS[step.output?.skipped as string] ?? null;
+}
+
 // ============================================================
 // Condition detail tree (actual vs expected per leaf)
 // ============================================================
@@ -278,6 +300,7 @@ export function StepRow({ step, entitySource, childNodes }: { step: any; entityS
   const [expanded, setExpanded] = useState(false);
   const status = STEP_RESULT_STYLES[step.result] ?? STEP_RESULT_STYLES.skipped;
   const undelivered = undeliveredLabel(step);
+  const agentSkip = agentSkipLabel(step);
   const StatusIcon = undelivered ? BellOff : (status?.icon ?? Clock);
   const duration = fmtMs(stepDurationMs(step));
   const conditionDetail = step.output?.detail ?? (step.nodeType === 'if_then_else' ? step.input?.condition : undefined);
@@ -313,6 +336,7 @@ export function StepRow({ step, entitySource, childNodes }: { step: any; entityS
         {undelivered && <span className="text-[9px] text-amber-500 shrink-0">{undelivered}</span>}
         {status?.label && !undelivered && badge(status.label, step.result === 'error' ? 'red' : step.result === 'failed' || step.result === 'timeout' ? 'amber' : 'gray')}
         {step.attempt != null && badge(`try ${step.attempt}`, 'amber')}
+        {agentSkip && badge(agentSkip, 'amber')}
         {step.output?.retriesExhausted && badge('retries exhausted', 'red')}
         {step.output?.continued && badge('continued', 'amber')}
         {step.branch != null && badge(String(step.branch))}
@@ -563,6 +587,34 @@ export function ExecutionHistoryInline({
   );
 }
 
+/**
+ * "Explain this failure", on a run that ended in an error or timed out.
+ *
+ * The trace shows which step failed and the raw error; it does not say why,
+ * and that is the question. Agent can read this run and the accessory behind
+ * it. Its pane sits on the dashboard under the editor, so asking also asks the
+ * editor to close.
+ */
+function ExplainFailureButton({ parsed }: { parsed: any }) {
+  const agentAvailable = useAgentAvailable();
+  const closeEditor = useContext(EditorCloseContext);
+  if (!agentAvailable) return null;
+  if (parsed?.status !== 'error' && parsed?.status !== 'timeout') return null;
+  return (
+    <Button
+      type="button"
+      size="sm"
+      className="h-11 w-full mt-2"
+      onClick={() => {
+        if (launchAgent({ text: explainFailurePrompt(parsed), send: true })) closeEditor?.();
+      }}
+    >
+      <Sparkles className="w-4 h-4 mr-2" aria-hidden />
+      Explain this failure
+    </Button>
+  );
+}
+
 export function TraceDetailInline({ parsed, entitySource }: { parsed: any; entitySource?: TraceEntitySource }) {
   return (
     <div className="flex flex-col min-h-0 h-full">
@@ -590,6 +642,7 @@ export function TraceDetailInline({ parsed, entitySource }: { parsed: any; entit
               {new Date(parsed.startedAt).toLocaleString()}
               {parsed.finishedAt && ` — ${((new Date(parsed.finishedAt).getTime() - new Date(parsed.startedAt).getTime()) / 1000).toFixed(2)}s`}
             </div>
+            <ExplainFailureButton parsed={parsed} />
           </div>
 
           <div className="p-2">

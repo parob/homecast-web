@@ -56,7 +56,7 @@ function simplifyActionType(engineType: string): string {
     case 'if_then_else': return 'if';
     case 'wait_for_trigger': return 'wait';
     case 'call_script': return 'sub_workflow';
-    default: return engineType; // delay, notify, code, merge pass through
+    default: return engineType; // delay, notify, agent, code, merge pass through
   }
 }
 
@@ -443,6 +443,7 @@ function extractActionConfig(action: Action): Record<string, unknown> {
     case 'execute_scene': return { sceneId: action.sceneId };
     case 'delay': return { hours: action.duration.hours, minutes: action.duration.minutes, seconds: action.duration.seconds };
     case 'notify': return { message: action.message, title: action.title, icon: action.icon, iconColor: action.iconColor };
+    case 'agent': return { prompt: action.prompt, access: action.access === 'control' ? 'control' : 'read' };
     case 'fire_event': return { eventType: action.eventType };
     case 'fire_webhook': return {
       url: action.url,
@@ -485,6 +486,7 @@ function buildActionSummary(action: Action, names?: EntityNameSource): string {
       return `Wait ${parts.join(' ')}`;
     }
     case 'notify': return action.message.slice(0, 30);
+    case 'agent': return (action.prompt ?? '').slice(0, 30);
     case 'stop': return action.reason ?? 'Stop';
     case 'repeat': return action.mode === 'count' ? `Repeat ${action.count}x` : `Repeat ${action.mode}`;
     case 'fire_webhook': return `${action.method ?? 'POST'} ${action.url.slice(0, 25)}`;
