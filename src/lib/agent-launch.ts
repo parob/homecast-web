@@ -84,3 +84,37 @@ export const AGENT_DOCK_MIN_WIDTH = 880;
 export function agentColumnWidth(roomy: boolean): number {
   return (roomy ? AGENT_PANE_WIDTH : AGENT_PANE_NARROW_WIDTH) + AGENT_COLUMN_GUTTERS;
 }
+
+/**
+ * What the person has open, in the words Agent is given, so "here" and "this
+ * room" mean something. Built from what the dashboard already knows; names
+ * only. A collection wins over a room because that is what is on screen when
+ * one is open, and Analytics is a note on top of wherever they are.
+ */
+export interface AgentViewSource {
+  homeName?: string | null;
+  roomName?: string | null;
+  roomGroupName?: string | null;
+  collectionName?: string | null;
+  automations?: boolean;
+  analyticsOpen?: boolean;
+}
+
+export interface AgentViewDescription {
+  page: 'home' | 'room' | 'room_group' | 'collection' | 'automations';
+  home?: string;
+  area?: string;
+  collection?: string;
+  analytics?: boolean;
+}
+
+export function describeAgentView(source: AgentViewSource): AgentViewDescription | undefined {
+  const home = source.homeName || undefined;
+  const analytics = source.analyticsOpen ? { analytics: true } : {};
+  if (source.collectionName) return { page: 'collection', collection: source.collectionName, ...analytics };
+  if (!home) return undefined;
+  if (source.automations) return { page: 'automations', home, ...analytics };
+  if (source.roomGroupName) return { page: 'room_group', home, area: source.roomGroupName, ...analytics };
+  if (source.roomName) return { page: 'room', home, area: source.roomName, ...analytics };
+  return { page: 'home', home, ...analytics };
+}
