@@ -46,6 +46,7 @@ import { useAccessoryUpdates } from '@/hooks/useAccessoryUpdates';
 import { useNativeHeaderActive } from '@/hooks/useNativeHeader';
 import { useDebugDockHeight } from '@/lib/debug-dock';
 import { sidebarWidthCss } from '@/lib/sidebar-width';
+import { roomContainerAttributes, roomContainerSelector } from '@/lib/room-container';
 import { activateHeaderControl, publishRefreshDone, type NativeHeaderRefreshKind, type NativeHeaderMenuSection, type NativeHeaderNavItem, type NativeHeaderNavSection, NATIVE_HEADER_COVER_ATTR } from '@/native/native-header';
 import { getRoomSymbol } from '@/components/widgets/roomIcons';
 import { serverConnection, getDeviceId } from '@/server/connection';
@@ -87,7 +88,8 @@ import { VirtualAccessoryEditProvider } from '@/components/widgets/VirtualAccess
  * Rendered as Scenes, but internally it still needs a unique
  * name because rooms are grouped by name. The NUL prefix is what stops it
  * colliding with a real room someone actually named "home-level", so it has to
- * stay in memory: see HOME_LEVEL_CONTEXT_ID for the form that gets stored.
+ * stay in memory: see HOME_LEVEL_CONTEXT_ID for the form that gets stored, and
+ * lib/room-container for how the shelf is marked in the DOM (never by this name).
  */
 const HOME_LEVEL_ROOM = '\u0000home-level';
 
@@ -9648,7 +9650,7 @@ const Dashboard = () => {
                        the ROOM takes the whole section, and half of it fading
                        while the other half blinked out would be worse than
                        either. See `[data-hidden-exiting]` in index.css. */
-                    <div key={roomName} data-room-container data-room-name={roomName} {...(roomRevealed ? { 'data-hidden-item': 'true' } : {})} {...(isFirstVisibleRoom ? { 'data-tour': 'widget-area' } : {})}>
+                    <div key={roomName} data-room-container {...roomContainerAttributes(roomName, HOME_LEVEL_ROOM)} {...(roomRevealed ? { 'data-hidden-item': 'true' } : {})} {...(isFirstVisibleRoom ? { 'data-tour': 'widget-area' } : {})}>
                       {/* Only show room name header when viewing all rooms (not a specific room) */}
                       {/* The home's shelf is called Scenes, but roomless helper
                           accessories live on it too. With no scene card on it
@@ -10104,7 +10106,7 @@ const Dashboard = () => {
                               setActiveDragId(id);
                               setActiveDragRoomName(roomName);
                               if (groupByRoom) {
-                                const roomContainer = document.querySelector(`[data-room-name="${roomName}"]`);
+                                const roomContainer = document.querySelector(roomContainerSelector(roomName, HOME_LEVEL_ROOM));
                                 if (roomContainer) {
                                   dragRoomBoundsRef.current = roomContainer.getBoundingClientRect();
                                 }
