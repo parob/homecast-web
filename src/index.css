@@ -383,7 +383,7 @@ All colors MUST be HSL.
 
    AppHeader overwrites `--top-row-center` with its row's measured centre while
    it is mounted. It has to be measured: the row is 80px from the top of the
-   viewport on a phone and 70px starting at a 33px title-bar inset in the Mac
+   viewport on a phone and 70px starting at the title-bar inset in the Mac
    app, where the left cluster rather than the class sets the height. A constant
    that was right for one was 4.25px wrong for the other.
 

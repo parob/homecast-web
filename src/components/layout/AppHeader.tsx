@@ -65,6 +65,12 @@ interface AppHeaderProps {
   centerTitle?: React.ReactNode;
 }
 
+// How far down the Mac app's controls start, to clear the hidden title bar's
+// traffic lights. It was 33; everything at the top of the Mac window (these
+// controls, the left menu and Agent's column) came up 5px together on
+// 2026-12-01, so the two side columns in Dashboard start at 2rem, not 2rem+5.
+const MAC_TITLE_BAR_INSET = 28;
+
 export function AppHeader({ children, isInMacApp, isInMobileApp, rightInset = 0, rightMenu, leftBadge, hasBackground, isDarkBackground, fullWidth, badgeLeads, nativeTitle, nativeHeading, nativeLargeTitle, nativeShowMenu, nativeStatusColor, nativeHomes, nativeCurrentHomeId, onNativeSelectHome, nativeMenu, onNativeMenuAction, nativeAppearance, nativeNavigation, onNativeNavigate, onNativeRefresh, centerTitle }: AppHeaderProps) {
   const { isAuthenticated, isLoading } = useAuth();
 
@@ -109,7 +115,7 @@ export function AppHeader({ children, isInMacApp, isInMobileApp, rightInset = 0,
   // beside them — today that is the toaster, whose pill lands between the
   // burger and Done while Edit Layout's bar covers this header. Measured, not
   // derived: the row is 80px from the top of the viewport on a phone and 70px
-  // starting at a 33px title-bar inset in the Mac app, where the left cluster
+  // starting at the title-bar inset in the Mac app, where the left cluster
   // sets the height rather than the class asking for 56px does. Reading it off
   // the element is what keeps the two in step through a text-scale change or
   // anything else that moves the row.
@@ -195,8 +201,8 @@ export function AppHeader({ children, isInMacApp, isInMobileApp, rightInset = 0,
     // (parob/homecast-cloud#59).
     //
     // Watching the header covers every case, because header height is its
-    // padding plus this row: the safe-area inset landing, the Mac app's 33px
-    // title bar, an orientation change, and a text-scale change that resizes
+    // padding plus this row: the safe-area inset landing, the Mac app's
+    // title-bar inset, an orientation change, and a text-scale change that resizes
     // the row itself.
     //
     // `border-box` is load-bearing: the inset arrives as `padding-top`, and a
@@ -243,9 +249,9 @@ export function AppHeader({ children, isInMacApp, isInMobileApp, rightInset = 0,
         inMobileApp && "safe-area-top safe-area-x",
         isInMacApp && "window-drag"
       )}
-      style={isInMacApp ? { paddingTop: '33px' } : undefined}
+      style={isInMacApp ? { paddingTop: MAC_TITLE_BAR_INSET } : undefined}
     >
-      {/* In the Mac app the 33px above this row already clears the traffic
+      {/* In the Mac app the inset above this row already clears the traffic
           lights, so a full 80px row on top of it pushed the whole page down.
           56px is exactly the bubble's height — nothing to spare, nothing wasted. */}
       {/* Hidden, not unmounted, while the native bar has the screen. The four
@@ -310,10 +316,10 @@ export function AppHeader({ children, isInMacApp, isInMobileApp, rightInset = 0,
       </div>
       {/* Mac app: position bubble at top-right, in title bar area */}
       {isInMacApp && (
-        // Centred on the same line as the left cluster: 33px of title-bar
-        // padding plus half a 56px row puts that line at 61px, and this is
-        // positioned against the header's padding box, so it starts at 33.
-        <div className="absolute top-[33px] right-[23px] flex items-center gap-2 pl-[max(1.25rem,20px)] pr-[17px] h-[max(3.5rem,56px)] pointer-events-auto" style={rightInset ? { right: 23 + rightInset } : undefined}>
+        // Centred on the same line as the left cluster: the title-bar inset
+        // plus half a 56px row, and this is positioned against the header's
+        // padding box, so it starts at the inset.
+        <div className="absolute right-[23px] flex items-center gap-2 pl-[max(1.25rem,20px)] pr-[17px] h-[max(3.5rem,56px)] pointer-events-auto" style={{ top: MAC_TITLE_BAR_INSET, ...(rightInset ? { right: 23 + rightInset } : {}) }}>
           {leftBadge}
           {!isAuthenticated && !isLoading && (
             <span className={cn(
