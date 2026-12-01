@@ -11,6 +11,8 @@ import { HomeNotificationsSection } from './home/HomeNotificationsSection';
 import { HomeMQTTSection } from './home/HomeMQTTSection';
 import { HomeCamerasSection } from './home/HomeCamerasSection';
 import { RemoveFromCloudRelay } from './home/RemoveFromCloudRelay';
+import { HomeMembers } from '@/components/home-members/HomeMembers';
+import { useAuth } from '@/contexts/AuthContext';
 
 /**
  * One home's settings, on one page.
@@ -59,9 +61,14 @@ export function HomeDetailView({
   const isOwner = !home.role || home.role === 'owner';
   const isShared = !isOwner;
   const isAdmin = !home.role || home.role === 'owner' || home.role === 'admin';
+  const { user } = useAuth();
+  // A shared home names its owner; your own does not, because it is you.
+  const ownerEmail = home.ownerEmail || (isOwner ? user?.email : undefined);
 
   const renderSection = (section: HomeSettingsSectionId) => {
     switch (section) {
+      case 'members':
+        return <HomeMembers homeId={home.id} homeName={home.name} ownerEmail={ownerEmail} />;
       case 'home-screen':
         return <HomeScreenSection home={home} />;
       case 'notifications':

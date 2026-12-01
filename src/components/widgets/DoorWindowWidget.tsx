@@ -35,7 +35,6 @@ export const DoorWindowWidget: React.FC<DoorWindowWidgetProps> = memo(({
   hideLabel,
   isHidden,
   showHiddenItems,
-  onToggleShowHidden,
   onShare,
   locationSubtitle,
 }) => {
@@ -101,7 +100,6 @@ export const DoorWindowWidget: React.FC<DoorWindowWidgetProps> = memo(({
       hideLabel={hideLabel}
       isHidden={isHidden}
       showHiddenItems={showHiddenItems}
-      onToggleShowHidden={onToggleShowHidden}
       onShare={onShare}
       locationSubtitle={locationSubtitle}
     >

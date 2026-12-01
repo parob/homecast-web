@@ -1,8 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useMutation, useQuery } from '@apollo/client/react';
-import { useAuth } from '@/contexts/AuthContext';
-import { CREATE_ENTITY_ACCESS, UPDATE_ENTITY_ACCESS, DELETE_ENTITY_ACCESS, INVITE_HOME_MEMBER, UPDATE_HOME_MEMBER_ROLE, REMOVE_HOME_MEMBER } from '@/lib/graphql/mutations';
-import { GET_ENTITY_ACCESS, GET_SHARING_INFO, GET_HOME_MEMBERS } from '@/lib/graphql/queries';
+import { CREATE_ENTITY_ACCESS, UPDATE_ENTITY_ACCESS, DELETE_ENTITY_ACCESS } from '@/lib/graphql/mutations';
+import { GET_ENTITY_ACCESS, GET_SHARING_INFO } from '@/lib/graphql/queries';
 import { config, isCommunity } from '@/lib/config';
 import type {
   EntityType,
@@ -15,12 +14,6 @@ import type {
   CreateEntityAccessResponse,
   UpdateEntityAccessResponse,
   DeleteEntityAccessResponse,
-  HomeMemberInfo,
-  HomeMemberStatus,
-  GetHomeMembersResponse,
-  InviteHomeMemberResponse,
-  UpdateHomeMemberRoleResponse,
-  RemoveHomeMemberResponse,
   HomeRole,
 } from '@/lib/graphql/types';
 import { SchedulePicker, formatScheduleSummary } from '@/components/schedule';
@@ -41,32 +34,21 @@ import {
   Eye,
   Zap,
   Lock,
+  KeyRound,
   Trash2,
-  Plus,
   X,
-  Users,
-  Globe,
   ExternalLink,
   List,
   ChevronRight,
   AlertCircle,
-  Clock,
-  MailCheck,
 } from 'lucide-react';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
-import { memberStatus, MEMBER_STATUS_LABELS } from '@/lib/home-members';
+import { HomeMembers } from '@/components/home-members/HomeMembers';
 import { toast } from 'sonner';
 import { ShareQRCode } from './ShareQRCode';
 import type { HomeKitAccessory } from '@/lib/graphql/types';
@@ -98,33 +80,23 @@ interface ShareDialogProps {
 
 type PublicAccessState = 'off' | 'view' | 'control';
 
-const MEMBER_STATUS_BADGE: Record<Exclude<HomeMemberStatus, 'active'>, {
-  title: string;
-  className: string;
-  Icon: typeof Clock;
-}> = {
-  awaiting_signup: {
-    title: 'Invitation sent. Nobody has signed up with this email yet — the home appears once they create an account and accept.',
-    className: 'text-amber-600 dark:text-amber-400',
-    Icon: Clock,
-  },
-  awaiting_acceptance: {
-    title: 'They have a Homecast account. The invitation is waiting for them to accept it.',
-    className: 'text-sky-600 dark:text-sky-400',
-    Icon: MailCheck,
-  },
-};
+/** The three things "anyone with the link" can be allowed to do. */
+const LINK_ACCESS_OPTIONS: { id: PublicAccessState; label: string; Icon: typeof Eye }[] = [
+  { id: 'off', label: 'Off', Icon: X },
+  { id: 'view', label: 'View', Icon: Eye },
+  { id: 'control', label: 'Control', Icon: Zap },
+];
 
-function MemberStatusBadge({ member }: { member: HomeMemberInfo }) {
-  const status = memberStatus(member);
-  if (status === 'active') return null;
-  const { title, className, Icon } = MEMBER_STATUS_BADGE[status];
-  return (
-    <span className={cn('inline-flex items-center gap-1 text-xs', className)} title={title}>
-      <Icon className="h-3 w-3" /> {MEMBER_STATUS_LABELS[status]}
-    </span>
-  );
-}
+/** How the thing being shared is named in a sentence. */
+const SHARE_NOUN: Record<EntityType, string> = {
+  home: 'home',
+  room: 'room',
+  collection: 'collection',
+  collection_group: 'group',
+  room_group: 'group',
+  accessory_group: 'group',
+  accessory: 'accessory',
+};
 
 export function ShareDialog({
   entityType,
@@ -143,7 +115,6 @@ export function ShareDialog({
   ownerEmail,
   developerMode,
 }: ShareDialogProps) {
-  const { user } = useAuth();
   const [copied, setCopied] = useState(false);
   const [addingPasscode, setAddingPasscode] = useState(false);
   const [newPasscode, setNewPasscode] = useState('');
@@ -153,11 +124,6 @@ export function ShareDialog({
   const [stateEndpointOpen, setStateEndpointOpen] = useState(false);
   const [endpointsOpen, setEndpointsOpen] = useState(false);
   const [endpointCopied, setEndpointCopied] = useState<string | null>(null);
-
-  // Home members state (only used when entityType === 'home')
-  const [memberEmail, setMemberEmail] = useState('');
-  const [memberRole, setMemberRole] = useState('control');
-  const [addingMember, setAddingMember] = useState(false);
 
   // Fetch current access configuration
   const { data: accessData, refetch: refetchAccess } = useQuery<GetEntityAccessResponse>(
@@ -182,19 +148,10 @@ export function ShareDialog({
   const [updateAccess, { loading: updating }] = useMutation<UpdateEntityAccessResponse>(UPDATE_ENTITY_ACCESS);
   const [deleteAccess, { loading: deleting }] = useMutation<DeleteEntityAccessResponse>(DELETE_ENTITY_ACCESS);
 
-  // Home members queries/mutations (only for homes)
+  // Home members (only for homes) — the list itself is <HomeMembers>.
   const isHome = entityType === 'home';
   const canManageSharing = !callerRole || callerRole === 'owner' || callerRole === 'admin';
   const canManageMembers = isHome && canManageSharing;
-  const { data: membersData, refetch: refetchMembers } = useQuery<GetHomeMembersResponse>(
-    GET_HOME_MEMBERS,
-    { variables: { homeId: entityId }, skip: !open || !canManageMembers, fetchPolicy: 'network-only' }
-  );
-  const [inviteMember, { loading: inviting }] = useMutation<InviteHomeMemberResponse>(INVITE_HOME_MEMBER);
-  const [updateMemberRole, { loading: updatingMember }] = useMutation<UpdateHomeMemberRoleResponse>(UPDATE_HOME_MEMBER_ROLE);
-  const [removeMember, { loading: removingMember }] = useMutation<RemoveHomeMemberResponse>(REMOVE_HOME_MEMBER);
-  const currentUserEmail = user?.email?.toLowerCase();
-  const members = (membersData?.homeMembers ?? []).filter(m => m.email.toLowerCase() !== currentUserEmail);
 
   // Parse access records
   const accessList = accessData?.entityAccess || [];
@@ -220,9 +177,6 @@ export function ShareDialog({
       setStateEndpointOpen(false);
       setEndpointsOpen(false);
       setEndpointCopied(null);
-      setMemberEmail('');
-      setMemberRole('control');
-      setAddingMember(false);
     }
   }, [open]);
 
@@ -397,7 +351,7 @@ export function ShareDialog({
       });
 
       if (result.data?.createEntityAccess.success) {
-        toast.success('Passcode added');
+        toast.success('Passcode created');
         setAddingPasscode(false);
         setNewPasscode('');
         setNewPasscodeName('');
@@ -426,153 +380,105 @@ export function ShareDialog({
     }
   };
 
-  // Home member handlers
-  const handleInviteMember = async () => {
-    if (!memberEmail.trim()) return;
-    try {
-      const { data: result } = await inviteMember({
-        variables: { homeId: entityId, email: memberEmail.trim(), role: memberRole },
-      });
-      if (result?.inviteHomeMember.success) {
-        const invited = memberEmail.trim();
-        const member = result.inviteHomeMember.member;
-        const status = member ? memberStatus(member) : 'awaiting_acceptance';
-        toast.success(
-          status === 'active'
-            ? `Added ${invited}`
-            : status === 'awaiting_signup'
-              ? `Invited ${invited} — they'll need to create a Homecast account first`
-              : `Invited ${invited} — waiting for them to accept`
-        );
-        setMemberEmail('');
-        setAddingMember(false);
-        refetchMembers();
-      } else {
-        toast.error(result?.inviteHomeMember.error || 'Failed to invite');
-      }
-    } catch (e: any) {
-      toast.error(e.message || 'Failed to invite');
-    }
-  };
-
-  const handleMemberRoleChange = async (email: string, newRole: string) => {
-    try {
-      const { data: result } = await updateMemberRole({
-        variables: { homeId: entityId, email, role: newRole },
-      });
-      if (result?.updateHomeMemberRole.success) {
-        toast.success(`Updated role for ${email}`);
-        refetchMembers();
-      } else {
-        toast.error(result?.updateHomeMemberRole.error || 'Failed to update role');
-      }
-    } catch (e: any) {
-      toast.error(e.message || 'Failed to update role');
-    }
-  };
-
-  const handleRemoveMember = async (email: string) => {
-    try {
-      const { data: result } = await removeMember({
-        variables: { homeId: entityId, email },
-      });
-      if (result?.removeHomeMember.success) {
-        toast.success(`Removed ${email}`);
-        refetchMembers();
-      } else {
-        toast.error(result?.removeHomeMember.error || 'Failed to remove');
-      }
-    } catch (e: any) {
-      toast.error(e.message || 'Failed to remove');
-    }
-  };
-
-  const canModifyMember = (member: HomeMemberInfo): boolean => {
-    if (!canManageMembers) return false;
-    return true;
-  };
-
-  const availableMemberRoles = canManageSharing ? ['admin', 'control', 'view'] : ['control', 'view'];
-
-  const MEMBER_ROLE_LABELS: Record<string, string> = { admin: 'Admin', control: 'Control', view: 'View' };
-
   const isLoading = creating || updating || deleting;
+
+  // What is being shared, in a line under the title.
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const shareScopeSummary = (() => {
+    const rooms = propRoomCount ?? sharingInfo?.roomCount;
+    const accessories = propAccessoryCount ?? sharingInfo?.accessoryCount;
+    const groups = sharingInfo?.groupCount;
+    const parts: string[] = [];
+    if ((entityType === 'home' || entityType === 'room_group') && rooms != null) parts.push(plural(rooms, 'room', 'rooms'));
+    if (entityType === 'collection' && groups != null) parts.push(plural(groups, 'group', 'groups'));
+    if (entityType !== 'accessory' && entityType !== 'room_group' && accessories != null) {
+      parts.push(plural(accessories, 'accessory', 'accessories'));
+    }
+    if (entityType === 'accessory') return 'This one accessory.';
+    return parts.length > 0 ? `${parts.join(' and ')}.` : `Everything in this ${SHARE_NOUN[entityType]}.`;
+  })();
+
+  // What the link does as things stand, in one sentence.
+  const shareNoun = SHARE_NOUN[entityType];
+  const linkOpensForSomeone = publicState !== 'off' || passcodeAccess.length > 0;
+  const linkSummary = publicState === 'control'
+    ? `Anyone who has the link can see and control this ${shareNoun}. No account needed.`
+    : publicState === 'view'
+      ? `Anyone who has the link can see this ${shareNoun}, but not change anything. No account needed.`
+      : passcodeAccess.length > 0
+        ? 'The link asks for a passcode before it opens.'
+        : 'The link opens for nobody yet. Choose View or Control, or create a passcode below.';
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[500px] max-h-[90vh] overflow-hidden overflow-y-auto">
+      {/* No autofocus: it lands on "Off" and rings it as though it were chosen. */}
+      <DialogContent className="sm:max-w-[500px] max-h-[90vh] overflow-hidden overflow-y-auto" onOpenAutoFocus={e => e.preventDefault()}>
         <DialogHeader>
           <DialogTitle>Share "{entityName}"</DialogTitle>
-          <DialogDescription>
-            {entityType === 'home' && (() => {
-              const rooms = propRoomCount ?? sharingInfo?.roomCount;
-              const accessories = propAccessoryCount ?? sharingInfo?.accessoryCount;
-              return rooms != null && accessories != null
-                ? `Includes ${rooms} room${rooms !== 1 ? 's' : ''} and ${accessories} accessor${accessories !== 1 ? 'ies' : 'y'} in this home.`
-                : 'Includes all rooms and accessories in this home.';
-            })()}
-            {entityType === 'room' && (() => {
-              const accessories = propAccessoryCount ?? sharingInfo?.accessoryCount;
-              return accessories != null
-                ? `Includes ${accessories} accessor${accessories !== 1 ? 'ies' : 'y'} in this room.`
-                : 'Includes all accessories in this room.';
-            })()}
-            {entityType === 'collection' && (
-              sharingInfo?.groupCount != null && sharingInfo?.accessoryCount != null
-                ? `Includes ${sharingInfo.groupCount} group${sharingInfo.groupCount !== 1 ? 's' : ''} and ${sharingInfo.accessoryCount} accessor${sharingInfo.accessoryCount !== 1 ? 'ies' : 'y'} in this collection.`
-                : 'Includes all groups and accessories in this collection.'
-            )}
-            {entityType === 'collection_group' && (
-              sharingInfo?.accessoryCount != null
-                ? `Includes ${sharingInfo.accessoryCount} accessor${sharingInfo.accessoryCount !== 1 ? 'ies' : 'y'} in this group.`
-                : 'Includes all accessories in this group.'
-            )}
-            {entityType === 'room_group' && (
-              sharingInfo?.roomCount != null
-                ? `Includes ${sharingInfo.roomCount} room${sharingInfo.roomCount !== 1 ? 's' : ''} in this group.`
-                : 'Includes all rooms in this group.'
-            )}
-            {entityType === 'accessory_group' && (
-              sharingInfo?.accessoryCount != null
-                ? `Includes ${sharingInfo.accessoryCount} accessor${sharingInfo.accessoryCount !== 1 ? 'ies' : 'y'} in this group.`
-                : 'Includes all accessories in this group.'
-            )}
-            {entityType === 'accessory' && 'Share access to this individual accessory.'}
+          <DialogDescription>{shareScopeSummary}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-6 py-4 min-w-0">
-          {/* Share Link */}
-          {shareUrl && canManageSharing && (
-            <div className="space-y-2">
-              <Label className="text-sm font-medium">Share Link</Label>
-              <Input
-                value={shareUrl}
-                readOnly
-                className="font-mono text-xs selectable"
-              />
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="flex-1"
-                  onClick={handleCopyLink}
-                >
-                  {copied ? <Check className="h-4 w-4 mr-1.5" /> : <Copy className="h-4 w-4 mr-1.5" />}
-                  {copied ? 'Copied' : 'Copy'}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="flex-1"
-                  onClick={handleOpenLink}
-                >
-                  <ExternalLink className="h-4 w-4 mr-1.5" />
-                  Open
-                </Button>
-                <ShareQRCode shareUrl={shareUrl} entityName={entityName} />
+          {/* Link: who it lets in, then the link itself.
+
+              These were two blocks that never mentioned each other — a "Share
+              Link" you could copy whatever it did, and further down three tall
+              "Public Access" tiles that decided whether it did anything. They
+              are one control now, and a sentence under it says what the link
+              does as it stands. */}
+          {canManageSharing && (
+            <div className="space-y-2" data-testid="share-link">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Link</p>
+              <div className="space-y-3 rounded-lg border bg-muted/30 p-3">
+                <div className="space-y-2">
+                  <p className="text-sm">Anyone with the link</p>
+                  <div role="radiogroup" aria-label="Anyone with the link" className="grid grid-cols-3 gap-0.5 rounded-lg bg-muted p-0.5">
+                    {LINK_ACCESS_OPTIONS.map(({ id, label, Icon }) => {
+                      const selected = publicState === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          disabled={isLoading}
+                          onClick={() => handlePublicAccessChange(id)}
+                          className={cn(
+                            'flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                            selected ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+                            isLoading && 'cursor-not-allowed opacity-50',
+                          )}
+                        >
+                          <Icon className="h-3.5 w-3.5" />
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <p className="text-xs text-muted-foreground" data-testid="share-link-summary">{linkSummary}</p>
+                {shareUrl && (
+                  // Still there when it opens for nobody — a link someone was
+                  // sent must stay findable — but dimmed, and the line above
+                  // says why.
+                  <div className={cn('space-y-2', !linkOpensForSomeone && 'opacity-50')}>
+                    {/* A row to itself: beside three buttons it was clipped to
+                        "https://l" on a phone. */}
+                    <Input value={shareUrl} readOnly aria-label="Share link" className="h-9 font-mono text-xs selectable" />
+                    <div className="flex gap-2">
+                      <Button type="button" variant="outline" size="sm" className="h-9 flex-1" onClick={handleCopyLink}>
+                        {copied ? <Check className="h-4 w-4 mr-1.5" /> : <Copy className="h-4 w-4 mr-1.5" />}
+                        {copied ? 'Copied' : 'Copy link'}
+                      </Button>
+                      <Button type="button" variant="outline" size="sm" className="h-9 flex-1" onClick={handleOpenLink}>
+                        <ExternalLink className="h-4 w-4 mr-1.5" />
+                        Open
+                      </Button>
+                      <ShareQRCode shareUrl={shareUrl} entityName={entityName} className="h-9 w-9 shrink-0" />
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -697,84 +603,25 @@ export function ShareDialog({
           })()}
 
           {/* Public Access Section */}
-          {canManageSharing ? (
-          <div className="space-y-3">
-            <div className="flex items-center gap-2">
-              <Globe className="h-4 w-4 text-muted-foreground" />
-              <Label className="text-sm font-medium">Public Access</Label>
+          {!canManageSharing && (
+            <div className="space-y-2">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Sharing</p>
+              <p className="text-xs text-muted-foreground">Only home owners and admins can manage sharing settings.</p>
             </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => handlePublicAccessChange('off')}
-                disabled={isLoading}
-                className={`flex flex-col items-center gap-2 p-3 rounded-lg border-2 transition-all ${
-                  publicState === 'off'
-                    ? 'border-primary bg-primary/10'
-                    : 'border-muted hover:border-muted-foreground/50'
-                } ${isLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
-              >
-                <X className={`h-5 w-5 ${publicState === 'off' ? 'text-primary' : 'text-muted-foreground'}`} />
-                <span className={`text-sm font-medium ${publicState === 'off' ? 'text-primary' : ''}`}>Off</span>
-                <span className="text-xs text-muted-foreground text-center">No public access</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handlePublicAccessChange('view')}
-                disabled={isLoading}
-                className={`flex flex-col items-center gap-2 p-3 rounded-lg border-2 transition-all ${
-                  publicState === 'view'
-                    ? 'border-primary bg-primary/10'
-                    : 'border-muted hover:border-muted-foreground/50'
-                } ${isLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
-              >
-                <Eye className={`h-5 w-5 ${publicState === 'view' ? 'text-primary' : 'text-muted-foreground'}`} />
-                <span className={`text-sm font-medium ${publicState === 'view' ? 'text-primary' : ''}`}>View</span>
-                <span className="text-xs text-muted-foreground text-center">Can see accessories</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handlePublicAccessChange('control')}
-                disabled={isLoading}
-                className={`flex flex-col items-center gap-2 p-3 rounded-lg border-2 transition-all ${
-                  publicState === 'control'
-                    ? 'border-primary bg-primary/10'
-                    : 'border-muted hover:border-muted-foreground/50'
-                } ${isLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
-              >
-                <Zap className={`h-5 w-5 ${publicState === 'control' ? 'text-primary' : 'text-muted-foreground'}`} />
-                <span className={`text-sm font-medium ${publicState === 'control' ? 'text-primary' : ''}`}>Control</span>
-                <span className="text-xs text-muted-foreground text-center">Can control accessories</span>
-              </button>
-            </div>
-          </div>
-          ) : (
-          <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <Globe className="h-4 w-4 text-muted-foreground" />
-              <Label className="text-sm font-medium">Sharing</Label>
-            </div>
-            <p className="text-xs text-muted-foreground">Only home owners and admins can manage sharing settings.</p>
-          </div>
           )}
 
           {/* Passcodes Section */}
           {canManageSharing && (
-          <div className={`space-y-3 ${publicState === 'control' ? 'opacity-50' : ''}`}>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Lock className="h-4 w-4 text-muted-foreground" />
-                <Label className="text-sm font-medium">Passcodes</Label>
-              </div>
-              {!addingPasscode && publicState !== 'control' && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => setAddingPasscode(true)}
-                  className="h-7 w-7"
-                >
-                  <Plus className="h-3.5 w-3.5" />
+          // Styled as the Members block below it is: the same small-caps
+          // heading, a named button rather than a bare "+", and the rows in a
+          // card. The two sit one above the other and are the same kind of
+          // thing — a list of who can get in.
+          <div className={`space-y-2 ${publicState === 'control' ? 'opacity-50' : ''}`} data-testid="share-passcodes">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Passcodes</p>
+              {publicState !== 'control' && (
+                <Button variant="outline" size="sm" className="h-7 gap-1.5 text-xs" onClick={() => setAddingPasscode(true)}>
+                  <KeyRound className="h-3.5 w-3.5" /> Create passcode
                 </Button>
               )}
             </div>
@@ -786,8 +633,14 @@ export function ShareDialog({
             ) : null}
 
             {/* Existing passcodes */}
+            {passcodeAccess.length === 0 && publicState !== 'control' && (
+              <p className="text-xs text-muted-foreground">
+                No passcodes yet. A passcode opens this link for whoever you give it to, with its own
+                access and schedule.
+              </p>
+            )}
             {passcodeAccess.length > 0 && (
-              <div className="space-y-1">
+              <div className="rounded-lg border bg-muted/30 p-1">
                 {passcodeAccess.map((access) => {
                   const schedule = access.accessSchedule
                     ? JSON.parse(access.accessSchedule) as AccessSchedule
@@ -796,7 +649,7 @@ export function ShareDialog({
                   return (
                     <div
                       key={access.id}
-                      className="flex items-center gap-2 py-1.5 px-2 rounded-md hover:bg-muted/50"
+                      className="flex items-center gap-2 px-2 py-1.5"
                     >
                       <div className="flex-1 min-w-0">
                         <div className="text-sm truncate">{access.name || 'Passcode'}</div>
@@ -806,14 +659,15 @@ export function ShareDialog({
                           </div>
                         )}
                       </div>
-                      <div className="flex items-center gap-1">
-                        <span className="text-xs text-muted-foreground capitalize">{access.role}</span>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <span className="px-2 text-xs text-muted-foreground capitalize">{access.role}</span>
                         <Button
                           variant="ghost"
                           size="icon"
                           className="h-7 w-7 text-muted-foreground hover:text-destructive"
                           onClick={() => handleDeletePasscode(access.id)}
                           disabled={isLoading}
+                          aria-label={`Delete ${access.name || 'passcode'}`}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
@@ -828,7 +682,7 @@ export function ShareDialog({
             <Dialog open={addingPasscode} onOpenChange={setAddingPasscode}>
               <DialogContent className="sm:max-w-[450px] max-h-[85vh] overflow-y-auto">
                 <DialogHeader>
-                  <DialogTitle>Add Passcode</DialogTitle>
+                  <DialogTitle>Create Passcode</DialogTitle>
                   <DialogDescription>
                     Create a passcode for access to this {entityType}.
                   </DialogDescription>
@@ -910,7 +764,7 @@ export function ShareDialog({
                     disabled={!newPasscode.trim() || isLoading}
                   >
                     {creating && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-                    Add Passcode
+                    Create passcode
                   </Button>
                 </div>
               </DialogContent>
@@ -921,147 +775,8 @@ export function ShareDialog({
 
           {/* Members Section (homes only, not in Community mode — roles are global) */}
           {isHome && canManageMembers && !isCommunity && (
-            <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Users className="h-4 w-4 text-muted-foreground" />
-                    <Label className="text-sm font-medium">Members</Label>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => setAddingMember(true)}
-                    className="h-7 w-7"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-
-                {/* Members list (owner + members) */}
-                <div className="space-y-1">
-                  {ownerEmail && (
-                    <div className="flex items-center gap-2 py-1.5 px-2 rounded-md hover:bg-muted/50">
-                      <div className="flex-1 min-w-0">
-                        <div className="text-sm truncate">{ownerEmail}</div>
-                      </div>
-                      <span className="text-xs text-muted-foreground capitalize">owner</span>
-                    </div>
-                  )}
-                  {members.map((member) => (
-                    <div key={member.id} className="flex items-center gap-2 py-1.5 px-2 rounded-md hover:bg-muted/50">
-                      <div className="flex-1 min-w-0">
-                        <div className="text-sm truncate">{member.name || member.email}</div>
-                        {member.name && <div className="text-xs text-muted-foreground truncate">{member.email}</div>}
-                        <MemberStatusBadge member={member} />
-                      </div>
-                      {canModifyMember(member) ? (
-                        <div className="flex items-center gap-1">
-                          <Select
-                            value={member.role}
-                            onValueChange={(val) => handleMemberRoleChange(member.email, val)}
-                            disabled={updatingMember}
-                          >
-                            <SelectTrigger className="h-7 w-[90px] text-xs">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {availableMemberRoles.map((r) => (
-                                <SelectItem key={r} value={r} className="text-xs">
-                                  {MEMBER_ROLE_LABELS[r] || r}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                            onClick={() => handleRemoveMember(member.email)}
-                            disabled={removingMember}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        </div>
-                      ) : (
-                        <span className="text-xs text-muted-foreground capitalize">{member.role}</span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-
-                {/* Add Member dialog */}
-                <Dialog open={addingMember} onOpenChange={setAddingMember}>
-                  <DialogContent className="sm:max-w-[450px]">
-                    <DialogHeader>
-                      <DialogTitle>Add Member</DialogTitle>
-                      <DialogDescription>
-                        Invite someone to join this home. Members get full dashboard access.
-                      </DialogDescription>
-                    </DialogHeader>
-                    <div className="space-y-4 py-4">
-                      <div className="space-y-2">
-                        <Label htmlFor="member-email">Email</Label>
-                        <Input
-                          id="member-email"
-                          type="email"
-                          placeholder="email@example.com"
-                          value={memberEmail}
-                          onChange={(e) => setMemberEmail(e.target.value)}
-                          onKeyDown={(e) => e.key === 'Enter' && handleInviteMember()}
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label>Role</Label>
-                        <div className={`grid gap-2 ${availableMemberRoles.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
-                          {availableMemberRoles.map((r) => (
-                            <button
-                              key={r}
-                              type="button"
-                              onClick={() => setMemberRole(r)}
-                              className={`flex flex-col items-center gap-2 p-3 rounded-lg border-2 transition-all ${
-                                memberRole === r
-                                  ? 'border-primary bg-primary/10'
-                                  : 'border-muted hover:border-muted-foreground/50'
-                              }`}
-                            >
-                              {r === 'admin' && <Users className={`h-5 w-5 ${memberRole === r ? 'text-primary' : 'text-muted-foreground'}`} />}
-                              {r === 'control' && <Zap className={`h-5 w-5 ${memberRole === r ? 'text-primary' : 'text-muted-foreground'}`} />}
-                              {r === 'view' && <Eye className={`h-5 w-5 ${memberRole === r ? 'text-primary' : 'text-muted-foreground'}`} />}
-                              <span className={`text-sm font-medium ${memberRole === r ? 'text-primary' : ''}`}>{MEMBER_ROLE_LABELS[r] || r}</span>
-                              <span className="text-xs text-muted-foreground text-center">
-                                {r === 'admin' && 'Full management'}
-                                {r === 'control' && 'Can control accessories'}
-                                {r === 'view' && 'Can see accessories'}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="flex justify-end gap-2">
-                      <Button
-                        variant="outline"
-                        onClick={() => {
-                          setAddingMember(false);
-                          setMemberEmail('');
-                          setMemberRole('control');
-                        }}
-                      >
-                        Cancel
-                      </Button>
-                      <Button
-                        onClick={handleInviteMember}
-                        disabled={!memberEmail.trim() || inviting}
-                      >
-                        {inviting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-                        Invite
-                      </Button>
-                    </div>
-                  </DialogContent>
-                </Dialog>
-              </div>
+            <HomeMembers homeId={entityId} homeName={entityName} ownerEmail={ownerEmail} />
           )}
-
 
           {/* View All Shared Items */}
           {onViewAllSharedItems && (

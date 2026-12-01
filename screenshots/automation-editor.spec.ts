@@ -1,17 +1,13 @@
 /** Browser checks for the current desktop palette and phone Add Node flow. */
 import { test, expect, type Page } from '@playwright/test';
-import { setupMocks, waitForDashboard } from './mocks';
+import { setupMocks, waitForDashboard, openAutomationsPage } from './mocks';
 
 const palette = (page: Page) => page.getByTestId('node-palette').filter({ visible: true });
 const config = (page: Page) => page.getByTestId('config-panel');
 const nodes = (page: Page) => page.locator('.react-flow__node');
 
-/** Automations lives behind the home's overflow menu now, not a summary pill. */
-async function openAutomations(page: Page) {
-  await page.locator('[data-tour="header-menu"]').click();
-  await page.getByRole('menuitem', { name: 'Automations', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Automations', exact: true })).toBeVisible();
-}
+/** Automations is a page of the home, beside its rooms. */
+const openAutomations = openAutomationsPage;
 
 async function openEditor(page: Page) {
   await openAutomations(page);

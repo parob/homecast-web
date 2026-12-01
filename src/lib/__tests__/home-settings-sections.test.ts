@@ -6,6 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   HOME_SETTINGS_SECTION_ORDER,
+  canManageHome,
   visibleHomeSettingsSections,
   type HomeSettingsSectionFlags,
 } from '@/lib/home-settings-sections';
@@ -14,6 +15,7 @@ const CLOUD: HomeSettingsSectionFlags = {
   isCommunity: false,
   developerMode: false,
   mqttBridgeAvailable: false,
+  canManageMembers: true,
 };
 
 const flags = (overrides: Partial<HomeSettingsSectionFlags> = {}): HomeSettingsSectionFlags => ({
@@ -24,11 +26,22 @@ const flags = (overrides: Partial<HomeSettingsSectionFlags> = {}): HomeSettingsS
 describe('visibleHomeSettingsSections', () => {
   it('shows the always-on sections for a plain cloud home', () => {
     expect(visibleHomeSettingsSections(flags())).toEqual([
+      'members',
       'home-screen',
       'notifications',
       'analytics',
       'cameras',
     ]);
+  });
+
+  it('shows Members only to someone who can manage the home', () => {
+    // The server refuses the list to control and view members.
+    expect(visibleHomeSettingsSections(flags({ canManageMembers: false }))).not.toContain('members');
+    expect(visibleHomeSettingsSections(flags({ canManageMembers: true }))[0]).toBe('members');
+  });
+
+  it('hides Members in Community mode — logins there are relay-wide, not per home', () => {
+    expect(visibleHomeSettingsSections(flags({ isCommunity: true }))).not.toContain('members');
   });
 
   it('shows Cameras to every cloud home and none in Community — the page explains when it is unavailable', () => {
@@ -66,5 +79,19 @@ describe('visibleHomeSettingsSections', () => {
     const visible = visibleHomeSettingsSections(flags({ developerMode: true, mqttBridgeAvailable: true }));
     const canonical = HOME_SETTINGS_SECTION_ORDER.filter(id => visible.includes(id));
     expect(visible).toEqual(canonical);
+  });
+});
+
+describe('canManageHome', () => {
+  it('treats a home with no role as your own', () => {
+    expect(canManageHome(undefined)).toBe(true);
+    expect(canManageHome(null)).toBe(true);
+  });
+
+  it('allows owners and admins, and nobody else', () => {
+    expect(canManageHome('owner')).toBe(true);
+    expect(canManageHome('admin')).toBe(true);
+    expect(canManageHome('control')).toBe(false);
+    expect(canManageHome('view')).toBe(false);
   });
 });

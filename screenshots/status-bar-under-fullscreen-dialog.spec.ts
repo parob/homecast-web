@@ -29,7 +29,7 @@
  * in the pull request is copied into `evidence/issue-155/`.
  */
 import { test, expect, type Page } from '@playwright/test';
-import { setupMocks, overrideEntityLayouts, overrideSettings, waitForDashboard } from './mocks';
+import { setupMocks, overrideEntityLayouts, overrideSettings, waitForDashboard, openAutomationsPage } from './mocks';
 import { HOME_ID } from './fixtures';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -147,9 +147,7 @@ async function openStandaloneDashboard(page: Page) {
 }
 
 async function openEditor(page: Page) {
-  await page.locator('[data-tour="header-menu"]').click();
-  await page.getByRole('menuitem', { name: 'Automations', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Automations', exact: true })).toBeVisible();
+  await openAutomationsPage(page);
   await page.getByText('Motion Light - Living Room', { exact: true }).click();
   await expect(page.getByTestId('automation-editor')).toBeVisible();
   await page.waitForTimeout(600);

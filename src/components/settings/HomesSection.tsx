@@ -15,7 +15,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { Cloud, Plus, Home as HomeIcon, Info, X, ChevronRight } from 'lucide-react';
+import { Cloud, Plus, Home as HomeIcon, Info, X, ChevronRight, Users } from 'lucide-react';
 import { CopyButton, CollapsibleHelp } from '@/components/SetupState';
 import { usePricing, getPricing } from '@/lib/pricing';
 import { homeAccessLabel, homeAccessHint } from '@/lib/homekit-errors';
@@ -43,6 +43,10 @@ import { toast } from 'sonner';
 import { useHomes } from '@/hooks/useHomeKitData';
 import { CLOUD_SIGNUPS_PAUSED } from '@/lib/cloud-relay-copy';
 import { HomeConnectionSummary } from '@/components/layout/status/HomeConnectionSummary';
+import { useAuth } from '@/contexts/AuthContext';
+import { useHomeMembers } from '@/components/home-members/useHomeMembers';
+import { buildMemberRows, summariseMembers } from '@/lib/home-members';
+import { canManageHome } from '@/lib/home-settings-sections';
 
 interface HomesSectionProps {
   homes: HomeKitHome[];
@@ -324,6 +328,30 @@ function EnrollmentCard({ enrollment, onCancel, onConfirmInvite, onResetInvite, 
 
 const ROLE_LABELS: Record<string, string> = { owner: 'Owner', admin: 'Admin', control: 'Control', view: 'View' };
 
+/**
+ * Who else has this home, on its card in the list — so "who can get into which
+ * home" is answered without opening each one. Says nothing until somebody has
+ * been invited. Only for someone who can manage the home; the server refuses
+ * the list to anyone else.
+ */
+function HomeMembersLine({ home }: { home: HomeKitHome }) {
+  const { user } = useAuth();
+  const { members } = useHomeMembers(home.id);
+  const isOwner = !home.role || home.role === 'owner';
+  const summary = summariseMembers(buildMemberRows({
+    members,
+    ownerEmail: home.ownerEmail || (isOwner ? user?.email : undefined),
+    selfEmail: user?.email,
+  }));
+  if (!summary) return null;
+  return (
+    <p className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="home-members-line">
+      <Users className="h-3 w-3 shrink-0" />
+      <span className="truncate">{summary}</span>
+    </p>
+  );
+}
+
 export function SelfHostedHomeCard({ home, onSwitchToCloud, onClick }: { home: HomeKitHome; onSwitchToCloud?: () => void; onClick?: () => void }) {
   const isCloud = home.isCloudManaged;
   const isOwner = !home.role || home.role === 'owner';
@@ -365,6 +393,7 @@ export function SelfHostedHomeCard({ home, onSwitchToCloud, onClick }: { home: H
           Owned by {home.ownerEmail || 'another user'}
         </p>
       )}
+      {!isCommunity && canManageHome(home.role) && <HomeMembersLine home={home} />}
       {onSwitchToCloud && !isCloud && (
         <div className="flex justify-end">
           <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={(e) => { e.stopPropagation(); onSwitchToCloud(); }}>
