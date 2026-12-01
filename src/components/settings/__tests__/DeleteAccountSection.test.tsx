@@ -13,7 +13,6 @@ afterEach(cleanup);
 
 function setup(over: Partial<DeleteAccountViewProps> = {}) {
   const props: DeleteAccountViewProps = {
-    accountType: 'standard',
     subscriptionSource: null,
     onDelete: vi.fn().mockResolvedValue({ success: true }),
     onDeleted: vi.fn(),
@@ -74,9 +73,15 @@ describe('DeleteAccountView', () => {
     expect(screen.queryByTestId('apple-subscription-warning')).toBeNull();
   });
 
-  it('tells a cloud-plan customer to remove the relay from Apple Home', () => {
-    setup({ accountType: 'cloud' });
+  it('tells a customer with a home on the cloud relay to remove the relay from Apple Home', () => {
+    setup({ hasCloudRelayHome: true });
     expect(screen.getByTestId('cloud-relay-note').textContent).toMatch(/Apple Home/);
+  });
+
+  // The plan covers a relay on your own Mac too, so paying is not the signal.
+  it('says nothing about the cloud relay to a customer who is not using it', () => {
+    setup({ subscriptionSource: 'stripe' });
+    expect(screen.queryByTestId('cloud-relay-note')).toBeNull();
   });
 });
 
@@ -89,7 +94,6 @@ describe('DeleteAccountView on the waitlist screen', () => {
     render(
       <DeleteAccountView
         variant="button"
-        accountType="waitlist"
         subscriptionSource={null}
         onDelete={onDelete}
         onDeleted={onDeleted}

@@ -46,9 +46,9 @@ describe('isMarketingPath', () => {
 
   it('matches exactly, trailing slash included', () => {
     // Pins long-standing behaviour rather than endorsing it: React Router
-    // matches "/pricing/" to the /pricing route, so the staging badge shows
+    // matches "/plans/" to the /plans route, so the staging badge shows
     // there today. Changing that should be a deliberate act, not a side effect.
-    expect(isMarketingPath('/pricing/')).toBe(false);
+    expect(isMarketingPath('/plans/')).toBe(false);
   });
 
   it('claims the blog and every post in it', () => {

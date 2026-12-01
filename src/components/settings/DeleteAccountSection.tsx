@@ -6,7 +6,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useAuth } from '@/contexts/AuthContext';
-import { GET_ACCOUNT } from '@/lib/graphql/queries';
+import { GET_ACCOUNT, GET_MY_ENROLLMENTS } from '@/lib/graphql/queries';
+import type { MyCloudManagedEnrollmentsResponse } from '@/lib/graphql/types';
+import { isPaidPlan } from '@/lib/plan';
 import { DELETE_MY_ACCOUNT } from '@/lib/graphql/mutations';
 import { openManageSubscriptions } from '@/lib/purchase';
 
@@ -26,9 +28,19 @@ export interface DeleteAccountResult {
   error?: string | null;
 }
 
+/**
+ * Enrolment states in which the customer has (or may have) invited the cloud
+ * relay into their Apple Home — so there is a person to remove from it.
+ */
+const RELAY_INVITED = new Set(['invite_sent', 'needs_home_id', 'active']);
+
 export interface DeleteAccountViewProps {
-  accountType: string | undefined;
   subscriptionSource: string | null | undefined;
+  /**
+   * A home of this account is on the cloud relay. Not the same as being on the
+   * paid plan, which also covers a relay on your own Mac.
+   */
+  hasCloudRelayHome?: boolean;
   onDelete: (password: string) => Promise<DeleteAccountResult>;
   onDeleted: () => void;
   onManageAppleSubscription: () => void;
@@ -38,8 +50,8 @@ export interface DeleteAccountViewProps {
 }
 
 export function DeleteAccountView({
-  accountType,
   subscriptionSource,
+  hasCloudRelayHome = false,
   onDelete,
   onDeleted,
   onManageAppleSubscription,
@@ -127,7 +139,7 @@ export function DeleteAccountView({
                 Your subscription is cancelled immediately and you won't be charged again.
               </p>
             )}
-            {accountType === 'cloud' && (
+            {hasCloudRelayHome && (
               <p className="text-muted-foreground" data-testid="cloud-relay-note">
                 The Homecast cloud relay stops serving your home. To finish, remove it from your home's
                 people in the Apple Home app.
@@ -171,14 +183,20 @@ export function DeleteAccountSection({ logout, variant }: { logout: () => void; 
   const [deleteMyAccount] = useMutation<{ deleteMyAccount: DeleteAccountResult }>(DELETE_MY_ACCOUNT);
 
   const accountType = data?.account?.accountType ?? user?.accountType;
+  // Only a paying account can have a home on the cloud relay, so only it is asked.
+  const { data: enrollmentsData } = useQuery<MyCloudManagedEnrollmentsResponse>(GET_MY_ENROLLMENTS, {
+    skip: !isPaidPlan(accountType),
+  });
+  const hasCloudRelayHome = (enrollmentsData?.myCloudManagedEnrollments ?? [])
+    .some(e => RELAY_INVITED.has(e.status));
   // A relay's Apple ID account and an admin are not a customer's own account;
   // the server refuses them, so there is nothing to offer.
   if (user?.isAdmin || accountType === 'managed') return null;
 
   return (
     <DeleteAccountView
-      accountType={accountType}
       subscriptionSource={data?.account?.subscriptionSource}
+      hasCloudRelayHome={hasCloudRelayHome}
       onDelete={async (password) => {
         const res = await deleteMyAccount({ variables: { password } });
         return res.data?.deleteMyAccount ?? { success: false, error: res.error?.message };

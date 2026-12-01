@@ -91,7 +91,7 @@ export interface StatusInputs {
    * cannot disagree with the dot.
    */
   relayEnabled: boolean;
-  /** `accountType === 'cloud'`: the relay is Homecast's, not the user's. */
+  /** The account has a home on the cloud relay: the relay is Homecast's, not the user's. */
   managed: boolean;
   /** Community mode: no cloud, this Mac is the server, nothing to stand by for. */
   community: boolean;

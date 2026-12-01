@@ -1,5 +1,5 @@
 /**
- * The plan someone picked on the Pricing page, carried across sign-up.
+ * The plan someone picked on the Plans page, carried across sign-up.
  *
  * Sign-up can't finish in one page: the account exists only once the email
  * link is clicked, which lands on /verify-email (often in a new tab) and signs
@@ -8,14 +8,19 @@
  * verify-email or login — to send them to checkout for it.
  */
 
-export type PaidPlan = 'standard' | 'cloud';
+export type PaidPlan = 'standard';
 
 const KEY = 'homecast-signup-plan';
 /** Long enough to find the email tomorrow; short enough not to ambush a later visit. */
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
+/**
+ * `cloud` was a second paid plan until it was merged into Standard. Links to
+ * it are still out there, and a choice remembered before the merge may still
+ * be in this browser, so it reads as the plan that replaced it.
+ */
 export function parsePlan(value: string | null | undefined): PaidPlan | null {
-  return value === 'standard' || value === 'cloud' ? value : null;
+  return value === 'standard' || value === 'cloud' ? 'standard' : null;
 }
 
 /** Where a signed-in account goes to buy a plan. */

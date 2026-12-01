@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup } from '@testing-library/react';
+import { getPricing } from '@/lib/pricing';
 
 /**
  * The onboarding dialog is the first screen a new account sees, and its copy is
@@ -117,14 +118,20 @@ describe('OnboardingOverlay copy', () => {
   });
 
   // The price and the requirement moved; they did not go away.
-  it('states both Mac plans and the cloud price on the steps after the answer', () => {
+  it('states both plans on the Mac step and the one price on the hub step', () => {
+    // The price is the web price for wherever the tests run, so it is read
+    // from the same place the dialog reads it rather than written down twice.
+    const price = `${getPricing().standard.formatted}/mo`;
     const mac = renderStep('mac-setup');
     expect(mac).toContain('Free');
-    expect(mac).toContain('$8/mo');
+    expect(mac).toContain(price);
     expect(mac).toContain('Your Mac must stay on');
     cleanup();
+    // The cloud relay is part of Standard, so the hub step sells Standard.
     const cloud = renderStep('cloud-setup');
-    expect(cloud).toMatch(/\$\d+\/mo/);
+    expect(cloud).toContain('Standard');
+    expect(cloud).toContain(price);
+    expect(cloud).toContain('cloud relay included');
     expect(cloud).toContain('Requires an Apple Home Hub');
   });
 });

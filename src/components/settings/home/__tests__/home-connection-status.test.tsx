@@ -11,7 +11,9 @@ const state = vi.hoisted(() => ({ quality: 'good', local: { active: false, reaso
 vi.mock('@/lib/config', () => ({ isCommunity: false, config: { apiBase: 'https://api.test', graphqlUrl: 'https://api.test/' } }));
 vi.mock('@/contexts/WebSocketContext', () => ({ useWebSocket: () => ({ quality: state.quality }) }));
 vi.mock('@/hooks/useLocalMode', () => ({ useLocalMode: () => state.local }));
-vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { accountType: 'cloud' } }) }));
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { accountType: 'standard' } }) }));
+// The plan no longer says whose relay it is; the account's cloud-relay homes do.
+vi.mock('@/hooks/useHasCloudRelayHome', () => ({ useHasCloudRelayHome: () => true }));
 vi.mock('@/lib/browser-logger', () => ({ browserLogger: { logInfo: vi.fn() } }));
 
 const home: HomeKitHome = { id: 'HOME-A', name: 'Test Home', isPrimary: true, roomCount: 2,

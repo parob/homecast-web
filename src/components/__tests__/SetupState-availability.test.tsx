@@ -6,8 +6,10 @@ import { ingestHomeServingPush, resetHomeServing } from '@/server/home-serving';
 import type { HomeKitHome } from '@/lib/graphql/types';
 
 vi.mock('@/contexts/WebSocketContext', () => ({ useWebSocket: () => ({ quality: 'good' }) }));
-vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { accountType: 'cloud' } }) }));
-vi.mock('@/lib/pricing', () => ({ usePricing: () => ({ cloud: { formatted: '£5' } }) }));
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { accountType: 'standard' } }) }));
+// The plan no longer says whose relay it is; the account's cloud-relay homes do.
+vi.mock('@/hooks/useHasCloudRelayHome', () => ({ useHasCloudRelayHome: () => true }));
+vi.mock('@/lib/pricing', () => ({ usePricing: () => ({ standard: { formatted: '£5' } }) }));
 vi.mock('@/lib/relay-diagnostics', () => ({ buildRelayOfflineSnapshot: vi.fn(), logRelayOfflineBanner: vi.fn(), buildDiagnosticsBundle: vi.fn() }));
 const home = { id: 'HOME-A', name: 'Test Home', isCloudManaged: true, role: 'owner' } as HomeKitHome;
 function fact(id: string, state: string) {

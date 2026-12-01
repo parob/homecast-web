@@ -57,9 +57,9 @@ Homecast connects through a **relay**: a Mac with access to your Apple Home. Use
 |---|---|
 | **Community Edition** | Your own Mac. Free, open source, with unlimited accessories on your local network. |
 | **Cloud with your own relay** | Your own Mac and a Homecast account, with remote access through Homecast. |
-| **Cloud Managed** | A paid Cloud plan and an Apple TV or HomePod at home. Homecast runs the relay; you don't need a Mac. |
+| **Cloud Relay** | The Standard plan and an Apple TV or HomePod at home. Homecast runs the relay; you don't need a Mac. |
 
-Your own relay needs to stay awake. New Cloud accounts may still need waiting-list approval. See [pricing](/pricing) for the plan limits.
+Your own relay needs to stay awake. New Cloud accounts may still need waiting-list approval. See [plans](/plans) for the limits.
 
 <details>
 <summary>Start with Community Edition</summary>
@@ -77,7 +77,7 @@ The [source](https://github.com/parob/homecast) is available under the MIT licen
 
 [Create an account](/signup), then connect a [relay on your Mac](https://docs.homecast.cloud/guides/self-hosted) or follow the [Cloud Managed setup](https://docs.homecast.cloud/guides/cloud-managed).
 
-Basic is free and ad-supported, with up to ten accessories on your own relay. The Cloud plan includes a managed relay.
+Basic is free and ad-supported, with up to ten accessories on your own relay. Standard removes the limit and includes a relay we run for you.
 
 Managed setup needs an Apple Home invitation, so allow time for it to connect.
 
@@ -94,7 +94,7 @@ Managed setup needs an Apple Home invitation, so allow time for it to connect.
 
 Homecast has cost me money to build, and it costs money every month to run: the servers behind Homecast Cloud and the Macs that run managed relays. Right now it doesn't make a profit.
 
-Community Edition is free. If Homecast is useful to you and you're able to, a [subscription](/pricing) is what keeps it going, and it's very much appreciated.
+Community Edition is free. If Homecast is useful to you and you're able to, a [subscription](/plans) is what keeps it going, and it's very much appreciated.
 
 ## Give it a try
 

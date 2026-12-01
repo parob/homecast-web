@@ -251,7 +251,7 @@ const Login = () => {
 
   // Redirect to portal if authenticated
   if (isAuthenticated && !isOAuthFlow) {
-    // A plan picked on the Pricing page before signing up continues to its
+    // A plan picked on the Plans page before signing up continues to its
     // checkout, unless something asked to come back somewhere specific.
     const destination = redirectTo && redirectTo.startsWith('/')
       ? redirectTo

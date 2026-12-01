@@ -89,13 +89,13 @@ export interface SettingsDialogProps {
   userEmail: string | undefined;
   isInMacApp: boolean;
   isInMobileApp: boolean;
-  pricing: { standard: { formatted: string }; cloud: { formatted: string } };
+  pricing: { standard: { formatted: string } };
   handleUpgrade: () => Promise<void>;
-  handleUpgradeToCloud: () => Promise<void>;
-  handleDowngradeToStandard: () => Promise<void>;
+  /** Subscribe in order to put a home on the cloud relay (Settings → Homes). */
+  handleUpgradeForCloudRelay: () => Promise<void>;
   handleManageSubscription: () => Promise<void>;
   /** Which billing action (if any) is currently in flight — drives spinner + disable on Plan tab buttons. */
-  billingBusy?: 'upgrade' | 'upgradeCloud' | 'downgrade' | 'manage' | null;
+  billingBusy?: 'upgrade' | 'manage' | null;
   /** Where the user's active sub came from. Used by the Plan tab to swap
    *  buttons + price labels for Apple-paid users in the web portal. */
   subscriptionSource?: 'stripe' | 'apple' | null;
@@ -589,13 +589,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
             isInMobileApp={props.isInMobileApp}
             pricing={props.pricing}
             handleUpgrade={props.handleUpgrade}
-            handleUpgradeToCloud={props.handleUpgradeToCloud}
-            handleDowngradeToStandard={props.handleDowngradeToStandard}
             handleManageSubscription={props.handleManageSubscription}
             billingBusy={props.billingBusy}
             subscriptionSource={props.subscriptionSource}
             hasSubscription={props.hasSubscription}
-            cloudSignupsAvailable={props.cloudSignupsAvailable}
             isRelayCapable={props.isRelayCapable}
             setAccessorySelectionOpen={props.setAccessorySelectionOpen}
           />
@@ -667,7 +664,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
             prefilledHomeName={props.cloudRelayPrefilledHome}
             autoOpenEnroll={props.autoOpenEnroll}
             accountType={props.accountType}
-            handleUpgradeToCloud={props.handleUpgradeToCloud}
+            handleUpgradeForCloudRelay={props.handleUpgradeForCloudRelay}
             isInMacApp={props.isInMacApp}
             isInMobileApp={props.isInMobileApp}
             cloudSignupsAvailable={props.cloudSignupsAvailable}

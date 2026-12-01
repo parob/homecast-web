@@ -8,6 +8,7 @@ import { config, isCommunity } from "./config";
 import { browserLogger } from "./browser-logger";
 import { toastError } from "./toast-bus";
 import { isRelayCapable } from "../native/homekit-bridge";
+import { isDemo } from "../demo/mode";
 
 // Time-out individual GraphQL requests so a stuck backend surfaces as a visible
 // error instead of hanging the page until the LB cuts the connection at 30s.
@@ -169,6 +170,19 @@ const errorReportingLink = new ErrorLink(({ error, operation }) => {
   }
 });
 
+// Demo mode: every operation is answered from the sandbox, and nothing below
+// this link — auth, retry, HTTP — ever runs. See src/demo/mode.ts.
+const demoLink = new ApolloLink((operation, forward) => {
+  if (!isDemo) return forward(operation);
+  return new Observable(observer => {
+    import('../demo/backend').then(({ demoGraphQL }) => {
+      // An operation the sandbox does not know gets empty data, never the network.
+      observer.next({ data: demoGraphQL(operation.operationName, operation.variables) ?? {} });
+      observer.complete();
+    }).catch(error => observer.error(error));
+  });
+});
+
 // Community mode on relay Mac: handle GraphQL locally (no HTTP round-trip).
 // This avoids the circular request issue where WKWebView → HTTP → Swift → JS → same WKWebView.
 const communityLocalLink = new ApolloLink((operation, forward) => {
@@ -201,6 +215,7 @@ export const apolloClient = new ApolloClient({
   // Order: local fast path → auth → trace → logging → error reporting →
   // retry (closest to network so backoff wraps the fetch) → http.
   link: ApolloLink.from([
+    demoLink,
     communityLocalLink,
     authLink,
     traceLink,

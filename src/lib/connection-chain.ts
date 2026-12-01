@@ -32,14 +32,17 @@
  *
  * ── Three rules here are load-bearing ──────────────────────────────────────
  *
- *  1. **Key the cloud-managed test on the account type, never on
+ *  1. **Key the cloud-managed test on the account, never on
  *     `isCloudManaged`.** That per-home flag rides the WebSocket `homes.list`
  *     payload, and the locally-answered `homes.list` does not carry it. So
  *     during Local Mode or a cloud outage the app forgets which homes are
  *     cloud-managed — precisely when this indicator matters most. Keyed on the
  *     flag, the chain would silently revert to "your Mac" copy in the one state
- *     where the user is least able to go and look at a Mac. `accountType` comes
- *     from the Apollo cache and survives the window.
+ *     where the user is least able to go and look at a Mac. The account's
+ *     cloud-relay enrolments come from the Apollo cache and survive the
+ *     window. (It used to be `accountType === 'cloud'`; the plan stopped
+ *     saying whose relay it is when Standard came to cover both — see
+ *     lib/cloud-relay-homes.ts.)
  *
  *  2. **The two relay words are the product's, not ours to reinvent.**
  *     `HomeOverviewSection` and `HomesSection` label them "Cloud Relay" and
@@ -113,7 +116,7 @@ export interface ChainInput {
   relayServing: HomeServing | null;
   /** This device's id, so `serving.by` can be recognised as "me". */
   thisDevice: string | null;
-  /** `accountType === 'cloud'` — see rule 1. NOT the per-home flag. */
+  /** The account has a home on the cloud relay — see rule 1. NOT the per-home flag. */
   managed: boolean;
   /** Community mode: nothing leaves the house, so there is no cloud hop. */
   community: boolean;

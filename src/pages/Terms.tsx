@@ -69,12 +69,11 @@ const Terms = () => {
               <div>
                 <h2 className="text-xl font-semibold mb-3">6. Subscriptions and Payments</h2>
                 <p className="text-muted-foreground leading-relaxed mb-3">
-                  Some features require a paid subscription. We currently offer two
-                  auto-renewing monthly subscription plans:
+                  Some features require a paid subscription. We currently offer one
+                  auto-renewing monthly subscription plan:
                 </p>
                 <ul className="list-disc list-inside text-muted-foreground space-y-1 ml-4 mb-3">
-                  <li><strong>Standard</strong> — unlimited HomeKit accessories, push notifications, MQTT broker. Billed monthly. App Store: $10.99/month (or local equivalent). Web (Stripe): $8/month.</li>
-                  <li><strong>Cloud</strong> — everything in Standard, plus a managed cloud relay we host for you on dedicated Apple hardware (no Mac required at home). Billed monthly. App Store: $21.99/month (or local equivalent). Web (Stripe): $20/month.</li>
+                  <li><strong>Standard</strong> — unlimited HomeKit accessories, push notifications, MQTT broker, and the option of a cloud relay we host for you on dedicated Apple hardware (no Mac required at home; the number of homes on our cloud relays is limited and subject to fair use). Billed monthly. Web (Stripe): £7.99/month in the United Kingdom, $9.99/month elsewhere. App Store: the price shown at purchase, in your local currency.</li>
                 </ul>
 
                 <h3 className="text-base font-semibold mt-4 mb-2">6.1 Auto-renewal</h3>
@@ -99,7 +98,7 @@ const Terms = () => {
                   you can update payment, view invoices, or cancel.
                 </p>
 
-                <h3 className="text-base font-semibold mt-4 mb-2">6.3 Pricing changes</h3>
+                <h3 className="text-base font-semibold mt-4 mb-2">6.3 Price changes</h3>
                 <p className="text-muted-foreground leading-relaxed mb-3">
                   We may change subscription prices from time to time. Material price changes
                   will be communicated in advance. Apple notifies App Store subscribers and
@@ -118,7 +117,7 @@ const Terms = () => {
 
                 <h3 className="text-base font-semibold mt-4 mb-2">6.5 No trials currently</h3>
                 <p className="text-muted-foreground leading-relaxed">
-                  We do not currently offer free trials or introductory pricing. The free tier
+                  We do not currently offer free trials or introductory prices. The free tier
                   (Basic) is genuinely free and ad-supported as described in section 7.
                 </p>
               </div>

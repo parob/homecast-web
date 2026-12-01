@@ -25,11 +25,11 @@ export function AndroidModal({ onClose }: { onClose: () => void }) {
           <h3 className="text-xl font-bold">Homecast for Android</h3>
         </div>
         <p className="text-sm text-muted-foreground mb-3">
-          The Android app is a remote control for your Apple Home — it doesn't talk to HomeKit on its own. To reach your accessories it needs <strong className="text-foreground">one of</strong>:
+          The Android app is a remote control for your Apple Home. It can't reach Apple Home on its own, so it needs <strong className="text-foreground">one of</strong>:
         </p>
         <ul className="text-sm text-muted-foreground mb-6 space-y-1.5 list-disc pl-5">
           <li>The <strong className="text-foreground">Homecast Mac app</strong> running on a Mac at home, acting as your relay, or</li>
-          <li>A paid <strong className="text-foreground">Cloud plan</strong>, which provides an always-on relay so you don't need a Mac.</li>
+          <li>The <strong className="text-foreground">Standard plan</strong>, which includes an always-on cloud relay so you don't need a Mac.</li>
         </ul>
         <a href={PLAY_STORE_URL} target="_blank" rel="noopener noreferrer" onClick={onClose} className="block transition-transform hover:scale-[1.03]">
           <img src="/download_google_play.svg" alt="Get it on Google Play" className="h-14 w-auto mx-auto" />

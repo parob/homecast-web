@@ -27,7 +27,8 @@ function currentUserId(): string | null {
   }
 }
 
-export type PlanId = 'standard' | 'cloud';
+/** The one plan that can be bought. Kept as a type so the product map below is checked. */
+export type PlanId = 'standard';
 
 export interface NativeProduct {
   productId: string;
@@ -48,9 +49,14 @@ export interface PurchaseResult {
   error?: string;
 }
 
+/**
+ * The App Store product that is sold. A second product,
+ * `cloud.homecast.app.cloud.monthly`, was the old Cloud plan: it is no longer
+ * offered, but people who bought it still own it and the server reads either
+ * product as Standard — so restore and renewals need nothing from this map.
+ */
 const NATIVE_PRODUCT_IDS: Record<PlanId, string> = {
   standard: 'cloud.homecast.app.standard.monthly',
-  cloud: 'cloud.homecast.app.cloud.monthly',
 };
 
 interface PendingCallback<T> {
@@ -141,7 +147,7 @@ export async function getNativeProducts(): Promise<Record<PlanId, NativeProduct>
       const plan = (Object.entries(NATIVE_PRODUCT_IDS).find(([, id]) => id === p.productId) || [])[0] as PlanId | undefined;
       if (plan) byPlan[plan] = p;
     }
-    if (!byPlan.standard && !byPlan.cloud) {
+    if (!byPlan.standard) {
       console.warn('[purchase] StoreKit returned products but none matched expected IDs', products);
       return null;
     }
@@ -154,13 +160,13 @@ export async function getNativeProducts(): Promise<Record<PlanId, NativeProduct>
 }
 
 /**
- * Trigger purchase for a plan. On App Store builds this opens StoreKit;
+ * Buy Standard, the one paid plan. On App Store builds this opens StoreKit;
  * on web this returns a Stripe checkout URL the caller must navigate to.
  */
 export async function purchasePlan(
-  plan: PlanId,
   options: { homeName?: string } = {},
 ): Promise<PurchaseResult> {
+  const plan: PlanId = 'standard';
   if (isNativePurchaseAvailable()) {
     const productId = NATIVE_PRODUCT_IDS[plan];
     const userId = currentUserId();  // bind transaction to this Homecast user via appAccountToken

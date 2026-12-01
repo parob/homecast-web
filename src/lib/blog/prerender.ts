@@ -83,10 +83,8 @@ export function withRootContent(template: string, content: string): string {
 
 const staticHeader = `<nav class="border-b border-border"><div class="mx-auto flex min-h-16 max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-6 py-4">`
   + `<a href="/" class="text-xl font-bold tracking-tight">Homecast</a>`
-  + `<a href="/how-it-works" class="text-sm text-muted-foreground">How it Works</a>`
-  + `<a href="/pricing" class="text-sm text-muted-foreground">Pricing</a>`
-  + `<a href="/blog/" class="text-sm text-muted-foreground">Blog</a>`
   + `<a href="https://docs.homecast.cloud" class="text-sm text-muted-foreground">Docs</a>`
+  + `<a href="https://github.com/parob/homecast" class="text-sm text-muted-foreground">GitHub</a>`
   + `</div></nav>`;
 
 /** The article as static markup, for #root. */

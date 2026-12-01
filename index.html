@@ -39,6 +39,56 @@
 
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://homecast.cloud/og-image.png" />
+    <!-- Demo mode (see src/demo/mode.ts). The real app, shown on the public
+         site, running on a sandbox. It must not share storage with the
+         visitor's own session, so before any of the app's code runs this
+         document is given in-memory storage of its own and a token that means
+         nothing. If that cannot be done the marker below is absent and the
+         demo does not start. -->
+    <script>
+      (function () {
+        var path = location.pathname;
+        if (path !== '/demo' && path.indexOf('/demo/') !== 0) return;
+        window.__HOMECAST_DEMO__ = true;
+        window.__HOMECAST_FORCE_CLOUD__ = true;
+        window['ga-disable-G-DC316TN5R0'] = true;
+        // The sandbox, enforced by the browser rather than by good intentions:
+        // from here on this document may load its own files and nothing else.
+        // No ad or analytics script, no API, no socket to a server. Written
+        // now so it governs every tag after this one. (Fonts and pictures are
+        // the exceptions; the localhost sockets are the dev server's own.)
+        document.write('<meta http-equiv="Content-Security-Policy" content="' + [
+          "default-src 'self' data: blob:",
+          "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+          "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+          "font-src 'self' data: https://fonts.gstatic.com",
+          "img-src 'self' data: blob: https:",
+          "connect-src 'self' ws://localhost:* ws://127.0.0.1:*",
+          "frame-src 'none'"
+        ].join('; ') + '">');
+        function memory(seed) {
+          var map = new Map(Object.entries(seed));
+          return {
+            __homecastDemo: true,
+            getItem: function (k) { return map.has(String(k)) ? map.get(String(k)) : null; },
+            setItem: function (k, v) { map.set(String(k), String(v)); },
+            removeItem: function (k) { map.delete(String(k)); },
+            clear: function () { map.clear(); },
+            key: function (i) { return Array.from(map.keys())[i] || null; },
+            get length() { return map.size; }
+          };
+        }
+        try {
+          Object.defineProperty(window, 'localStorage', { configurable: true, value: memory({
+            'homecast-token': 'demo',
+            'homecast-device-id': 'web_demo',
+            'homecast-selected-home': '11111111-1111-1111-1111-111111111111',
+            'cookie-consent': 'granted'
+          }) });
+          Object.defineProperty(window, 'sessionStorage', { configurable: true, value: memory({}) });
+        } catch (e) { /* left on the real storage: src/demo/mode.ts sees no marker and refuses */ }
+      })();
+    </script>
     <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3529699450676628" crossorigin="anonymous"></script>
     <!-- Google Analytics (Consent Mode v2) -->
     <script>
