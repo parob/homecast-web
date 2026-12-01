@@ -16,8 +16,8 @@ import { config as appConfig } from '../lib/config';
 import { browserLogger } from '../lib/browser-logger';
 import { environmentFacts, type TransitionFacts, type TransitionReason } from '../lib/connection-log';
 import { traceRelayRequest } from '../lib/activity-spans';
-import { initAutomationEngine, teardownAutomationEngine, getAutomationEngine, HomeKitServiceGroupResolver, NOTIFY_DELIVERY_UNKNOWN } from '../automation';
-import type { NotifyDelivery } from '../automation';
+import { initAutomationEngine, teardownAutomationEngine, getAutomationEngine, HomeKitServiceGroupResolver, NOTIFY_DELIVERY_UNKNOWN, AGENT_STEP_UNAVAILABLE, normaliseAgentStepResult } from '../automation';
+import type { NotifyDelivery, AgentStepResult } from '../automation';
 import { resolveHomeLocation } from '../automation/location';
 import { createHomeKitBridgeAdapter, createSyncTransport, dispatchAutomationMessage, clearAutomationHandlers } from '../automation/relay-adapter';
 import { setRelayWritePublisher } from '../relay/relay-write';
@@ -54,7 +54,9 @@ import { NativeRelayWebSocket, shouldUseNativeRelayWs } from './native-relay-ws'
 // Protocol message types
 interface ProtocolMessage {
   id: string;
-  type: 'request' | 'response' | 'event';
+  // 'automation' is what the relay's engine sends (notifications, Agent
+  // steps, sync): the server routes on it separately from plain events.
+  type: 'request' | 'response' | 'event' | 'automation';
   /** Client-originated trace id, so the server joins this journey. */
   trace_id?: string;
   action: string;
@@ -288,6 +290,10 @@ const READY_GRACE_MS = 250;
 // Short by design: a notify action must not stall the rest of the automation
 // waiting on a report that is only ever used to annotate the trace.
 const NOTIFY_RESULT_TIMEOUT_MS = 8000;
+// Long by comparison: an Agent step is a model reading the home and possibly
+// acting on it, and the nodes after it are waiting for the answer on purpose.
+// Past this the step fails, and its own on-error setting decides what follows.
+const AGENT_RESULT_TIMEOUT_MS = 90_000;
 
 /**
  * Self-reported relay metadata, sent as query params on connect.
@@ -478,6 +484,9 @@ export class ServerWebSocket {
   // the notifyId we sent. Only the server knows whether a push was rate
   // limited, suppressed by preference, or had no device to go to.
   private pendingNotifies = new Map<string, (delivery: NotifyDelivery) => void>();
+
+  // In-flight Agent steps awaiting the server's answer, keyed by requestId.
+  private pendingAgentSteps = new Map<string, (result: AgentStepResult) => void>();
 
   // Wake/visibility handler for recalculating time triggers after sleep
   private automationWakeHandler: (() => void) | null = null;
@@ -1437,6 +1446,27 @@ export class ServerWebSocket {
         });
         return this.awaitNotifyResult(notifyId);
       },
+      onAgent: (request) => {
+        // With the cloud link down there is nobody to ask. That is not a fault
+        // in the automation, so the step is skipped rather than failed.
+        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+          return Promise.resolve(AGENT_STEP_UNAVAILABLE);
+        }
+        const requestId = `agt_${Date.now()}_${this.requestIdCounter++}`;
+        this.sendEvent({
+          id: `evt_${Date.now()}_agent`,
+          type: 'automation',
+          action: 'automation.agent',
+          // The engine does not always carry the home on the run; the
+          // automation does, and the server bills and scopes by it.
+          payload: {
+            requestId,
+            ...request,
+            homeId: request.homeId ?? getAutomationEngine()?.getAutomation(request.automationId)?.homeId,
+          },
+        });
+        return this.awaitAgentResult(requestId);
+      },
     }).then((engine) => {
       // Engine is ready — flush any buffered automation messages
       this.automationEngineReady = true;
@@ -1524,6 +1554,8 @@ export class ServerWebSocket {
     // longer arrive, and leaving these to time out holds the map past teardown.
     for (const resolve of this.pendingNotifies.values()) resolve(NOTIFY_DELIVERY_UNKNOWN);
     this.pendingNotifies.clear();
+    for (const resolve of this.pendingAgentSteps.values()) resolve(AGENT_STEP_UNAVAILABLE);
+    this.pendingAgentSteps.clear();
     this.releaseDutyTimers();
     teardownAutomationEngine();
     clearAutomationHandlers();
@@ -1716,6 +1748,13 @@ export class ServerWebSocket {
             reason: payload.reason,
           });
         }
+      } else if (message.type === 'automation.agent_result') {
+        // Never buffered, for the same reason as a notify result: an action
+        // is waiting on it.
+        const payload = message.payload as { requestId?: string } | undefined;
+        if (payload?.requestId) {
+          this.pendingAgentSteps.get(payload.requestId)?.(normaliseAgentStepResult(payload));
+        }
       } else if (message.type?.startsWith('automation.')) {
         // Automation engine sync messages from server
         const payload = message.payload as Record<string, unknown> | undefined;
@@ -1841,6 +1880,27 @@ export class ServerWebSocket {
       };
       const timer = setTimeout(() => done(NOTIFY_DELIVERY_UNKNOWN), NOTIFY_RESULT_TIMEOUT_MS);
       this.pendingNotifies.set(notifyId, done);
+    });
+  }
+
+  /**
+   * Wait for the server's answer to one Agent step.
+   *
+   * Bounded, and unlike a notify report it rejects on timeout: later nodes
+   * were going to use the answer, so "no answer" is a failed step and the
+   * step's own on-error setting decides whether the run goes on.
+   */
+  private awaitAgentResult(requestId: string): Promise<AgentStepResult> {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pendingAgentSteps.delete(requestId);
+        reject(new Error('Agent did not answer within 90 seconds'));
+      }, AGENT_RESULT_TIMEOUT_MS);
+      this.pendingAgentSteps.set(requestId, (result) => {
+        clearTimeout(timer);
+        this.pendingAgentSteps.delete(requestId);
+        resolve(result);
+      });
     });
   }
 

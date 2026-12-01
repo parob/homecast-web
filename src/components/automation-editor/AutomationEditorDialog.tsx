@@ -47,6 +47,9 @@ import { NodeConfigPanel } from './panels/NodeConfigPanel';
 import { MobileHistoryOverlay } from './panels/MobileHistoryOverlay';
 import { RunStepPanel } from './panels/RunStepPanel';
 import { STATUS_STYLES } from './panels/ExecutionHistoryPanel';
+import { DescribeAutomation } from './panels/DescribeAutomation';
+import { EditorCloseContext } from './editor-close';
+import { useAgentAvailable } from '@/lib/agent-launch';
 import { mapTraceToNodeStates } from './run-view';
 import { useLiveExecution } from './useLiveExecution';
 import type { FlowNodeData } from './constants';
@@ -185,6 +188,10 @@ function AutomationEditorInner({
   const [contextMenu, setContextMenu] = useState<{ nodeId: string; x: number; y: number } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [showCloseWarning, setShowCloseWarning] = useState(false);
+  // The "describe what you want" box on a new automation's empty canvas,
+  // until the person chooses to build by hand instead.
+  const agentAvailable = useAgentAvailable();
+  const [describeDismissed, setDescribeDismissed] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
@@ -645,6 +652,9 @@ function AutomationEditorInner({
 
 
   return (
+    // Unsaved work is never dropped to make room: with changes pending this
+    // raises the same warning the close button does.
+    <EditorCloseContext.Provider value={() => (isDirty ? setShowCloseWarning(true) : onClose())}>
     <div className="flex flex-col h-full safe-area-top safe-area-bottom safe-area-left safe-area-right" data-testid="automation-editor">
       {/* Toolbar */}
       <div className="h-12 border-b flex items-center gap-1 sm:gap-2 px-2 sm:px-3 shrink-0">
@@ -785,7 +795,18 @@ function AutomationEditorInner({
           >
             <EdgeMarkerDefs />
             <Background variant={BackgroundVariant.Dots} gap={16} size={1} className="opacity-30" />
-            {nodes.length === 0 && (
+            {nodes.length === 0 && isNew && agentAvailable && !describeDismissed && (
+              // The wrapper ignores the pointer so the canvas under it still
+              // takes a dropped node; only the box itself is interactive.
+              <div className="absolute inset-0 flex items-center justify-center z-10 pointer-events-none">
+                <DescribeAutomation
+                  homeName={homes.find((home) => home.id === homeId)?.name}
+                  onHandedOver={onClose}
+                  onStartEmpty={() => setDescribeDismissed(true)}
+                />
+              </div>
+            )}
+            {nodes.length === 0 && !(isNew && agentAvailable && !describeDismissed) && (
               <div className="absolute inset-0 flex items-center justify-center z-10">
                 <div className="text-center text-muted-foreground">
                   <Plus className="h-8 w-8 mx-auto mb-2 opacity-30" />
@@ -963,6 +984,7 @@ function AutomationEditorInner({
       </AlertDialog>
 
     </div>
+    </EditorCloseContext.Provider>
   );
 }
 

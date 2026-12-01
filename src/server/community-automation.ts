@@ -17,6 +17,7 @@ import {
   teardownAutomationEngine,
   getAutomationEngine,
   HomeKitServiceGroupResolver,
+  AGENT_STEP_UNAVAILABLE,
 } from '../automation';
 import { createHomeKitBridgeAdapter } from '../automation/relay-adapter';
 import { setRelayWritePublisher } from '../relay/relay-write';
@@ -164,6 +165,9 @@ export async function initCommunityAutomationEngine(): Promise<void> {
         await HomeKit.showNotification(title, message, data);
         return { delivered: true, channels: ['local'] };
       },
+      // Agent is a cloud feature. An automation carrying an Agent step still
+      // loads and runs here; that one step reports that there was nobody to ask.
+      onAgent: async () => AGENT_STEP_UNAVAILABLE,
       serviceGroupResolver: resolver,
       onTraceComplete: (trace) => { void persistTrace(trace); },
       onVirtualStateChange: (accessoryId, state) => {

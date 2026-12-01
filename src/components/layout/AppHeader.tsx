@@ -20,6 +20,11 @@ interface AppHeaderProps {
   /** Expand to full browser width (browser-only setting) */
   fullWidth?: boolean;
   /**
+   * Width in px of a column the page has given up on its right (Agent's). The
+   * controls stop at its edge instead of sitting over it.
+   */
+  rightInset?: number;
+  /**
    * What the native top chrome should show as its title, when the iOS preview
    * is on (parob/homecast-cloud#120). Ignored everywhere else.
    */
@@ -60,7 +65,7 @@ interface AppHeaderProps {
   centerTitle?: React.ReactNode;
 }
 
-export function AppHeader({ children, isInMacApp, isInMobileApp, rightMenu, leftBadge, hasBackground, isDarkBackground, fullWidth, badgeLeads, nativeTitle, nativeHeading, nativeLargeTitle, nativeShowMenu, nativeStatusColor, nativeHomes, nativeCurrentHomeId, onNativeSelectHome, nativeMenu, onNativeMenuAction, nativeAppearance, nativeNavigation, onNativeNavigate, onNativeRefresh, centerTitle }: AppHeaderProps) {
+export function AppHeader({ children, isInMacApp, isInMobileApp, rightInset = 0, rightMenu, leftBadge, hasBackground, isDarkBackground, fullWidth, badgeLeads, nativeTitle, nativeHeading, nativeLargeTitle, nativeShowMenu, nativeStatusColor, nativeHomes, nativeCurrentHomeId, onNativeSelectHome, nativeMenu, onNativeMenuAction, nativeAppearance, nativeNavigation, onNativeNavigate, onNativeRefresh, centerTitle }: AppHeaderProps) {
   const { isAuthenticated, isLoading } = useAuth();
 
   // The native top chrome, on iOS, behind a preview flag that is off by
@@ -261,7 +266,10 @@ export function AppHeader({ children, isInMacApp, isInMobileApp, rightMenu, left
         // 7 and 12px) brings the flat bands back.
         isInMacApp ? "h-[max(3.5rem,56px)]" : inMobileApp ? "h-[80px]" : "max-md:h-10 md:h-[80px]",
         !isInMacApp && !fullWidth && "max-w-7xl",
-        nativeHeaderActive && NATIVE_HEADER_HIDDEN_CLASS)}>
+        nativeHeaderActive && NATIVE_HEADER_HIDDEN_CLASS)}
+        // Padding rather than a narrower header: the row is centred on the
+        // same max width as the page, so its right edge is the column's.
+        style={rightInset ? { paddingRight: `calc(1rem + ${rightInset}px)` } : undefined}>
         {/* Left content. The slab that used to sit behind it over a light
             background is gone with the buttons' own circles — see
             `lib/header-chrome.ts`; legibility is the glyph's own drop shadow
@@ -305,7 +313,7 @@ export function AppHeader({ children, isInMacApp, isInMobileApp, rightMenu, left
         // Centred on the same line as the left cluster: 33px of title-bar
         // padding plus half a 56px row puts that line at 61px, and this is
         // positioned against the header's padding box, so it starts at 33.
-        <div className="absolute top-[33px] right-[23px] flex items-center gap-2 pl-[max(1.25rem,20px)] pr-[17px] h-[max(3.5rem,56px)] pointer-events-auto">
+        <div className="absolute top-[33px] right-[23px] flex items-center gap-2 pl-[max(1.25rem,20px)] pr-[17px] h-[max(3.5rem,56px)] pointer-events-auto" style={rightInset ? { right: 23 + rightInset } : undefined}>
           {leftBadge}
           {!isAuthenticated && !isLoading && (
             <span className={cn(

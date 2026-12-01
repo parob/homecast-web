@@ -12,6 +12,7 @@ import { NodeInfoPopover } from './NodeInfoPopover';
 import { ExecutionHistoryInline, type TraceEntitySource } from './ExecutionHistoryPanel';
 import { VersionHistoryInline } from './VersionHistoryPanel';
 import { cn } from '@/lib/utils';
+import { useAgentAvailable } from '@/lib/agent-launch';
 import {
   PALETTE_CATEGORIES,
   NODE_DEFINITIONS_BY_CATEGORY,
@@ -44,6 +45,9 @@ interface NodePaletteProps {
 
 export function NodePalette({ onAddNode, forceVisible, automationId, homeId, onVersionRestored, collapsed, onToggleCollapse, entitySource, onSelectTrace, followLive, onToggleFollowLive }: NodePaletteProps) {
   const [activeTab, setActiveTab] = useState<SidebarTab>('nodes');
+  // Offered only where there is an Agent to ask. An automation that already
+  // has an Agent step still shows and edits it; this is just the way to add one.
+  const agentAvailable = useAgentAvailable();
   const [categoryCollapsed, setCategoryCollapsed] = useState<Record<string, boolean>>({});
 
   const handleDragStart = (e: React.DragEvent, def: NodeDefinition) => {
@@ -114,7 +118,8 @@ export function NodePalette({ onAddNode, forceVisible, automationId, homeId, onV
         {activeTab === 'nodes' && (
           <>
             {PALETTE_CATEGORIES.map((category) => {
-              const defs = NODE_DEFINITIONS_BY_CATEGORY[category] ?? [];
+              const defs = (NODE_DEFINITIONS_BY_CATEGORY[category] ?? [])
+                .filter((def) => def.type !== 'agent' || agentAvailable);
               if (defs.length === 0) return null;
 
               const isCollapsed = categoryCollapsed[category];

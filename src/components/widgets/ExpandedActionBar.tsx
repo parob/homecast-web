@@ -1,4 +1,4 @@
-import { LineChart, Pencil, Share2, Tag, Trash2 } from 'lucide-react';
+import { LineChart, Pencil, Share2, Sparkles, Tag, Trash2 } from 'lucide-react';
 
 /**
  * The action row in an expanded widget panel: small labelled pills in the
@@ -31,7 +31,7 @@ import { LineChart, Pencil, Share2, Tag, Trash2 } from 'lucide-react';
  */
 export interface ExpandedAction {
   key: string;
-  icon: 'analytics' | 'prices' | 'edit' | 'share' | 'delete';
+  icon: 'analytics' | 'prices' | 'edit' | 'share' | 'agent' | 'delete';
   /** The word on the button. One word, so a row of them fits a phone panel. */
   label: string;
   /**
@@ -70,6 +70,8 @@ const ICONS = {
   prices: Tag,
   edit: Pencil,
   share: Share2,
+  // The same mark as Agent's own header button and panel.
+  agent: Sparkles,
   delete: Trash2,
 } as const;
 

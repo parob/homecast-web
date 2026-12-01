@@ -25,6 +25,7 @@ import {
   LineChart,
   ExternalLink,
   Copy,
+  Sparkles,
 } from 'lucide-react';
 import type { HomeKitHome, UserSettingsData, GetSettingsResponse } from '@/lib/graphql/types';
 import { isCommunity, getRelayAddress } from '@/lib/config';
@@ -63,7 +64,7 @@ import { NotificationsSection } from './NotificationsSection';
 import { LocalModeSection } from './LocalModeSection';
 import { isLocalCapable } from '@/native/homekit-bridge';
 
-export type SettingsTab = 'plan' | 'display' | 'notifications' | 'api-access' | 'webhooks' | 'sharing' | 'homes' | 'self-hosted-relay' | 'local-mode' | 'account';
+export type SettingsTab = 'plan' | 'display' | 'notifications' | 'agent' | 'api-access' | 'webhooks' | 'sharing' | 'homes' | 'self-hosted-relay' | 'local-mode' | 'account';
 
 interface MenuItem {
   id: SettingsTab;
@@ -73,6 +74,8 @@ interface MenuItem {
 }
 
 export interface SettingsDialogProps {
+  /** Whether the server has said Homecast Agent is on for this account. */
+  agentAvailable?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialTab?: SettingsTab;
@@ -173,6 +176,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const _cloud = getCloud();
   const PlanSection = _cloud?.PlanSection ?? null;
   const SelfHostedRelaySection = _cloud?.SelfHostedRelaySection ?? null;
+  const AgentSection = _cloud?.AgentSection ?? null;
 
   // The relay's address on the LAN. `window.location.origin` is never it:
   // on the relay Mac it is loopback, and on a phone the page is served by
@@ -313,6 +317,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
       items.push({ id: 'notifications', label: 'Notifications', group: 'General', icon: Bell });
     }
 
+    if (!isCommunity && props.agentAvailable && AgentSection) {
+      items.push({ id: 'agent', label: 'Agent', group: 'General', icon: Sparkles });
+    }
+
     items.push({ id: 'homes', label: 'Homes', group: 'General', icon: HomeIcon });
     items.push({ id: 'sharing', label: 'Sharing', group: 'General', icon: Share2 });
 
@@ -350,7 +358,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
     items.push({ id: 'account', label: 'Account', group: 'Account', icon: User });
 
     return items;
-  }, [developerMode, isInMacApp, isInMobileApp, isRelayCapable, launchAtLoginSupported]);
+  }, [developerMode, isInMacApp, isInMobileApp, isRelayCapable, launchAtLoginSupported, props.agentAvailable, AgentSection]);
 
   // Matched case-insensitively: home ids reach us from sources that disagree on
   // case (the relay and dashboard cache use uppercase, the cloud lowercase).
@@ -686,6 +694,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
         ) : (
           <div className="text-sm text-muted-foreground p-4">Relay settings are not available in Community mode.</div>
         );
+      case 'agent':
+        return !isCommunity && AgentSection ? (
+          <AgentSection onUpgrade={props.accountType === 'free' ? () => setActiveTab('plan') : undefined} />
+        ) : null;
       case 'local-mode':
         return <LocalModeSection />;
       case 'notifications':

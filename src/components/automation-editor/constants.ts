@@ -133,6 +133,13 @@ export const ACTION_NODES: NodeDefinition[] = [
     description: 'Send a push notification',
   },
   {
+    type: 'agent',
+    label: 'Agent',
+    icon: 'Sparkles',
+    category: 'action',
+    description: 'Ask Homecast Agent to check or do something, and use its answer',
+  },
+  {
     type: 'http_request',
     label: 'HTTP Request',
     icon: 'Send',
@@ -378,6 +385,15 @@ export const NODE_OUTPUT_SCHEMAS: Record<string, NodeOutputField[]> = {
     { field: 'rateLimited', type: 'boolean', label: 'Rate Limited' },
     { field: 'reason', type: 'string', label: 'Reason' },
   ],
+  // Exactly what the server sends back for an Agent step. `skipped` is why it
+  // did nothing (out of allowance, rate limited, switched off, unavailable),
+  // so an IF after it can tell "nothing to report" from "did not look".
+  agent: [
+    { field: 'text', type: 'string', label: 'Answer' },
+    { field: 'ok', type: 'boolean', label: 'Answered' },
+    { field: 'skipped', type: 'string', label: 'Skipped Because' },
+    { field: 'changed', type: 'number', label: 'Accessories Changed' },
+  ],
   http_request: [
     { field: 'status', type: 'number', label: 'HTTP Status' },
     { field: 'statusText', type: 'string', label: 'Status Text' },
@@ -448,6 +464,7 @@ export function isNodeConfigured(nodeType: string, category: string, config: Rec
       case 'run_scene': return !!config.sceneId;
       case 'delay': return !!((config.hours as number) || (config.minutes as number) || (config.seconds as number));
       case 'notify': return !!config.message;
+      case 'agent': return !!(config.prompt as string | undefined)?.trim();
       case 'http_request': return !!config.url;
       case 'code': return !!config.code;
     }

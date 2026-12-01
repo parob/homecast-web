@@ -11,6 +11,7 @@
  *   - get_automations: List HomeKit automations
  *   - create_automation / update_automation / delete_automation: Manage HomeKit automations
  *   - get_hc_automations: List Homecast-engine automations
+ *   - get_hc_automation_runs: What one Homecast automation did, and why a run stopped
  *   - create_hc_automation / update_hc_automation / delete_hc_automation: Manage them
  *   - create_virtual_accessory / update_virtual_accessory / delete_virtual_accessory
  *
@@ -34,6 +35,7 @@ import {
 } from './local-automations';
 import {
   handleGetHcAutomations,
+  handleGetHcAutomationRuns,
   handleCreateHcAutomation,
   handleUpdateHcAutomation,
   handleDeleteHcAutomation,
@@ -488,6 +490,30 @@ const TOOLS = [
     annotations: { readOnlyHint: true, openWorldHint: true, destructiveHint: false },
   },
   {
+    name: 'get_hc_automation_runs',
+    description:
+      'Recent runs of one HOMECAST automation, newest first: when it ran, what triggered it, each step it took and ' +
+      'how that step ended. Use this to answer "why didn\'t it run?", "why did it stop?" and "what turned that on?" ' +
+      'with what actually happened rather than a guess. ' +
+      'home is the home key and id is the automation\'s id (or its exact name), both from get_hc_automations. ' +
+      'limit is 1 to 20, default 5. ' +
+      'A run with blocked_reason never started: "disabled", "rate_limit", or "mode_single"/"mode_queued" (it was ' +
+      'already running). A step whose result is "error" or "timeout" is where a run stopped, and its error says why. ' +
+      'An empty list means it has not run since history began for it; the most recent 100 runs are kept. ' +
+      'Only Homecast-engine automations keep a run record. HomeKit-native automations (get_automations) and changes ' +
+      'made by hand or in Apple Home leave none, so their cause cannot be looked up here.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        home: { type: 'string', description: 'Home key (e.g., "my_home_0bf8")' },
+        id: { type: 'string', description: 'Automation id (or exact name) from get_hc_automations' },
+        limit: { type: 'number', description: 'How many runs to return, 1 to 20 (default 5)' },
+      },
+      required: ['home', 'id'],
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true, destructiveHint: false },
+  },
+  {
     name: 'create_hc_automation',
     description:
       'Create a HOMECAST automation. Homecast has TWO separate automation engines and this is the more capable one — ' +
@@ -526,7 +552,10 @@ const TOOLS = [
       '{"type":"virtual","virtual":"<slug>","operation":"set","value":<v>} — operations: set, turn_on, turn_off, ' +
       'toggle, increment, decrement, reset, start, pause, resume, cancel, finish | ' +
       '{"type":"scene","scene":"<name>"} | {"type":"delay","seconds":300} | ' +
-      '{"type":"notify","message":"...","title":"..." (optional)}. ' +
+      '{"type":"notify","message":"...","title":"..." (optional)} | ' +
+      '{"type":"agent","prompt":"<what to check or do>","access":"read" (default) or "control"} — asks ' +
+      'Homecast Agent part-way through the run and hands its answer to later steps; Homecast Cloud only, it never ' +
+      'unlocks, opens, disarms, deletes or runs scenes, and it spends from the account\'s daily Agent allowance. ' +
       'To remember state between runs (e.g. "a dry cycle is already running"), create a virtual accessory with ' +
       'create_virtual_accessory, then read it in a condition and set it in an action. ' +
       'Names are free-form — the HomeKit trailing-punctuation rule does not apply here. ' +
@@ -999,6 +1028,12 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<un
 
     case 'get_hc_automations': {
       return await handleGetHcAutomations(args.filter_by_home as string | undefined);
+    }
+
+    case 'get_hc_automation_runs': {
+      const { home, id, limit } = args as { home?: string; id?: string; limit?: number };
+      if (!home || !id) throw new Error("'home' and 'id' are required");
+      return await handleGetHcAutomationRuns({ home, id, limit });
     }
 
     case 'create_hc_automation': {

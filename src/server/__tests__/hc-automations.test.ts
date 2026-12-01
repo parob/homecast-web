@@ -613,6 +613,58 @@ describe('round trip', () => {
  * say which room it was in at all: created without one it landed at the top of
  * the home and stayed there.
  */
+describe('the agent action', () => {
+  const trigger = { type: 'time', at: '23:00' };
+
+  async function create(action: Record<string, unknown>) {
+    return handleCreateHcAutomation({
+      home: 'george_street_1111', name: 'Night check', triggers: [trigger], actions: [action],
+    });
+  }
+
+  it('compiles to an Agent step that may only read unless told otherwise', async () => {
+    await create({ type: 'agent', prompt: 'Is anything left on downstairs?' });
+    expect(storedAutomation().actions[0]).toMatchObject({
+      type: 'agent', prompt: 'Is anything left on downstairs?', access: 'read',
+    });
+    expect(typeof storedAutomation().actions[0].id).toBe('string');
+  });
+
+  it('may control when that is asked for by name', async () => {
+    await create({ type: 'agent', prompt: 'Turn off whatever was left on', access: 'control' });
+    expect(storedAutomation().actions[0]).toMatchObject({ type: 'agent', access: 'control' });
+  });
+
+  it('refuses an access it does not know rather than guessing', async () => {
+    await expect(create({ type: 'agent', prompt: 'Check the doors', access: 'everything' }))
+      .rejects.toThrow(/"access" must be "read" or "control"/);
+  });
+
+  it('needs something to ask', async () => {
+    await expect(create({ type: 'agent' })).rejects.toThrow(/requires "prompt"/);
+    await expect(create({ type: 'agent', prompt: '   ' })).rejects.toThrow(/requires "prompt"/);
+  });
+
+  it('comes back in the shape it went in, so it can be edited and resent', async () => {
+    await handleCreateHcAutomation({
+      home: 'george_street_1111', name: 'Night check', triggers: [trigger],
+      actions: [
+        { type: 'agent', prompt: 'Is anything left on downstairs?' },
+        { type: 'notify', message: "{{ nodes['agent'].data.text }}" },
+      ],
+    });
+    const listed = await handleGetHcAutomations();
+    const automation = listed['george_street_1111'][0];
+    expect(automation.editable_via_mcp).toBe(true);
+    expect(automation.actions[0]).toEqual({ type: 'agent', prompt: 'Is anything left on downstairs?', access: 'read' });
+
+    await handleUpdateHcAutomation({
+      home: 'george_street_1111', id: automation.id, actions: [{ ...automation.actions[0], access: 'control' }],
+    });
+    expect(storedAutomation().actions[0]).toMatchObject({ type: 'agent', access: 'control' });
+  });
+});
+
 describe('room placement', () => {
   const ROOMS = [
     { id: 'r1', name: 'Bedroom 1' },

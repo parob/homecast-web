@@ -305,6 +305,7 @@ export type Action =
   | ToggleAutomationAction
   | CallScriptAction
   | NotifyAction
+  | AgentAction
   | CodeAction
   | MergeAction
   | VirtualAccessoryAction;
@@ -468,6 +469,20 @@ export interface NotifyAction extends BaseAction {
    */
   iconColor?: string;
   data?: Record<string, unknown>; // Platform-specific extras carried on the wire (icon/iconColor are folded in here)
+}
+
+/**
+ * Ask Homecast Agent to look at, or do, something part-way through a run.
+ *
+ * Cloud only. Its answer is the node's output — `{ text, ok, skipped, changed }`
+ * — so a later Notify can send `{{ nodes.<id>.data.text }}`. Runs unattended,
+ * so the server never lets it unlock, open, disarm, delete or run a scene
+ * whatever `access` says; `read` additionally withholds every change.
+ */
+export interface AgentAction extends BaseAction {
+  type: 'agent';
+  prompt: string; // Can contain {{ template }}
+  access: 'read' | 'control';
 }
 
 export interface CodeAction extends BaseAction {

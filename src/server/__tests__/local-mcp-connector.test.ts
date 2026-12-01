@@ -97,7 +97,9 @@ describe('tools/list', () => {
   }
 
   it('annotates every tool, and only the reads are read-only (matches cloud TOOL_ANNOTATIONS)', async () => {
-    const readOnly = new Set(['get_state', 'get_history', 'query_history', 'get_automations', 'get_hc_automations']);
+    const readOnly = new Set([
+      'get_state', 'get_history', 'query_history', 'get_automations', 'get_hc_automations', 'get_hc_automation_runs',
+    ]);
     for (const tool of await listTools()) {
       expect(tool.annotations, tool.name).toBeDefined();
       expect(tool.annotations!.readOnlyHint, tool.name).toBe(readOnly.has(tool.name));
