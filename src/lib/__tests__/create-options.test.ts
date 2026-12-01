@@ -11,6 +11,7 @@ describe('visibleCreateOptions', () => {
       'automation',
       'scene',
       'room-group',
+      'collection',
       'virtual-accessory',
     ]);
   });
@@ -18,7 +19,7 @@ describe('visibleCreateOptions', () => {
   it('does not offer a scene to a view-only member', () => {
     const visible = visibleCreateOptions({ isViewOnly: true });
     expect(visible).not.toContain('scene');
-    expect(visible).toEqual(['automation', 'room-group', 'virtual-accessory']);
+    expect(visible).toEqual(['automation', 'room-group', 'collection', 'virtual-accessory']);
   });
 
   it('has a label and a description for every option', () => {

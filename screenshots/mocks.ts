@@ -113,7 +113,7 @@ function resolveGraphQL(
     case 'GetSessions':
       // An account given no homes has no relay either; with one signed in the
       // dashboard believes something is serving it and shows an empty home.
-      if (homesOverride && homesOverride.length === 0) return { sessions: [] };
+      if (homesOverride && homesOverride.length === 0 && !keepRelaySession) return { sessions: [] };
       return {
         sessions: [
           {
@@ -131,6 +131,7 @@ function resolveGraphQL(
       return { accessTokens: MOCK_ACCESS_TOKENS };
 
     case 'GetCollections':
+      if (noCollections) return { collections: [] };
       return {
         collections: COLLECTIONS.map((c) => {
           const data = JSON.parse(c.dataJson);
@@ -219,6 +220,8 @@ function resolveGraphQL(
       return { hcAutomations: MOCK_HC_AUTOMATIONS };
 
     case 'VirtualAccessories':
+      // Virtual accessories belong to a home; an account with none has none.
+      if (homesOverride && homesOverride.length === 0) return { virtualAccessories: [] };
       return { virtualAccessories: MOCK_VIRTUAL_ACCESSORIES };
 
     case 'SaveHcAutomation':
@@ -297,6 +300,20 @@ function handleWsRequest(
   payload: Record<string, unknown>,
 ): Record<string, unknown> {
   const homeId = payload.homeId as string | undefined;
+
+  // A relay with no homes has nothing in them either. Without this the
+  // fixtures' rooms and accessories are served for whatever id is asked for,
+  // including none, and the dashboard draws a home that does not exist.
+  if (homesOverride && homesOverride.length === 0) {
+    switch (action) {
+      case 'rooms.list': return { rooms: [] };
+      case 'accessories.list': return { accessories: [] };
+      case 'scenes.list': return { scenes: [] };
+      case 'serviceGroups.list': return { serviceGroups: [] };
+      case 'automations.list': return { automations: [] };
+      default: break;
+    }
+  }
 
   switch (action) {
     // Helper accessories read their live values from the engine, and operating
@@ -406,6 +423,27 @@ export function overrideHomes(homes: typeof HOMES | null) {
 
 function effectiveHomes() {
   return homesOverride ?? HOMES;
+}
+
+/**
+ * Keep the relay's session while serving no homes: a relay that is connected
+ * and that Apple Home has given nothing. Without this an account with no homes
+ * has no relay either, which is the welcome screen, a different state.
+ */
+let keepRelaySession = false;
+
+export function overrideRelaySession(keep: boolean) {
+  keepRelaySession = keep;
+}
+
+/**
+ * Serve an account that has never made a collection. The fixtures have two,
+ * which is the minority case: most accounts have none.
+ */
+let noCollections = false;
+
+export function overrideNoCollections(none: boolean) {
+  noCollections = none;
 }
 
 /**

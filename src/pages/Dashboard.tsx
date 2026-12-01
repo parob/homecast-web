@@ -46,6 +46,7 @@ import { useAccessoryUpdates } from '@/hooks/useAccessoryUpdates';
 import { useNativeHeaderActive } from '@/hooks/useNativeHeader';
 import { useDebugDockHeight } from '@/lib/debug-dock';
 import { sidebarWidthCss } from '@/lib/sidebar-width';
+import { roomContainerAttributes, roomContainerSelector } from '@/lib/room-container';
 import { activateHeaderControl, publishRefreshDone, type NativeHeaderRefreshKind, type NativeHeaderMenuSection, type NativeHeaderNavItem, type NativeHeaderNavSection, NATIVE_HEADER_COVER_ATTR } from '@/native/native-header';
 import { getRoomSymbol } from '@/components/widgets/roomIcons';
 import { serverConnection, getDeviceId } from '@/server/connection';
@@ -87,7 +88,8 @@ import { VirtualAccessoryEditProvider } from '@/components/widgets/VirtualAccess
  * Rendered as Scenes, but internally it still needs a unique
  * name because rooms are grouped by name. The NUL prefix is what stops it
  * colliding with a real room someone actually named "home-level", so it has to
- * stay in memory: see HOME_LEVEL_CONTEXT_ID for the form that gets stored.
+ * stay in memory: see HOME_LEVEL_CONTEXT_ID for the form that gets stored, and
+ * lib/room-container for how the shelf is marked in the DOM (never by this name).
  */
 const HOME_LEVEL_ROOM = '\u0000home-level';
 
@@ -256,7 +258,7 @@ import {
   LayoutGrid, Grid3X3, List, Settings, LogOut, SquarePen, Maximize2, Minimize2, AlertTriangle, FolderPlus, Plus,
   Eye, EyeOff, Trash2, Share2, MoreHorizontal, Bug, ImageIcon, WifiOff, Search, ArrowDown, Pin, PinOff, FlaskConical, Cloud, LineChart, Zap, Sparkles} from 'lucide-react';
 import { CreateDialog } from '@/components/create/CreateDialog';
-import { AGENT_COLUMN_WIDTH, AGENT_DOCK_MIN_WIDTH, onAgentLaunch, setAgentAvailable as publishAgentAvailable, type AgentLaunch } from '@/lib/agent-launch';
+import { AGENT_DOCK_MIN_WIDTH, AGENT_ROOMY_MIN_WIDTH, agentColumnWidth, describeAgentView, onAgentLaunch, setAgentAvailable as publishAgentAvailable, type AgentLaunch } from '@/lib/agent-launch';
 import { visibleCreateOptions, type CreateOptionId } from '@/lib/create-options';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent, DropdownMenuLabel } from '@/components/ui/dropdown-menu';
 import {
@@ -273,6 +275,7 @@ import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/s
 import { useIsMobile, useMinWidth, useIsPhone } from '@/hooks/use-mobile';
 import { useEdgeSwipeOpen } from '@/hooks/useDrawerSwipe';
 import { CollectionList, CollectionDetail } from '@/components/collections';
+import { CreateCollectionDialog } from '@/components/collections/CreateCollectionDialog';
 import { ShareDialog } from '@/components/shared/ShareDialog';
 import { SettingsDialog, type SettingsTab } from '@/components/settings/SettingsDialog';
 import { DeleteAccountSection } from '@/components/settings/DeleteAccountSection';
@@ -295,6 +298,7 @@ import { getAutoPresetId } from '@/lib/colorUtils';
 // Cloud admin components — resolved at render time (not module-load time)
 // because initCloud() is async and hasn't completed when static imports run.
 import { OnboardingOverlay } from '@/components/OnboardingOverlay';
+import { DeveloperModeProvider } from '@/contexts/DeveloperModeContext';
 import { TutorialDialog } from '@/components/TutorialDialog';
 import type { SetupPath } from '@/components/OnboardingOverlay';
 import { SetupState, EnrollmentTrackerCard } from '@/components/SetupState';
@@ -1299,8 +1303,10 @@ const Dashboard = () => {
 
   // Check if mobile viewport
   const isMobile = useIsMobile();
-  // Room for Agent's own column beside the page; see AGENT_DOCK_MIN_WIDTH.
+  // Room for Agent's own column beside the page, and whether there is enough
+  // of it for the panel's full width; see lib/agent-launch.
   const agentFits = useMinWidth(AGENT_DOCK_MIN_WIDTH);
+  const agentRoomy = useMinWidth(AGENT_ROOMY_MIN_WIDTH);
   // Turned sideways an iPhone is wider than the md: breakpoint — see useIsPhone.
   const isPhone = useIsPhone();
   // Router hooks for admin panel
@@ -2108,6 +2114,7 @@ const Dashboard = () => {
   useEffect(() => () => window.clearTimeout(liftWatchdogRef.current), []);
   // "Create" in the top-right menu opens one chooser for everything you can make.
   const [createOpen, setCreateOpen] = useState(false);
+  const [createCollectionOpen, setCreateCollectionOpen] = useState(false);
   // Choosing Automation there goes to the Automations page and straight onto
   // its Apple Home / Homecast picker; the section clears this once it has.
   const [automationCreatePending, setAutomationCreatePending] = useState(false);
@@ -2913,7 +2920,7 @@ const Dashboard = () => {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- run once on mount
 
   // Collections query (for "apply to all" background feature)
-  const { data: allCollectionsData } = useQuery<GetCollectionsResponse>(
+  const { data: allCollectionsData, refetch: refetchAllCollections } = useQuery<GetCollectionsResponse>(
     GET_COLLECTIONS,
     { skip: !isAuthenticated, fetchPolicy: 'cache-first' }
   );
@@ -6430,6 +6437,17 @@ const Dashboard = () => {
   // Agent sits beside the page on a window with room for it, and over it otherwise.
   const agentDocked = agentFits && !isMobile;
   const agentColumnOpen = agentDocked && agentOpen && agentAvailable;
+  const agentColumn = agentColumnWidth(agentRoomy);
+  // What is on screen, sent with each message so "here" and "this room" mean
+  // something to Agent. Names only; see describeAgentView.
+  const agentView = useMemo(() => describeAgentView({
+    homeName: statusHomeName,
+    roomName: selectedRoomId ? selectedRoomName : null,
+    roomGroupName: selectedRoomGroup?.name,
+    collectionName: selectedCollectionId ? selectedCollection?.name : null,
+    automations: automationsView,
+    analyticsOpen,
+  }), [statusHomeName, selectedRoomId, selectedRoomName, selectedRoomGroup, selectedCollectionId, selectedCollection, automationsView, analyticsOpen]);
   // The demo is there to be looked at, so Agent is open wherever it has a
   // column of its own, and out of the way where it would cover the home.
   useEffect(() => {
@@ -7303,6 +7321,9 @@ const Dashboard = () => {
           if (home) { setCreateRoomGroupHome(home); setCreateRoomGroupDialogOpen(true); }
           break;
         }
+        case 'collection':
+          setCreateCollectionOpen(true);
+          break;
         case 'virtual-accessory':
           // Pre-selects the room you are in, since that is where you asked.
           openHelperEditor({ roomId: selectedRoomId || undefined });
@@ -7835,6 +7856,7 @@ const Dashboard = () => {
 
   return (
     <LayoutEditProvider value={layoutEditState}>
+    <DeveloperModeProvider value={developerMode}>
     <PinnedTabsProvider value={pinnedTabsActions}>
     <VirtualAccessoryEditProvider value={virtualAccessoryActions}>
     <DealsProvider
@@ -8019,7 +8041,7 @@ const Dashboard = () => {
           Local Mode has to survive the states where search does not, and
           leftBadge is passed unconditionally, outside the hasContentAccess
           guard that gates the search button. */}
-      <AppHeader nativeTitle={statusHomeName ?? undefined} nativeHeading={nativeHeading} nativeLargeTitle={isMobile} nativeShowMenu={isMobile && hasContentAccess} nativeHomes={nativeHomes} nativeCurrentHomeId={statusHomeId} onNativeSelectHome={handleSelectHome} nativeMenu={nativeMenu} onNativeMenuAction={handleNativeMenuAction} nativeAppearance={nativeAppearance} nativeNavigation={nativeNavigation} onNativeNavigate={handleNativeNavigate} onNativeRefresh={handleNativeRefresh} centerTitle={compactTitle} isInMacApp={isInMacApp} isInMobileApp={isInMobileApp} fullWidth={fullWidth} rightInset={agentColumnOpen ? AGENT_COLUMN_WIDTH : 0} rightMenu={headerRightMenu} leftBadge={<><StagingSyncLabel isDarkBackground={headerInkLight} /></>} isDarkBackground={isDarkBackground}>
+      <AppHeader nativeTitle={statusHomeName ?? undefined} nativeHeading={nativeHeading} nativeLargeTitle={isMobile} nativeShowMenu={isMobile && hasContentAccess} nativeHomes={nativeHomes} nativeCurrentHomeId={statusHomeId} onNativeSelectHome={handleSelectHome} nativeMenu={nativeMenu} onNativeMenuAction={handleNativeMenuAction} nativeAppearance={nativeAppearance} nativeNavigation={nativeNavigation} onNativeNavigate={handleNativeNavigate} onNativeRefresh={handleNativeRefresh} centerTitle={compactTitle} isInMacApp={isInMacApp} isInMobileApp={isInMobileApp} fullWidth={fullWidth} rightInset={agentColumnOpen ? agentColumn : 0} rightMenu={headerRightMenu} leftBadge={<><StagingSyncLabel isDarkBackground={headerInkLight} /></>} isDarkBackground={isDarkBackground}>
           <div className="flex items-center gap-[max(0.75rem,12px)]">
             {headerBackButton}
             {/* Mobile menu button - hidden during onboarding (no content) */}
@@ -8083,7 +8105,7 @@ const Dashboard = () => {
                       {homesLoading ? (
                         <SidebarRowsSkeleton rows={getCachedListLength('homes') ?? 2} tone="dark" />
                       ) : visibleHomes.length === 0 && pendingEnrollments.length === 0 ? (
-                        <p className="px-3 py-2 text-xs text-white/40">No homes found.</p>
+                        <p className="px-3 py-2 text-xs text-white/40">No homes yet</p>
                       ) : (
                         <DndContext
                           sensors={activeSensors}
@@ -8316,6 +8338,7 @@ const Dashboard = () => {
                     {/* Collections Section */}
                     <div data-tour="sidebar-collections">
                     <CollectionList
+                      showWhenEmpty={tutorialDemoActive}
                       selectedId={selectedCollectionId}
                       onSelect={(collection) => {
                         // The id guard here existed to keep handleSelectCollection off
@@ -8656,12 +8679,15 @@ const Dashboard = () => {
           // Nudged 5px in and down from the window edge — the panel reads as
           // floating rather than tucked into the corner. Written as calc so the
           // rem stays the rem the rest of the padding uses.
+          // In the Mac app the top is 2rem with no nudge: everything at the
+          // top of that window came up 5px together (see MAC_TITLE_BAR_INSET
+          // in AppHeader), and Agent's column on the other side mirrors this.
           // A flex column, so the panel inside can be no taller than this
           // aside and scrolls instead. As a block the panel's scroller capped
           // itself with `max-height: 100%` of a wrapper that had no height of
           // its own; the percentage resolved to nothing and a window too short
           // for the menu simply cut it off, with nothing to scroll.
-          className={`hidden ${hasContentAccess ? 'md:flex' : ''} flex-col min-h-0 ${isInMacApp ? 'pt-[calc(2rem+5px)]' : isInMobileApp ? '' : 'pt-[calc(0.75rem+5px)]'} pl-[calc(0.75rem+5px)] pr-1 pb-3 ${!(isInMobileApp || isInMacApp) ? 'sticky top-0 self-start h-screen' : ''}`}
+          className={`hidden ${hasContentAccess ? 'md:flex' : ''} flex-col min-h-0 ${isInMacApp ? 'pt-[2rem]' : isInMobileApp ? '' : 'pt-[calc(0.75rem+5px)]'} pl-[calc(0.75rem+5px)] pr-1 pb-3 ${!(isInMobileApp || isInMacApp) ? 'sticky top-0 self-start h-screen' : ''}`}
           style={{
             width: sidebarWidth,
             ...(isInMobileApp ? {
@@ -8696,7 +8722,7 @@ const Dashboard = () => {
                   <SidebarRowsSkeleton rows={getCachedListLength('homes') ?? 2} tone={isDarkBackground ? 'dark' : 'light'} />
                 ) : visibleHomes.length === 0 && pendingEnrollments.length === 0 ? (
                   <p className={`px-3 py-2 text-xs ${isDarkBackground ? 'text-white/40' : 'text-muted-foreground/50'}`}>
-                    No homes found.
+                    No homes yet
                   </p>
                 ) : (
                   <DndContext
@@ -8905,6 +8931,7 @@ const Dashboard = () => {
               {/* Collections Section - after Homes */}
               <div data-tour="sidebar-collections">
               <CollectionList
+                showWhenEmpty={tutorialDemoActive}
                 selectedId={selectedCollectionId}
                 onSelect={handleSelectCollection}
                 onLoadFromUrl={(collection) => setSelectedCollection(collection)}
@@ -9273,21 +9300,56 @@ const Dashboard = () => {
                   compact={compactMode}
                   label={'Loading accessories…'}
                 />
+              ) : homes.length === 0 && !!homesData && !homesLoading && pendingEnrollments.length === 0 && !tutorialDemoActive ? (
+                /* A relay is there and Apple Home has given it nothing. The
+                   left menu said "No homes found." and this page was blank: a
+                   heading reading "Home", a green dot, and nothing else. The
+                   card further down that was written for this ("No HomeKit
+                   homes found") tests `filteredRooms.length === 0`, which has
+                   not been true on a whole-home page since the home-level
+                   section became a permanent entry in that list. So this asks
+                   about homes directly. Which Mac to go and look at depends on
+                   whether this is it. */
+                <Card className={isDarkBackground ? "bg-black/30 border-white/20" : ""} data-testid="no-homes">
+                  <CardContent className={`flex flex-col items-center py-12 ${isDarkBackground ? "text-white" : ""}`}>
+                    <House className={`mb-4 h-12 w-12 ${isDarkBackground ? "text-white/60" : "text-muted-foreground"}`} />
+                    <h3 className="mb-2 text-center text-lg font-semibold">
+                      {isRelayCapable() ? 'This Mac has no Apple Home homes yet' : 'Your relay has no homes yet'}
+                    </h3>
+                    <p className={`max-w-md text-center ${isDarkBackground ? "text-white/70" : "text-muted-foreground"}`}>
+                      {isRelayCapable()
+                        ? 'Homecast shows the homes in the Apple Home app on this Mac. Open Home and check that it is signed in and can see your home.'
+                        : "Homecast shows the homes that Apple Home gives your relay. On the relay's Mac, open the Home app and check that it is signed in and can see your home."}
+                    </p>
+                    <div className="mt-5 flex flex-wrap justify-center gap-2">
+                      <Button size="sm" onClick={() => { void refetchHomes(); }}>
+                        <RefreshCw className="h-4 w-4 mr-2" />
+                        Check again
+                      </Button>
+                      {!isCommunity && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className={isDarkBackground ? "bg-white/10 border-white/30 text-white hover:bg-white/20" : ""}
+                          onClick={() => { setOnboardingInitialStep('intent'); setShowOnboarding(true); }}
+                        >
+                          Set up a different way
+                        </Button>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
               ) : filteredRooms.length === 0 && !tutorialDemoActive ? (
                 <Card className={isDarkBackground ? "bg-black/30 border-white/20" : ""}>
                   <CardContent className={`flex flex-col items-center py-12 ${isDarkBackground ? "text-white" : ""}`}>
                     <Lightbulb className={`mb-4 h-12 w-12 ${isDarkBackground ? "text-white/60" : "text-muted-foreground"}`} />
-                    <h3 className="mb-2 text-lg font-semibold">
-                      {homes.length === 0 ? 'No HomeKit homes found' : 'No accessories found'}
-                    </h3>
+                    <h3 className="mb-2 text-lg font-semibold">No accessories found</h3>
                     <p className={`text-center ${isDarkBackground ? "text-white/70" : "text-muted-foreground"}`}>
-                      {homes.length === 0
-                        ? 'Add a home and accessories in the Apple Home app to get started.'
-                        : selectedRoomId
-                          ? 'No accessories in this room.'
-                          : selectedRoomGroup
-                            ? 'No accessories in this room group.'
-                            : 'Select a home to view accessories.'}
+                      {selectedRoomId
+                        ? 'No accessories in this room.'
+                        : selectedRoomGroup
+                          ? 'No accessories in this room group.'
+                          : 'Select a home to view accessories.'}
                     </p>
                   </CardContent>
                 </Card>
@@ -9551,7 +9613,7 @@ const Dashboard = () => {
                        the ROOM takes the whole section, and half of it fading
                        while the other half blinked out would be worse than
                        either. See `[data-hidden-exiting]` in index.css. */
-                    <div key={roomName} data-room-container data-room-name={roomName} {...(roomRevealed ? { 'data-hidden-item': 'true' } : {})} {...(isFirstVisibleRoom ? { 'data-tour': 'widget-area' } : {})}>
+                    <div key={roomName} data-room-container {...roomContainerAttributes(roomName, HOME_LEVEL_ROOM)} {...(roomRevealed ? { 'data-hidden-item': 'true' } : {})} {...(isFirstVisibleRoom ? { 'data-tour': 'widget-area' } : {})}>
                       {/* Only show room name header when viewing all rooms (not a specific room) */}
                       {/* The home's shelf is called Scenes, but roomless helper
                           accessories live on it too. With no scene card on it
@@ -10007,7 +10069,7 @@ const Dashboard = () => {
                               setActiveDragId(id);
                               setActiveDragRoomName(roomName);
                               if (groupByRoom) {
-                                const roomContainer = document.querySelector(`[data-room-name="${roomName}"]`);
+                                const roomContainer = document.querySelector(roomContainerSelector(roomName, HOME_LEVEL_ROOM));
                                 if (roomContainer) {
                                   dragRoomBoundsRef.current = roomContainer.getBoundingClientRect();
                                 }
@@ -10053,9 +10115,9 @@ const Dashboard = () => {
         {AgentHost && !isCommunity && hasContentAccess && (!isDemo || demoAgent) && (
           <div
             className={agentColumnOpen
-              ? `flex flex-col flex-none min-h-0 ${isInMacApp ? 'pt-[calc(2rem+5px)]' : 'pt-[calc(0.75rem+5px)]'} pr-[calc(0.75rem+5px)] pl-1 pb-3 ${!(isInMobileApp || isInMacApp) ? 'sticky top-0 self-start h-screen' : ''}`
+              ? `flex flex-col flex-none min-h-0 ${isInMacApp ? 'pt-[2rem]' : 'pt-[calc(0.75rem+5px)]'} pr-[calc(0.75rem+5px)] pl-1 pb-3 ${!(isInMobileApp || isInMacApp) ? 'sticky top-0 self-start h-screen' : ''}`
               : 'contents'}
-            style={agentColumnOpen ? { width: AGENT_COLUMN_WIDTH } : undefined}
+            style={agentColumnOpen ? { width: agentColumn } : undefined}
           >
             <AgentHost
               open={agentOpen}
@@ -10064,6 +10126,8 @@ const Dashboard = () => {
               launch={agentLaunch}
               onUpgrade={() => { setAgentOpen(false); openSettingsTo('plan'); }}
               docked={agentDocked}
+              compact={!agentRoomy}
+              view={agentView}
               dark={isDarkBackground}
               demo={demoAgent ?? undefined}
             />
@@ -10080,6 +10144,19 @@ const Dashboard = () => {
         contextName={(selectedRoomId ? rooms.find(r => r.id === selectedRoomId)?.name : undefined) ?? homes.find(home => home.id === selectedHomeId)?.name}
         options={createOptions}
         onChoose={handleCreateChoice}
+      />
+      {/* Create → Collection. The left menu's list owns a copy of this dialog
+          behind its "+", but that list is not mounted on a phone until the
+          menu is opened, and has no heading to hold a "+" until a first
+          collection exists. */}
+      <CreateCollectionDialog
+        open={createCollectionOpen}
+        onOpenChange={setCreateCollectionOpen}
+        onCreated={(collection) => {
+          void refetchAllCollections();
+          void refetchCollectionsRef.current?.();
+          handleSelectCollection(collection);
+        }}
       />
 
       {/* Price & Deals — reachable from the widget context menu and the
@@ -11041,6 +11118,7 @@ const Dashboard = () => {
     </DealsProvider>
     </VirtualAccessoryEditProvider>
     </PinnedTabsProvider>
+    </DeveloperModeProvider>
     </LayoutEditProvider>
   );
 };

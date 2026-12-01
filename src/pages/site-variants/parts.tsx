@@ -65,7 +65,7 @@ const SWITCH_IN_MS = 420;
 
 /**
  * The widths the app is laid out at. A desktop gets enough for the sidebar,
- * the home and Agent's own column beside it (the app docks Agent from 1100);
+ * the home and Agent's own column at its full width beside it;
  * a phone gets a phone's.
  */
 const DESKTOP_WIDTH = 1280;

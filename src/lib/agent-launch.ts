@@ -63,12 +63,58 @@ export function launchAgent(launch: AgentLaunch): boolean {
 /**
  * Agent's column beside the dashboard: the panel, plus the gutters that mirror
  * the sidebar's on the other side.
+ *
+ * It sits beside the page wherever the page can spare the room, because the
+ * point of it is that the home stays in view and usable while you talk. On a
+ * window with plenty it takes its full width; on a narrower one (a Mac app
+ * window at its usual size is about 920px) it gives some of that back to the
+ * page rather than turning into a sheet over the top of it, which is what it
+ * did before and what hid the home behind a scrim. Only a window too narrow
+ * to hold the menu, one column of tiles and the panel gets the sheet.
  */
 export const AGENT_PANE_WIDTH = 404;
-export const AGENT_COLUMN_WIDTH = AGENT_PANE_WIDTH + 24;
+export const AGENT_PANE_NARROW_WIDTH = 340;
+const AGENT_COLUMN_GUTTERS = 24;
+/** At this width and up the panel is its full width. */
+export const AGENT_ROOMY_MIN_WIDTH = 1100;
+/** Below this the panel cannot sit beside the page at all. */
+export const AGENT_DOCK_MIN_WIDTH = 880;
+
+/** How wide a column the dashboard makes for the panel, gutters included. */
+export function agentColumnWidth(roomy: boolean): number {
+  return (roomy ? AGENT_PANE_WIDTH : AGENT_PANE_NARROW_WIDTH) + AGENT_COLUMN_GUTTERS;
+}
+
 /**
- * The window has to be this wide for Agent to sit beside the page. Narrower,
- * and the sidebar plus the panel leave the home too little room to be worth
- * keeping in view, so the panel comes over the page as a sheet instead.
+ * What the person has open, in the words Agent is given, so "here" and "this
+ * room" mean something. Built from what the dashboard already knows; names
+ * only. A collection wins over a room because that is what is on screen when
+ * one is open, and Analytics is a note on top of wherever they are.
  */
-export const AGENT_DOCK_MIN_WIDTH = 1100;
+export interface AgentViewSource {
+  homeName?: string | null;
+  roomName?: string | null;
+  roomGroupName?: string | null;
+  collectionName?: string | null;
+  automations?: boolean;
+  analyticsOpen?: boolean;
+}
+
+export interface AgentViewDescription {
+  page: 'home' | 'room' | 'room_group' | 'collection' | 'automations';
+  home?: string;
+  area?: string;
+  collection?: string;
+  analytics?: boolean;
+}
+
+export function describeAgentView(source: AgentViewSource): AgentViewDescription | undefined {
+  const home = source.homeName || undefined;
+  const analytics = source.analyticsOpen ? { analytics: true } : {};
+  if (source.collectionName) return { page: 'collection', collection: source.collectionName, ...analytics };
+  if (!home) return undefined;
+  if (source.automations) return { page: 'automations', home, ...analytics };
+  if (source.roomGroupName) return { page: 'room_group', home, area: source.roomGroupName, ...analytics };
+  if (source.roomName) return { page: 'room', home, area: source.roomName, ...analytics };
+  return { page: 'home', home, ...analytics };
+}
