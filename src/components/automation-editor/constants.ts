@@ -280,6 +280,29 @@ export const PALETTE_CATEGORIES: NodeCategory[] = ['trigger', 'action', 'logic',
 // Node dimensions — Node-RED rectangular style
 // ============================================================
 
+/**
+ * The connection points a node draws, by id.
+ *
+ * One list, read by the node that renders the handles and by the code that
+ * writes edges to them. They were two lists once: the node drew a handle called
+ * `output` while the automatic layout wired its edges to one called `pass`,
+ * which no node has. React Flow drops an edge whose handle it cannot find, so
+ * every automation without a saved layout — anything made by an assistant or
+ * over MCP — opened as a column of unconnected nodes.
+ */
+export interface NodeHandle { id: string; label?: string }
+
+export function nodeInputHandles(nodeType: string): NodeHandle[] {
+  if (nodeType === 'merge') return [{ id: 'input-a', label: 'A' }, { id: 'input-b', label: 'B' }];
+  return [{ id: 'input' }];
+}
+
+export function nodeOutputHandles(nodeType: string): NodeHandle[] {
+  if (nodeType === 'if') return [{ id: 'true', label: 'T' }, { id: 'false', label: 'F' }];
+  if (nodeType === 'wait') return [{ id: 'triggered', label: '✓' }, { id: 'timeout', label: '⏱' }];
+  return [{ id: 'output' }];
+}
+
 export const NODE_WIDTH = 220;
 export const NODE_HEIGHT = 40; // Minimum height — expands with subtitle
 

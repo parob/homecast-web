@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import { graphToAutomation } from './graphToAutomation';
 import { automationToGraph } from './automationToGraph';
 import type { Node, Edge } from '@xyflow/react';
-import type { FlowNodeData } from '../constants';
+import { nodeOutputHandles, type FlowNodeData } from '../constants';
 import type { Automation, FireWebhookAction } from '@/automation/types/automation';
 
 function makeNode(id: string, data: Partial<FlowNodeData> & { nodeType: string; category: FlowNodeData['category'] }): Node<FlowNodeData> {
@@ -244,6 +244,62 @@ describe('serialization: automationToGraph', () => {
     const { nodes, edges } = automationToGraph(auto);
     expect(nodes.length).toBeGreaterThanOrEqual(3);
     expect(edges.length).toBeGreaterThanOrEqual(2); // t1→a1, a1→a2
+  });
+
+  // React Flow silently drops an edge whose source handle the node does not
+  // draw, so "an edge exists" proves nothing about a line being on screen.
+  const expectEveryEdgeAttached = (nodes: Node<FlowNodeData>[], edges: Edge[]) => {
+    expect(edges.length).toBeGreaterThan(0);
+    for (const edge of edges) {
+      const source = nodes.find(n => n.id === edge.source)!;
+      const drawn = nodeOutputHandles((source.data as FlowNodeData).nodeType).map(h => h.id);
+      expect(drawn, `${edge.source} → ${edge.target}`).toContain(edge.sourceHandle);
+    }
+  };
+
+  it('wires an automation with no saved layout to handles the nodes draw', () => {
+    // The shape an assistant or the MCP tools write: no uiState at all.
+    const auto: Automation = {
+      id: 'auto-1', name: 'Notify when front door opens', homeId: 'home-1', enabled: true, mode: 'single',
+      triggers: [{ type: 'state', id: 't1', accessoryId: 'door-1', characteristicType: 'contact_state', to: 1 }],
+      conditions: { operator: 'and', conditions: [] },
+      actions: [
+        { type: 'wait_for_trigger', id: 'w1', timeout: { seconds: 30 }, continueOnTimeout: true } as Automation['actions'][number],
+        { type: 'delay', id: 'a1', duration: { seconds: 5 } },
+        {
+          type: 'if_then_else', id: 'if1',
+          condition: { operator: 'and', conditions: [] },
+          then: [{ type: 'notify', id: 'a2', message: 'open' }],
+          else: [{ type: 'notify', id: 'a3', message: 'closed' }],
+        } as Automation['actions'][number],
+        { type: 'notify', id: 'a4', message: 'done' },
+      ],
+      metadata: { createdAt: '', updatedAt: '', triggerCount: 0 },
+    };
+
+    const { nodes, edges } = automationToGraph(auto);
+    expectEveryEdgeAttached(nodes, edges);
+    // The branches still leave by their own handles.
+    expect(edges.find(e => e.source === 'if1' && e.target === 'a2')!.sourceHandle).toBe('true');
+    expect(edges.find(e => e.source === 'if1' && e.target === 'a3')!.sourceHandle).toBe('false');
+  });
+
+  it('re-attaches a saved edge that names a handle no node has', () => {
+    const auto: Automation = {
+      id: 'auto-1', name: 'Saved while broken', homeId: 'home-1', enabled: true, mode: 'single',
+      triggers: [{ type: 'event', id: 't1', eventType: 'test' }],
+      conditions: { operator: 'and', conditions: [] },
+      actions: [{ type: 'notify', id: 'a1', message: 'done' }],
+      metadata: { createdAt: '', updatedAt: '', triggerCount: 0 },
+      uiState: {
+        nodePositions: {},
+        edges: [{ id: 't1-a1-pass', source: 't1', target: 'a1', sourceHandle: 'pass' }],
+      },
+    } as Automation;
+
+    const { nodes, edges } = automationToGraph(auto);
+    expectEveryEdgeAttached(nodes, edges);
+    expect(edges[0].id).toBe('t1-a1-pass');
   });
 });
 
