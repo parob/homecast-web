@@ -7973,7 +7973,12 @@ const Dashboard = () => {
     </Button>
     )}
     {agentAvailable && hasContentAccess && (
-    <Button ref={agentButtonRef} data-native-header="agent" variant="ghost" size="icon" aria-label="Agent" aria-pressed={agentOpen} className={`h-[max(2.25rem,36px)] w-[max(2.5rem,40px)] rounded-full focus-visible:ring-0 focus-visible:ring-offset-0 transition-colors duration-300 ${agentAttached ? `!bg-transparent ${isDarkBackground ? 'text-[#8ab8ff]' : 'text-primary'}` : agentOpen ? 'bg-primary text-primary-foreground hover:bg-primary/90' : headerGlassControlClass(headerInkLight)}`} disabled={isConnectingOverlay} onClick={() => (agentOpen ? setAgentOpen(false) : openAgent())}>
+    /* Its corners are the tab's, not the capsule's pill: hovered or pressed,
+       its highlight is the shape the tab's top will be, so the click that
+       opens Agent does not swap one rounding for another. And once it is the
+       tab it changes at once — the highlight used to fade out over 300ms as a
+       pill sitting inside the tab that had just been drawn round it. */
+    <Button ref={agentButtonRef} data-native-header="agent" variant="ghost" size="icon" aria-label="Agent" aria-pressed={agentOpen} className={`h-[max(2.25rem,36px)] w-[max(2.5rem,40px)] rounded-[var(--agent-tab-radius)] focus-visible:ring-0 focus-visible:ring-offset-0 ${agentAttached ? `transition-none !bg-transparent ${isDarkBackground ? 'text-[#8ab8ff]' : 'text-primary'}` : `transition-colors duration-300 ${agentOpen ? 'bg-primary text-primary-foreground hover:bg-primary/90' : headerGlassControlClass(headerInkLight)}`}`} disabled={isConnectingOverlay} onClick={() => (agentOpen ? setAgentOpen(false) : openAgent())}>
       <AgentIcon className="h-5 w-5" />
     </Button>
     )}
