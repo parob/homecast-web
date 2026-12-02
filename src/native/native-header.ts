@@ -27,8 +27,8 @@
  * it exists.
  */
 
-/** The four controls, named as the native bar names them. */
-export type NativeHeaderControl = 'menu' | 'status' | 'search' | 'overflow';
+/** The controls, named as the native bar names them. */
+export type NativeHeaderControl = 'menu' | 'status' | 'search' | 'agent' | 'overflow';
 
 /**
  * What the page publishes down for the native bar to draw.
@@ -65,6 +65,15 @@ export interface NativeHeaderState {
   statusColor?: string | null;
   showMenu?: boolean;
   showSearch?: boolean;
+  /**
+   * Whether the bar draws Agent's own button, between search and ⋯ where the
+   * web header has it. True only where Agent is offered to this person.
+   *
+   * A shell that predates the button ignores the key, so the page asks
+   * `nativeHeaderDrawsAgent()` first and keeps Agent in the ⋯ menu when the
+   * answer is no. Exactly one of the two is ever offered.
+   */
+  showAgent?: boolean;
   showOverflow?: boolean;
   /**
    * Whether the bar should draw the large title band at all. False in the
@@ -283,6 +292,8 @@ interface NativeHeaderWindow extends Window {
   homecastNativeHeaderAvailable?: boolean;
   /** The bar is drawing right now. Kept in step by `setEnabled` below. */
   homecastNativeHeaderEnabled?: boolean;
+  /** This build's bar can draw Agent's button. Absent on every build before it. */
+  homecastNativeHeaderAgent?: boolean;
   __homecastNativeHeader?: {
     tap: (control: string) => void;
     setEnabled: (enabled: boolean, barInset?: number, statusInset?: number, baseInset?: number, eyebrow?: number) => void;
@@ -342,6 +353,17 @@ export function isNativeHeaderEnabled(): boolean {
 }
 
 /**
+ * Will the native bar draw Agent's button if asked?
+ *
+ * The bar is on screen and this build knows the button. An installed build is
+ * routinely older than the page, and one that predates the button would leave
+ * Agent with no way in at all if the page took it out of the ⋯ menu on trust.
+ */
+export function nativeHeaderDrawsAgent(): boolean {
+  return isNativeHeaderEnabled() && win()?.homecastNativeHeaderAgent === true;
+}
+
+/**
  * Tell the native bar what to draw.
  *
  * Safe and cheap to call on every render: it is a no-op off iOS, and the native
@@ -362,6 +384,7 @@ export function publishHeaderState(state: NativeHeaderState): boolean {
   if (state.statusColor !== undefined) message.statusColor = state.statusColor;
   if (state.showMenu !== undefined) message.showMenu = state.showMenu;
   if (state.showSearch !== undefined) message.showSearch = state.showSearch;
+  if (state.showAgent !== undefined) message.showAgent = state.showAgent;
   if (state.showOverflow !== undefined) message.showOverflow = state.showOverflow;
   if (state.largeTitle !== undefined) message.largeTitle = state.largeTitle;
   if (state.subtitle !== undefined) message.subtitle = state.subtitle;
@@ -517,7 +540,7 @@ export function installNativeHeaderBridge(handlers: {
   if (!w) return () => {};
 
   const isControl = (value: string): value is NativeHeaderControl =>
-    value === 'menu' || value === 'status' || value === 'search' || value === 'overflow';
+    value === 'menu' || value === 'status' || value === 'search' || value === 'agent' || value === 'overflow';
 
   w.__homecastNativeHeader = {
     tap: (control: string) => {

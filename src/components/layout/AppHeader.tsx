@@ -37,6 +37,8 @@ interface AppHeaderProps {
   nativeLargeTitle?: boolean;
   /** Whether the page has a drawer for the bar's ☰ to open. */
   nativeShowMenu?: boolean;
+  /** Whether Agent is offered here, for the bar to draw its button. */
+  nativeShowAgent?: boolean;
   /** The connection dot's colour for that bar, as CSS hex. `null` hides it. */
   nativeStatusColor?: string | null;
   /** The homes the native title menu lists, in the page's order. */
@@ -71,7 +73,7 @@ interface AppHeaderProps {
 // 2026-12-01, so the two side columns in Dashboard start at 2rem, not 2rem+5.
 export const MAC_TITLE_BAR_INSET = 28;
 
-export function AppHeader({ children, isInMacApp, isInMobileApp, rightInset = 0, rightMenu, leftBadge, hasBackground, isDarkBackground, fullWidth, badgeLeads, nativeTitle, nativeHeading, nativeLargeTitle, nativeShowMenu, nativeStatusColor, nativeHomes, nativeCurrentHomeId, onNativeSelectHome, nativeMenu, onNativeMenuAction, nativeAppearance, nativeNavigation, onNativeNavigate, onNativeRefresh, centerTitle }: AppHeaderProps) {
+export function AppHeader({ children, isInMacApp, isInMobileApp, rightInset = 0, rightMenu, leftBadge, hasBackground, isDarkBackground, fullWidth, badgeLeads, nativeTitle, nativeHeading, nativeLargeTitle, nativeShowMenu, nativeShowAgent, nativeStatusColor, nativeHomes, nativeCurrentHomeId, onNativeSelectHome, nativeMenu, onNativeMenuAction, nativeAppearance, nativeNavigation, onNativeNavigate, onNativeRefresh, centerTitle }: AppHeaderProps) {
   const { isAuthenticated, isLoading } = useAuth();
 
   // The native top chrome, on iOS, behind a preview flag that is off by
@@ -94,6 +96,10 @@ export function AppHeader({ children, isInMacApp, isInMobileApp, rightInset = 0,
     const state: NativeHeaderState = { title: nativeTitle ?? '', heading: nativeHeading ?? '' };
     if (nativeLargeTitle !== undefined) state.largeTitle = nativeLargeTitle;
     if (nativeShowMenu !== undefined) state.showMenu = nativeShowMenu;
+    // Always said, never left as it was: a page with this header and no Agent
+    // button must not inherit one from the page before it, where a tap on it
+    // would find nothing to press.
+    state.showAgent = nativeShowAgent === true;
     if (nativeStatusColor !== undefined) state.statusColor = nativeStatusColor;
     if (nativeHomes !== undefined) state.homes = nativeHomes;
     if (nativeCurrentHomeId !== undefined) state.currentHomeId = nativeCurrentHomeId;
@@ -101,7 +107,7 @@ export function AppHeader({ children, isInMacApp, isInMobileApp, rightInset = 0,
     if (nativeAppearance !== undefined) state.appearance = nativeAppearance;
     if (nativeNavigationKey !== undefined) state.navigation = JSON.parse(nativeNavigationKey) as NativeHeaderNavSection[];
     return state;
-  }, [nativeTitle, nativeHeading, nativeLargeTitle, nativeShowMenu, nativeStatusColor, nativeHomes, nativeCurrentHomeId, nativeMenuKey, nativeAppearance, nativeNavigationKey]);
+  }, [nativeTitle, nativeHeading, nativeLargeTitle, nativeShowMenu, nativeShowAgent, nativeStatusColor, nativeHomes, nativeCurrentHomeId, nativeMenuKey, nativeAppearance, nativeNavigationKey]);
   const nativeHeaderActive = useNativeHeader(nativeState, { onSelectHome: onNativeSelectHome, onMenuAction: onNativeMenuAction, onNavigate: onNativeNavigate, onRefresh: onNativeRefresh });
 
   // Android: window.HomecastAndroid (JS bridge) is registered on WebView
