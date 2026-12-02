@@ -449,6 +449,29 @@ function sendHeaderState(state: NativeHeaderState, appearance: 'dark' | 'light' 
 }
 
 /**
+ * Whether a page header has installed the bar's bridge — and so speaks for
+ * the status bar itself, through `appearance` and the cover watcher.
+ */
+export function hasNativeHeaderBridge(): boolean {
+  return win()?.__homecastNativeHeader !== undefined;
+}
+
+/**
+ * Say what is painted under the status bar, for a screen with no header to
+ * say it: sign-in, setup, the loading screen. The shell keeps the last word
+ * it heard across a reload, so without this a sign-out from a dark wallpaper
+ * left white glyphs over the white sign-in page; and a first launch, having
+ * heard nothing, followed the phone's light or dark setting rather than the
+ * page. Sent as both values, because a build with homecast#71 reads
+ * `coverAppearance` while the bar is hidden and build 79 reads `appearance`.
+ * A no-op while a header's bridge is installed.
+ */
+export function publishUnheadedPaint(paint: 'dark' | 'light'): boolean {
+  if (!isNativeHeaderAvailable() || hasNativeHeaderBridge()) return false;
+  return post({ action: 'header.setState', appearance: paint, coverAppearance: paint });
+}
+
+/**
  * The attribute that marks a web control as the target of a native tap.
  *
  * ## Why a native tap clicks the web button rather than calling a handler

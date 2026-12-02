@@ -51,7 +51,7 @@ import { pointAt } from '@/lib/agent-point';
 import { captureForAgent } from '@/lib/agent-screen';
 import { localServingForAgent } from '@/lib/agent-local';
 import { activateHeaderControl, nativeHeaderDrawsAgent, publishRefreshDone, type NativeHeaderRefreshKind, type NativeHeaderMenuSection, type NativeHeaderNavItem, type NativeHeaderNavSection, NATIVE_HEADER_COVER_ATTR } from '@/native/native-header';
-import { watchAndroidStatusBar } from '@/native/android-status-bar';
+import { claimStatusBarPage } from '@/native/status-bar';
 import { getRoomSymbol } from '@/components/widgets/roomIcons';
 import { serverConnection, getDeviceId } from '@/server/connection';
 import { trackWrite, accessoryKey, groupKey } from '@/lib/pending-writes';
@@ -6801,9 +6801,9 @@ const Dashboard = () => {
   // Light background: has background but not dark enough for dark mode styling
   const isLightBackground = hasBackground && !isDarkBackground;
 
-  // Android app: the status bar's icons contrast with what is under them — the
-  // wallpaper, or whatever full-screen sheet covers it (see android-status-bar).
-  useEffect(() => watchAndroidStatusBar(isDarkBackground), [isDarkBackground]);
+  // The wallpaper is under the status bar, and no background colour says what
+  // it looks like — so the dashboard says (see native/status-bar).
+  useEffect(() => claimStatusBarPage(isDarkBackground), [isDarkBackground]);
 
   // Paint the canvas to match the wallpaper. In a browser the wallpaper is a
   // fixed layer that cannot reach the rubber-band strip, and in the native
