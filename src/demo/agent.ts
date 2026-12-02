@@ -16,7 +16,7 @@
  */
 
 import { mockHistoryData } from '../history/mock';
-import { demoAddHcAutomation, demoSandbox } from './backend';
+import { DEMO_HOME_NAME, demoAddHcAutomation, demoSandbox } from './backend';
 import { HOME_ID } from './fixtures';
 
 type Json = Record<string, unknown>;
@@ -309,6 +309,37 @@ const REQUESTS: Request[] = [
     },
   },
 ];
+
+// ── Agent's settings ─────────────────────────────────────────────────────────
+
+const preferences: Json = { background: true, suggestions: true, web_search: true, cameras: false };
+let homeHasLocation = false;
+
+/**
+ * The calls Settings › Agent makes to `/agent/*`, answered from here. They are
+ * the server's routes and answers; `path` is what follows `/agent`.
+ * `undefined` means this is not one of them.
+ */
+export function demoAgentRest(method: string, path: string, body: Json): Json | undefined {
+  if (path === '/status') return { enabled: true };
+  if (path === '/preferences') {
+    if (method === 'PUT') Object.assign(preferences, body);
+    // A copy, as an answer from a server is: the next change must not reach back into this one.
+    return { preferences: { ...preferences } };
+  }
+  if (path === '/homes') return { homes: [{ key: HOME_KEY, name: DEMO_HOME_NAME, owner: true, hasLocation: homeHasLocation }] };
+  if (path.startsWith('/homes/') && path.endsWith('/location')) {
+    homeHasLocation = method === 'PUT';
+    return { hasLocation: homeHasLocation };
+  }
+  // Nothing is kept on the demo: no notes, no past conversations, no background runs.
+  if (path === '/notes') return { notes: [] };
+  if (path.startsWith('/notes/')) return { deleted: 0 };
+  if (path === '/conversations') return method === 'DELETE' ? { deleted: 0 } : { conversations: [] };
+  if (path === '/background') return { runs: [] };
+  if (path === '/suggestions') return { latest: null };
+  return undefined;
+}
 
 /** How many requests are offered once a conversation is under way. */
 const OFFERED = 3;

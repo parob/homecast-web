@@ -2,7 +2,8 @@ import { ApolloClient, InMemoryCache, createHttpLink, ApolloLink, Observable } f
 import { SetContextLink } from "@apollo/client/link/context";
 import { RetryLink } from "@apollo/client/link/retry";
 import { ErrorLink } from "@apollo/client/link/error";
-import { print } from "graphql";
+import { GraphQLError, print } from "graphql";
+import { getMainDefinition } from "@apollo/client/utilities";
 import { generateTraceId, getClientType } from "./tracing";
 import { config, isCommunity } from "./config";
 import { browserLogger } from "./browser-logger";
@@ -175,9 +176,15 @@ const errorReportingLink = new ErrorLink(({ error, operation }) => {
 const demoLink = new ApolloLink((operation, forward) => {
   if (!isDemo) return forward(operation);
   return new Observable(observer => {
-    import('../demo/backend').then(({ demoGraphQL }) => {
+    import('../demo/backend').then(({ demoGraphQL, DEMO_ONLY }) => {
       // An operation the sandbox does not know gets empty data, never the network.
-      observer.next({ data: demoGraphQL(operation.operationName, operation.variables) ?? {} });
+      const data = demoGraphQL(operation.operationName, operation.variables);
+      if (data === undefined && import.meta.env.DEV) console.warn(`[demo] no sandbox answer for ${operation.operationName}`);
+      // A change the sandbox cannot make is refused in so many words. Answering
+      // it with nothing would read as having worked, or as a fault.
+      const asked = getMainDefinition(operation.query);
+      const refused = data === undefined && asked.kind === 'OperationDefinition' && asked.operation === 'mutation';
+      observer.next(refused ? { errors: [new GraphQLError(DEMO_ONLY)] } : { data: data ?? {} });
       observer.complete();
     }).catch(error => observer.error(error));
   });

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { demoGraphQL, demoRelay, demoSetCharacteristic, onDemoBroadcast } from '../backend';
+import { DEMO_ONLY, demoGraphQL, demoRelay, demoSetCharacteristic, onDemoBroadcast } from '../backend';
 import { HOME_ID, MY_HOME_ACCESSORIES, SERVICE_GROUPS, SHARED_HOME_ID } from '../fixtures';
 
 interface Listed { id: string; services: { characteristics: { characteristicType: string; value: string | null }[] }[] }
@@ -92,5 +92,106 @@ describe('the demo sandbox', () => {
 
   it('has no answer for an operation it does not know, rather than a wrong one', () => {
     expect(demoGraphQL('SomethingNew')).toBeUndefined();
+  });
+});
+
+describe('what a visitor makes on the demo', () => {
+  const ask = (name: string, variables: Record<string, unknown> = {}) => demoGraphQL(name, variables) as Record<string, any>;
+
+  it('keeps a collection it is asked to make, change and remove', () => {
+    const made = ask('CreateCollection', { name: 'Evening' }).createCollection;
+    expect(ask('GetCollections').collections.map((c: { name: string }) => c.name)).toContain('Evening');
+
+    const payload = JSON.stringify({ groups: [], items: [{ home_id: HOME_ID, accessory_id: 'acc-lr-lamp' }] });
+    const changed = ask('UpdateCollection', { collectionId: made.id, payload }).updateCollection;
+    expect(JSON.parse(changed.payload).items).toHaveLength(1);
+    // The name is kept beside what the collection holds, whichever of the two is sent.
+    expect(changed.name).toBe('Evening');
+    expect(ask('UpdateCollection', { collectionId: made.id, name: 'Night' }).updateCollection.name).toBe('Night');
+    expect(JSON.parse(ask('GetCollections').collections.find((c: { id: string }) => c.id === made.id).payload).items).toHaveLength(1);
+
+    expect(ask('DeleteCollection', { collectionId: made.id }).deleteCollection).toBe(true);
+    expect(ask('GetCollections').collections.map((c: { id: string }) => c.id)).not.toContain(made.id);
+  });
+
+  it('remembers a layout, on the row it belongs to', () => {
+    const layoutJson = JSON.stringify({ background: { type: 'preset', presetId: 'nature-forest' } });
+    expect(ask('UpdateStoredEntityLayout', { entityType: 'room', entityId: 'room-x', layoutJson }).updateStoredEntityLayout.success).toBe(true);
+    expect(ask('GetStoredEntityLayout', { entityType: 'room', entityId: 'room-x' }).storedEntityLayout.layoutJson).toBe(layoutJson);
+
+    // A collection carries its own layout, so there is one row for it and not two.
+    ask('UpdateStoredEntityLayout', { entityType: 'collection', entityId: 'col-bedtime', layoutJson });
+    const stored = ask('GetStoredEntities', { entityType: 'collection' }).storedEntities.filter((row: { entityId: string }) => row.entityId === 'col-bedtime');
+    expect(stored).toHaveLength(1);
+    expect(stored[0].layoutJson).toBe(layoutJson);
+  });
+
+  it('saves an automation where the list will find it, with a version to go back to', () => {
+    const data = JSON.stringify({ name: 'Porch at dusk', enabled: true, triggers: [], actions: [] });
+    const saved = ask('SaveHcAutomation', { homeId: HOME_ID, data }).saveHcAutomation;
+    const list = () => ask('HcAutomations', { homeId: HOME_ID }).hcAutomations.map((row: { dataJson: string }) => JSON.parse(row.dataJson).name);
+    expect(list()).toContain('Porch at dusk');
+    expect(JSON.parse(saved.dataJson).id).toBe(saved.entityId);
+
+    ask('SaveHcAutomation', { homeId: HOME_ID, automationId: saved.entityId, data: JSON.stringify({ name: 'Porch at night' }) });
+    expect(list()).toContain('Porch at night');
+    expect(list()).not.toContain('Porch at dusk');
+    const versions = ask('GetAutomationVersions', { automationId: saved.entityId }).automationVersions;
+    expect(versions).toHaveLength(2);
+    ask('RestoreAutomationVersion', { homeId: HOME_ID, versionId: versions[1].id });
+    expect(list()).toContain('Porch at dusk');
+
+    expect(ask('DeleteHcAutomation', { automationId: saved.entityId }).deleteHcAutomation).toBe(true);
+    expect(list()).not.toContain('Porch at dusk');
+  });
+
+  it('shows a new virtual accessory as a tile, and takes it away with it', () => {
+    const data = JSON.stringify({ name: 'Movie Night', type: 'input_boolean' });
+    const saved = ask('SaveVirtualAccessory', { homeId: HOME_ID, data }).saveVirtualAccessory;
+    const tiles = () => listed().map((accessory) => accessory.id);
+    expect(tiles()).toContain(saved.entityId);
+    ask('DeleteVirtualAccessory', { accessoryId: saved.entityId });
+    expect(tiles()).not.toContain(saved.entityId);
+  });
+
+  it('counts a share that was just made, and stops counting it once removed', () => {
+    const before = ask('GetSharingInfo', { entityType: 'room', entityId: 'room-kitchen' }).sharingInfo;
+    expect(before).toMatchObject({ isShared: false, shareUrl: null });
+    const { access } = ask('CreateEntityAccess', { entityType: 'room', entityId: 'room-kitchen', accessType: 'public', role: 'view' }).createEntityAccess;
+    expect(ask('GetSharingInfo', { entityType: 'room', entityId: 'room-kitchen' }).sharingInfo).toMatchObject({ isShared: true, hasPublic: true, publicRole: 'view' });
+    ask('DeleteEntityAccess', { accessId: access.id });
+    expect(ask('GetSharingInfo', { entityType: 'room', entityId: 'room-kitchen' }).sharingInfo.isShared).toBe(false);
+  });
+
+  it('gives out a token that is plainly not a real one', () => {
+    const made = ask('CreateAccessToken', { name: 'Script', homePermissions: '{}' }).createAccessToken;
+    expect(made.success).toBe(true);
+    expect(made.rawToken).toMatch(/^hc_demo_/);
+    expect(ask('RevokeAccessToken', { tokenId: made.token.id }).revokeAccessToken.success).toBe(true);
+  });
+
+  it('refuses what needs a real account, and says why', () => {
+    expect(ask('ChangeMyPassword', { currentPassword: 'a', newPassword: 'b' }).changeMyPassword).toMatchObject({ success: false, message: DEMO_ONLY });
+    expect(ask('DeleteMyAccount', { password: 'a' }).deleteMyAccount.success).toBe(false);
+    expect(ask('CreateCheckoutSession').createCheckoutSession).toMatchObject({ url: null, error: DEMO_ONLY });
+    expect(ask('CreatePortalSession').createPortalSession).toMatchObject({ url: null, error: DEMO_ONLY });
+  });
+
+  it('says a webhook test went nowhere, because it did', () => {
+    expect(ask('TestWebhook', { webhookId: 'webhook-1' }).testWebhook.success).toBe(false);
+  });
+
+  it('follows a home\'s switches', () => {
+    expect(ask('GetHistoryStorageStats', { homeId: HOME_ID }).historyStorageStats.enabled).toBe(true);
+    ask('SetHomeHistoryEnabled', { homeId: HOME_ID, enabled: false });
+    expect(ask('GetHistoryStorageStats', { homeId: HOME_ID }).historyStorageStats.enabled).toBe(false);
+    ask('SetHomeHistoryEnabled', { homeId: HOME_ID, enabled: true });
+
+    ask('SetHomeMqttEnabled', { homeId: HOME_ID, enabled: true });
+    expect(ask('GetHomeMqttStatus', { homeId: HOME_ID }).homeMqttStatus).toMatchObject({ enabled: true, brokerConnected: true });
+    ask('AddHomeMqttBroker', { homeId: HOME_ID, name: 'Mine', host: 'broker.example.com', password: 'secret' });
+    const [broker] = ask('GetHomeMqttBrokers', { homeId: HOME_ID }).homeMqttBrokers;
+    expect(broker).toMatchObject({ name: 'Mine', host: 'broker.example.com' });
+    expect(broker).not.toHaveProperty('password');
   });
 });

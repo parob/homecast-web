@@ -1,6 +1,6 @@
 /**
- * The pieces the redesigned landing page is assembled from. Copy lives in
- * content.ts; the app, and Agent inside it, are the real ones (RealApp).
+ * The pieces the home page is assembled from. Copy lives in content.ts; the
+ * app, and Agent inside it, are the real ones (RealApp).
  */
 import { useEffect, useRef, useState } from 'react';
 import { Monitor, Smartphone } from 'lucide-react';

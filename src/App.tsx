@@ -126,20 +126,10 @@ const BgDemo = import.meta.env.DEV ? lazy(() => import("./pages/BgDemo")) : null
 // Same for the Reliability section fed a fixture week, so its hover links can
 // be looked at without signing in or waiting for an outage.
 const ReliabilityPreview = import.meta.env.DEV ? lazy(() => import("./pages/dev/ReliabilityPreview")) : null;
-// And for the redesigned landing page (/site), which leads with Agent and so
-// stays out of production until Agent is live; it then replaces pages/Index.
-const SiteVariants = import.meta.env.DEV ? lazy(() => import("./pages/site-variants")) : null;
-// In a dev build the home page is already the redesigned one, so "Home" shows
-// what is being worked on. Production keeps the current page until Agent ships.
-const homePage = SiteVariants ? <SiteVariants /> : <Index />;
-const devRoutes = BgDemo && ReliabilityPreview && SiteVariants ? (
+const devRoutes = BgDemo && ReliabilityPreview ? (
   <>
     <Route path="/bgdemo" element={<BgDemo />} />
     <Route path="/dev/reliability" element={<ReliabilityPreview />} />
-    <Route path="/site" element={<SiteVariants />} />
-    {/* The real app on its sandbox, for the frame on the redesigned home page
-        (src/demo/mode.ts). Anywhere but in demo mode this address is nothing. */}
-    <Route path="/demo" element={isDemo ? <Dashboard /> : <NotFound />} />
   </>
 ) : null;
 
@@ -181,7 +171,10 @@ const MainRoutes = () => (
             </>
           ) : (
             <>
-              <Route path="/" element={location.hostname.includes('mqtt.') ? <MQTTBrowser /> : marketing(homePage)} />
+              <Route path="/" element={location.hostname.includes('mqtt.') ? <MQTTBrowser /> : marketing(<Index />)} />
+              {/* The real app on its sandbox, for the frame on the home page
+                  (src/demo/mode.ts). Anywhere but in demo mode this address is nothing. */}
+              <Route path="/demo" element={isDemo ? <Dashboard /> : <NotFound />} />
               {/* The page is gone: what it explained is on the plans now. Old links land there. */}
               <Route path="/how-it-works" element={marketing(<Navigate to="/plans" replace />)} />
               <Route path="/plans" element={marketing(<Plans />)} />

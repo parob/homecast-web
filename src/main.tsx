@@ -22,6 +22,11 @@ markBoot("module");
 import { browserLogger } from "./lib/browser-logger";
 import { config } from "./lib/config";
 import { isDemo } from "./demo/mode";
+import { installDemoFetch } from "./demo/fetch";
+
+// On the demo, what the app fetches from the API is answered in the page.
+// First, so nothing that follows can reach for the network before it is in place.
+installDemoFetch();
 
 // Install client-side log capture + ship WARN/ERROR to the server so they
 // land in Cloud Logging alongside server events (correlated by user_id,

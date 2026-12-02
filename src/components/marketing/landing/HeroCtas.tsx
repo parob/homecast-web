@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { Home } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { EdgeSampleSlivers } from '@/components/shared/EdgeSampleSlivers';
-import { HERO, APP_STORE_URL, PLAY_STORE_URL } from './features';
+import { APP_STORE_URL, PLAY_STORE_URL } from './features';
 
 export function AndroidModal({ onClose }: { onClose: () => void }) {
   return (
@@ -61,18 +61,5 @@ export function HeroCtas({ className = '' }: { className?: string }) {
         </button>
       </div>
     </>
-  );
-}
-
-/** Headline, one line, and the CTAs — centred. */
-export function HeroText() {
-  return (
-    <div className="text-center">
-      <h1 className="mb-4 font-bold tracking-tight text-4xl sm:text-5xl lg:text-6xl" style={{ fontFamily: "'Outfit', sans-serif" }}>
-        {HERO.title}
-      </h1>
-      <p className="mx-auto mb-8 max-w-lg text-lg text-muted-foreground">{HERO.subtitle}</p>
-      <HeroCtas className="justify-center" />
-    </div>
   );
 }

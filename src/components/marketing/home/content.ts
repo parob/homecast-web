@@ -1,5 +1,5 @@
 /**
- * The redesigned landing page's copy, in one place.
+ * The home page's copy, in one place.
  *
  * One sentence at most per thing. "Apple Home", "accessory". Plain words and
  * plain punctuation: no dashes in anything a visitor reads.
