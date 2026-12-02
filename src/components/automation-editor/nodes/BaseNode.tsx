@@ -144,6 +144,11 @@ export const BaseNode = memo(function BaseNode({ id, data, selected }: NodeProps
             <div className="text-[10px] text-muted-foreground line-clamp-2 leading-tight mt-0.5" data-testid="node-detail">{text.detail}</div>
           ) : null}
         </div>
+        {/* Not a second control: a press anywhere on the node opens its
+            settings, which is where another accessory is chosen. This says so. */}
+        {text.problem && (
+          <span className="shrink-0 rounded-full bg-foreground/10 px-2 py-1 text-[10px] font-semibold" data-testid="node-choose">Choose</span>
+        )}
       </div>
 
       {/* Execution duration chip (run view / live view) */}
@@ -200,7 +205,8 @@ export const BaseNode = memo(function BaseNode({ id, data, selected }: NodeProps
 
       {appendAfter && !terminal && outputs.map((out, i) => {
         if (usedHandles.has(out.id)) return null;
-        const pct = outputs.length === 1 ? 50 : (i === 0 ? 35 : 65);
+        const single = outputs.length === 1;
+        const pct = single ? 50 : (i === 0 ? 35 : 65);
         return (
           <button
             key={`add-${out.id}`}
@@ -209,31 +215,34 @@ export const BaseNode = memo(function BaseNode({ id, data, selected }: NodeProps
             title="Add a step after this"
             onClick={(e) => { e.stopPropagation(); appendAfter(id, out.id); }}
             onMouseDown={(e) => e.stopPropagation()}
-            className="nodrag nopan absolute z-10 flex h-5 w-5 -translate-x-1/2 items-center justify-center rounded-full border border-dashed border-muted-foreground/50 bg-background text-muted-foreground hover:border-primary hover:text-primary"
-            style={{ left: `${pct}%`, top: 'calc(100% + 14px)' }}
+            className={cn(
+              'nodrag nopan absolute z-10 flex -translate-x-1/2 items-center justify-center gap-1 rounded-full border border-dashed border-muted-foreground/50 bg-background text-muted-foreground transition-colors hover:border-primary hover:text-primary',
+              single ? 'h-6 px-2.5 text-[10px] font-semibold' : 'h-5 w-5',
+            )}
+            style={{ left: `${pct}%`, top: single ? 'calc(100% + 14px)' : 'calc(100% + 30px)' }}
             data-testid="node-add-step"
           >
             <Plus className="h-3 w-3" strokeWidth={2.4} />
+            {single && <span>Add step</span>}
           </button>
         );
       })}
 
-      {/* Output labels for multi-output nodes */}
-      {outputs.length > 1 && (
-        <div className="flex justify-between px-6 mt-0.5" style={{ width: NODE_WIDTH }}>
-          {outputs.map((out, i) => (
-            <span
-              key={out.id}
-              className={cn(
-                'text-[8px] font-medium',
-                i === 0 ? 'text-emerald-600' : 'text-red-400',
-              )}
-            >
-              {out.label}
-            </span>
-          ))}
-        </div>
-      )}
+      {/* What each of two outputs means, as a chip under its own handle. They
+          were a "T" and an "F" in 8px type at the node's corners. */}
+      {outputs.length > 1 && outputs.map((out, i) => (
+        <span
+          key={`label-${out.id}`}
+          className={cn(
+            'pointer-events-none absolute -translate-x-1/2 whitespace-nowrap rounded-full px-1.5 py-px text-[8px] font-semibold leading-tight',
+            i === 0 ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
+          )}
+          style={{ left: `${i === 0 ? 35 : 65}%`, top: 'calc(100% + 9px)' }}
+          data-testid={`output-label-${out.id}`}
+        >
+          {out.label}
+        </span>
+      ))}
     </div>
   );
 });

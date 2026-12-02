@@ -143,7 +143,7 @@ test.describe('Automation Editor', () => {
     await openEditor(page);
     await addNode(page, 'trigger-schedule');
     await configureNode(page);
-    await config(page).getByRole('button', { name: 'Delete node', exact: true }).click();
+    await config(page).getByTestId('remove-step').click();
     await expect(nodes(page)).toHaveCount(0);
   });
 

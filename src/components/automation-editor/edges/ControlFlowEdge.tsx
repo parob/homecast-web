@@ -161,7 +161,10 @@ export const ControlFlowEdge = memo(function ControlFlowEdge({
                 'mr-1 h-5 w-5 items-center justify-center rounded-full border bg-background shadow-sm',
                 'text-muted-foreground hover:text-primary hover:border-primary',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                selected || hovered ? 'inline-flex' : 'hidden',
+                // Always there, unlike the delete beside it: this is how a
+                // step gets into the middle of a flow, and a control that only
+                // appears on hover cannot be found on a touch screen at all.
+                'inline-flex',
               ].join(' ')}
               data-testid="edge-add-step"
             >

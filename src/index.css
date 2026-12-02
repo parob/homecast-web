@@ -83,6 +83,26 @@ body:has([data-expanded-overlay="open"]) button[data-expanded-overlay-dismiss] {
 .edit-badge-out { animation: edit-badge-out 150ms cubic-bezier(0.4, 0, 1, 1) forwards; }
 
 
+/* A surface drawn dark by useDarkSurface. The class swaps the palette's
+   variables, but text that sets no colour of its own inherits one from `body`,
+   which is still light-mode ink: a name field, a row's title and every field
+   label came out dark on dark. So the surface states its own ink. */
+[data-dark-surface] {
+  color: hsl(var(--foreground));
+}
+
+/* React Flow paints its zoom buttons white whatever surrounds them, which left
+   a white block on the automation editor's dark canvas. */
+.react-flow__controls-button {
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  border-bottom-color: hsl(var(--border));
+  fill: currentColor;
+}
+.react-flow__controls-button:hover {
+  background: hsl(var(--muted));
+}
+
 /* ---------------------------------------------------------------------------
    The Automations list
 

@@ -832,7 +832,13 @@ function AutomationEditorInner({
           </Button>
         )}
         {/* Mobile history entry (executions + versions) — saved automations only */}
-        {existingIdRef.current && (
+        {listMode && (
+          <div className="min-w-0 pl-1.5 sm:hidden">
+            <div className="text-sm font-semibold leading-tight">Automation</div>
+            <div className="truncate text-[10px] leading-tight text-muted-foreground">Homecast</div>
+          </div>
+        )}
+        {existingIdRef.current && !listMode && (
           <Button variant="ghost" size="icon" className="h-8 w-8 sm:hidden" onClick={() => { setShowMobilePalette(false); setShowMobileHistory((v) => !v); }} data-testid="mobile-history-button">
             <History className="h-4 w-4" />
           </Button>
@@ -842,8 +848,8 @@ function AutomationEditorInner({
           value={automationName}
           onChange={(e) => { setAutomationName(e.target.value); setIsDirty(true); }}
           placeholder="Automation name..."
-          className="h-8 w-28 sm:w-48 text-sm font-medium"
-          data-testid="automation-name-input"
+          className={cn('h-8 w-28 sm:w-48 text-sm font-medium', listMode && 'hidden')}
+          data-testid={listMode ? undefined : 'automation-name-input'}
         />
         <span className="hidden lg:inline text-xs text-muted-foreground whitespace-nowrap" data-testid="automation-status">Homecast · {statusText}</span>
         <Switch
@@ -903,7 +909,7 @@ function AutomationEditorInner({
             <Button
               variant="ghost"
               size="icon"
-              className="h-8 w-8 sm:hidden text-muted-foreground hover:text-destructive"
+              className={cn('h-8 w-8 sm:hidden text-muted-foreground hover:text-destructive', listMode && 'hidden')}
               onClick={() => setShowDeleteConfirm(true)}
               aria-label="Delete automation"
             >
@@ -942,8 +948,9 @@ function AutomationEditorInner({
           data-testid="save-button"
           className="h-8"
         >
-          {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5 sm:mr-1.5" />}
-          <span className="hidden sm:inline">Save</span>
+          {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className={cn('h-3.5 w-3.5 sm:mr-1.5', listMode && 'mr-1.5')} />}
+          {/* The step list has room to say it; a phone's canvas header does not. */}
+          <span className={listMode ? undefined : 'hidden sm:inline'}>Save</span>
         </Button>
         <Button
           variant="ghost"
@@ -1012,6 +1019,15 @@ function AutomationEditorInner({
             onAddTrigger={() => setAddTarget({ kind: 'trigger' })}
             onAddStep={(target) => setAddTarget({ kind: 'step', ...target })}
             onViewFlow={() => { setPhoneFlow(true); setTimeout(() => fitView(), 60); }}
+            name={automationName}
+            onNameChange={(value) => { setAutomationName(value); setIsDirty(true); }}
+            enabled={automationEnabled}
+            onEnabledChange={(checked) => { setAutomationEnabled(checked); setIsDirty(true); }}
+            status={statusText}
+            onRunHistory={existingIdRef.current ? () => setShowMobileHistory(true) : undefined}
+            onDelete={!isNew && onDelete ? () => setShowDeleteConfirm(true) : undefined}
+            onTest={runTest}
+            testing={isTesting}
           >
             {nodes.length === 0 && isNew && agentAvailable && !describeDismissed && (
               <DescribeAutomation

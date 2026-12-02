@@ -125,8 +125,9 @@ describe('BaseNode', () => {
 
   it('shows both outputs for an IF node', () => {
     renderNode({ category: 'logic', nodeType: 'if', label: 'IF', icon: 'GitBranch' });
-    expect(screen.getByText('T')).toBeTruthy();
-    expect(screen.getByText('F')).toBeTruthy();
+    // Named for what they mean. They were a "T" and an "F".
+    expect(screen.getByText('If yes')).toBeTruthy();
+    expect(screen.getByText('Otherwise')).toBeTruthy();
   });
 
   it('dims a disabled node', () => {

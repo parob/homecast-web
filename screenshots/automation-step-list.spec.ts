@@ -101,7 +101,7 @@ test.describe('Automation step list', () => {
     await openExisting(page);
     await doSection(page).locator('[data-step-type="delay"]').click();
     await expect(page.getByTestId('config-panel')).toBeVisible();
-    await page.getByTestId('config-panel').getByRole('button', { name: /delete node/i }).click();
+    await page.getByTestId('remove-step').click();
 
     const steps = doSection(page).locator('[data-step-type]');
     await expect(steps).toHaveText([/Turn on Ceiling Light/, /Turn off Ceiling Light/]);

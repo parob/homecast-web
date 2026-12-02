@@ -15,6 +15,10 @@ import { useEffect } from 'react';
  * dark too. So the class goes on every child of `body` except the app's own
  * root — which is the sheet, and whatever the sheet opens — for as long as the
  * surface is up, and comes off again after.
+ *
+ * Each one is also marked `data-dark-surface`, which index.css uses to give it
+ * the dark palette's ink: the class only swaps variables, and inherited text
+ * colour would otherwise still come from the light page behind.
  */
 export function useDarkSurface(active: boolean): void {
   useEffect(() => {

@@ -135,6 +135,20 @@ function changeSentence(
   return `When ${entity} ${named} changes`.replace(/\s+/g, ' ');
 }
 
+/**
+ * The two things a switch-like reading can do, as a person would say them:
+ * "Opens" and "Closes", "Turns on" and "Turns off". Null for a reading that is
+ * a number or a list of choices, which has no such pair.
+ */
+export function eventChoices(characteristicType: string | undefined | null): { on: string; off: string } | null {
+  if (!characteristicType) return null;
+  const cap = (text: string) => text[0].toUpperCase() + text.slice(1);
+  const sensor = SENSOR_PHRASES[characteristicType];
+  if (sensor) return { on: cap(sensor.on), off: cap(sensor.off) };
+  if (POWER_TYPES.has(characteristicType)) return { on: 'Turns on', off: 'Turns off' };
+  return null;
+}
+
 /** How a value is compared: exactly, or against a threshold. */
 export type Comparison = 'equal' | 'greater' | 'less';
 

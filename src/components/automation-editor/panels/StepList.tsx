@@ -7,7 +7,8 @@
 // shape rather than a simplification of it.
 
 import { useState } from 'react';
-import { AlertTriangle, ChevronDown, ChevronRight, Plus, Workflow } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronRight, History, Loader2, Play, Plus, Workflow } from 'lucide-react';
+import { Switch } from '@/components/ui/switch';
 import type { Node } from '@xyflow/react';
 import { CATEGORY_STYLES, type FlowNodeData } from '../constants';
 import { getDisplayIcon } from '../nodes/BaseNode';
@@ -29,6 +30,19 @@ interface StepListProps {
   onAddTrigger: () => void;
   onAddStep: (target: AddStepTarget) => void;
   onViewFlow: () => void;
+  /** The automation's name and whether it runs at all, as the card at the top. */
+  name: string;
+  onNameChange: (name: string) => void;
+  enabled: boolean;
+  onEnabledChange: (enabled: boolean) => void;
+  /** "Ran today at 07:00", "Not run yet". Shown on the run history row. */
+  status?: string;
+  /** Absent until the automation has been saved: there is no history to open. */
+  onRunHistory?: () => void;
+  /** Absent on a new automation, which has nothing to delete. */
+  onDelete?: () => void;
+  onTest?: () => void;
+  testing?: boolean;
   /** Shown above the sections: the "describe it to the Agent" offer, on a new automation. */
   children?: React.ReactNode;
 }
@@ -57,7 +71,13 @@ function AddRow({ label, onClick, inset, testId }: { label: string; onClick: () 
   );
 }
 
-function StepRow({ node, onOpen, inset }: { node: Node<FlowNodeData>; onOpen: (id: string) => void; inset?: boolean }) {
+function StepRow({ node, onOpen, inset, note }: {
+  node: Node<FlowNodeData>;
+  onOpen: (id: string) => void;
+  inset?: boolean;
+  /** Added to the quiet line: where this step stands relative to a fork. */
+  note?: string;
+}) {
   const names = useStepNames();
   const data = node.data;
   const text = stepText(data, names);
@@ -93,8 +113,8 @@ function StepRow({ node, onOpen, inset }: { node: Node<FlowNodeData>; onOpen: (i
         </span>
         {text.problem ? (
           <span className="block text-xs text-amber-600 dark:text-amber-400">{text.problem}</span>
-        ) : text.detail ? (
-          <span className="block break-words text-xs text-muted-foreground line-clamp-2">{text.detail}</span>
+        ) : (text.detail || note) ? (
+          <span className="block break-words text-xs text-muted-foreground line-clamp-2">{[text.detail, note].filter(Boolean).join(' · ')}</span>
         ) : null}
       </span>
       <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground/70" />
@@ -169,7 +189,14 @@ function Steps({
         const title = stepText(item.node.data, names).title;
         return (
           <div key={item.node.id} className={cn(!inset && i > 0 && 'border-t border-border/60')}>
-            <StepRow node={item.node} onOpen={onOpenStep} inset={inset} />
+            {/* The step after a fork is not on either of its paths. Saying so
+                is what stops it reading as the last step of "Otherwise". */}
+            <StepRow
+              node={item.node}
+              onOpen={onOpenStep}
+              inset={inset}
+              note={i > 0 && items[i - 1].yes !== undefined ? 'Runs either way' : undefined}
+            />
             {isFork && (
               <div className="pb-1.5">
                 <Path
@@ -201,13 +228,33 @@ function Steps({
   );
 }
 
-export function StepList({ tree, onOpenStep, onAddTrigger, onAddStep, onViewFlow, children }: StepListProps) {
+export function StepList({
+  tree, onOpenStep, onAddTrigger, onAddStep, onViewFlow, name, onNameChange, enabled, onEnabledChange,
+  status, onRunHistory, onDelete, onTest, testing, children,
+}: StepListProps) {
   const triggerOwners: Endpoint[] = tree.triggers.map((t) => ({ id: t.id }));
 
   return (
     <div className="absolute inset-0 overflow-y-auto overscroll-contain bg-background" data-testid="step-list">
       <div className="mx-auto flex max-w-xl flex-col gap-5 px-4 pb-10 pt-4">
         {children}
+
+        <Plate>
+          <div className="flex items-center gap-3 px-4 py-3">
+            <label className="min-w-0 flex-1">
+              <span className="block text-xs font-semibold text-muted-foreground">Name</span>
+              <input
+                value={name}
+                onChange={(e) => onNameChange(e.target.value)}
+                placeholder="Name this automation"
+                aria-label="Automation name"
+                className="w-full bg-transparent text-sm font-semibold outline-none placeholder:font-normal placeholder:text-muted-foreground/70"
+                data-testid="automation-name-input"
+              />
+            </label>
+            <Switch checked={enabled} onCheckedChange={onEnabledChange} aria-label="Automation on" data-testid="automation-enabled" />
+          </div>
+        </Plate>
 
         <section className="space-y-1.5" data-testid="steps-when">
           <SectionHeading>{tree.triggers.length > 1 ? 'When any of these happens' : 'When'}</SectionHeading>
@@ -264,6 +311,19 @@ export function StepList({ tree, onOpenStep, onAddTrigger, onAddStep, onViewFlow
         )}
 
         <Plate>
+          {onRunHistory && (
+            <button
+              type="button"
+              onClick={onRunHistory}
+              data-testid="open-run-history"
+              className="flex w-full items-center gap-3 border-b border-border/60 px-3.5 py-3 text-left text-sm font-medium"
+            >
+              <span className="flex w-8 shrink-0 justify-center"><History className="h-4 w-4 text-muted-foreground" /></span>
+              <span className="flex-1">Run history</span>
+              {status && <span className="text-xs text-muted-foreground">{status}</span>}
+              <ChevronRight aria-hidden className="h-4 w-4 text-muted-foreground/70" />
+            </button>
+          )}
           <button
             type="button"
             onClick={onViewFlow}
@@ -275,6 +335,33 @@ export function StepList({ tree, onOpenStep, onAddTrigger, onAddStep, onViewFlow
             <ChevronRight aria-hidden className="h-4 w-4 text-muted-foreground/70" />
           </button>
         </Plate>
+
+        {(onDelete || onTest) && (
+          <div className="flex items-center gap-2.5 pt-1">
+            {onDelete && (
+              <button
+                type="button"
+                onClick={onDelete}
+                className="h-11 px-3 text-sm font-semibold text-red-500 dark:text-red-400"
+                data-testid="delete-automation"
+              >
+                Delete
+              </button>
+            )}
+            {onTest && (
+              <button
+                type="button"
+                onClick={onTest}
+                disabled={testing}
+                className="flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-muted text-sm font-semibold disabled:opacity-60"
+                data-testid="test-now"
+              >
+                {testing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+                Test now
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

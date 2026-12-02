@@ -298,8 +298,8 @@ export function nodeInputHandles(nodeType: string): NodeHandle[] {
 }
 
 export function nodeOutputHandles(nodeType: string): NodeHandle[] {
-  if (nodeType === 'if') return [{ id: 'true', label: 'T' }, { id: 'false', label: 'F' }];
-  if (nodeType === 'wait') return [{ id: 'triggered', label: '✓' }, { id: 'timeout', label: '⏱' }];
+  if (nodeType === 'if') return [{ id: 'true', label: 'If yes' }, { id: 'false', label: 'Otherwise' }];
+  if (nodeType === 'wait') return [{ id: 'triggered', label: 'It happened' }, { id: 'timeout', label: 'Time ran out' }];
   return [{ id: 'output' }];
 }
 
