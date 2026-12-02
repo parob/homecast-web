@@ -1,6 +1,7 @@
 import { Toaster } from "@/components/ui/sonner";
 import { ActionFailureSheet } from "@/components/actions/ActionFailureSheet";
 import { MacAppInsetVar } from "@/components/MacAppInsetVar";
+import { NativeStatusBar } from "@/components/NativeStatusBar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApolloProvider } from "@apollo/client/react";
@@ -218,6 +219,7 @@ const App = () => (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <MacAppInsetVar />
+        <NativeStatusBar />
         <Toaster />
         {/* Beside the Toaster, and for the same reason: it is opened from a
             toast callback, and a pinned shortcut can be pressed from anywhere
