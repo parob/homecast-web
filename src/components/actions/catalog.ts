@@ -13,9 +13,9 @@ import { usesStandardPositionLogic, fromOpenness, toOpenness } from '@/component
 import { SECURITY_STATE, normalizeSecurityState, isSecurityArmed } from '@/components/widgets/shared/securityState';
 import { canonicalCharacteristic } from '@/lib/characteristic-aliases';
 import { isOn, triState, type TriState } from '@/components/widgets/shared/powerState';
-import type { HomeActionId } from '@/lib/summary-sections';
+import { isAccessoryExcluded, type HomeActionId, type HomeActionExclusions } from '@/lib/summary-sections';
 
-export type { HomeActionId };
+export type { HomeActionId, HomeActionExclusions };
 export { isOn };
 
 /** Key into the icon map in ActionCard — keeps this module free of lucide imports. */
@@ -375,7 +375,7 @@ function buildPowerAction(
   };
 }
 
-function buildBlindsAction(accessories: HomeKitAccessory[]): HomeAction | null {
+function blindTargets(accessories: HomeKitAccessory[]) {
   const targets: Array<{ accessory: HomeKitAccessory; openness: number; raw: unknown; standard: boolean }> = [];
   for (const accessory of accessories) {
     if (getPrimaryServiceType(accessory) !== 'window_covering') continue;
@@ -386,6 +386,11 @@ function buildBlindsAction(accessories: HomeKitAccessory[]): HomeAction | null {
     const raw = Number(current?.value ?? target!.value ?? 0);
     targets.push({ accessory, openness: toOpenness(raw, standard), raw: current?.value ?? target!.value, standard });
   }
+  return targets;
+}
+
+function buildBlindsAction(accessories: HomeKitAccessory[]): HomeAction | null {
+  const targets = blindTargets(accessories);
   if (targets.length === 0) return null;
 
   // Anything off the stop counts as open — a blind at 3% is not "closed".
@@ -420,7 +425,7 @@ function buildBlindsAction(accessories: HomeKitAccessory[]): HomeAction | null {
   };
 }
 
-function buildLocksAction(accessories: HomeKitAccessory[]): HomeAction | null {
+function lockTargets(accessories: HomeKitAccessory[]) {
   const targets: Array<{ accessory: HomeKitAccessory; locked: boolean; raw: unknown }> = [];
   for (const accessory of accessories) {
     if (getPrimaryServiceType(accessory) !== 'lock') continue;
@@ -431,6 +436,11 @@ function buildLocksAction(accessories: HomeKitAccessory[]): HomeAction | null {
     const locked = Number(current?.value) === 1;
     targets.push({ accessory, locked, raw: target!.value });
   }
+  return targets;
+}
+
+function buildLocksAction(accessories: HomeKitAccessory[]): HomeAction | null {
+  const targets = lockTargets(accessories);
   if (targets.length === 0) return null;
 
   const unlocked = targets.filter(t => !t.locked);
@@ -459,7 +469,7 @@ function buildLocksAction(accessories: HomeKitAccessory[]): HomeAction | null {
   };
 }
 
-function buildClimateOffAction(accessories: HomeKitAccessory[]): HomeAction | null {
+function climateTargets(accessories: HomeKitAccessory[]) {
   const targets: Array<{ accessory: HomeKitAccessory; write: HomeActionWrite | null; active: boolean }> = [];
   for (const accessory of accessories) {
     const primary = getPrimaryServiceType(accessory);
@@ -499,6 +509,11 @@ function buildClimateOffAction(accessories: HomeKitAccessory[]): HomeAction | nu
       });
     }
   }
+  return targets;
+}
+
+function buildClimateOffAction(accessories: HomeKitAccessory[]): HomeAction | null {
+  const targets = climateTargets(accessories);
   if (targets.length === 0) return null;
 
   const writes = targets.map(t => t.write).filter((w): w is HomeActionWrite => w !== null);
@@ -506,7 +521,7 @@ function buildClimateOffAction(accessories: HomeKitAccessory[]): HomeAction | nu
 
   return {
     id: 'climate-off',
-    label: 'Turn off heating & cooling',
+    label: 'Heating & cooling off',
     runningLabel: 'Turning off',
     subtitle: countLabel(activeCount, targets.length, 'on'),
     icon: 'thermostat',
@@ -518,7 +533,7 @@ function buildClimateOffAction(accessories: HomeKitAccessory[]): HomeAction | nu
   };
 }
 
-function buildSecurityAction(accessories: HomeKitAccessory[]): HomeAction | null {
+function securityTargets(accessories: HomeKitAccessory[]) {
   const targets: Array<{ accessory: HomeKitAccessory; state: number; raw: unknown }> = [];
   for (const accessory of accessories) {
     if (getPrimaryServiceType(accessory) !== 'security_system') continue;
@@ -531,6 +546,11 @@ function buildSecurityAction(accessories: HomeKitAccessory[]): HomeAction | null
       raw: target!.value,
     });
   }
+  return targets;
+}
+
+function buildSecurityAction(accessories: HomeKitAccessory[]): HomeAction | null {
+  const targets = securityTargets(accessories);
   if (targets.length === 0) return null;
 
   const armed = targets.filter(t => isSecurityArmed(t.state));
@@ -590,7 +610,10 @@ function buildEverythingOffAction(accessories: HomeKitAccessory[]): HomeAction |
     // Blinds, locks and security are deliberately out of scope: "off" means
     // nothing for a blind, and folding the locks or the alarm into the
     // biggest, easiest-to-hit button would make its label a lie.
-    label: 'Turn everything off',
+    // Named for the state it leaves the home in rather than as an order: the
+    // tile is lit once there is nothing left on, and "Turn everything off"
+    // over "All off" read as a button still asking for something.
+    label: 'Everything off',
     runningLabel: 'Turning off',
     subtitle: onCount === 0 ? 'All off' : `${onCount} of ${targets.length} on`,
     icon: 'power',
@@ -668,6 +691,87 @@ export function memberWrites(
   return writes;
 }
 
+/** The power-bearing types each power scene covers. One table, read by the builder and the member list. */
+const POWER_ACTION_TYPES: Partial<Record<HomeActionId, string[]>> = {
+  lights: ['lightbulb'],
+  fans: ['fan'],
+  switches: ['switch', 'outlet'],
+  'everything-off': EVERYTHING_TYPES,
+};
+
+/** Drop the accessories this home has left out of one scene. */
+function withoutExcluded(
+  accessories: HomeKitAccessory[],
+  exclusions: HomeActionExclusions | undefined,
+  id: HomeActionId,
+): HomeKitAccessory[] {
+  if (!exclusions?.[id]?.length) return accessories;
+  return accessories.filter(a => !isAccessoryExcluded(exclusions, id, a.id));
+}
+
+/** One accessory a Homecast scene could cover, and where it stands. */
+export interface HomeActionMember {
+  accessoryId: string;
+  name: string;
+  roomName?: string;
+  /** "On", "Unlocked", "Open" — its state in the scene's own terms. */
+  state: string;
+  /** Already where the scene would put it. */
+  settled: boolean;
+  /** False when this home has left it out of the scene. */
+  included: boolean;
+}
+
+/**
+ * Everything a Homecast scene could cover in this home, left out or not.
+ *
+ * `deriveHomeActions` answers "what would a press do"; this answers "what is
+ * this scene made of", which is the question the details sheet is asked. It
+ * includes the accessories the home has excluded — a list that dropped them
+ * would have no row to switch one back on from.
+ *
+ * Eligibility is the builders' own, through the same target functions, so the
+ * list and the press cannot disagree about what counts as a light.
+ */
+export function homeActionMembers(
+  id: HomeActionId,
+  accessories: HomeKitAccessory[],
+  exclusions?: HomeActionExclusions,
+): HomeActionMember[] {
+  const list = accessories ?? [];
+  const member = (accessory: HomeKitAccessory, state: string, settled: boolean): HomeActionMember => ({
+    accessoryId: accessory.id,
+    name: getAccessoryDisplayName(accessory),
+    roomName: accessory.roomName,
+    state,
+    settled,
+    included: !isAccessoryExcluded(exclusions, id, accessory.id),
+  });
+  const powerTypes = POWER_ACTION_TYPES[id];
+  if (powerTypes) {
+    // "Settled" follows the direction of the press: Everything off is done
+    // with an accessory once it is off; a two-way switch has no done.
+    return powerTargets(list, powerTypes)
+      .map(t => member(t.accessory, t.on ? 'On' : 'Off', id === 'everything-off' ? !t.on : false));
+  }
+  switch (id) {
+    case 'blinds':
+      return blindTargets(list).map(t => member(t.accessory, t.openness > 1 ? 'Open' : 'Closed', false));
+    case 'locks':
+      return lockTargets(list).map(t => member(t.accessory, t.locked ? 'Locked' : 'Unlocked', t.locked));
+    case 'climate-off':
+      return climateTargets(list).map(t => member(t.accessory, t.active ? 'On' : 'Off', !t.active));
+    case 'security':
+      return securityTargets(list).map(t => member(
+        t.accessory,
+        t.state === SECURITY_STATE.TRIGGERED ? 'Triggered' : isSecurityArmed(t.state) ? 'Armed' : 'Disarmed',
+        false,
+      ));
+    default:
+      return [];
+  }
+}
+
 /**
  * Derive every action this home qualifies for, in display order.
  *
@@ -676,38 +780,47 @@ export function memberWrites(
  * hidden from the dashboard for tidiness. The counts in each subtitle are
  * therefore home-wide too, and may exceed what is on screen.
  *
+ * The one thing that narrows it is `exclusions`: accessories this home has
+ * left out of a particular scene, on purpose, from that scene's details. Each
+ * scene is narrowed separately — leaving the fish tank out of All lights says
+ * nothing about Everything off.
+ *
  * An action is omitted when the home has no accessories of its kind at all,
  * and returned `disabled` when it has them but there is nothing left to do —
- * so pressing "Turn everything off" dims the card rather than making it vanish
- * under the cursor.
+ * so pressing "Turn everything off" settles the card rather than making it
+ * vanish under the cursor.
  *
  * Bucketing is by `getPrimaryServiceType`, never by raw services: that
  * priority table is what stops a light which also exposes a `switch` service
  * from landing in both Lights and Switches and being written to twice.
  */
-export function deriveHomeActions(accessories: HomeKitAccessory[]): HomeAction[] {
-  const list = accessories ?? [];
+export function deriveHomeActions(
+  accessories: HomeKitAccessory[],
+  exclusions?: HomeActionExclusions,
+): HomeAction[] {
+  const all = accessories ?? [];
+  const of = (id: HomeActionId) => withoutExcluded(all, exclusions, id);
   const built: Array<HomeAction | null> = [
-    buildPowerAction('lights', list, ['lightbulb'], {
+    buildPowerAction('lights', of('lights'), POWER_ACTION_TYPES.lights!, {
       icon: 'lightbulb', serviceType: 'lightbulb',
       label: 'All lights',
       onRunning: 'Turning on', offRunning: 'Turning off',
     }),
-    buildBlindsAction(list),
-    buildLocksAction(list),
-    buildPowerAction('fans', list, ['fan'], {
+    buildBlindsAction(of('blinds')),
+    buildLocksAction(of('locks')),
+    buildPowerAction('fans', of('fans'), POWER_ACTION_TYPES.fans!, {
       icon: 'fan', serviceType: 'fan',
       label: 'All fans',
       onRunning: 'Turning on', offRunning: 'Turning off',
     }),
-    buildPowerAction('switches', list, ['switch', 'outlet'], {
+    buildPowerAction('switches', of('switches'), POWER_ACTION_TYPES.switches!, {
       icon: 'outlet', serviceType: 'outlet',
       label: 'All switches & outlets',
       onRunning: 'Turning on', offRunning: 'Turning off',
     }),
-    buildClimateOffAction(list),
-    buildSecurityAction(list),
-    buildEverythingOffAction(list),
+    buildClimateOffAction(of('climate-off')),
+    buildSecurityAction(of('security')),
+    buildEverythingOffAction(of('everything-off')),
   ];
 
   const byId = new Map(built.filter((a): a is HomeAction => a !== null).map(a => [a.id, a]));

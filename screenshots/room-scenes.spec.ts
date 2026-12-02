@@ -65,9 +65,15 @@ test('room scenes, readable names, inline status and automation menu', async ({ 
 
 test('scene location changes the grid without changing its targets', async ({ page }) => {
   const { saves } = await openHome(page);
-  await page.getByText(sceneName, { exact: true }).click();
-  await page.getByLabel('Scene location').selectOption('room-bedroom');
-  await expect.poll(() => saves.length).toBeGreaterThan(0);
+  // A press on the tile runs the scene now. Its editor is behind the dots:
+  // details first, Edit one step further in.
+  await page.getByRole('button', { name: `${sceneName} details`, exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByLabel('Scene location').click();
+  await page.getByRole('option', { name: 'Bedroom', exact: true }).click();
+  // Placement is saved with the rest of the scene, in one write, not on change.
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => saves.some(s => JSON.stringify(s.variables).includes('sceneRooms'))).toBe(true);
   const saved = saves.find(s => JSON.stringify(s.variables).includes('sceneRooms'));
   expect(JSON.stringify(saved.variables)).toContain('room-bedroom');
 });
@@ -77,7 +83,7 @@ test('touch editing can hide and restore an in-room scene', async ({ page }, inf
   test.skip(info.project.name !== 'iphone-screenshots', 'Touch editing');
   const { saves } = await openHome(page);
   const sizes = () => page.locator('[data-scene-tile-content]').evaluateAll(nodes => nodes.map(node => ({
-    name: node.querySelector('p')!.textContent,
+    name: node.querySelector('h3')!.textContent,
     height: (node.parentElement as HTMLElement).offsetHeight,
     width: (node.parentElement as HTMLElement).offsetWidth,
   })));

@@ -1,5 +1,6 @@
 import type { HomeReliability } from '@/lib/reliability';
-import type { SummarySectionId, HomeActionId } from '@/lib/summary-sections';
+import type { SummarySectionId, HomeActionId, HomeActionExclusions } from '@/lib/summary-sections';
+import type { StoredSceneStyles } from '@/lib/scene-style';
 import type { WidgetSizeMap } from '@/lib/widget-sizes';
 
 export interface User {
@@ -972,6 +973,23 @@ export interface HomeLayoutData {
    * than pruned, because a shortcut comes and goes with the home's contents.
    */
   sceneCardOrder?: string[];
+  /** Display placement only; absent infers from scene targets, null means whole home. */
+  sceneRooms?: Record<string, string | null>;
+  /** Mixed device/scene order for the Whole home shelf and ungrouped view. */
+  dashboardItemOrder?: Record<string, string[]>;
+  /**
+   * Icon and colour per Apple Home scene, by scene id. Homecast's own — Apple
+   * Home stores neither. Absent means the default the scene's contents
+   * suggest. See lib/scene-style.ts.
+   */
+  sceneStyles?: StoredSceneStyles;
+  /**
+   * Accessories left out of a Homecast scene, per scene id. Absent means the
+   * scene covers everything of its kind. See lib/summary-sections.ts.
+   */
+  actionExclusions?: HomeActionExclusions;
+  /** The one-time card introducing Homecast scenes has been dismissed. */
+  scenesIntroDismissed?: boolean;
   /**
    * Arrangement of the Automations section's cards, as prefixed keys
    * (`hk:<uuid>`, `hc:<id>`). See lib/automation-cards.ts — HomeKit's engine

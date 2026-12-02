@@ -94,7 +94,7 @@ describe.skipIf(!OUT)('preview', () => {
         <SceneFormDialog open onOpenChange={() => {}} homeId={HOME_ID} scene={null} />
       </MockedProvider>,
     );
-    fireEvent.click(await screen.findByRole('button', { name: /add devices/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /add accessories/i }));
     await waitFor(() => screen.getByText('Reading Lamp'));
     writeFileSync(OUT!.replace('.html', '-picker.html'), document.body.innerHTML);
   });

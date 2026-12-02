@@ -86,10 +86,13 @@ describe('scenes/automations visibility with an empty list', () => {
     expect(pill.textContent).not.toMatch(/\d/);
   });
 
-  it('keeps the "Create scene" button reachable with zero scenes', async () => {
+  it('keeps the way to add a scene reachable with zero scenes', async () => {
     renderWithApollo(<ScenesSection homeId={HOME_ID} accessories={[]} homeLayout={null} open={true} onRunAction={async () => {}} />);
 
-    expect(await screen.findByRole('button', { name: /create scene/i })).toBeTruthy();
+    // The empty shelf is one tile, and it says what a scene is — the sentence
+    // that used to sit above an empty grid as a line of grey text.
+    const add = await screen.findByRole('button', { name: /add a scene/i });
+    expect(add.textContent).toMatch(/several accessories with one tap/i);
   });
 
   it('keeps the "Create" automation button reachable after the queries settle at zero', async () => {
@@ -113,7 +116,7 @@ describe('scenes/automations visibility with an empty list', () => {
   it('shows an empty-state explanation rather than a blank section', async () => {
     renderWithApollo(<ScenesSection homeId={HOME_ID} accessories={[]} homeLayout={null} open={true} onRunAction={async () => {}} />);
 
-    expect(await screen.findByText(/no scenes yet/i)).toBeTruthy();
+    expect(await screen.findByText(/set several accessories with one tap/i)).toBeTruthy();
   });
 
   it('does not render a pill without a home', () => {

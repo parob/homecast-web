@@ -1,14 +1,17 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery, useMutation } from '@apollo/client/react';
 import { toast } from 'sonner';
-import { GET_SCENES } from '@/lib/graphql/queries';
+import { GET_ACCESSORIES, GET_SCENES } from '@/lib/graphql/queries';
 import { EXECUTE_SCENE } from '@/lib/graphql/mutations';
-import { SceneCard } from '@/components/scenes/SceneCard';
+import { SceneCard, type SceneRunState } from '@/components/scenes/SceneCard';
+import { defaultSceneStyle, sceneMatch, sceneSummary } from '@/components/scenes/scene-state';
+import { resolveSceneStyle } from '@/lib/scene-style';
+import { useHomeLayout } from '@/hooks/useEntityLayout';
 import { ActionCard } from '@/components/actions/ActionCard';
 import { useHomeActionRunner } from '@/components/actions/useHomeActionRunner';
 import type { HomeAction } from '@/components/actions/catalog';
 import type { RunHomeActionOverrides } from '@/components/actions/useRunHomeAction';
-import type { HomeKitScene } from '@/lib/graphql/types';
+import type { HomeKitAccessory, HomeKitScene } from '@/lib/graphql/types';
 import { useBackgroundContext } from '@/contexts/BackgroundContext';
 
 /**
@@ -59,11 +62,9 @@ export function PinnedActionCard({ action, homeId, isViewOnly, onRunAction }: {
 export function PinnedSceneCard({ sceneId, homeId, name }: {
   sceneId: string;
   homeId: string;
-  /** The pin's cached name, so the card can draw before the query lands. */
   name: string;
 }) {
-  const { isDarkBackground } = useBackgroundContext();
-  const [running, setRunning] = useState(false);
+  const [runState, setRunState] = useState<SceneRunState>('idle');
   const [executeScene] = useMutation(EXECUTE_SCENE);
   const { data } = useQuery<{ scenes: HomeKitScene[] }>(GET_SCENES, {
     variables: { homeId },
@@ -71,22 +72,41 @@ export function PinnedSceneCard({ sceneId, homeId, name }: {
     fetchPolicy: 'cache-first',
     errorPolicy: 'ignore',
   });
+  // The same two things the home screen draws a scene from — its accessories
+  // and the home's layout — both read from cache, so a pinned scene wears the
+  // icon it was given and lights up when the home matches it, without a fetch
+  // of its own.
+  const { data: accessoryData } = useQuery<{ accessories: HomeKitAccessory[] }>(GET_ACCESSORIES, {
+    variables: { homeId },
+    skip: !homeId,
+    fetchPolicy: 'cache-first',
+    errorPolicy: 'ignore',
+  });
+  const { layout } = useHomeLayout(homeId);
 
-  // The pin stores only an id and a name, and the card wants the action count
-  // as well. Until the home's scenes arrive — usually already cached, since the
-  // home screen asks for the same list — stand in with what the pin knows.
   const scene: HomeKitScene =
     data?.scenes?.find(s => s.id === sceneId) ?? { id: sceneId, name, actionCount: 0 };
+  const accessories = accessoryData?.accessories;
+  const view = useMemo(() => {
+    const list = accessories ?? [];
+    return {
+      style: resolveSceneStyle(layout?.sceneStyles, scene.id, defaultSceneStyle(scene, list)),
+      summary: sceneSummary(scene, list),
+      active: sceneMatch(scene, list).active,
+    };
+  }, [scene, accessories, layout?.sceneStyles]);
 
   const run = async () => {
-    setRunning(true);
+    setRunState('running');
     try {
       await executeScene({ variables: { sceneId, homeId } });
+      setRunState('idle');
+      // A pinned tab has no cache writer to move the tiles with, so the tile
+      // cannot show that it worked. Say so.
       toast.success(`Ran "${scene.name}"`);
     } catch (e: unknown) {
-      toast.error('Scene failed', { description: String((e as Error)?.message ?? e) });
-    } finally {
-      setRunning(false);
+      setRunState('failed');
+      toast.error(`"${scene.name}" did not run`, { description: String((e as Error)?.message ?? e) });
     }
   };
 
@@ -94,13 +114,15 @@ export function PinnedSceneCard({ sceneId, homeId, name }: {
     <SceneCard
       scene={scene}
       homeId={homeId}
-      isDarkBackground={isDarkBackground}
       editMode={false}
-      running={running}
+      // No menu and no details: a pinned tab has nowhere to open a sheet
+      // from, so the whole row runs it, as the play button beside it does.
+      touchMode
+      style={view.style}
+      summary={view.summary}
+      active={view.active}
+      runState={runState}
       onRun={run}
-      // Editing a scene belongs to the home screen, where there is room for the
-      // dialog. From the bar, the card runs it and nothing else.
-      onEdit={run}
     />
   );
 }

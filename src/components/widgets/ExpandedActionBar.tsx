@@ -1,4 +1,4 @@
-import { LineChart, Pencil, Share2, Tag, Trash2 } from 'lucide-react';
+import { Info, LineChart, Pencil, Share2, Tag, Trash2 } from 'lucide-react';
 import { AgentIcon } from '@/components/icons/AgentIcon';
 
 /**
@@ -32,7 +32,7 @@ import { AgentIcon } from '@/components/icons/AgentIcon';
  */
 export interface ExpandedAction {
   key: string;
-  icon: 'analytics' | 'prices' | 'edit' | 'share' | 'agent' | 'delete';
+  icon: 'analytics' | 'prices' | 'edit' | 'share' | 'agent' | 'delete' | 'info';
   /** The word on the button. One word, so a row of them fits a phone panel. */
   label: string;
   /**
@@ -74,6 +74,8 @@ const ICONS = {
   // The same mark as Agent's own header button and panel.
   agent: AgentIcon,
   delete: Trash2,
+  // What this thing is — a Homecast scene's panel opens its details from here.
+  info: Info,
 } as const;
 
 export default function ExpandedActionBar({

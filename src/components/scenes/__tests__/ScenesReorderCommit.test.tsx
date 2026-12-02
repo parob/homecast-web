@@ -89,9 +89,9 @@ function renderSection(layout: HomeLayoutData | null) {
 
 async function names(expected: number) {
   await waitFor(() => {
-    expect(document.querySelectorAll('p[title]')).toHaveLength(expected);
+    expect(document.querySelectorAll('h3[title]')).toHaveLength(expected);
   });
-  return Array.from(document.querySelectorAll('p[title]')).map(n => n.getAttribute('title'));
+  return Array.from(document.querySelectorAll('h3[title]')).map(n => n.getAttribute('title'));
 }
 
 describe('dropping a card', () => {

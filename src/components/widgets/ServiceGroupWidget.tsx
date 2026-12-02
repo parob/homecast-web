@@ -64,6 +64,13 @@ import {
 } from 'lucide-react';
 
 /**
+ * "5 accessories" — what a group says when it has nothing more specific to
+ * report. It said "devices", which is the one word this app does not use for
+ * the things in a home.
+ */
+const memberCountLabel = (count: number) => `${count} ${count === 1 ? 'accessory' : 'accessories'}`;
+
+/**
  * The group header's status line: how many members are on, and how many are
  * not answering.
  *
@@ -208,6 +215,8 @@ export interface ServiceGroupWidgetProps {
   iconStyle?: IconStyle;
   /** Callback to share this service group */
   onShare?: () => void;
+  /** The caller's own pills, always showing at the foot of the expanded panel. */
+  extraActions?: ExpandedAction[];
   /** Callback to debug this service group */
   onDebug?: () => void;
   /** When true, controls are disabled and show as view-only */
@@ -239,6 +248,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
   showHiddenItems,
   iconStyle = 'standard',
   onShare,
+  extraActions,
   onDebug,
   disabled = false,
   locationSubtitle,
@@ -649,7 +659,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
   const compactSubtitle = allNoResponse
     ? 'No Response'
     : isBlindsGroup ? blindsStatus
-    : powerTotal === 0 ? `${accessories.length} device${accessories.length !== 1 ? 's' : ''}`
+    : powerTotal === 0 ? memberCountLabel(accessories.length)
     : groupState === 'mixed' ? powerCountDescription(onCount, powerTotal)
     : groupState === 'on' ? 'On'
     : 'Off';
@@ -755,7 +765,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                     <span className="whitespace-nowrap">
                       {allNoResponse
                         ? 'No Response'
-                        : isBlindsGroup ? blindsStatus : `${accessories.length} device${accessories.length !== 1 ? 's' : ''}`}
+                        : isBlindsGroup ? blindsStatus : memberCountLabel(accessories.length)}
                     </span>
                     {locationSubtitle && <span className="opacity-60">{locationSubtitle}</span>}
                   </span>
@@ -1020,7 +1030,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                 <span className="whitespace-nowrap">
                   {allNoResponse
                     ? 'No Response'
-                    : isBlindsGroup ? blindsStatus : `${accessories.length} device${accessories.length !== 1 ? 's' : ''}`}
+                    : isBlindsGroup ? blindsStatus : memberCountLabel(accessories.length)}
                 </span>
                 {!allNoResponse && (
                   <GroupStatusLine
@@ -1236,6 +1246,15 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
           <ExpandedActionBar actions={groupActions} onDark={groupOnDark} />
         </CardContent>
       </AnimatedCollapse>
+      {/* The caller's own pills, below the fold rather than inside it. The
+          cluster above only exists while the members are showing, which is a
+          fine place for Analytics and a poor one for "what is this" — the
+          question comes before you have opened anything. */}
+      {extraActions && extraActions.length > 0 && (
+        <div className="px-5 pb-4">
+          <ExpandedActionBar actions={extraActions} onDark={groupOnDark} />
+        </div>
+      )}
     </Card>
   );
 
