@@ -14,8 +14,7 @@ import { Slider } from '@/components/ui/slider';
 import { Textarea } from '@/components/ui/textarea';
 import { Trash2, Copy, Play, Loader2, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { serverConnection } from '@/server/connection';
-import { getAutomationEngine } from '@/automation';
+import { requestTestRun } from '../test-run';
 import { isRelayCapable, isRelayEnabled } from '@/native/homekit-bridge';
 import type { ExecutionTrace } from '@/automation/types/execution';
 import { StepList, STATUS_STYLES } from './ExecutionHistoryPanel';
@@ -310,21 +309,7 @@ export function NodeConfigPanel({ node, allNodes = [], allEdges = [], onUpdateDa
                 }
 
                 try {
-                  const engine = getAutomationEngine();
-                  let trace: ExecutionTrace | null;
-                  if (engine) {
-                    trace = await engine.manualTrigger(automationId, { triggerData });
-                  } else {
-                    const result = await serverConnection.request<{ trace: ExecutionTrace }>(
-                      'automation.test',
-                      // homeId lets the server resolve the relay by home
-                      // (get_device_id_for_home) rather than by user, which is
-                      // the only lookup that works for shared and cloud-managed
-                      // relays.
-                      { automationId, homeId, triggerData },
-                    );
-                    trace = result.trace;
-                  }
+                  const trace = await requestTestRun({ automationId, homeId: homeId ?? '', triggerData });
                   if (trace) {
                     setTestTrace(trace);
                   } else {

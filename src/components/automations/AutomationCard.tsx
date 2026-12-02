@@ -24,7 +24,7 @@ import { translateHomeKitError } from '@/lib/homekit-errors';
 import type { HomeKitAutomation, SetAutomationEnabledResponse } from '@/lib/graphql/types';
 import type { Automation } from '@/automation/types/automation';
 import type { EntityNameSource } from '@/components/automation-editor/entity-labels';
-import { runStatus, whenHomeKit, whenHomecast, type LastRun } from './summary';
+import { lastRunFromTraces, runStatus, whenHomeKit, whenHomecast, type LastRun } from './summary';
 import { AUTOMATION_GLYPHS } from './glyphs';
 
 interface AutomationCardProps {
@@ -57,22 +57,6 @@ interface AutomationCardProps {
 }
 
 interface TraceEntity { dataJson?: string | null; updatedAt?: string | null }
-
-/** The newest stored run of a Homecast automation, if it has one. */
-function lastRunOf(entities: TraceEntity[] | undefined): LastRun | null {
-  const newest = entities?.[0];
-  if (!newest) return null;
-  try {
-    const trace = JSON.parse(newest.dataJson || '{}') as { startedAt?: string; status?: string; blockedReason?: unknown };
-    // A run that was blocked before it started did not run.
-    if (trace.blockedReason) return null;
-    const at = trace.startedAt || newest.updatedAt;
-    if (!at) return null;
-    return { at, failed: trace.status === 'error' || trace.status === 'timeout' };
-  } catch {
-    return null;
-  }
-}
 
 export function AutomationCard({
   automation, hcAutomation, onClick, onUpdated, onToggle, isDarkBackground,
@@ -107,7 +91,7 @@ export function AutomationCard({
   });
   const lastRun: LastRun | null = isHomeKit
     ? (automation.lastFireDate ? { at: automation.lastFireDate } : null)
-    : lastRunOf(runs?.hcExecutionTraces);
+    : lastRunFromTraces(runs?.hcExecutionTraces);
   const status = runStatus(isEnabled, lastRun, new Date());
   const engine = isHomeKit ? 'Apple Home' : 'Homecast';
 

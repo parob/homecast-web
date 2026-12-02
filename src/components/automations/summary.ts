@@ -456,6 +456,24 @@ export interface LastRun {
   failed?: boolean;
 }
 
+/** The newest stored run of a Homecast automation, from its trace rows (newest first). */
+export function lastRunFromTraces(
+  entities: { dataJson?: string | null; updatedAt?: string | null }[] | undefined | null,
+): LastRun | null {
+  const newest = entities?.[0];
+  if (!newest) return null;
+  try {
+    const trace = JSON.parse(newest.dataJson || '{}') as { startedAt?: string; status?: string; blockedReason?: unknown };
+    // A run that was blocked before it started did not run.
+    if (trace.blockedReason) return null;
+    const at = trace.startedAt || newest.updatedAt;
+    if (!at) return null;
+    return { at, failed: trace.status === 'error' || trace.status === 'timeout' };
+  } catch {
+    return null;
+  }
+}
+
 function sameDay(a: Date, b: Date): boolean {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 }

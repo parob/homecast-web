@@ -35,7 +35,7 @@ import { useQuery } from '@apollo/client/react';
 import { GET_ACCESSORIES, GET_HOMES, GET_SCENES, GET_SERVICE_GROUPS, HC_AUTOMATIONS, VIRTUAL_ACCESSORIES } from '@/lib/graphql/queries';
 import type { HomeKitAccessory, HomeKitHome, HomeKitScene, HomeKitServiceGroup } from '@/lib/graphql/types';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { X, Save, Undo2, Redo2, Loader2, Plus, Trash2, History } from 'lucide-react';
+import { X, Save, Undo2, Redo2, Loader2, Plus, Trash2, History, MoreHorizontal, Play } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { cn } from '@/lib/utils';
 
@@ -67,6 +67,12 @@ import {
   type Endpoint,
 } from './step-list';
 import { FlowActionsContext } from './flow-actions-context';
+import { requestTestRun } from './test-run';
+import { useDarkSurface } from '@/hooks/useDarkSurface';
+import { Switch } from '@/components/ui/switch';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { lastRunFromTraces, runStatus } from '@/components/automations/summary';
+import { GET_EXECUTION_HISTORY } from '@/lib/graphql/queries';
 import type { SidebarTab } from './panels/NodePalette';
 import type { StepNames } from './step-text';
 
@@ -213,6 +219,10 @@ function AutomationEditorInner({
   const [addTarget, setAddTarget] = useState<({ kind: 'trigger' } | ({ kind: 'step' } & AddStepTarget)) | null>(null);
   const [contextMenu, setContextMenu] = useState<{ nodeId: string; x: number; y: number } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  // Whether the automation runs at all. Saving used to switch a paused
+  // automation back on: the serializer wrote `enabled: true` every time.
+  const [automationEnabled, setAutomationEnabled] = useState(existingAutomation?.enabled ?? true);
+  const [isTesting, setIsTesting] = useState(false);
   const [showCloseWarning, setShowCloseWarning] = useState(false);
   // The "describe what you want" box on a new automation's empty canvas,
   // until the person chooses to build by hand instead.
@@ -716,7 +726,7 @@ function AutomationEditorInner({
 
     setIsSaving(true);
     try {
-      const automation = graphToAutomation(nodes, edges, automationName, homeId, existingIdRef.current);
+      const automation = { ...graphToAutomation(nodes, edges, automationName, homeId, existingIdRef.current), enabled: automationEnabled };
       await saveHcAutomation({
         variables: { homeId, automationId: automation.id, data: JSON.stringify(automation) },
       });
@@ -730,14 +740,14 @@ function AutomationEditorInner({
     } finally {
       setIsSaving(false);
     }
-  }, [automationName, homeId, nodes, edges, saveHcAutomation, onSaved]);
+  }, [automationName, homeId, nodes, edges, saveHcAutomation, onSaved, automationEnabled]);
 
   // Save without closing the editor (for test-before-run)
   const saveOnly = useCallback(async () => {
     if (!automationName.trim() || !homeId) return;
     setIsSaving(true);
     try {
-      const automation = graphToAutomation(nodes, edges, automationName, homeId, existingIdRef.current);
+      const automation = { ...graphToAutomation(nodes, edges, automationName, homeId, existingIdRef.current), enabled: automationEnabled };
       await saveHcAutomation({
         variables: { homeId, automationId: automation.id, data: JSON.stringify(automation) },
       });
@@ -749,7 +759,55 @@ function AutomationEditorInner({
     } finally {
       setIsSaving(false);
     }
-  }, [automationName, homeId, nodes, edges, saveHcAutomation]);
+  }, [automationName, homeId, nodes, edges, saveHcAutomation, automationEnabled]);
+
+  // When it last ran, for the line under the name. The same newest stored run
+  // the Automations list reads.
+  const { data: lastRunData, refetch: refetchLastRun } = useQuery<{ hcExecutionTraces: { dataJson?: string | null; updatedAt?: string | null }[] }>(GET_EXECUTION_HISTORY, {
+    variables: { automationId: existingAutomation?.id, limit: 1 },
+    skip: !existingAutomation?.id,
+    fetchPolicy: 'cache-and-network',
+    errorPolicy: 'ignore',
+  });
+  const statusText = existingIdRef.current
+    ? runStatus(automationEnabled, lastRunFromTraces(lastRunData?.hcExecutionTraces), new Date()).text
+    : 'Not saved yet';
+
+  /**
+   * Run it once, now, from its first trigger. Saved first, because the relay
+   * runs what is stored, not what is on screen. The run is then shown on the
+   * canvas, step by step.
+   */
+  const runTest = useCallback(async () => {
+    const trigger = nodes.find((n) => (n.data as FlowNodeData).category === 'trigger');
+    if (!trigger) { toast.error('Add a trigger first', { description: 'A test runs the automation as if its trigger had happened.' }); return; }
+    setIsTesting(true);
+    try {
+      if (isDirty || !existingIdRef.current) await saveOnly();
+      const automationId = existingIdRef.current;
+      if (!automationId) return;
+      const data = trigger.data as FlowNodeData;
+      const trace = await requestTestRun({
+        automationId,
+        homeId,
+        triggerData: {
+          triggerId: trigger.id,
+          triggerType: data.nodeType,
+          accessoryId: data.config.accessoryId,
+          serviceGroupId: data.config.serviceGroupId,
+          characteristicType: data.config.characteristicType,
+          eventType: 'manual_trigger',
+          timestamp: Date.now(),
+        },
+      });
+      if (trace) { enterRunView(trace); void refetchLastRun(); }
+      else toast.error('Automation not found on relay');
+    } catch (e) {
+      toast.error('Test failed', { description: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setIsTesting(false);
+    }
+  }, [nodes, isDirty, saveOnly, homeId, enterRunView, refetchLastRun]);
 
   // Keep ref in sync for keyboard shortcut
   handleSaveRef.current = handleSave;
@@ -786,6 +844,14 @@ function AutomationEditorInner({
           placeholder="Automation name..."
           className="h-8 w-28 sm:w-48 text-sm font-medium"
           data-testid="automation-name-input"
+        />
+        <span className="hidden lg:inline text-xs text-muted-foreground whitespace-nowrap" data-testid="automation-status">Homecast · {statusText}</span>
+        <Switch
+          checked={automationEnabled}
+          onCheckedChange={(checked) => { setAutomationEnabled(checked); setIsDirty(true); }}
+          aria-label="Automation on"
+          className="hidden sm:inline-flex shrink-0"
+          data-testid="automation-enabled"
         />
         <div className="h-5 w-px bg-border mx-0.5 sm:mx-1 hidden sm:block" />
         <Tooltip><TooltipTrigger asChild>
@@ -832,16 +898,43 @@ function AutomationEditorInner({
           </>
         )}
         {!isNew && onDelete && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8 sm:w-auto sm:px-3 text-muted-foreground hover:text-destructive"
-            onClick={() => setShowDeleteConfirm(true)}
-          >
-            <Trash2 className="h-3.5 w-3.5 sm:mr-1.5" />
-            <span className="hidden sm:inline">Delete</span>
-          </Button>
+          <>
+            {/* On a phone's canvas there is room for the bin and nothing else. */}
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 sm:hidden text-muted-foreground hover:text-destructive"
+              onClick={() => setShowDeleteConfirm(true)}
+              aria-label="Delete automation"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" className="h-8 w-8 hidden sm:inline-flex" aria-label="More" data-testid="automation-more">
+                  <MoreHorizontal className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="z-[10070]">
+                <DropdownMenuItem className="text-red-500 focus:text-red-500 dark:text-red-400" onClick={() => setShowDeleteConfirm(true)}>
+                  <Trash2 className="mr-2 h-4 w-4" />
+                  Delete Automation
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
         )}
+        <Button
+          variant="secondary"
+          size="sm"
+          className="h-8 hidden sm:inline-flex"
+          onClick={runTest}
+          disabled={isTesting || !!runView}
+          data-testid="test-automation"
+        >
+          {isTesting ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Play className="h-3.5 w-3.5 mr-1.5" />}
+          Test
+        </Button>
         <Button
           size="sm"
           onClick={handleSave}
@@ -1255,6 +1348,9 @@ export function AutomationEditorDialog({
   onDelete,
 }: AutomationEditorDialogProps) {
   const isInMacApp = typeof window !== 'undefined' && !!(window as any).isHomecastMacApp;
+  // A workspace over the dashboard's dimmed photo: drawn dark, with everything
+  // it opens. See useDarkSurface.
+  useDarkSurface(open);
   // Mac app: equal 48px inset on all sides to clear titlebar area
   const sizeClass = isInMacApp
     ? "!max-w-[100vw] sm:!max-w-[calc(100vw-88px)] !w-[100vw] sm:!w-[calc(100vw-88px)] !rounded-none sm:!rounded-2xl p-0 gap-0 flex flex-col overflow-hidden !h-[100dvh] sm:!h-[calc(100dvh-88px)] !max-h-[100dvh] sm:!max-h-[calc(100dvh-88px)]"
