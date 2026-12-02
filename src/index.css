@@ -685,7 +685,8 @@ All colors MUST be HSL.
    `<DropdownMenuItem><Icon/> Label {selected && <Check className="ml-auto"/>}`
    and gets the native columns: the icon moves into the icon column and the
    trailing tick into the leading one. */
-.menu-native {
+.menu-native,
+.agent-window {
   --mn-ink: rgb(10 10 10);
   --mn-secondary: rgb(0 0 0 / 0.5);
   --mn-disabled: rgb(0 0 0 / 0.55);
@@ -734,7 +735,8 @@ All colors MUST be HSL.
   font-weight: 400;
   letter-spacing: 0;
 }
-.menu-native[data-appearance="dark"] {
+.menu-native[data-appearance="dark"],
+.agent-window[data-appearance="dark"] {
   --mn-ink: rgb(246 246 246);
   --mn-secondary: rgb(255 255 255 / 0.48);
   --mn-disabled: rgb(255 255 255 / 0.6);
@@ -842,14 +844,64 @@ All colors MUST be HSL.
   .menu-native[data-menu-ghost][inert] > * { animation: none; }
 }
 
+/* Agent's window, in the menu's material and with its open and close.
+
+   The column beside the page stays where it was — the page narrows so the
+   home is still usable while you talk — but the window in it is no longer a
+   tab joined to the Agent button. It is the ⋯ menu's glass, rim, shadow and
+   corners (the shared block above), and it grows out of the Agent button the
+   way the menu grows out of its control: the dashboard measures the button
+   against the window and hands over `--mn-sx0`/`--mn-sy0`/`--mn-r0x`/
+   `--mn-r0y` and the origin, and the keyframes are the menu's own.
+
+   The menu's layout (250px wide, padded, 17px type) is the menu's alone; the
+   window takes none of it. Its close is played on the window itself, kept for
+   those 260ms by the dashboard, since nothing else can open from inside it. */
+.agent-window {
+  /* The shared block above is the menu's material and also its layout; the
+     window keeps the material only. */
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  padding: 0;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  position: relative;
+  display: flex;
+  flex: 1 1 0%;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--mn-radius);
+  background-color: var(--mn-fill);
+  -webkit-backdrop-filter: var(--mn-glass);
+  backdrop-filter: var(--mn-glass);
+  box-shadow: var(--mn-rim), var(--mn-shadow);
+  transform-origin: var(--agent-origin-x, 100%) var(--agent-origin-y, 0px);
+}
+.agent-window[data-state="open"] { animation: mn-open 420ms linear both; }
+.agent-window[data-state="open"] > * { animation: mn-rows-in 420ms linear both; }
+.agent-window[data-state="closing"] { animation: mn-close 260ms linear both; pointer-events: none; }
+.agent-window[data-state="closing"] > * { animation: mn-rows-out 260ms linear both; }
+@media (prefers-reduced-motion: reduce) {
+  .agent-window[data-state="open"] { animation: mn-fade-in 150ms linear both; }
+  .agent-window[data-state="closing"] { animation: mn-fade-out 120ms linear both; }
+  .agent-window[data-state] > * { animation: none; }
+}
+
 /* Asked for less transparency, the menu is a plain card. */
 @media (prefers-reduced-transparency: reduce) {
-  .menu-native {
+  .menu-native,
+  .agent-window {
     --mn-fill: #fafafa;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
-  .menu-native[data-appearance="dark"] { --mn-fill: #1c1c1c; }
+  .menu-native[data-appearance="dark"],
+  .agent-window[data-appearance="dark"] { --mn-fill: #1c1c1c; }
 }
 /* The system's corners are its continuous curve, not an arc: flatter where
    they leave the straight edge, tighter in the middle. Where the browser can
@@ -857,7 +909,8 @@ All colors MUST be HSL.
    heights (worst miss one device pixel); elsewhere, the 32pt arc that comes
    nearest it. */
 @supports (corner-shape: superellipse(1.55)) {
-  .menu-native {
+  .menu-native,
+  .agent-window {
     --mn-radius: 43px;
     corner-shape: superellipse(1.55);
   }
@@ -1076,62 +1129,12 @@ All colors MUST be HSL.
 .menu-native [data-menu-row] .lucide-check { display: none; }
 
 /* ── Agent's window, docked ───────────────────────────────────────────────
-   It opens under the header's buttons, joined to the Agent button by a tab.
-   It appears and goes at once: it was tried growing out of the button, and
-   the motion added nothing the join does not already say. */
-
-/* The window's glass and the tab that joins it to the Agent button: one
-   element, placed and clipped by the dashboard (`agentGlassPath`) to the
-   outline of the two together, from the top of the Agent button, rounded
-   there like the button it stands in for, down through two small concave
-   corners into the window.
-
-   One element, because that is the only way to get one material:
-   - a blurred backdrop is worked out per element, from what is behind that
-     element alone. A separate tab over a photo took the colour of the sky
-     behind it and the window the colour of what was lower down, and they met
-     in a hard line however alike their styles were;
-   - it is in the column, which is lifted over the page's top scrim while
-     attached, so nothing washes one part of it and not the rest;
-   - the capsule's own glass is cut away over the tab (`.agent-capsule-glass`),
-     so the button is this glass and not this glass on top of the capsule's.
-   `--agent-tab-radius` is shared with that slot, which is cut to the same
-   curve; AGENT_TAB_RADIUS in lib/agent-launch.ts is the same number. */
-:root { --agent-tab-radius: 16px; }
-.agent-glass {
-  position: absolute;
-  z-index: -1;
-  pointer-events: none;
-}
-
-/* The header capsule's glass, on its own layer behind the buttons while the
-   window is attached, with a slot over the Agent button cut to the tab's
-   shape: square at the bottom, rounded at the top.
-
-   Mask layers add up, so the slot is built as "everything but a column"
-   (last layer) and then given back the pieces of that column the tab does not
-   cover: the strip of capsule above the button, and the two corners outside
-   the tab's curve. Hard stops throughout: the slot has edges, not a fade. */
-.agent-capsule-glass {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  --l: var(--agent-slot-l, 100%);
-  --r: var(--agent-slot-r, 100%);
-  --t: var(--agent-slot-t, 0px);
-  --c: var(--agent-tab-radius);
-  -webkit-mask:
-    radial-gradient(circle at 100% 100%, transparent calc(var(--c) - 0.5px), #000 var(--c)) var(--l) var(--t) / var(--c) var(--c) no-repeat,
-    radial-gradient(circle at 0 100%, transparent calc(var(--c) - 0.5px), #000 var(--c)) calc(var(--r) - var(--c)) var(--t) / var(--c) var(--c) no-repeat,
-    linear-gradient(#000, #000) var(--l) 0 / calc(var(--r) - var(--l)) var(--t) no-repeat,
-    linear-gradient(to right, #000 var(--l), transparent var(--l), transparent var(--r), #000 var(--r));
-  mask:
-    radial-gradient(circle at 100% 100%, transparent calc(var(--c) - 0.5px), #000 var(--c)) var(--l) var(--t) / var(--c) var(--c) no-repeat,
-    radial-gradient(circle at 0 100%, transparent calc(var(--c) - 0.5px), #000 var(--c)) calc(var(--r) - var(--c)) var(--t) / var(--c) var(--c) no-repeat,
-    linear-gradient(#000, #000) var(--l) 0 / calc(var(--r) - var(--l)) var(--t) no-repeat,
-    linear-gradient(to right, #000 var(--l), transparent var(--l), transparent var(--r), #000 var(--r));
-}
+   It opens under the header's buttons, in the ⋯ menu's material, growing out
+   of the Agent button as the menu grows out of its control: see
+   `.agent-window` beside the menu's own rules. It used to be joined to the
+   button by a tab, drawn as one clipped piece of glass with a slot cut in the
+   capsule; asked for the menu's look and motion instead (2026-12-02), the
+   tab went, and with it the reason the window appeared without moving. */
 
 
 /* Extends a fixed element behind safe areas (iOS Safari).
