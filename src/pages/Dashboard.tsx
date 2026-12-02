@@ -273,7 +273,8 @@ import {
   Plug, Speaker, Tv, Globe, Layers, ChevronDown, ChevronUp, ChevronRight, ChevronLeft, Blinds,
   Copy, Check, Link, Key, Menu, X, LockOpen, LockKeyhole, GripVertical, Pencil, Server, RotateCcw,
   LayoutGrid, Grid3X3, List, Settings, LogOut, SquarePen, Maximize2, Minimize2, AlertTriangle, FolderPlus, Plus,
-  Eye, EyeOff, Trash2, Share2, MoreHorizontal, Bug, ImageIcon, WifiOff, Search, ArrowDown, Pin, PinOff, FlaskConical, Cloud, LineChart, Zap, Sparkle} from 'lucide-react';
+  Eye, EyeOff, Trash2, Share2, MoreHorizontal, Bug, ImageIcon, WifiOff, Search, ArrowDown, Pin, PinOff, FlaskConical, Cloud, LineChart, Zap} from 'lucide-react';
+import { AgentIcon } from '@/components/icons/AgentIcon';
 import { CreateDialog } from '@/components/create/CreateDialog';
 import { uniqueKey } from '@/lib/slug';
 import { AGENT_DOCK_MIN_WIDTH, AGENT_ROOMY_MIN_WIDTH, agentColumnWidth, agentColumnWidthFor, agentGlassPath, agentPaneIsRoomy, describeAgentView, onAgentLaunch, setAgentAvailable as publishAgentAvailable, type AgentLaunch } from '@/lib/agent-launch';
@@ -7483,7 +7484,7 @@ const Dashboard = () => {
   // is the one place without: there, and only there, Agent is reached from
   // this menu.
   if (agentAvailable && hasContentAccess && nativeHeaderActive && !nativeHeaderDrawsAgent()) {
-    generalItems.push({ id: 'agent', label: 'Agent', icon: Sparkle, symbol: 'sparkle', onSelect: openAgent });
+    generalItems.push({ id: 'agent', label: 'Agent', icon: AgentIcon, symbol: 'sparkles', onSelect: openAgent });
   }
   generalItems.push({ id: 'settings', label: 'Settings', icon: Settings, symbol: 'gearshape', onSelect: () => setSettingsOpen(true) });
   if (hasStagingAccess) {
@@ -7942,7 +7943,7 @@ const Dashboard = () => {
     )}
     {agentAvailable && hasContentAccess && (
     <Button ref={agentButtonRef} data-native-header="agent" variant="ghost" size="icon" aria-label="Agent" aria-pressed={agentOpen} className={`h-[max(2.25rem,36px)] w-[max(2.5rem,40px)] rounded-full focus-visible:ring-0 focus-visible:ring-offset-0 transition-colors duration-300 ${agentAttached ? `!bg-transparent ${isDarkBackground ? 'text-[#8ab8ff]' : 'text-primary'}` : agentOpen ? 'bg-primary text-primary-foreground hover:bg-primary/90' : headerGlassControlClass(headerInkLight)}`} disabled={isConnectingOverlay} onClick={() => (agentOpen ? setAgentOpen(false) : openAgent())}>
-      <Sparkle className="h-5 w-5" />
+      <AgentIcon className="h-5 w-5" />
     </Button>
     )}
     <DropdownMenu>

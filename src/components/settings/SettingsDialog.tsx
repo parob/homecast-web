@@ -25,8 +25,8 @@ import {
   LineChart,
   ExternalLink,
   Copy,
-  Sparkle,
 } from 'lucide-react';
+import { AgentIcon } from '@/components/icons/AgentIcon';
 import type { HomeKitHome, UserSettingsData, GetSettingsResponse } from '@/lib/graphql/types';
 import { isCommunity, getRelayAddress } from '@/lib/config';
 import { isMQTTAvailable } from '@/lib/mqtt-bridge';
@@ -318,7 +318,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
     }
 
     if (!isCommunity && props.agentAvailable && AgentSection) {
-      items.push({ id: 'agent', label: 'Agent', group: 'General', icon: Sparkle });
+      items.push({ id: 'agent', label: 'Agent', group: 'General', icon: AgentIcon });
     }
 
     items.push({ id: 'homes', label: 'Homes', group: 'General', icon: HomeIcon });
