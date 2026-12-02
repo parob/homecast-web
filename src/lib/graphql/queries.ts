@@ -413,6 +413,76 @@ export const GET_AUTOMATIONS = gql`
   }
 `;
 
+// A shared home's automations, read-only, for a link to a whole home. The same
+// selection as GET_AUTOMATIONS, so a share answers the dashboard's own query
+// with it unchanged; the server leaves a location trigger's coordinates null.
+export const GET_PUBLIC_ENTITY_AUTOMATIONS = gql`
+  query GetPublicEntityAutomations($shareHash: String!, $passcode: String) {
+    publicEntityAutomations(shareHash: $shareHash, passcode: $passcode) {
+      id
+      name
+      isEnabled
+      trigger {
+        type
+        fireDate
+        recurrence
+        timeZone
+        events {
+          type
+          accessoryId
+          accessoryName
+          characteristicType
+          triggerValue
+          significantEvent
+          offsetMinutes
+          latitude
+          longitude
+          radius
+          notifyOnEntry
+          notifyOnExit
+          presenceType
+          presenceEvent
+          calendarComponents
+          durationSeconds
+        }
+        endEvents {
+          type
+          accessoryId
+          accessoryName
+          characteristicType
+          triggerValue
+          significantEvent
+          offsetMinutes
+        }
+        conditions {
+          type
+          accessoryId
+          accessoryName
+          characteristicType
+          operator
+          value
+          beforeTime
+          afterTime
+          beforeEvent
+          afterEvent
+          predicateFormat
+        }
+        recurrences
+        executeOnce
+        activationState
+      }
+      actions {
+        accessoryId
+        accessoryName
+        characteristicType
+        targetValue
+      }
+      lastFireDate
+      homeId
+    }
+  }
+`;
+
 export const GET_SERVICE_GROUPS = gql`
   query GetServiceGroups($homeId: String!) {
     serviceGroups(homeId: $homeId) {
@@ -959,6 +1029,21 @@ export const GET_AUTHORIZED_APPS = gql`
 export const HC_AUTOMATIONS = gql`
   query HcAutomations($homeId: String!) {
     hcAutomations(homeId: $homeId) {
+      id
+      entityType
+      entityId
+      parentId
+      dataJson
+      updatedAt
+    }
+  }
+`;
+
+// A shared home's Homecast automations, reduced by the server to what a card
+// shows: name, on or off, and each trigger and action as its type alone.
+export const GET_PUBLIC_ENTITY_HC_AUTOMATIONS = gql`
+  query GetPublicEntityHcAutomations($shareHash: String!, $passcode: String) {
+    publicEntityHcAutomations(shareHash: $shareHash, passcode: $passcode) {
       id
       entityType
       entityId

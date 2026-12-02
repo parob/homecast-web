@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { AutomationCard } from './AutomationCard';
 import { AutomationFormDialog } from './AutomationFormDialog';
+import { AutomationDetailDialog } from './AutomationDetailDialog';
 // Lazy: pulls in the whole flow editor (@xyflow/react) — only load once the user opens it
 const AutomationEditorDialog = lazy(() => import('@/components/automation-editor/AutomationEditorDialog'));
 import { GET_AUTOMATIONS, HC_AUTOMATIONS } from '@/lib/graphql/queries';
@@ -66,6 +67,13 @@ interface AutomationsSectionProps {
    * says "an accessory" until it arrives.
    */
   entityNames?: EntityNameSource;
+  /**
+   * To look at, not to run: a share link's page. No Create, no switches, and a
+   * Homecast automation does not open — what a link is sent of one is its
+   * card and nothing more (the server reduces it). An Apple Home automation
+   * still opens its details, without Edit or Delete.
+   */
+  readOnly?: boolean;
 }
 
 /**
@@ -130,7 +138,7 @@ const cardKey = (c: AutomationCard) => automationCardKey(c.kind, c.id);
 export function AutomationsSection({
   homeId, compact, isDarkBackground, open: expanded, demoAutomations,
   homeLayout, onReorderCards, onToggleAutomationHidden, showHidden,
-  startCreating, onCreateStarted, entityNames,
+  startCreating, onCreateStarted, entityNames, readOnly,
 }: AutomationsSectionProps) {
   const { editMode, touchMode } = useLayoutEdit();
   /**
@@ -142,6 +150,9 @@ export function AutomationsSection({
   const [optimisticOrder, setOptimisticOrder] = useState<string[] | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [editingAutomation, setEditingAutomation] = useState<HomeKitAutomation | null>(null);
+  // A share link's read-only details; see the dialog at the bottom.
+  const [selectedAutomation, setSelectedAutomation] = useState<HomeKitAutomation | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   // Once opened, stays mounted so the close animation still plays
   const [editorMounted, setEditorMounted] = useState(false);
@@ -244,6 +255,7 @@ export function AutomationsSection({
         automation={card.automation}
         onClick={() => handleCardClick(card.automation)}
         onUpdated={() => refetch()}
+        readOnly={readOnly}
         editMode={editMode}
         touchMode={touchMode}
         isDarkBackground={isDarkBackground}
@@ -254,8 +266,9 @@ export function AutomationsSection({
     ) : (
       <AutomationCard
         hcAutomation={card.hc}
-        onClick={() => handleHcAutomationClick(card.hc)}
-        onToggle={() => handleToggleHcAutomation(card.hc)}
+        onClick={readOnly ? undefined : () => handleHcAutomationClick(card.hc)}
+        onToggle={readOnly ? undefined : () => handleToggleHcAutomation(card.hc)}
+        readOnly={readOnly}
         editMode={editMode}
         touchMode={touchMode}
         isDarkBackground={isDarkBackground}
@@ -270,6 +283,11 @@ export function AutomationsSection({
   // only jobs were the on/off switch, Delete and an Edit button; the editor
   // has all three now, so the stop on the way to it is gone.
   const handleCardClick = (automation: HomeKitAutomation) => {
+    if (readOnly) {
+      setSelectedAutomation(automation);
+      setDetailOpen(true);
+      return;
+    }
     setEditingAutomation(automation);
     setFormOpen(true);
   };
@@ -323,8 +341,10 @@ export function AutomationsSection({
           >
             {isEmpty && (
               <p className={`px-4 pb-2 pt-3 text-xs ${isDarkBackground ? 'text-white/70' : 'text-muted-foreground'}`}>
-                No automations yet. Automations run your home for you — on a schedule, when an accessory
-                changes, or on logic Apple Home can't express.
+                {readOnly ? 'This home has no automations.' : <>
+                  No automations yet. Automations run your home for you — on a schedule, when an accessory
+                  changes, or on logic Apple Home can't express.
+                </>}
               </p>
             )}
             <DraggableGrid
@@ -353,7 +373,7 @@ export function AutomationsSection({
                 {/* Creating is not arranging: it would add a row to the list you
                     are rearranging. Outside the SortableItems, and last, so
                     removing it moves nothing that is being dragged. */}
-                {!editMode && (
+                {!editMode && !readOnly && (
                   <button
                     type="button"
                     data-testid="new-automation-button"
@@ -373,6 +393,20 @@ export function AutomationsSection({
           </div>
         </div>
       </AnimatedCollapse>
+
+      {/* A share link's page cannot edit, so an Apple Home row opens its
+          read-only details there. Everywhere else a row opens the editor. */}
+      {readOnly && selectedAutomation && (
+        <AutomationDetailDialog
+          open={detailOpen}
+          onOpenChange={setDetailOpen}
+          automation={selectedAutomation}
+          onEdit={() => {}}
+          onDeleted={() => {}}
+          onUpdated={() => refetch()}
+          readOnly
+        />
+      )}
 
       {/* Create/Edit HomeKit automation dialog */}
       <AutomationFormDialog

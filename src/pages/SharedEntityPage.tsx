@@ -17,10 +17,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense, type
 import { useParams } from 'react-router-dom';
 import { useApolloClient } from '@apollo/client/react';
 import { AlertCircle, Lock, PackageX, RefreshCw, WifiOff } from 'lucide-react';
-import { GET_PUBLIC_ENTITY, GET_PUBLIC_ENTITY_ACCESSORIES } from '@/lib/graphql/queries';
+import {
+  GET_PUBLIC_ENTITY, GET_PUBLIC_ENTITY_ACCESSORIES, GET_PUBLIC_ENTITY_AUTOMATIONS, GET_PUBLIC_ENTITY_HC_AUTOMATIONS,
+} from '@/lib/graphql/queries';
 import { PUBLIC_ENTITY_SET_CHARACTERISTIC, PUBLIC_ENTITY_SET_SERVICE_GROUP } from '@/lib/graphql/mutations';
 import type {
   SharedEntityData, GetPublicEntityResponse, GetPublicEntityAccessoriesResponse, PublicEntityAccessoriesData,
+  HomeKitAutomation,
   PublicEntitySetCharacteristicResponse, PublicEntitySetServiceGroupResponse,
 } from '@/lib/graphql/types';
 import type { RequestTrace } from '@/lib/types/trace';
@@ -38,7 +41,7 @@ import { clearPersistedHomeKitCache } from '@/hooks/useHomeKitData';
 import { useSharedWebSocket } from '@/hooks/useSharedWebSocket';
 import type { ConnectionQuality } from '@/server/connection-quality';
 import { isShare, shareUnavailable } from '@/share/mode';
-import { openShare, shareBroadcast, type ShareTransport } from '@/share/backend';
+import { openShare, shareBroadcast, type ShareTransport, type SharedHcAutomationRow } from '@/share/backend';
 import type { ShareHousehold } from '@/share/household';
 import { ShareSessionProvider, type ShareSession, type UnlockResult } from '@/share/ShareSession';
 
@@ -247,6 +250,18 @@ function ShareGate({ hash }: { hash: string }) {
         variables: { shareHash: hash, groupId, characteristicType, value: JSON.stringify(value), passcode },
       });
       return { success: !!result.data?.publicEntitySetServiceGroup?.success };
+    },
+    readAutomations: async () => {
+      const result = await client.query<{ publicEntityAutomations: HomeKitAutomation[] }>({
+        query: GET_PUBLIC_ENTITY_AUTOMATIONS, variables: { shareHash: hash, passcode }, fetchPolicy: 'no-cache',
+      });
+      return result.data?.publicEntityAutomations ?? [];
+    },
+    readHcAutomations: async () => {
+      const result = await client.query<{ publicEntityHcAutomations: SharedHcAutomationRow[] }>({
+        query: GET_PUBLIC_ENTITY_HC_AUTOMATIONS, variables: { shareHash: hash, passcode }, fetchPolicy: 'no-cache',
+      });
+      return result.data?.publicEntityHcAutomations ?? [];
     },
   }), [client, hash, readAccessories]);
 

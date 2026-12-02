@@ -208,14 +208,31 @@ const shareLink = new ApolloLink((operation, forward) => {
         inner = forward(operation).subscribe(observer);
         return;
       }
-      const data = shareGraphQL(operation.operationName, operation.variables);
-      if (data === undefined && import.meta.env.DEV) console.warn(`[share] no answer for ${operation.operationName}`);
+      const answer = shareGraphQL(operation.operationName, operation.variables);
+      if (answer === undefined && import.meta.env.DEV) console.warn(`[share] no answer for ${operation.operationName}`);
       // A change the share cannot make is refused in so many words. Answering
       // it with nothing would read as having worked, or as a fault.
       const asked = getMainDefinition(operation.query);
-      const refused = data === undefined && asked.kind === 'OperationDefinition' && asked.operation === 'mutation';
-      observer.next(refused ? { errors: [new GraphQLError(SHARE_ONLY)] } : { data: data ?? {} });
-      observer.complete();
+      const refused = answer === undefined && asked.kind === 'OperationDefinition' && asked.operation === 'mutation';
+      if (refused) {
+        observer.next({ errors: [new GraphQLError(SHARE_ONLY)] });
+        observer.complete();
+        return;
+      }
+      // Some answers are the server's, asked through the share's own public
+      // operations; a failure there is reported as one, not as an empty list.
+      return Promise.resolve(answer).then(
+        (data) => {
+          if (cancelled) return;
+          observer.next({ data: data ?? {} });
+          observer.complete();
+        },
+        (error: unknown) => {
+          if (cancelled) return;
+          observer.next({ errors: [new GraphQLError(error instanceof Error ? error.message : String(error))] });
+          observer.complete();
+        },
+      );
     }).catch(error => observer.error(error));
     return () => {
       cancelled = true;

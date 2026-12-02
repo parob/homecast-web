@@ -1334,9 +1334,13 @@ const Dashboard = () => {
   // Null everywhere but on a share link's page, where this dashboard is drawing
   // what the link grants (see share/mode.ts).
   const share = useShareSession();
+  // Automations are a page of a home, and a link to a whole home shows it —
+  // read-only, see AutomationsSection. A narrower link has none: an automation
+  // reaches across every room, so a room has no honest subset of them.
+  const automationsOffered = !share || share.kind === 'home';
   // A link to one place — a room, an accessory, a group — has nowhere else to
   // go: no left menu, and no switcher on its name.
-  const shareIsOnePlace = !!share && share.roomCount <= 1;
+  const shareIsOnePlace = !!share && share.roomCount <= 1 && !automationsOffered;
   // Cloud admin components — resolved at render time so initCloud() has completed
   const _cloud = getCloud();
   const AdminDashboard = _cloud?.AdminDashboard ?? null;
@@ -2421,7 +2425,7 @@ const Dashboard = () => {
   // destination. It only counts while nothing more specific is selected, so
   // the many places that set a room directly do not each have to know about it.
   const [homeView, setHomeView] = useState<'automations' | null>(() =>
-    !isShare && !urlCollectionId && searchParams.get('view') === 'automations' ? 'automations' : null);
+    automationsOffered && !urlCollectionId && searchParams.get('view') === 'automations' ? 'automations' : null);
   const automationsView = homeView === 'automations'
     && !!selectedHomeId && !selectedRoomId && !selectedRoomGroupId && !selectedCollectionId;
   // Going anywhere more specific leaves the page. Without this, picking a room
@@ -7657,8 +7661,7 @@ const Dashboard = () => {
       { id: 'home', label: 'All Rooms', symbol: 'house', icon: House, selected: onWholeHome && !automationsView },
       // A page of the home, listed with its rooms — the same row the left
       // menu shows above them.
-      // Not on a share link: a link carries a home's accessories, not what runs it.
-      ...(isShare ? [] : [{ id: 'automations', label: 'Automations', symbol: 'bolt.badge.clock', icon: Zap, selected: automationsView }]),
+      ...(automationsOffered ? [{ id: 'automations', label: 'Automations', symbol: 'bolt.badge.clock', icon: Zap, selected: automationsView }] : []),
     ];
     for (const group of roomGroups) {
       const members = group.roomIds
@@ -7796,7 +7799,7 @@ const Dashboard = () => {
     <span className="ml-2 inline-flex items-center align-middle">
       {/* A link holder has no connection to Homecast of their own: the dot
           reports the share's socket instead. */}
-      {isShare ? <ShareStatusDot inkIsLight={headerInkLight} haloStrong={headerHaloStrong} /> : (
+      {isShare ? <ShareStatusDot inkIsLight={headerInkLight} /> : (
       <StatusBadge variant="inline" inkIsLight={headerInkLight} haloStrong={headerHaloStrong} hasCloudRelayHome={accountHasCloudRelayHome} homeName={statusHomeName} homeId={statusHomeId} onOpenReliability={statusHomeId ? () => { setSettingsInitialHome({ homeId: statusHomeId }); setSettingsInitialTab('homes'); setSettingsOpen(true); } : undefined} onOpenRelaySettings={!isCommunity && isRelayCapable() ? () => { setSettingsInitialTab('self-hosted-relay'); setSettingsOpen(true); } : undefined} />
       )}
     </span>
@@ -8458,7 +8461,7 @@ const Dashboard = () => {
                                   >
                                   <AnimatedCollapse open={pendingHomeId === home.id && selectedHomeId === home.id && sidebarRoomsExpanded}>
                                     <div className="ml-2 pt-1 scroll-clip">
-                                      {!isShare && (
+                                      {automationsOffered && (
                                       <SidebarPageRow
                                         icon={Zap}
                                         label="Automations"
@@ -9086,7 +9089,7 @@ const Dashboard = () => {
                             {/* Rooms nested under selected home */}
                             <AnimatedCollapse open={pendingHomeId === home.id && selectedHomeId === home.id && sidebarRoomsExpanded}>
                               <div className="ml-2 pt-1 scroll-clip">
-                                {!isShare && (
+                                {automationsOffered && (
                                 <SidebarPageRow
                                   icon={Zap}
                                   label="Automations"
@@ -9562,8 +9565,10 @@ const Dashboard = () => {
                     homeId={selectedHomeId} open isDarkBackground={isDarkBackground}
                     demoAutomations={tutorialDemoActive ? DEMO_AUTOMATIONS : undefined}
                     homeLayout={homeLayout}
-                    onReorderCards={!isViewOnly ? handleReorderAutomationCards : undefined}
-                    onToggleAutomationHidden={!isViewOnly ? handleToggleAutomationHidden : undefined}
+                    // A share link looks: the arrangement and the hidden list are the owner's.
+                    readOnly={!!share}
+                    onReorderCards={!isViewOnly && !share ? handleReorderAutomationCards : undefined}
+                    onToggleAutomationHidden={!isViewOnly && !share ? handleToggleAutomationHidden : undefined}
                     showHidden={showHiddenItems}
                     startCreating={automationCreatePending}
                     onCreateStarted={() => setAutomationCreatePending(false)}

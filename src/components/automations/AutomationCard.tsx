@@ -31,7 +31,8 @@ interface AutomationCardProps {
   // Pass one or the other
   automation?: HomeKitAutomation;
   hcAutomation?: Automation;
-  onClick: () => void;
+  /** Absent where the card does not open — a Homecast automation on a share link. */
+  onClick?: () => void;
   onUpdated?: () => void;
   onToggle?: (enabled: boolean) => void;
   /** Edit Layout is running: arrange it, don't operate it. */
@@ -54,13 +55,15 @@ interface AutomationCardProps {
   entityNames?: EntityNameSource;
   /** A fixed list (the tutorial): there is no run history behind it to ask for. */
   demo?: boolean;
+  /** Shown on or off, never switched: a share link's page. */
+  readOnly?: boolean;
 }
 
 interface TraceEntity { dataJson?: string | null; updatedAt?: string | null }
 
 export function AutomationCard({
   automation, hcAutomation, onClick, onUpdated, onToggle, isDarkBackground,
-  editMode, touchMode, isHidden, onToggleHidden, entityNames, demo,
+  editMode, touchMode, isHidden, onToggleHidden, entityNames, demo, readOnly,
 }: AutomationCardProps) {
   const isHomeKit = !!automation;
   const [optimisticEnabled, setOptimisticEnabled] = useState<boolean | null>(null);
@@ -85,7 +88,9 @@ export function AutomationCard({
   // every run instead, which is also the only place a failure is recorded.
   const { data: runs } = useQuery<{ hcExecutionTraces: TraceEntity[] }>(GET_EXECUTION_HISTORY, {
     variables: { automationId: hcAutomation?.id, limit: 1 },
-    skip: isHomeKit || !hcAutomation?.id || !!demo,
+    // A share link answers the page's two lists and nothing else, so a
+    // Homecast row there does not ask when it last ran.
+    skip: isHomeKit || !hcAutomation?.id || !!demo || !!readOnly,
     fetchPolicy: 'cache-and-network',
     errorPolicy: 'ignore',
   });
@@ -97,6 +102,7 @@ export function AutomationCard({
 
   const handleToggle = async (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (readOnly) return;
     if (isHomeKit && relayCannotEdit) { setViewOnlyOpen(true); return; }
 
     const newEnabled = !isEnabled;
@@ -130,7 +136,7 @@ export function AutomationCard({
   // fades it out when the reveal ends — `[data-hidden-exiting]` in index.css.
   const card = (
     <div
-      className={`automation-row relative rounded-[1.3rem] px-4 py-3 ${editMode ? '' : `cursor-pointer ${ink.hover}`} transition-[background-color,opacity] duration-200 ${isHidden ? 'opacity-40' : ''}`}
+      className={`automation-row relative rounded-[1.3rem] px-4 py-3 ${editMode || !onClick ? '' : `cursor-pointer ${ink.hover}`} transition-[background-color,opacity] duration-200 ${isHidden ? 'opacity-40' : ''}`}
       {...(isHidden ? { 'data-hidden-item': 'true' } : {})}
       onClick={editMode ? undefined : onClick}
       data-enabled={isEnabled ? 'true' : 'false'}
@@ -176,6 +182,7 @@ export function AutomationCard({
         <div className="flex shrink-0 items-center" onClick={handleToggle}>
           <Switch
             checked={isEnabled}
+            disabled={readOnly}
             aria-label={name}
             uncheckedColorClass={isDarkBackground ? 'bg-white/20' : undefined}
           />
