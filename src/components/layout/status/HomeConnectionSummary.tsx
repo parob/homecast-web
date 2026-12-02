@@ -13,12 +13,17 @@ import { cn } from '@/lib/utils';
 import { isRelayCapable, isRelayEnabled } from '@/native/homekit-bridge';
 import { getHomeServing, getThisDevice } from '@/server/home-serving';
 
-/** The dashboard's status model, rendered as a readable row on other screens. */
-export function HomeConnectionSummary({ home, surface = 'home_summary', scope = 'device' }: {
-  home: { id: string; name: string; isCloudManaged?: boolean };
-  surface?: string;
-  scope?: 'device' | 'cloud';
-}) {
+type SummaryHome = { id: string; name: string; isCloudManaged?: boolean };
+
+/**
+ * One home's standing, by the dashboard's own status model.
+ *
+ * A hook rather than only a component because Settings shows the same fact at
+ * three sizes — a dot in the rail, a dot and a few words in the homes list, the
+ * full answer on the home's page — and three places that each work it out
+ * would be three places free to disagree about whether a home is up.
+ */
+export function useHomeConnection(home: SummaryHome, scope: 'device' | 'cloud' = 'device') {
   const { user } = useAuth();
   const { quality } = useWebSocket();
   const hasCloudRelayHome = useHasCloudRelayHome(user?.accountType);
@@ -36,12 +41,42 @@ export function HomeConnectionSummary({ home, surface = 'home_summary', scope = 
     quality: community ? 'good' as const : quality, serving,
     relayServing: getHomeServing(home.id), thisDevice: getThisDevice(),
     localReason: scope === 'device' ? local.reason : null, unmapped: scope === 'device' && local.identityState === 'unmapped',
-    // The account's enrolments survive locally answered home lists, whose flags may be absent.
     managed: hasCloudRelayHome || user?.accountType === 'managed' || home.isCloudManaged === true,
     community, relayEnabled: isRelayEnabled(), homeSelected: true, reconnected: false,
   };
   const presentation = statusPresentation(input);
   const answer = buildAnswerCard({ ...input, homeName: home.name, deviceNoun: thisDeviceNoun(), rtt: null });
+  return { presentation, answer, input, serving, scope };
+}
+
+/**
+ * A home's standing in a word or two, for a list row or an index.
+ *
+ * The status model's own label when it has one ("Relay offline", "Local
+ * Mode"); it has none for a home that is fine, because the dashboard shows a
+ * bare dot then. A list cannot: a row of names with nothing beside the healthy
+ * ones reads as "unknown". The verdict is not used here — it names the home
+ * ("County Hall is working"), and a row already says which home it is.
+ */
+export function shortHomeStatus(
+  presentation: { label: string | null },
+  answer: { tone: 'ok' | 'warn' | 'bad' | 'idle'; verdict: string },
+): string {
+  if (presentation.label) return presentation.label;
+  switch (answer.tone) {
+    case 'ok': return 'Working';
+    case 'idle': return 'Checking…';
+    default: return answer.verdict;
+  }
+}
+
+/** The dashboard's status model, rendered as a readable row on other screens. */
+export function HomeConnectionSummary({ home, surface = 'home_summary', scope = 'device' }: {
+  home: SummaryHome;
+  surface?: string;
+  scope?: 'device' | 'cloud';
+}) {
+  const { presentation, answer, input, serving } = useHomeConnection(home, scope);
   useStatusLog(surface, { homeId: home.id, scope, quality: input.quality, serving,
     relayServing: input.relayServing, localReason: input.localReason,
     label: presentation.label, verdict: answer.verdict, because: answer.because, colour: presentation.dotClass });
@@ -55,4 +90,31 @@ export function HomeConnectionSummary({ home, surface = 'home_summary', scope = 
       {answer.note && <p>{answer.note}</p>}
     </div>
   </div>;
+}
+
+/**
+ * The same standing as a dot, with the words for a screen reader.
+ *
+ * `withLabel` adds the one-line verdict beside it, for a list row that has the
+ * room. Neither form logs: these sit beside a surface that already does, and a
+ * rail of dots would otherwise write a status line per home per change.
+ */
+export function HomeStatusDot({ home, withLabel = false, className }: {
+  home: SummaryHome;
+  withLabel?: boolean;
+  className?: string;
+}) {
+  const { presentation, answer } = useHomeConnection(home);
+  const label = shortHomeStatus(presentation, answer);
+  return (
+    <span className={cn('inline-flex min-w-0 items-center gap-1.5', className)} data-testid="home-status-dot" title={answer.verdict}>
+      <span
+        className={cn('h-1.5 w-1.5 shrink-0 rounded-full', presentation.dotClass, presentation.pulse && 'animate-pulse')}
+        aria-hidden="true"
+      />
+      {withLabel
+        ? <span className="min-w-0 truncate">{label}</span>
+        : <span className="sr-only">{presentation.label ? presentation.srLabel : answer.verdict}</span>}
+    </span>
+  );
 }

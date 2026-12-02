@@ -1,11 +1,16 @@
 /**
- * The sections a single home has in Settings.
+ * What a single home has in Settings.
  *
- * Settings → Homes → a home is one page: the overview, then each of these
- * stacked beneath it in this order. They used to be pages of their own behind a
- * third navigation level, which cost a tap per setting for a handful of
- * switches. Reliability is not one of them: it lives in the overview's
- * Connection card.
+ * Settings → Homes → a home is one page of four groups: Connection, People,
+ * Features for this home, and Remove. Connection is always there and Remove
+ * depends on something only the server knows (whether the signed-in user holds
+ * the home's cloud relay enrolment), so what is decided here is the rest: who
+ * sees People, and which features the Features group lists.
+ *
+ * The ids are the features and `members`, in the order the page shows them.
+ * "Home Screen" used to be one of them — a single switch for Homecast scenes —
+ * and is not any more: it is a display preference, so it is set on Display with
+ * the others, one row per home.
  *
  * It is a leaf on purpose — no React, no Apollo, no `window`. The one impure
  * input it needs (`isMQTTAvailable()`, which pokes at `window.webkit`) is
@@ -15,22 +20,23 @@
 
 export type HomeSettingsSectionId =
   | 'members'
-  | 'home-screen'
-  | 'notifications'
   | 'analytics'
   | 'cameras'
+  | 'notifications'
   | 'mqtt';
 
+/** The rows of the Features group — everything a home offers except its people. */
+export type HomeFeatureId = Exclude<HomeSettingsSectionId, 'members'>;
+
 /**
- * Render order, top to bottom. Who can use the home comes straight after what
- * the home is (the overview), then display preferences, with plumbing last.
+ * Page order, top to bottom. Who can use the home comes straight after what
+ * the home is (Connection), then what the home does, with plumbing last.
  */
 export const HOME_SETTINGS_SECTION_ORDER: HomeSettingsSectionId[] = [
   'members',
-  'home-screen',
-  'notifications',
   'analytics',
   'cameras',
+  'notifications',
   'mqtt',
 ];
 
@@ -42,7 +48,7 @@ export interface HomeSettingsSectionFlags {
   mqttBridgeAvailable: boolean;
   /**
    * `canManageHome(role)` for the home being shown. The server gives the member
-   * list to owners and admins only, so for anyone else the section would be a
+   * list to owners and admins only, so for anyone else the group would be a
    * heading over a refusal.
    */
   canManageMembers: boolean;
@@ -54,7 +60,7 @@ export function canManageHome(role?: string | null): boolean {
 }
 
 /**
- * The sub-sections this home shows, in order.
+ * What this home's page shows, in order.
  *
  * The gates mirror what each section already did inline, with one deliberate
  * tightening: a Community build with developer mode on but no native bridge
@@ -74,7 +80,7 @@ export function visibleHomeSettingsSections(flags: HomeSettingsSectionFlags): Ho
         return !isCommunity;
       case 'cameras':
         // Captured by the Cloud Relay's engine window, so CE has nothing to
-        // offer. Every cloud home gets the page: one that is not cloud-managed
+        // offer. Every cloud home gets the row: one that is not cloud-managed
         // sees the switch off and why, rather than no feature at all.
         return !isCommunity;
       case 'mqtt':
@@ -83,4 +89,26 @@ export function visibleHomeSettingsSections(flags: HomeSettingsSectionFlags): Ho
         return true;
     }
   });
+}
+
+export interface HomeSettingsGroups {
+  /** The People group is shown. */
+  people: boolean;
+  /** The rows of "Features for this home", in order. Never empty: Analytics is on every home. */
+  features: HomeFeatureId[];
+}
+
+/**
+ * The same answer, cut the way the page is laid out.
+ *
+ * Takes the list rather than the flags so a caller holding only the list — the
+ * page is handed it as a prop — arrives at the same grouping, and tolerates an
+ * id it does not know (an older caller still passing `home-screen`).
+ */
+export function homeSettingsGroups(sections: readonly string[]): HomeSettingsGroups {
+  const known = new Set<string>(HOME_SETTINGS_SECTION_ORDER);
+  return {
+    people: sections.includes('members'),
+    features: sections.filter((id): id is HomeFeatureId => id !== 'members' && known.has(id)),
+  };
 }

@@ -2,8 +2,8 @@
  * Settings → Homes shows who can use each home, and lets an owner change it.
  *
  * Members used to live only in the home's Share dialog, which is opened from a
- * sidebar menu a touch device does not have. They are now a section of the
- * home's own settings page, summarised on its card in the homes list.
+ * sidebar menu a touch device does not have. They are now the People group of
+ * the home's own settings page, summarised on its row in the homes list.
  *
  *   npx playwright test home-members-settings.spec.ts
  *
@@ -29,9 +29,10 @@ async function openHomesSettings(page: Page, mobile: boolean) {
   await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
   const dialog = page.locator('[role="dialog"]').first();
   await expect(dialog).toBeVisible();
+  // A desktop opens on Homes already; a phone opens on the index.
   const homesRow = mobile
-    ? dialog.getByRole('button', { name: 'Homes', exact: true })
-    : dialog.locator('nav button', { hasText: 'Homes' }).first();
+    ? dialog.getByTestId('settings-index').getByRole('button', { name: 'All homes', exact: true })
+    : dialog.locator('nav button', { hasText: 'All homes' }).first();
   await homesRow.click();
   return dialog;
 }
@@ -53,7 +54,7 @@ test.describe('Settings → Homes → members', () => {
     await page.screenshot({ path: shot('1-homes-list') });
 
     // The home's page: owner first, then everyone the server lists.
-    await dialog.getByRole('button', { name: /My Home/ }).first().click();
+    await dialog.getByTestId('settings-page').getByRole('button', { name: /My Home/ }).first().click();
     const members = dialog.getByTestId('home-members');
     await expect(members).toBeVisible();
     await expect(members).toContainText('alex@example.com (you)');
@@ -61,8 +62,10 @@ test.describe('Settings → Homes → members', () => {
     await expect(members).toContainText('Jordan');
     await expect(members).toContainText('Awaiting sign-up');
     await expect(members).toContainText('Awaiting acceptance');
-    // You cannot edit your own access; everyone else has a role and a remove.
-    await expect(members.getByRole('button', { name: /^Remove / })).toHaveCount(3);
+    // You cannot edit your own access; everyone else has a role and a way out:
+    // a member is removed, an invitation nobody has taken up is withdrawn.
+    await expect(members.getByRole('button', { name: /^Remove / })).toHaveCount(1);
+    await expect(members.getByRole('button', { name: /^Withdraw invitation for / })).toHaveCount(2);
     await members.scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);
     await page.screenshot({ path: shot('2-home-page') });
@@ -111,7 +114,8 @@ test.describe('Settings → Homes → members', () => {
     await expect(passcodes.getByRole('button', { name: 'Create passcode' })).toBeVisible();
     const members = page.getByTestId('home-members');
     await expect(members).toContainText('alex@example.com (you)');
-    await expect(members.getByRole('button', { name: /^Remove / })).toHaveCount(3);
+    await expect(members.getByRole('button', { name: /^Remove / })).toHaveCount(1);
+    await expect(members.getByRole('button', { name: /^Withdraw invitation for / })).toHaveCount(2);
     await members.scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(OUT, `${label}-6-share-dialog-lists.png`) });

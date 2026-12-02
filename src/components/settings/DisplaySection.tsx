@@ -1,11 +1,28 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { ChevronDown } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { useMemo, useState } from 'react';
+import { useQuery } from '@apollo/client/react';
+import { toast } from 'sonner';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Switch } from '@/components/ui/switch';
-import { cn } from '@/lib/utils';
+import { useHomeLayout } from '@/hooks/useEntityLayout';
+import {
+  SUMMARY_SECTION_META,
+  isHomeActionVisible,
+  isSummarySectionVisible,
+  withHomeActionVisibility,
+  withSummarySectionVisibility,
+  type HomeActionId,
+} from '@/lib/summary-sections';
+import { GET_ACCESSORIES } from '@/lib/graphql/queries';
+import { HOME_ACTION_ORDER, homeActionMembers } from '@/components/actions/catalog';
+import { HomecastSceneCatalogue } from '@/components/scenes/AddSceneDialog';
+import type { HomeKitAccessory } from '@/native/homekit-bridge';
+import { describeError } from '@/lib/describe-error';
 import {
   TAB_BAR_MODES, TAB_BAR_MODE_LABELS, TAB_BAR_MODE_HINTS, type TabBarMode,
 } from '@/lib/tab-bar-mode';
+import {
+  SaveError, SettingsGroup, SettingsRow, SettingsSegmented, SettingsSwitchRow,
+} from './kit';
 
 interface DisplaySectionProps {
   hideInfoDevices: boolean;
@@ -16,14 +33,12 @@ interface DisplaySectionProps {
   toggleGroupByRoom: (value: boolean) => void;
   showHomeStatus: boolean;
   toggleShowHomeStatus: (value: boolean) => void;
-  /** Null when the account has no Smart Deals at all. */
-  smartDeals: {
-    enabled: boolean;
-    /** The free plan carries deals — shown on, and not switchable. */
-    locked: boolean;
-    onChange: (enabled: boolean) => void;
-    onUpgrade: () => void;
-  } | null;
+  /**
+   * The homes Homecast scenes can be shown for. The switch is per home — it
+   * lives in that home's layout — but it is a display preference, so it is
+   * set here beside the others rather than on a page of its own per home.
+   */
+  homes?: { id: string; name: string }[];
   layoutMode: 'grid' | 'masonry';
   changeLayoutMode: (mode: 'grid' | 'masonry') => void;
   fullWidth: boolean;
@@ -43,63 +58,128 @@ interface DisplaySectionProps {
   isInMobileApp: boolean;
 }
 
+const TEXT_SIZES = [
+  { value: 'small', label: 'Small' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'large', label: 'Large' },
+] as const;
+
+const TAB_BAR_OPTIONS = TAB_BAR_MODES.map(mode => ({ value: mode, label: TAB_BAR_MODE_LABELS[mode] }));
+
 /**
- * The settings behind "More display options", by the key their save error is
- * reported under. A failed save in there has to open the section — otherwise
- * the switch snaps back with its "Failed to save" hidden inside a closed fold.
+ * One home's Homecast scenes: the switch for the whole kind, and Choose — the
+ * same catalogue the home screen's Add a scene sheet shows, with a switch per
+ * scene — so "which ones" is answered here too, and the two places cannot
+ * list different scenes.
+ *
+ * A component of its own because the value lives in that home's layout, read
+ * through a hook — and a hook per home cannot be called in a loop.
  */
-const MORE_SETTING_KEYS = new Set([
-  'hideAccessoryCounts',
-  'groupByRoom',
-  'showHomeStatus',
-  'fullWidth',
-  'autoBackgrounds',
-  'hideInfoDevices',
-]);
+function HomecastScenesSwitch({ home, solo }: { home: { id: string; name: string }; solo: boolean }) {
+  const { layout, updateLayout, loading } = useHomeLayout(home.id);
+  const meta = SUMMARY_SECTION_META.actions;
+  const [choosing, setChoosing] = useState(false);
+  const enabled = isSummarySectionVisible(layout, 'actions');
 
-function SaveError({ inline = false }: { inline?: boolean }) {
-  return (
-    <div className={cn(
-      'whitespace-nowrap rounded bg-destructive px-2 py-1 text-xs text-destructive-foreground shadow-lg',
-      !inline && 'absolute right-full mr-2',
-    )}>
-      Failed to save
-    </div>
-  );
-}
+  // The whole home's accessories, from cache: the dashboard has already
+  // fetched them, and the catalogue is a function of nothing else.
+  const { data } = useQuery<{ accessories: HomeKitAccessory[] }>(GET_ACCESSORIES, {
+    variables: { homeId: home.id },
+    fetchPolicy: 'cache-first',
+    errorPolicy: 'ignore',
+  });
+  const rows = useMemo(() => {
+    const accessories = data?.accessories ?? [];
+    return HOME_ACTION_ORDER.map(id => ({
+      id,
+      members: homeActionMembers(id, accessories).length,
+      shown: isHomeActionVisible(layout, id),
+    }));
+  }, [data?.accessories, layout]);
+  const available = rows.filter(row => row.members > 0);
+  const shown = available.filter(row => row.shown).length;
 
-/** One switch, with its name, a line on what it does, and its save error. */
-function ToggleRow({ title, description, checked, onChange, failed, disabled, ariaLabel }: {
-  title: string;
-  description: ReactNode;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-  failed?: boolean;
-  disabled?: boolean;
-  ariaLabel?: string;
-}) {
+  const save = (updater: Parameters<typeof updateLayout>[0]) =>
+    updateLayout(updater).catch(e => toast.error('Could not save', { description: describeError(e) }));
+
+  const setVisible = (visible: boolean) => save(prev => ({
+    ...prev,
+    visibility: {
+      ...prev?.visibility,
+      hiddenSummarySections: withSummarySectionVisibility(prev?.visibility?.hiddenSummarySections, 'actions', visible),
+    },
+  }));
+
+  const setSceneVisible = (id: HomeActionId, visible: boolean) => save(prev => ({
+    ...prev,
+    visibility: {
+      ...prev?.visibility,
+      hiddenActions: withHomeActionVisibility(HOME_ACTION_ORDER, prev?.visibility?.hiddenActions, id, visible),
+    },
+  }));
+
   return (
-    <div className="flex items-center justify-between gap-4">
-      <div>
-        <p className="text-sm font-medium">{title}</p>
-        <p className="text-xs text-muted-foreground">{description}</p>
-      </div>
-      <div className="relative flex items-center">
-        {failed && <SaveError />}
-        <Switch checked={checked} disabled={disabled} onCheckedChange={onChange} aria-label={ariaLabel ?? title} />
-      </div>
-    </div>
+    <>
+      <SettingsRow
+        title={solo ? meta.label : home.name}
+        info={solo ? `${meta.description}. They change as the home does.` : undefined}
+        indent={!solo}
+        // How many are showing is a value, so it stays in view.
+        description={available.length > 0 ? (enabled ? `${shown} of ${available.length} shown` : 'Off') : undefined}
+        testId="homecast-scenes-switch"
+        control={(
+          <>
+            {available.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setChoosing(true)}
+                className="text-xs font-medium text-primary hover:underline"
+                aria-label={`Choose Homecast scenes for ${home.name}`}
+              >
+                Choose
+              </button>
+            )}
+            <Switch
+              checked={enabled}
+              disabled={loading}
+              onCheckedChange={setVisible}
+              aria-label={`${meta.label} in ${home.name}`}
+            />
+          </>
+        )}
+      />
+
+      <Dialog open={choosing} onOpenChange={setChoosing}>
+        <DialogContent className="sm:max-w-md max-h-[85vh] flex flex-col gap-0 p-0" style={{ zIndex: 10030 }}>
+          <div className="shrink-0 px-5 pt-5 pb-3 pr-12">
+            <DialogTitle>Homecast scenes</DialogTitle>
+            <DialogDescription className="mt-1 text-xs">
+              Built from what {home.name} contains, and kept up to date as you add accessories.
+            </DialogDescription>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5">
+            <HomecastSceneCatalogue
+              rows={rows}
+              enabled={enabled}
+              canWrite={!loading}
+              onToggle={setSceneVisible}
+              onEnable={() => setVisible(true)}
+            />
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
 /**
  * Settings → Display.
  *
- * Three settings on top — the ones that change how the whole app reads on this
- * device — and the rest behind "More display options". It was one flat list of
- * ten switches of very different weight: text size sat eighth, under a switch
- * for range extenders. Nothing was removed, and nothing changes value; the
- * fold only decides what you read first.
+ * Three groups, by what a setting changes: how text and tiles are sized, what
+ * a home's screen shows, and the browser window. It was one list with the
+ * heavier half folded behind "More display options", which ordered the
+ * settings but hid seven of them; headed groups order them just as well and
+ * leave every one in view.
  */
 export function DisplaySection({
   hideInfoDevices,
@@ -110,7 +190,7 @@ export function DisplaySection({
   toggleGroupByRoom,
   showHomeStatus,
   toggleShowHomeStatus,
-  smartDeals,
+  homes = [],
   fullWidth,
   toggleFullWidth,
   compactMode,
@@ -125,171 +205,100 @@ export function DisplaySection({
   isInMacApp,
   isInMobileApp,
 }: DisplaySectionProps) {
-  const [moreOpen, setMoreOpen] = useState(false);
-  const moreHasError = settingSaveError !== null && MORE_SETTING_KEYS.has(settingSaveError);
-  useEffect(() => {
-    if (moreHasError) setMoreOpen(true);
-  }, [moreHasError]);
-
   const showFullWidth = !isInMacApp && !isInMobileApp;
-  // What is inside, said on the closed fold so nobody has to open it to find
-  // out whether the thing they want is there.
-  const moreSummary = [
-    'Counts',
-    'room grouping',
-    'home status',
-    ...(showFullWidth ? ['full width'] : []),
-    'backgrounds',
-    'info-only accessories',
-    ...(smartDeals ? ['Smart Deals'] : []),
-  ].join(', ');
+  const scenesMeta = SUMMARY_SECTION_META.actions;
 
   return (
-    <div className="space-y-4" data-testid="display-settings">
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="text-sm font-medium">Text size</p>
-            <p className="text-xs text-muted-foreground">How large text is. Buttons and controls stay the same size.</p>
-          </div>
-          {settingSaveError === 'fontSize' && <SaveError inline />}
-        </div>
-        <div className="flex gap-2">
-          {(['small', 'medium', 'large'] as const).map(size => (
-            <Button
-              key={size}
-              variant={fontSize === size ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => changeFontSize(size)}
-              className="flex-1 capitalize"
-            >
-              {size}
-            </Button>
-          ))}
-        </div>
-      </div>
-
-      <ToggleRow
-        title="Compact view"
-        description="Show smaller widget cards"
-        checked={compactMode}
-        onChange={toggleCompactMode}
-        failed={settingSaveError === 'compactMode'}
-      />
-
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="text-sm font-medium">Tab bar</p>
-            <p className="text-xs text-muted-foreground">
-              How much of each pinned tab to show
-            </p>
-          </div>
-          {settingSaveError === 'tabBarMode' && <SaveError inline />}
-        </div>
-        <div className="flex gap-2">
-          {TAB_BAR_MODES.map(mode => (
-            <Button
-              key={mode}
-              variant={tabBarMode === mode ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => changeTabBarMode(mode)}
-              className="flex-1"
-            >
-              {TAB_BAR_MODE_LABELS[mode]}
-            </Button>
-          ))}
-        </div>
-        <p className="text-xs text-muted-foreground">{TAB_BAR_MODE_HINTS[tabBarMode]}</p>
-      </div>
+    <div className="space-y-6" data-testid="display-settings">
+      <SettingsGroup title="Text and density" id="text">
+        <SettingsRow
+          title="Text size"
+          info="How large text is. Buttons and controls stay the same size."
+          control={(
+            <>
+              {settingSaveError === 'fontSize' && <SaveError />}
+              <SettingsSegmented ariaLabel="Text size" value={fontSize} options={TEXT_SIZES} onChange={changeFontSize} />
+            </>
+          )}
+        />
+        <SettingsSwitchRow
+          title="Compact view"
+          description="Show smaller widget cards"
+          checked={compactMode}
+          onChange={toggleCompactMode}
+          failed={settingSaveError === 'compactMode'}
+        />
+        <SettingsRow
+          title="Tab bar"
+          // The chosen option in a few words — a value, so it stays in view.
+          description={TAB_BAR_MODE_HINTS[tabBarMode]}
+          info="How much of each pinned tab to show."
+          control={(
+            <>
+              {settingSaveError === 'tabBarMode' && <SaveError />}
+              <SettingsSegmented ariaLabel="Tab bar" value={tabBarMode} options={TAB_BAR_OPTIONS} onChange={changeTabBarMode} />
+            </>
+          )}
+        />
+      </SettingsGroup>
 
       {/* The layout picker (always masonry for now) and icon style (always
           colourful) are not offered; their props are kept for when they are. */}
 
-      <div className="rounded-lg border">
-        <button
-          type="button"
-          onClick={() => setMoreOpen(open => !open)}
-          aria-expanded={moreOpen}
-          aria-controls="display-more-settings"
-          data-testid="display-more-toggle"
-          className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-muted/40"
-        >
-          <span>
-            <span className="block text-sm font-medium">More display options</span>
-            {!moreOpen && <span className="block text-xs text-muted-foreground">{moreSummary}</span>}
-          </span>
-          <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', moreOpen && 'rotate-180')} />
-        </button>
-
-        {moreOpen && (
-          <div id="display-more-settings" className="space-y-4 border-t px-3 py-3" data-testid="display-more-settings">
-            <ToggleRow
-              title="Show counts"
-              description="Show counts in the sidebar, room headers, collections, scenes and automations"
-              checked={!hideAccessoryCounts}
-              onChange={checked => toggleHideAccessoryCounts(!checked)}
-              failed={settingSaveError === 'hideAccessoryCounts'}
-            />
-            <ToggleRow
-              title="Group by room"
-              description="Show room headers and group accessories by room"
-              checked={groupByRoom}
-              onChange={toggleGroupByRoom}
-              failed={settingSaveError === 'groupByRoom'}
-            />
-            <ToggleRow
-              title="Home status"
-              description="Temperature, humidity and sensor readings under each home's name"
-              checked={showHomeStatus}
-              onChange={toggleShowHomeStatus}
-              failed={settingSaveError === 'showHomeStatus'}
-            />
-            {showFullWidth && (
-              <ToggleRow
-                title="Full width"
-                description="Expand the portal to fill the full browser width"
-                checked={fullWidth}
-                onChange={toggleFullWidth}
-                failed={settingSaveError === 'fullWidth'}
-              />
-            )}
-            <ToggleRow
-              title="Auto backgrounds"
-              description="Automatically assign backgrounds based on entity"
-              checked={autoBackgrounds}
-              onChange={toggleAutoBackgrounds}
-              failed={settingSaveError === 'autoBackgrounds'}
-            />
-            <ToggleRow
-              title="Hide info-only accessories"
-              description="Hide bridges, range extenders and other accessories with nothing to control"
-              checked={hideInfoDevices}
-              onChange={toggleHideInfoDevices}
-              failed={settingSaveError === 'hideInfoDevices'}
-            />
-            {smartDeals && (
-              <ToggleRow
-                title="Smart Deals"
-                description={(
-                  <>
-                    Personalised deals on your accessories
-                    {smartDeals.locked && (
-                      <>
-                        {' · '}
-                        <button className="text-primary hover:underline" onClick={smartDeals.onUpgrade}>Upgrade to turn off</button>
-                      </>
-                    )}
-                  </>
-                )}
-                checked={smartDeals.locked || smartDeals.enabled}
-                disabled={smartDeals.locked}
-                onChange={smartDeals.onChange}
-              />
-            )}
-          </div>
+      <SettingsGroup title="Home screen" id="home-screen" description="What every home's dashboard shows.">
+        <SettingsSwitchRow
+          title="Group by room"
+          info="Show room headers and group accessories by room."
+          checked={groupByRoom}
+          onChange={toggleGroupByRoom}
+          failed={settingSaveError === 'groupByRoom'}
+        />
+        <SettingsSwitchRow
+          title="Show counts"
+          info="Counts in the sidebar, room headers, collections, scenes and automations."
+          checked={!hideAccessoryCounts}
+          onChange={checked => toggleHideAccessoryCounts(!checked)}
+          failed={settingSaveError === 'hideAccessoryCounts'}
+        />
+        <SettingsSwitchRow
+          title="Home status"
+          info="Temperature, humidity and sensor readings under each home's name."
+          checked={showHomeStatus}
+          onChange={toggleShowHomeStatus}
+          failed={settingSaveError === 'showHomeStatus'}
+        />
+        {homes.length === 1 && <HomecastScenesSwitch home={homes[0]} solo />}
+        {homes.length > 1 && (
+          <SettingsRow title={scenesMeta.label} description="Chosen per home" info={`${scenesMeta.description}. They change as the home does.`} />
         )}
-      </div>
+        {homes.length > 1 && homes.map(home => <HomecastScenesSwitch key={home.id} home={home} solo={false} />)}
+        <SettingsSwitchRow
+          title="Hide info-only accessories"
+          info="Bridges, range extenders and other accessories with nothing to control."
+          checked={hideInfoDevices}
+          onChange={toggleHideInfoDevices}
+          failed={settingSaveError === 'hideInfoDevices'}
+        />
+        <SettingsSwitchRow
+          title="Auto backgrounds"
+          info="Give rooms and accessories a background automatically, based on what they are."
+          checked={autoBackgrounds}
+          onChange={toggleAutoBackgrounds}
+          failed={settingSaveError === 'autoBackgrounds'}
+        />
+      </SettingsGroup>
+
+      {showFullWidth && (
+        <SettingsGroup title="Browser window" id="window">
+          <SettingsSwitchRow
+            title="Full width"
+            info="Let Homecast fill the whole browser window."
+            checked={fullWidth}
+            onChange={toggleFullWidth}
+            failed={settingSaveError === 'fullWidth'}
+          />
+        </SettingsGroup>
+      )}
     </div>
   );
 }

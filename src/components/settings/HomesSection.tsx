@@ -1,30 +1,19 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useMemo, type ReactNode } from 'react';
 import { useQuery, useMutation } from '@apollo/client/react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { Cloud, Plus, Home as HomeIcon, Info, X, ChevronRight, Users } from 'lucide-react';
-import { CopyButton, CollapsibleHelp } from '@/components/SetupState';
+import {
+  AtSign, ChevronRight, Cloud, Globe, Home as HomeIcon, Laptop, Plus, Server, User as UserIcon, Users,
+} from 'lucide-react';
+import { CopyButton } from '@/components/SetupState';
 import { usePricing, getPricing } from '@/lib/pricing';
 import { isPaidPlan } from '@/lib/plan';
-import { homeAccessLabel, homeAccessHint } from '@/lib/homekit-errors';
 import { isNativePurchaseAvailable } from '@/lib/platform';
 import { isCommunity } from '@/lib/config';
 import { regionLabel, guessRegion, REGION_OPTIONS } from '@/lib/regions';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { config } from '@/lib/config';
 import { GET_MY_ENROLLMENTS, AVAILABLE_CLOUD_RELAYS, CLOUD_HOME_ALLOWANCE } from '@/lib/graphql/queries';
 import { CREATE_CLOUD_MANAGED_CHECKOUT, CREATE_CLOUD_MANAGED_CHECKOUT_ON_RELAY, CANCEL_CLOUD_MANAGED_ENROLLMENT, CONFIRM_INVITE_SENT, RESET_INVITE_STATUS, VERIFY_CLOUD_MANAGED_HOME, UPDATE_ENROLLMENT_APPLE_ID } from '@/lib/graphql/mutations';
 import type {
@@ -40,14 +29,23 @@ import type {
 import { allFull, canAddCloudHome, initialRelay, isRelayTakenError } from '@/lib/relay-picker';
 import { RelayChoice } from './RelayChoice';
 import { CloudHomeLimitNotice } from './CloudHomeLimitNotice';
+import { EnrollmentSetupCard } from './home/EnrollmentSetupCard';
+import { AddHomeChooser } from './AddHomeChooser';
 import { toast } from 'sonner';
 import { useHomes } from '@/hooks/useHomeKitData';
 import { CLOUD_SIGNUPS_PAUSED } from '@/lib/cloud-relay-copy';
-import { HomeConnectionSummary } from '@/components/layout/status/HomeConnectionSummary';
+import { shortHomeStatus, useHomeConnection } from '@/components/layout/status/HomeConnectionSummary';
+import { useStatusLog } from '@/hooks/useStatusLog';
 import { useAuth } from '@/contexts/AuthContext';
 import { useHomeMembers } from '@/components/home-members/useHomeMembers';
 import { buildMemberRows, summariseMembers } from '@/lib/home-members';
 import { canManageHome } from '@/lib/home-settings-sections';
+import {
+  buildHomesList, enrollmentMatchesHome, isOnCloudRelay, isOwnedHome, type HomeListEntry,
+} from '@/lib/homes-list';
+import { SETTINGS_PAGE_META } from '@/lib/settings-nav';
+import { cn } from '@/lib/utils';
+import { SettingsCard, SettingsGroup, SettingsPageHeader, SettingsRow, useSettingsLayout } from './kit';
 
 interface HomesSectionProps {
   homes: HomeKitHome[];
@@ -61,374 +59,235 @@ interface HomesSectionProps {
   cloudSignupsAvailable?: boolean;
   developerMode?: boolean;
   /**
-   * Selecting a home is the host's business, not this list's. A home page is a
-   * level in the settings nav with sub-sections of its own, so it can't be
-   * owned by a component that only knows how to render the list.
+   * Selecting a home is the host's business, not this list's: a home's page is
+   * a level in the settings nav, reachable from the rail as well as from here.
    */
   onSelectHome: (homeId: string) => void;
 }
 
-function statusBadge(status: string) {
-  switch (status) {
-    case 'active':
-      return <Badge variant="default" className="text-[10px] px-1.5 py-0 bg-blue-600">Cloud Relay</Badge>;
-    case 'pending':
-      return <Badge variant="secondary" className="text-[10px] px-1.5 py-0 bg-yellow-500/20 text-yellow-700 dark:text-yellow-400">Pending</Badge>;
-    case 'invite_sent':
-      return <Badge variant="secondary" className="text-[10px] px-1.5 py-0 bg-blue-500/20 text-blue-700 dark:text-blue-400">Invite Sent</Badge>;
-    case 'needs_home_id':
-      return <Badge variant="secondary" className="text-[10px] px-1.5 py-0 bg-orange-500/20 text-orange-700 dark:text-orange-400">Action Needed</Badge>;
-    case 'awaiting_relay':
-      return <Badge variant="secondary" className="text-[10px] px-1.5 py-0">Awaiting Relay</Badge>;
-    case 'expired':
-      return <Badge variant="secondary" className="text-[10px] px-1.5 py-0 bg-muted text-muted-foreground">Expired</Badge>;
-    default:
-      return <Badge variant="outline" className="text-[10px] px-1.5 py-0">{status}</Badge>;
-  }
-}
-
-function EnrollmentCard({ enrollment, onCancel, onConfirmInvite, onResetInvite, onVerifyCode, onEditAppleId, onRestart, developerMode, onClick }: {
-  enrollment: CustomerEnrollmentInfo;
-  onCancel: () => void;
-  onConfirmInvite: () => void;
-  onResetInvite: () => void;
-  onVerifyCode?: (code: string) => Promise<{ success: boolean; error?: string | null }>;
-  onEditAppleId?: (appleId: string) => Promise<{ success: boolean; error?: string | null }>;
-  onRestart?: () => void;
-  developerMode?: boolean;
-  onClick?: () => void;
-}) {
-  const [codeDraft, setCodeDraft] = useState('');
-  const [verifyingCode, setVerifyingCode] = useState(false);
-  const [codeError, setCodeError] = useState<string | null>(null);
-  const [editingAppleId, setEditingAppleId] = useState(false);
-  const [appleIdDraft, setAppleIdDraft] = useState(enrollment.customerAppleId || '');
-  const [savingAppleId, setSavingAppleId] = useState(false);
-  const [appleIdError, setAppleIdError] = useState<string | null>(null);
-
-  const isInFlight = ['pending', 'invite_sent', 'awaiting_relay', 'needs_home_id'].includes(enrollment.status);
-
-  const submitAppleId = async () => {
-    if (!onEditAppleId) return;
-    const draft = appleIdDraft.trim().toLowerCase();
-    if (!draft.includes('@')) { setAppleIdError('Enter a valid Apple ID email'); return; }
-    setSavingAppleId(true);
-    setAppleIdError(null);
-    try {
-      const result = await onEditAppleId(draft);
-      if (result.success) setEditingAppleId(false);
-      else setAppleIdError(result.error || 'Failed to update Apple ID');
-    } catch {
-      setAppleIdError('Failed to update Apple ID');
-    } finally {
-      setSavingAppleId(false);
-    }
-  };
-
-  const submitCode = async () => {
-    if (!onVerifyCode || codeDraft.trim().length < 4) return;
-    setVerifyingCode(true);
-    setCodeError(null);
-    try {
-      const result = await onVerifyCode(codeDraft.trim());
-      if (!result.success) setCodeError(result.error || 'Verification failed — try again');
-    } catch {
-      setCodeError('Verification failed — try again');
-    } finally {
-      setVerifyingCode(false);
-    }
-  };
-
-  // Before binding, the enrollment carries a placeholder label; the real
-  // Apple Home name is adopted on verification.
-  const displayName = enrollment.status === 'active'
-    ? enrollment.homeName
-    : (enrollment.homeName && enrollment.homeName !== 'New home' ? enrollment.homeName : 'New cloud home');
-
-  return (
-    <div
-      className={`rounded-lg border bg-muted/30 p-3 space-y-1.5 ${onClick ? 'cursor-pointer hover:bg-muted/50 transition-colors' : ''}`}
-      onClick={onClick}
-      role={onClick ? 'button' : undefined}
-    >
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2 min-w-0 flex-1">
-          <HomeIcon className="h-4 w-4 text-muted-foreground shrink-0" />
-          <span className="text-sm font-medium break-words">{displayName}</span>
-        </div>
-        <div className="flex items-center gap-1.5 shrink-0">
-          {enrollment.status === 'active' ? (
-            <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-blue-500/50 text-blue-600 dark:text-blue-400">
-              Cloud Relay
-            </Badge>
-          ) : statusBadge(enrollment.status)}
-          {onClick && <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />}
-        </div>
-      </div>
-      <div className="space-y-0.5">
-        <p className="text-xs text-muted-foreground">
-          {enrollment.status === 'active' ? (enrollment.inviteEmail ? `Managed by Homecast Cloud · ${enrollment.inviteEmail}` : 'Managed by Homecast Cloud') : enrollment.status === 'pending' ? 'Setting up cloud relay...' : enrollment.status === 'invite_sent' ? (enrollment.codeEntryAvailable ? 'Verify your home to finish setup' : 'Waiting for relay to accept') : enrollment.status === 'needs_home_id' ? 'Action needed' : enrollment.status === 'expired' ? 'Setup expired' : 'Cloud relay · ' + enrollment.status}
-        </p>
-        {enrollment.status === 'pending' && enrollment.inviteEmail && (
-          <div className="space-y-2 mt-1">
-            {enrollment.customerAppleId && (
-              <p className="text-xs text-muted-foreground">
-                Send the invitation from <strong>{enrollment.customerAppleId}</strong> — the
-                relay checks who the invite came from before accepting.
-              </p>
-            )}
-            <p className="text-xs text-muted-foreground">Invite to your Apple Home as <strong>Resident</strong>:</p>
-            <div className="flex items-center gap-1.5 rounded-md border px-2.5 py-1.5">
-              <span className="text-xs flex-1 truncate font-mono selectable">{enrollment.inviteEmail}</span>
-              <CopyButton text={enrollment.inviteEmail} />
-            </div>
-            <CollapsibleHelp title="How to invite">
-              <div className="flex items-start gap-2"><span className="shrink-0 w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[10px] font-semibold">1</span><span>Open the <strong>Home</strong> app on your iPhone, iPad, or Mac</span></div>
-              <div className="flex items-start gap-2"><span className="shrink-0 w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[10px] font-semibold">2</span><span>Tap or click the <strong>+</strong> button, then select <strong>Add People</strong></span></div>
-              <div className="flex items-start gap-2"><span className="shrink-0 w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[10px] font-semibold">3</span><span>Choose the <strong>Resident</strong> role (not Guest)</span></div>
-              <div className="flex items-start gap-2"><span className="shrink-0 w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[10px] font-semibold">4</span><span>Enter the relay email address above in the <strong>To</strong> field</span></div>
-              <div className="flex items-start gap-2"><span className="shrink-0 w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[10px] font-semibold">5</span><span>Tap or click <strong>Send Invite</strong></span></div>
-              <div className="flex items-start gap-2"><span className="shrink-0 w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[10px] font-semibold">6</span><span>After the relay accepts, tap the relay user in <strong>Home Settings</strong> and enable <strong>"Add &amp; Edit Accessories"</strong> ("Allow Editing" on older iOS) so Homecast can create automations</span></div>
-            </CollapsibleHelp>
-            <Button size="sm" onClick={onConfirmInvite}>
-              I've sent the invite
-            </Button>
-          </div>
-        )}
-        {enrollment.status === 'invite_sent' && !enrollment.codeEntryAvailable && (
-          <div className="space-y-1.5 mt-1">
-            <p className="text-xs text-muted-foreground">
-              Waiting for the relay to accept your invitation
-              {enrollment.customerAppleId && (
-                <> from <strong>{enrollment.customerAppleId}</strong></>
-              )}
-              . The relay checks who the invite came from, accepts it, and your home
-              connects automatically — usually within a few hours.
-            </p>
-            <button
-              className="text-xs text-muted-foreground underline hover:text-foreground"
-              onClick={onResetInvite}
-            >
-              Something wrong? Review invite instructions
-            </button>
-          </div>
-        )}
-        {enrollment.status === 'invite_sent' && enrollment.codeEntryAvailable && onVerifyCode && (
-          <div className="space-y-2 mt-1" onClick={(e) => e.stopPropagation()}>
-            <p className="text-xs text-muted-foreground">
-              The relay has joined. To verify this is your home, find{' '}
-              <strong>"Homecast Code&nbsp;XXXX"</strong> in your Apple Home app and enter the
-              4-character code:
-            </p>
-            <div className="flex items-center gap-1.5">
-              <Input
-                value={codeDraft}
-                onChange={(e) => { setCodeDraft(e.target.value.toUpperCase()); setCodeError(null); }}
-                onKeyDown={(e) => { if (e.key === 'Enter') void submitCode(); }}
-                placeholder="e.g. 4F2K"
-                maxLength={4}
-                className="h-8 w-28 text-sm font-mono tracking-widest uppercase"
-              />
-              <Button size="sm" className="h-8" onClick={() => void submitCode()} disabled={verifyingCode || codeDraft.trim().length < 4}>
-                {verifyingCode ? 'Verifying…' : 'Verify Home'}
-              </Button>
-            </div>
-            {codeError && <p className="text-xs text-destructive">{codeError}</p>}
-            <CollapsibleHelp title="Where do I find the code?">
-              <div className="flex items-start gap-2"><span className="shrink-0 w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[10px] font-semibold">1</span><span>Open the <strong>Home</strong> app on your iPhone, iPad, or Mac</span></div>
-              <div className="flex items-start gap-2"><span className="shrink-0 w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[10px] font-semibold">2</span><span>Make sure the right home is selected (top-left home picker)</span></div>
-              <div className="flex items-start gap-2"><span className="shrink-0 w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[10px] font-semibold">3</span><span>Look for something named <strong>"Homecast Code XXXX"</strong> (it appears as a room or scene)</span></div>
-              <div className="flex items-start gap-2"><span className="shrink-0 w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[10px] font-semibold">4</span><span>Type the 4 characters after "Homecast Code" into the box above — it disappears automatically once verified</span></div>
-              <p className="text-muted-foreground mt-1">It's empty and does nothing — just how we deliver the code securely inside your home.</p>
-            </CollapsibleHelp>
-          </div>
-        )}
-        {enrollment.status === 'needs_home_id' && (
-          <p className="text-xs text-muted-foreground">Multiple homes found with this name</p>
-        )}
-        {enrollment.status === 'expired' && (
-          <div className="space-y-1.5 mt-1">
-            <p className="text-xs text-muted-foreground">Setup wasn't completed within 48 hours and has expired.</p>
-            {onRestart && (
-              <Button size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); onRestart(); }}>
-                Restart Setup
-              </Button>
-            )}
-          </div>
-        )}
-        {isInFlight && onEditAppleId && (
-          <div className="mt-1.5 pt-1.5 border-t" onClick={(e) => e.stopPropagation()}>
-            {editingAppleId ? (
-              <div className="space-y-1.5">
-                <p className="text-[11px] text-muted-foreground">Correct the Apple ID you'll invite the relay from:</p>
-                <div className="flex items-center gap-1.5">
-                  <Input
-                    type="email"
-                    value={appleIdDraft}
-                    onChange={(e) => { setAppleIdDraft(e.target.value); setAppleIdError(null); }}
-                    onKeyDown={(e) => { if (e.key === 'Enter') void submitAppleId(); }}
-                    placeholder="you@icloud.com"
-                    className="h-8 text-sm flex-1"
-                  />
-                  <Button size="sm" className="h-8" onClick={() => void submitAppleId()} disabled={savingAppleId || !appleIdDraft.trim().includes('@')}>
-                    {savingAppleId ? 'Saving…' : 'Save'}
-                  </Button>
-                  <Button size="sm" variant="ghost" className="h-8" onClick={() => { setEditingAppleId(false); setAppleIdDraft(enrollment.customerAppleId || ''); setAppleIdError(null); }} disabled={savingAppleId}>
-                    Cancel
-                  </Button>
-                </div>
-                {appleIdError && <p className="text-xs text-destructive">{appleIdError}</p>}
-              </div>
-            ) : (
-              <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                <span className="shrink-0">Inviting from:</span>
-                <span className="font-mono truncate">{enrollment.customerAppleId || 'not set'}</span>
-                <button className="underline hover:text-foreground shrink-0" onClick={() => { setAppleIdDraft(enrollment.customerAppleId || ''); setEditingAppleId(true); }}>
-                  Change
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-        {developerMode && enrollment.region && (
-          <p className="text-[10px] text-muted-foreground">Region: {regionLabel(enrollment.region)}</p>
-        )}
-      </div>
-      {enrollment.status !== 'cancelled' && enrollment.status !== 'active' && (
-        <div className="flex justify-end">
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-6 text-xs text-destructive hover:text-destructive"
-                onClick={(e) => e.stopPropagation()}
-              >
-                Cancel Setup
-              </Button>
-            </AlertDialogTrigger>
-            <AlertDialogContent style={{ zIndex: 10050 }} onClick={(e) => e.stopPropagation()}>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Cancel Setup?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  This will cancel the cloud relay setup for this home.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Keep</AlertDialogCancel>
-                <AlertDialogAction onClick={onCancel} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
-                  Cancel Setup
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        </div>
-      )}
-    </div>
-  );
-}
-
 const ROLE_LABELS: Record<string, string> = { owner: 'Owner', admin: 'Admin', control: 'Control', view: 'View' };
 
+const BADGE = 'px-1.5 py-0 text-[10px] font-medium whitespace-nowrap';
+
 /**
- * Who else has this home, on its card in the list — so "who can get into which
- * home" is answered without opening each one. Says nothing until somebody has
- * been invited. Only for someone who can manage the home; the server refuses
- * the list to anyone else.
+ * A home's standing, at list size: the dot and a word or two.
+ *
+ * Read from `useHomeConnection` rather than worked out here, so the list, the
+ * rail and the home's page cannot disagree about whether a home is up. The
+ * full answer — the route, a caveat — is on the home's page; a list row only
+ * adds the reason when something is wrong.
  */
-function HomeMembersLine({ home }: { home: HomeKitHome }) {
+function useHomeListStatus(home: HomeKitHome) {
+  const { presentation, answer, input, serving, scope } = useHomeConnection(home);
+  useStatusLog('home_settings_list', {
+    homeId: home.id, scope, quality: input.quality, serving,
+    relayServing: input.relayServing, localReason: input.localReason,
+    label: presentation.label, verdict: answer.verdict, because: answer.because, colour: presentation.dotClass,
+  });
+  return {
+    dotClass: presentation.dotClass,
+    pulse: presentation.pulse,
+    label: shortHomeStatus(presentation, answer),
+    verdict: answer.verdict,
+    // Only a problem earns a sentence in the list. "This Mac is serving it on
+    // its own" is true of a working home and says nothing worth a line.
+    problem: answer.tone === 'warn' || answer.tone === 'bad' ? answer.because : null,
+  };
+}
+
+function StatusDot({ dotClass, pulse }: { dotClass: string; pulse: boolean }) {
+  return <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', dotClass, pulse && 'animate-pulse')} aria-hidden="true" />;
+}
+
+/**
+ * Who else has this home, in a few words — so "who can get into which home"
+ * is answered without opening each one. Only asked for where the server will
+ * answer: someone who can manage the home, outside Community.
+ */
+function useMembersSummary(home: HomeKitHome | null): string | null {
   const { user } = useAuth();
-  const { members } = useHomeMembers(home.id);
-  const isOwner = !home.role || home.role === 'owner';
+  const enabled = !!home && !isCommunity && canManageHome(home.role);
+  const { members, loading, error } = useHomeMembers(home?.id ?? '', { skip: !enabled });
+  if (!enabled || !home) return null;
+  const owned = isOwnedHome(home);
   const summary = summariseMembers(buildMemberRows({
     members,
-    ownerEmail: home.ownerEmail || (isOwner ? user?.email : undefined),
+    ownerEmail: home.ownerEmail || (owned ? user?.email : undefined),
     selfEmail: user?.email,
   }));
-  if (!summary) return null;
+  // Nothing is said until the list has answered: "Only you" before it has is
+  // a guess, and wrong for every home that is shared.
+  return summary ?? (loading || error ? null : owned ? 'Only you' : null);
+}
+
+/** One fact under a home's name, with the icon that says which kind of fact it is. */
+function Meta({ icon: Icon, children, testId, title }: {
+  icon: typeof Cloud;
+  children: ReactNode;
+  testId?: string;
+  title?: string;
+}) {
   return (
-    <p className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="home-members-line">
-      <Users className="h-3 w-3 shrink-0" />
-      <span className="truncate">{summary}</span>
-    </p>
+    <span className="inline-flex min-w-0 items-center gap-1.5" data-testid={testId} title={title}>
+      <Icon className="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
+      <span className="min-w-0 break-words">{children}</span>
+    </span>
   );
 }
 
-export function SelfHostedHomeCard({ home, onSwitchToCloud, onClick }: { home: HomeKitHome; onSwitchToCloud?: () => void; onClick?: () => void }) {
-  const isCloud = home.isCloudManaged;
-  const isOwner = !home.role || home.role === 'owner';
+/**
+ * One home in the list.
+ *
+ * A row, not a table: a name, a line of facts under it (how it connects, who
+ * has it), and its status beside the way in. It was a four-column table, which
+ * gave two or three homes a header row of their own and spent most of each row
+ * on column gutters.
+ *
+ * The home's name is the button, stretched over the whole row, so the row
+ * opens the home and still has room for text that is not a control.
+ */
+export function HomeListRow({ entry, relayPending = false, developerMode, onOpen, onMoveToCloud }: {
+  entry: HomeListEntry;
+  relayPending?: boolean;
+  developerMode?: boolean;
+  onOpen?: () => void;
+  /** Offered on a home of yours that runs on your Mac: a link beside "Your Mac". */
+  onMoveToCloud?: () => void;
+}) {
+  const { phone } = useSettingsLayout();
+  const { home, enrollment } = entry;
+  const owned = !home || isOwnedHome(home);
+  const people = useMembersSummary(home);
+  const opens = !!home && !!onOpen;
+
+  const connection = isOnCloudRelay(entry)
+    ? (
+      <>
+        <Meta icon={Cloud}>Cloud relay</Meta>
+        {enrollment?.inviteEmail && (
+          <Meta icon={AtSign} title="The Apple ID the relay uses in your Apple Home">{enrollment.inviteEmail}</Meta>
+        )}
+        {developerMode && enrollment?.region && <Meta icon={Globe}>{regionLabel(enrollment.region)}</Meta>}
+      </>
+    )
+    // Until the enrolments answer, how the home connects is not known, and
+    // the row says nothing about it rather than guess "Your Mac" for a home
+    // that may already be on the cloud relay.
+    : relayPending
+      ? null
+      : (
+        <Meta icon={owned ? Laptop : Server}>
+          {owned ? 'Your Mac' : 'Self-hosted relay'}
+          {onMoveToCloud && (
+            <button
+              type="button"
+              onClick={onMoveToCloud}
+              // Drawn as a button, not as link text: in a line of facts a
+              // coloured phrase read as one more fact. Above the row's
+              // stretched button, so it is its own target.
+              className="relative z-10 ml-2 inline-flex h-6 items-center gap-1 rounded-full border border-primary/30 bg-primary/5 px-2.5 align-middle text-[11px] font-medium text-primary transition-colors hover:bg-primary/10"
+              title="Put this home on the cloud relay, so it runs without your Mac"
+            >
+              <Cloud className="h-3 w-3" aria-hidden="true" />
+              Move to cloud
+            </button>
+          )}
+        </Meta>
+      );
+
   return (
     <div
-      className={`rounded-lg border bg-muted/30 p-3 space-y-1.5 ${onClick ? 'cursor-pointer hover:bg-muted/50 transition-colors' : ''}`}
-      onClick={onClick}
-      role={onClick ? 'button' : undefined}
+      className={cn('relative flex items-center gap-3 px-4 py-3', opens && 'transition-colors hover:bg-muted/40')}
+      data-testid="home-list-row"
     >
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2 min-w-0">
-          <HomeIcon className="h-4 w-4 text-muted-foreground shrink-0" />
-          <span className="text-sm font-medium break-words">{home.name}</span>
-        </div>
-        <div className="flex items-center gap-1.5 shrink-0">
-          {!isOwner && home.role && (
-            <Badge variant="outline" className="text-[10px] px-1.5 py-0">
-              {ROLE_LABELS[home.role] || home.role}
-            </Badge>
-          )}
-          {home.isAdmin === false && (
-            <Badge
-              variant="outline"
-              className="text-[10px] px-1.5 py-0 text-amber-700 dark:text-amber-400 border-amber-500/40"
-              title={homeAccessHint(home.isAdmin) ?? undefined}
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground" aria-hidden="true">
+        <HomeIcon className="h-4 w-4" />
+      </span>
+
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+          {opens ? (
+            <button
+              type="button"
+              onClick={onOpen}
+              className="min-w-0 break-words text-left text-sm font-medium after:absolute after:inset-0 after:content-['']"
             >
-              {homeAccessLabel(home.isAdmin)}
-            </Badge>
+              {entry.name}
+            </button>
+          ) : (
+            <span className="min-w-0 break-words text-sm font-medium">{entry.name}</span>
           )}
-          <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${isCloud ? 'border-blue-500/50 text-blue-600 dark:text-blue-400' : ''}`}>
-            {isCloud ? 'Cloud Relay' : 'Self-hosted Relay'}
-          </Badge>
-          {onClick && <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />}
+          {home?.isPrimary && <Badge variant="secondary" className={BADGE}>Primary</Badge>}
+          {home && !owned && home.role && (
+            <Badge variant="outline" className={BADGE}>{ROLE_LABELS[home.role] || home.role}</Badge>
+          )}
         </div>
+
+        <div className="mt-1 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-muted-foreground">
+          {phone && home && <HomeListStatus home={home} inline />}
+          {connection}
+          {home && !owned && <Meta icon={UserIcon}>Owned by {home.ownerEmail || 'another user'}</Meta>}
+          {people && <Meta icon={Users} testId="home-members-line">{people}</Meta>}
+        </div>
+
+        {home ? <HomeListProblem home={home} /> : (
+          <p className="mt-1 text-xs text-muted-foreground">The relay has not reported this home yet.</p>
+        )}
       </div>
-      <HomeConnectionSummary home={home} surface="home_settings_list" />
-      {!isOwner && (
-        <p className="text-xs text-muted-foreground">
-          Owned by {home.ownerEmail || 'another user'}
-        </p>
-      )}
-      {!isCommunity && canManageHome(home.role) && <HomeMembersLine home={home} />}
-      {onSwitchToCloud && !isCloud && (
-        <div className="flex justify-end">
-          <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={(e) => { e.stopPropagation(); onSwitchToCloud(); }}>
-            Switch to Cloud Relay
-          </Button>
-        </div>
-      )}
+
+      {!phone && home && <HomeListStatus home={home} />}
+      {opens
+        ? <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        : <span className="w-4 shrink-0" aria-hidden="true" />}
     </div>
   );
 }
 
-export function HomesSection({ homes: homesProp, prefilledHomeName, autoOpenEnroll, accountType, handleUpgradeForCloudRelay, isInMacApp, isInMobileApp, cloudSignupsAvailable = true, developerMode, onSelectHome }: HomesSectionProps) {
-  // Keep the list fresh so each card's online/offline + last-seen reflects the
-  // live server state rather than the snapshot captured at dialog-open time.
+/** The dot and its word — beside the chevron on a desktop, first among the facts on a phone. */
+function HomeListStatus({ home, inline = false }: { home: HomeKitHome; inline?: boolean }) {
+  const status = useHomeListStatus(home);
+  return (
+    <span
+      className={cn(
+        'inline-flex shrink-0 items-center gap-1.5 text-xs',
+        inline ? 'text-foreground' : 'max-w-[10rem] font-medium',
+      )}
+      title={status.verdict}
+      data-testid="home-list-status"
+    >
+      <StatusDot dotClass={status.dotClass} pulse={status.pulse} />
+      <span className="min-w-0 truncate">{status.label}</span>
+    </span>
+  );
+}
+
+/** Why a home is not working, when it is not. Nothing at all when it is. */
+function HomeListProblem({ home }: { home: HomeKitHome }) {
+  const { problem } = useHomeListStatus(home);
+  if (!problem) return null;
+  return <p className="mt-1 text-xs text-amber-700 dark:text-amber-400" data-testid="home-list-problem">{problem}</p>;
+}
+
+export function HomesSection({ homes: homesProp, autoOpenEnroll, accountType, handleUpgradeForCloudRelay, cloudSignupsAvailable = true, developerMode, onSelectHome }: HomesSectionProps) {
+  // Keep the list fresh so each row's status reflects the live server state
+  // rather than the snapshot captured at dialog-open time.
   const { data: liveHomes, refetch: refetchHomes } = useHomes();
   useEffect(() => {
     const id = setInterval(() => { refetchHomes(); }, 15_000);
     return () => clearInterval(id);
   }, [refetchHomes]);
-  const homes = liveHomes ?? homesProp;
-  // Tick every second so the "ago" label recomputes between refetches.
-  const [, setNow] = useState(0);
-  useEffect(() => {
-    const id = setInterval(() => setNow(n => n + 1), 1_000);
-    return () => clearInterval(id);
-  }, []);
+  // `useHomes` is typed against the native bridge's HomeKitHome, which is the
+  // same object with a looser `role`; the list only reads it.
+  const homes = (liveHomes ?? homesProp) as HomeKitHome[];
   // The cloud relay comes with the paid plan; Basic runs on your own Mac only.
-  const isCloudPlan = isPaidPlan(accountType);
+  const isCloudPlan = isPaidPlan(accountType) && !isCommunity;
   const [addDialogOpen, setAddDialogOpen] = useState(false);
+  // "Add a home" says how each way in works; only the cloud relay's goes on to
+  // the setup dialog below.
+  const [chooserOpen, setChooserOpen] = useState(false);
   const [region, setRegion] = useState(guessRegion());
   const [appleId, setAppleId] = useState('');
   const [loading, setLoading] = useState(false);
-  const handleSelectHome = (home: HomeKitHome) => onSelectHome(home.id);
   const livePricing = usePricing();
   const PLACEHOLDER_PRICE = { amount: 0, symbol: '', formatted: '—' };
   const pricing = livePricing ?? (
@@ -436,16 +295,6 @@ export function HomesSection({ homes: homesProp, prefilledHomeName, autoOpenEnro
       ? { standard: PLACEHOLDER_PRICE }
       : getPricing()
   );
-
-  const openExternalUrl = (url: string) => {
-    return (e: React.MouseEvent) => {
-      const w = window as any;
-      if (w.webkit?.messageHandlers?.homecast) {
-        e.preventDefault();
-        w.webkit.messageHandlers.homecast.postMessage({ action: 'openUrl', url });
-      }
-    };
-  };
 
   const { data, loading: enrollmentsLoading, refetch } = useQuery<MyCloudManagedEnrollmentsResponse>(GET_MY_ENROLLMENTS, {
     fetchPolicy: 'network-only',
@@ -459,7 +308,7 @@ export function HomesSection({ homes: homesProp, prefilledHomeName, autoOpenEnro
   // still loading) lets them try; the server enforces the limit regardless.
   const { data: allowanceData, refetch: refetchAllowance } = useQuery<CloudHomeAllowanceResponse>(CLOUD_HOME_ALLOWANCE, {
     fetchPolicy: 'network-only',
-    skip: !isCloudPlan || isCommunity,
+    skip: !isCloudPlan,
   });
   const allowance = allowanceData?.account;
   const canAdd = canAddCloudHome(allowance);
@@ -469,7 +318,7 @@ export function HomesSection({ homes: homesProp, prefilledHomeName, autoOpenEnro
   const { data: relaysData, error: relaysError, refetch: refetchRelays } = useQuery<AvailableCloudRelaysResponse>(AVAILABLE_CLOUD_RELAYS, {
     variables: { region },
     fetchPolicy: 'network-only',
-    skip: !isCloudPlan || isCommunity || !addDialogOpen || !canAdd,
+    skip: !isCloudPlan || !addDialogOpen || !canAdd,
   });
   const relays = relaysError ? null : relaysData?.availableCloudRelays ?? null;
   const [relayId, setRelayId] = useState<string | null>(null);
@@ -489,15 +338,15 @@ export function HomesSection({ homes: homesProp, prefilledHomeName, autoOpenEnro
   const [verifyHome] = useMutation<VerifyCloudManagedHomeResponse>(VERIFY_CLOUD_MANAGED_HOME);
   const [updateEnrollmentAppleId] = useMutation<UpdateEnrollmentAppleIdResponse>(UPDATE_ENROLLMENT_APPLE_ID);
 
-  const enrollments = (data?.myCloudManagedEnrollments || []).filter(e => e.status !== 'cancelled');
-  const enrolledHomeNames = new Set(enrollments.map(e => e.homeName.toLowerCase()));
-  const selfHostedHomes = homes.filter(h => !enrolledHomeNames.has(h.name.toLowerCase()));
-
-  const isOwned = (h: HomeKitHome) => !h.role || h.role === 'owner';
-  const ownedHomes = homes.filter(isOwned);
-  const sharedHomes = homes.filter(h => !isOwned(h));
-  const ownedSelfHostedHomes = selfHostedHomes.filter(isOwned);
-  const sharedSelfHostedHomes = selfHostedHomes.filter(h => !isOwned(h));
+  const enrollments = useMemo(
+    () => (isCloudPlan ? data?.myCloudManagedEnrollments ?? [] : []).filter(e => e.status !== 'cancelled'),
+    [isCloudPlan, data],
+  );
+  const list = useMemo(() => buildHomesList({ homes, enrollments }), [homes, enrollments]);
+  // Until the enrolments have answered, which homes are on the cloud relay is
+  // not known — and a row that said "Your Mac" would be offering to move a home
+  // that is already there.
+  const relayPending = isCloudPlan && enrollmentsLoading && !data;
 
   useEffect(() => {
     if (autoOpenEnroll && isCloudPlan && canAdd && enrollments.length === 0) {
@@ -518,7 +367,7 @@ export function HomesSection({ homes: homesProp, prefilledHomeName, autoOpenEnro
       await cancelEnrollment({ variables: { enrollmentId } });
       toast.success('Home removed from cloud relay');
       refetchAllowance();
-      setCancelledEnrollment(enrollment || { id: enrollmentId, homeName: '', status: 'cancelled', inviteEmail: null, matchedHomeName: null, needsHomeId: false, createdAt: '', matchedAt: null });
+      setCancelledEnrollment(enrollment || { id: enrollmentId, homeName: '', status: 'cancelled', inviteEmail: null, matchedHomeId: null, matchedHomeName: null, needsHomeId: false, createdAt: '', matchedAt: null, region: null, codeEntryAvailable: false, customerAppleId: null });
     } catch {
       toast.error('Failed to cancel enrollment');
     }
@@ -541,6 +390,12 @@ export function HomesSection({ homes: homesProp, prefilledHomeName, autoOpenEnro
       toast.error('Failed to reset invite status');
     }
   }, [resetInviteStatus, refetch]);
+
+  const openAddDialog = useCallback(() => {
+    setRegion(guessRegion());
+    setAppleId('');
+    setAddDialogOpen(true);
+  }, []);
 
   const handleAdd = useCallback(async () => {
     const trimmedAppleId = appleId.trim().toLowerCase();
@@ -572,144 +427,142 @@ export function HomesSection({ homes: homesProp, prefilledHomeName, autoOpenEnro
     }
   }, [region, appleId, relays, relayId, createCheckout, createCheckoutOnRelay, refetch, refetchAllowance, refetchRelays]);
 
-  if (!isCloudPlan) {
-    return (
-      <div className="space-y-3">
-        {!isCommunity && (
-          <div className="rounded-lg border bg-muted/30 p-4 space-y-3">
-            <div className="flex items-start gap-3">
-              <Info className="h-4 w-4 text-muted-foreground mt-0.5 shrink-0" />
-              <div className="space-y-1">
-                <p className="text-sm font-medium">Cloud Relay</p>
-                <p className="text-xs text-muted-foreground">
-                  Always-on relay hosted by Homecast, with no Mac needed. Included in the Standard plan ({pricing.standard.formatted}/mo).
-                  The number of homes on our cloud relays is limited and subject to fair use.
-                </p>
-              </div>
-            </div>
-            {!cloudSignupsAvailable ? (
-              <p className="text-xs text-muted-foreground text-center">{CLOUD_SIGNUPS_PAUSED}</p>
-            ) : (
-              <Button size="sm" className="w-full text-xs" onClick={handleUpgradeForCloudRelay}>
-                Upgrade to Standard for {pricing.standard.formatted}/mo
-              </Button>
-            )}
-          </div>
-        )}
+  const row = (entry: HomeListEntry) => (
+    <HomeListRow
+      key={entry.key}
+      entry={entry}
+      relayPending={relayPending}
+      developerMode={developerMode}
+      onOpen={entry.home ? () => onSelectHome(entry.home!.id) : undefined}
+      // Only your own home on your own Mac has anywhere to move to, and only
+      // once the enrolments have said it is not on the cloud relay already.
+      onMoveToCloud={isCloudPlan && !relayPending && entry.home && isOwnedHome(entry.home) && !isOnCloudRelay(entry)
+        ? openAddDialog
+        : undefined}
+    />
+  );
 
-        {ownedHomes.length > 0 && (
-          <div className="space-y-2">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Your Homes</p>
-            {ownedHomes.map((home) => (
-              <SelfHostedHomeCard key={home.id} home={home} onClick={() => handleSelectHome(home)} />
-            ))}
-          </div>
-        )}
-
-        {sharedHomes.length > 0 && (
-          <div className="space-y-2">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Homes shared with you</p>
-            {sharedHomes.map((home) => (
-              <SelfHostedHomeCard key={home.id} home={home} onClick={() => handleSelectHome(home)} />
-            ))}
-          </div>
-        )}
-      </div>
-    );
-  }
+  const nothingYet = !relayPending && list.setup.length === 0 && list.owned.length === 0 && list.shared.length === 0;
+  const meta = SETTINGS_PAGE_META.homes;
 
   return (
     <>
-      <div className="space-y-2">
-        {enrollmentsLoading ? (
-          <p className="text-xs text-muted-foreground py-4 text-center">Loading homes...</p>
-        ) : (
-          <>
-            {enrollments.length === 0 && selfHostedHomes.length === 0 && (
-              <p className="text-xs text-muted-foreground py-4 text-center">No homes connected yet.</p>
-            )}
+      <div className="space-y-6" data-testid="homes-settings">
+        {/* No description: the rows say how each home connects and who has
+            it, which is all a sentence up here would have said. */}
+        <SettingsPageHeader
+          title={meta.label}
+          actions={(
+            <Button variant="outline" size="sm" className="h-8 gap-1.5 px-3 text-xs" onClick={() => setChooserOpen(true)}>
+              <Plus className="h-3.5 w-3.5" />
+              Add a home
+            </Button>
+          )}
+        />
 
-            {!isCommunity && enrollments.map((enrollment) => {
-              // Find matching HomeKitHome for this enrollment (by name match)
-              const matchedHome = homes.find(h => h.name.toLowerCase() === (enrollment.matchedHomeName || enrollment.homeName).toLowerCase());
+        {list.setup.length > 0 && (
+          <section id="setup" data-settings-group="setup" className="scroll-mt-4 space-y-2">
+            <h3 className="px-0.5 text-sm font-semibold">Finish setting up</h3>
+            {list.setup.map((enrollment) => {
+              const matchedHome = homes.find(h => enrollmentMatchesHome(enrollment, h));
               return (
-              <EnrollmentCard
-                key={enrollment.id}
-                enrollment={enrollment}
-                onCancel={() => handleCancel(enrollment.id)}
-                onConfirmInvite={() => handleConfirmInvite(enrollment.id)}
-                onResetInvite={() => handleResetInvite(enrollment.id)}
-                onVerifyCode={async (code) => {
-                  const r = await verifyHome({ variables: { enrollmentId: enrollment.id, code } });
-                  const result = (r.data as VerifyCloudManagedHomeResponse | undefined)?.verifyCloudManagedHome;
-                  if (result?.success) {
-                    toast.success('Home verified and connected');
-                    await refetch();
-                    refetchHomes();
-                  }
-                  return result || { success: false, error: 'Verification failed' };
-                }}
-                onEditAppleId={async (appleId) => {
-                  const r = await updateEnrollmentAppleId({ variables: { enrollmentId: enrollment.id, appleId } });
-                  const result = (r.data as UpdateEnrollmentAppleIdResponse | undefined)?.updateEnrollmentAppleId;
-                  if (result?.success) {
-                    toast.success('Apple ID updated');
-                    await refetch();
-                  }
-                  return result || { success: false, error: 'Failed to update Apple ID' };
-                }}
-                onRestart={async () => {
-                  try {
-                    const r = await createCheckout({ variables: { region: enrollment.region || guessRegion(), appleId: enrollment.customerAppleId || undefined } });
-                    const res = (r.data as CreateCloudManagedCheckoutResponse | undefined)?.createCloudManagedCheckout;
-                    if (res?.enrollmentId) { toast.success('Setup restarted'); await refetch(); }
-                    else if (res?.error) toast.error(res.error);
-                  } catch { toast.error('Failed to restart setup'); }
-                }}
-                developerMode={developerMode}
-                onClick={matchedHome ? () => handleSelectHome(matchedHome) : undefined}
-              />
+                <EnrollmentSetupCard
+                  key={enrollment.id}
+                  enrollment={enrollment}
+                  onCancel={() => handleCancel(enrollment.id)}
+                  onConfirmInvite={() => handleConfirmInvite(enrollment.id)}
+                  onResetInvite={() => handleResetInvite(enrollment.id)}
+                  onVerifyCode={async (code) => {
+                    const r = await verifyHome({ variables: { enrollmentId: enrollment.id, code } });
+                    const result = (r.data as VerifyCloudManagedHomeResponse | undefined)?.verifyCloudManagedHome;
+                    if (result?.success) {
+                      toast.success('Home verified and connected');
+                      await refetch();
+                      refetchHomes();
+                    }
+                    return result || { success: false, error: 'Verification failed' };
+                  }}
+                  onEditAppleId={async (newAppleId) => {
+                    const r = await updateEnrollmentAppleId({ variables: { enrollmentId: enrollment.id, appleId: newAppleId } });
+                    const result = (r.data as UpdateEnrollmentAppleIdResponse | undefined)?.updateEnrollmentAppleId;
+                    if (result?.success) {
+                      toast.success('Apple ID updated');
+                      await refetch();
+                    }
+                    return result || { success: false, error: 'Failed to update Apple ID' };
+                  }}
+                  onRestart={async () => {
+                    try {
+                      const r = await createCheckout({ variables: { region: enrollment.region || guessRegion(), appleId: enrollment.customerAppleId || undefined } });
+                      const res = (r.data as CreateCloudManagedCheckoutResponse | undefined)?.createCloudManagedCheckout;
+                      if (res?.enrollmentId) { toast.success('Setup restarted'); await refetch(); }
+                      else if (res?.error) toast.error(res.error);
+                    } catch { toast.error('Failed to restart setup'); }
+                  }}
+                  onOpenHome={matchedHome ? () => onSelectHome(matchedHome.id) : undefined}
+                  developerMode={developerMode}
+                />
               );
             })}
-
-            {ownedSelfHostedHomes.map((home) => (
-              <SelfHostedHomeCard
-                key={home.id}
-                home={home}
-                onSwitchToCloud={() => { setRegion(guessRegion()); setAppleId(''); setAddDialogOpen(true); }}
-                onClick={() => handleSelectHome(home)}
-              />
-            ))}
-
-            {sharedSelfHostedHomes.length > 0 && (
-              <>
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground pt-1">Homes shared with you</p>
-                {sharedSelfHostedHomes.map((home) => (
-                  <SelfHostedHomeCard key={home.id} home={home} onClick={() => handleSelectHome(home)} />
-                ))}
-              </>
-            )}
-          </>
+          </section>
         )}
 
-        {!isCommunity && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="w-full"
-            onClick={() => { setRegion(guessRegion()); setAppleId(''); setAddDialogOpen(true); }}
-          >
-            <Plus className="h-4 w-4 mr-2" />
-            Add Home to Cloud Relay
-          </Button>
+        {list.owned.length > 0 && (
+          <SettingsGroup title="Your homes" id="your-homes">
+            {list.owned.map(row)}
+          </SettingsGroup>
+        )}
+
+        {list.shared.length > 0 && (
+          <SettingsGroup title="Shared with you" id="shared-homes">
+            {list.shared.map(row)}
+          </SettingsGroup>
+        )}
+
+        {nothingYet && (
+          <SettingsCard>
+            <p className="px-4 py-6 text-center text-sm text-muted-foreground">No homes connected yet.</p>
+          </SettingsCard>
+        )}
+
+        {/* Basic runs on your own Mac. The cloud relay is the reason to move up,
+            so it is offered here, under the homes it would serve. */}
+        {!isCloudPlan && !isCommunity && (
+          <SettingsGroup title="Cloud relay" id="cloud-relay">
+            <SettingsRow
+              leading={(
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                  <Cloud className="h-4 w-4" />
+                </span>
+              )}
+              title="Run your homes without a Mac"
+              description={!cloudSignupsAvailable ? CLOUD_SIGNUPS_PAUSED : undefined}
+              info={`Always-on relay hosted by Homecast. Included in the Standard plan (${pricing.standard.formatted}/mo). The number of homes on our cloud relays is limited and subject to fair use.`}
+              control={cloudSignupsAvailable ? (
+                <Button size="sm" className="text-xs" onClick={handleUpgradeForCloudRelay}>
+                  Upgrade to Standard for {pricing.standard.formatted}/mo
+                </Button>
+              ) : undefined}
+            />
+          </SettingsGroup>
         )}
       </div>
+
+      <AddHomeChooser
+        open={chooserOpen}
+        onOpenChange={setChooserOpen}
+        plan={isCommunity ? 'community' : isCloudPlan ? 'cloud' : 'basic'}
+        cloudSignupsAvailable={cloudSignupsAvailable}
+        price={pricing.standard.formatted}
+        onCloudRelay={openAddDialog}
+        onUpgrade={() => { void handleUpgradeForCloudRelay(); }}
+      />
 
       <Dialog open={addDialogOpen} onOpenChange={setAddDialogOpen}>
         <DialogContent className="sm:max-w-sm" style={{ zIndex: 10030 }}>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Cloud className="h-4 w-4" /> Add Home to Cloud Relay
+              <Cloud className="h-4 w-4" /> Add a home to the cloud relay
             </DialogTitle>
             <DialogDescription className="sr-only">Add a home to the cloud relay</DialogDescription>
           </DialogHeader>

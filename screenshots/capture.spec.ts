@@ -155,8 +155,14 @@ async function gotoMyHome(page: Page, roomName?: string) {
   await page.waitForTimeout(300);
 }
 
-/** Open the settings dialog from the dashboard, optionally on a specific tab. */
-async function openSettings(page: Page, tabLabel?: string) {
+/**
+ * Open the settings dialog from the dashboard, optionally on a specific page
+ * (by its label in the rail) and scrolled to one of that page's groups.
+ *
+ * API access and webhooks are groups on Integrations now, not pages of their
+ * own, and both need Developer Mode.
+ */
+async function openSettings(page: Page, tabLabel?: string, group?: string) {
   const menuTrigger = page.locator('[data-tour="header-menu"]').first();
   await menuTrigger.click({ force: true });
   await page.waitForTimeout(300);
@@ -165,6 +171,13 @@ async function openSettings(page: Page, tabLabel?: string) {
   if (tabLabel) {
     await page.locator('[role="dialog"] nav button', { hasText: tabLabel }).first().click({ force: true });
     await page.waitForTimeout(400);
+  }
+  if (group) {
+    const target = page.locator(`[role="dialog"] [data-settings-group="${group}"]`).first();
+    if (await target.count()) {
+      await target.evaluate(el => el.scrollIntoView({ block: 'start' }));
+      await page.waitForTimeout(300);
+    }
   }
 }
 
@@ -279,7 +292,7 @@ test.describe('Dashboard screenshots', () => {
   });
 
   test('api endpoints — API Access dialog', async ({ page }) => {
-    await openSettings(page, 'API Access');
+    await openSettings(page, 'Integrations', 'endpoints');
     const dialog = page.locator('[role="dialog"]').first();
     if (await dialog.isVisible()) {
       await prepareDialogScreenshot(page);
@@ -289,7 +302,7 @@ test.describe('Dashboard screenshots', () => {
   });
 
   test('api create token — token creation form', async ({ page }) => {
-    await openSettings(page, 'API Access');
+    await openSettings(page, 'Integrations', 'access-tokens');
     const createBtn = page.getByRole('button', { name: /Create Token/i });
     if (await createBtn.isVisible()) {
       await createBtn.click({ force: true });
@@ -303,7 +316,7 @@ test.describe('Dashboard screenshots', () => {
   });
 
   test('webhooks list — webhook management', async ({ page }) => {
-    await openSettings(page, 'Webhooks');
+    await openSettings(page, 'Integrations', 'webhooks');
     const dialog = page.locator('[role="dialog"]').first();
     if (await dialog.isVisible()) {
       await prepareDialogScreenshot(page);
@@ -717,7 +730,7 @@ test.describe('MQTT screenshots', () => {
     });
 
     await gotoMyHome(page);
-    await openSettings(page, 'Homes');
+    await openSettings(page, 'All homes');
     // Click "My Home" in the Homes section to open its detail view
     const homeRow = page.locator('[role="dialog"] button').filter({ hasText: /My Home/ }).first();
     if (await homeRow.isVisible()) {
@@ -871,7 +884,7 @@ test.describe('App Store screenshots', () => {
     });
     await setupMocks(page);
     await gotoMyHome(page);
-    await openSettings(page, 'API Access');
+    await openSettings(page, 'Integrations', 'endpoints');
     // The endpoints are built from config.apiUrl, which on the dev server is
     // localhost:8080. Show what a signed-in user actually sees.
     await page.evaluate(() => {
@@ -891,7 +904,7 @@ test.describe('App Store screenshots', () => {
     });
     await setupMocks(page);
     await gotoMyHome(page);
-    await openSettings(page, 'Webhooks');
+    await openSettings(page, 'Integrations', 'webhooks');
     await page.screenshot({ path: appStoreImg('08-webhooks.png') });
   });
 

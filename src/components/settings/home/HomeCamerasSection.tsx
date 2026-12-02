@@ -4,6 +4,7 @@ import { GET_HOME_CAMERAS_ENABLED } from '@/lib/graphql/queries';
 import { SET_HOME_CAMERAS_ENABLED } from '@/lib/graphql/mutations';
 import type { HomeKitHome } from '@/lib/graphql/types';
 import { setCameraHomeEnabled } from '@/lib/camera-snapshot-cache';
+import { SettingsRow } from '../kit';
 
 interface HomeCamerasEnabledResponse { homeCamerasEnabled: boolean | null }
 
@@ -13,7 +14,7 @@ interface Props {
   /**
    * `isCloudManagedHome` — cameras are captured by a relay Homecast operates
    * and by no other Mac, and the cloud refuses the toggle for every other
-   * home. Those homes still get the page, so the feature is discoverable, but
+   * home. Those homes still get the row, so the feature is discoverable, but
    * the switch is off and says why.
    */
   cloudManaged: boolean;
@@ -36,24 +37,31 @@ export function HomeCamerasSection({ home, isAdmin, cloudManaged }: Props) {
   };
 
   return (
-    <div className="space-y-2">
-      <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Cameras</p>
-      <div className="flex items-center justify-between gap-3 py-1">
-        <div className="min-w-0">
-          <p className="text-sm font-medium">Show cameras</p>
-          <p className="text-xs text-muted-foreground">
-            {cloudManaged
-              ? 'Stills and live view from your HomeKit cameras'
-              : 'Cameras are available with Cloud Managed.'}
-          </p>
-        </div>
-        <Switch
-          checked={enabled}
-          onCheckedChange={(v) => void setEnabled(v)}
-          disabled={!cloudManaged || !isAdmin || saving}
-          aria-label="Cameras"
+    <div data-home-section="cameras">
+      {/* Only a home on the cloud relay can have cameras. Anywhere else the row
+          stays — so the feature can be found — but it says where it works
+          instead of showing a switch that can never be turned on. */}
+      {cloudManaged ? (
+        <SettingsRow
+          title="Show cameras"
+          description="Stills and live view"
+          control={(
+            <Switch
+              checked={enabled}
+              onCheckedChange={(v) => void setEnabled(v)}
+              disabled={!isAdmin || saving}
+              aria-label="Cameras"
+            />
+          )}
         />
-      </div>
+      ) : (
+        <SettingsRow
+          title="Show cameras"
+          description="Stills and live view"
+          info="Cameras come from the cloud relay, so they are available for homes on it."
+          control={<span className="text-xs text-muted-foreground">Cloud relay only</span>}
+        />
+      )}
     </div>
   );
 }

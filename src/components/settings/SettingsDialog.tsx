@@ -1,77 +1,63 @@
-import { useState, useMemo, useEffect } from 'react';
+import {
+  useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode,
+} from 'react';
+import {
+  Bell, ChevronLeft, ChevronRight, Cloud, CreditCard, Globe, Home as HomeIcon, Laptop, Monitor,
+  Plug, Router, Share2, Smartphone, User, X,
+} from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { useNotificationMutes } from '@/hooks/useNotificationMutes';
+import { useQuery } from '@apollo/client/react';
+import { useAuth } from '@/contexts/AuthContext';
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
+  Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle,
 } from '@/components/ui/dialog';
-import {
-  CreditCard,
-  Monitor,
-
-  Key,
-  Webhook,
-  Share2,
-  Cloud,
-  Home as HomeIcon,
-  User,
-  ChevronRight,
-  ChevronDown,
-  ArrowLeft,
-  Bell,
-  LineChart,
-  ExternalLink,
-  Copy,
-} from 'lucide-react';
 import { AgentIcon } from '@/components/icons/AgentIcon';
-import type { HomeKitHome, UserSettingsData, GetSettingsResponse } from '@/lib/graphql/types';
-import { isCommunity, getRelayAddress } from '@/lib/config';
-import { isMQTTAvailable } from '@/lib/mqtt-bridge';
-import { invalidateHomeKitCache } from '@/hooks/useHomeKitData';
-import { canManageHome, visibleHomeSettingsSections } from '@/lib/home-settings-sections';
+import { HomeStatusDot } from '@/components/layout/status/HomeConnectionSummary';
+import { GET_MY_ENROLLMENTS } from '@/lib/graphql/queries';
+import type {
+  HomeKitHome, UserSettingsData, GetSettingsResponse, MyCloudManagedEnrollmentsResponse,
+} from '@/lib/graphql/types';
+import { ENROLLMENT_STEPS, enrollmentDisplayName, enrollmentStatusLine, enrollmentStep } from '@/lib/homes-list';
+import { appVersionLabel } from '@/lib/app-version';
 import { isCloudManagedHome } from '@/lib/camera-snapshot';
-import { Input } from '@/components/ui/input';
-import { RelayInfoCard } from './RelayInfoCard';
 import { getCloud } from '@/lib/cloud';
+import { config, isCommunity } from '@/lib/config';
+import { canManageHome, visibleHomeSettingsSections } from '@/lib/home-settings-sections';
+import { isMQTTAvailable } from '@/lib/mqtt-bridge';
+import { FREE_PLAN_NAME, PAID_PLAN_NAME, isPaidPlan } from '@/lib/plan';
+import { isInNativeAppShell, thisDeviceNoun } from '@/lib/platform';
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from '@/components/ui/alert-dialog';
-
-// Cloud components — resolved at render time (not module-load time)
-// because initCloud() is async and hasn't completed when static imports run.
-import { DisplaySection } from './DisplaySection';
+  DEFAULT_SETTINGS_TAB, SETTINGS_PAGE_META, deviceGroupLabel, resolveSettingsTab, settingsNav,
+  visibleSettingsTabs,
+  type AnySettingsTab, type SettingsNavFlags, type SettingsNavGroup, type SettingsTab as SettingsPage,
+} from '@/lib/settings-nav';
 import type { TabBarMode } from '@/lib/tab-bar-mode';
-
-import { ApiAccessSection } from './ApiAccessSection';
-import { WebhooksSection } from './WebhooksSection';
-import { SharedItemsSection } from './SharedItemsSection';
-import { HomesSection } from './HomesSection';
-import { HomeDetailView } from './HomeDetailView';
-// SelfHostedRelaySection imported from @homecast/cloud above
-import { AccountSection } from './AccountSection';
-import { NotificationsSection } from './NotificationsSection';
-import { LocalModeSection } from './LocalModeSection';
+import { invalidateHomeKitCache } from '@/hooks/useHomeKitData';
 import { isLocalCapable } from '@/native/homekit-bridge';
 
-export type SettingsTab = 'plan' | 'display' | 'notifications' | 'agent' | 'api-access' | 'webhooks' | 'sharing' | 'homes' | 'self-hosted-relay' | 'local-mode' | 'account';
+import { AccountSection } from './AccountSection';
+import { AppSection } from './AppSection';
+import { CommunityRelaySection } from './CommunityRelaySection';
+import { DisplaySection } from './DisplaySection';
+import { HomeDetailView } from './HomeDetailView';
+import { HomesSection } from './HomesSection';
+import { IntegrationsSection } from './IntegrationsSection';
+import { NotificationsSection } from './NotificationsSection';
+import { SettingsSearch } from './SettingsSearch';
+import { SharedItemsSection } from './SharedItemsSection';
+import {
+  SettingsGroup, SettingsLayoutProvider, SettingsPageHeader, SettingsSwitchRow, type SettingsLayout,
+} from './kit';
 
-interface MenuItem {
-  id: SettingsTab;
-  label: string;
-  group: string;
-  icon: typeof CreditCard;
-}
+/**
+ * A page Settings can be opened on. Includes the ids of pages that have since
+ * been folded into others (`api-access`, `webhooks`, `local-mode`), because
+ * links and older callers still carry them — they resolve to where the thing
+ * now lives.
+ */
+export type SettingsTab = AnySettingsTab;
 
 export interface SettingsDialogProps {
   /** Whether the server has said Homecast Agent is on for this account. */
@@ -81,7 +67,7 @@ export interface SettingsDialogProps {
   initialTab?: SettingsTab;
   /**
    * With `initialTab: 'homes'`, open straight onto this home — the connection
-   * popover's "Details" link lands on its Connection card this way. Read only
+   * popover's "Details" link lands on its Connection group this way. Read only
    * when the dialog opens.
    */
   initialHomeId?: string | null;
@@ -97,16 +83,16 @@ export interface SettingsDialogProps {
   /** Subscribe in order to put a home on the cloud relay (Settings → Homes). */
   handleUpgradeForCloudRelay: () => Promise<void>;
   handleManageSubscription: () => Promise<void>;
-  /** Which billing action (if any) is currently in flight — drives spinner + disable on Plan tab buttons. */
+  /** Which billing action (if any) is currently in flight — drives spinner + disable on Plan buttons. */
   billingBusy?: 'upgrade' | 'manage' | null;
-  /** Where the user's active sub came from. Used by the Plan tab to swap
+  /** Where the user's active sub came from. Used by Plan to swap
    *  buttons + price labels for Apple-paid users in the web portal. */
   subscriptionSource?: 'stripe' | 'apple' | null;
   hasSubscription: boolean;
   cloudSignupsAvailable: boolean;
   isRelayCapable: () => boolean;
   setAccessorySelectionOpen: (open: boolean) => void;
-  // Smart Deals — the account's master flag; the switch itself is on Display
+  // Smart Deals — the account's master flag; the switch itself is on Plan
   showSmartDeals: boolean;
   settingsData: GetSettingsResponse | undefined;
   saveSettings: (updates: Partial<UserSettingsData>, settingName: string) => Promise<boolean>;
@@ -158,135 +144,227 @@ export interface SettingsDialogProps {
   onReplaySetup?: () => void;
 }
 
+/**
+ * A pane from the cloud package. Loosely typed on purpose: the host and the
+ * package ship from two repos and are not always the same age, so a pane may
+ * not take a prop this file passes yet — or may not carry `settingsKit`.
+ */
+type CloudPane = ComponentType<Record<string, unknown>> & {
+  /** The pane is built from the settings kit: it draws its own page header,
+   *  and (Plan) its own Smart Deals row. Absent on a package older than this. */
+  settingsKit?: boolean;
+};
+
+type IconType = ComponentType<{ className?: string }>;
+
+interface Selection {
+  tab: SettingsPage;
+  /** Within Homes: the home whose page is open. Null is the list. */
+  homeId: string | null;
+  /**
+   * Within any other page: one of its own items whose page is open (a share,
+   * on Sharing). Null is the page itself. Held here rather than by the page so
+   * the phone's bar can name it and step back from it to the page.
+   */
+  item: { key: string; title: string } | null;
+  /** A group on the page to scroll to. */
+  anchor?: string;
+  /** Bumped on every navigation, so going to the same anchor twice scrolls twice. */
+  nonce: number;
+}
+
+type DeviceKind = Parameters<typeof deviceGroupLabel>[0];
+
+function deviceKind(isInMacApp: boolean, isInMobileApp: boolean): DeviceKind {
+  const w = window as Window & { isHomecastAndroidApp?: boolean };
+  if (w.isHomecastAndroidApp) return 'android';
+  if (!isInMacApp && !isInMobileApp && !isInNativeAppShell()) return 'browser';
+  const noun = thisDeviceNoun();
+  if (noun === 'Mac' || isInMacApp) return 'mac';
+  if (noun === 'iPhone') return 'iphone';
+  if (noun === 'iPad') return 'ipad';
+  return 'other';
+}
+
+const DEVICE_ICON: Record<DeviceKind, IconType> = {
+  mac: Laptop,
+  iphone: Smartphone,
+  ipad: Smartphone,
+  android: Smartphone,
+  browser: Globe,
+  other: Monitor,
+};
+
+function planName(accountType: string): string | null {
+  if (accountType === 'free') return FREE_PLAN_NAME;
+  return isPaidPlan(accountType) ? PAID_PLAN_NAME : null;
+}
+
+function initialsOf(name: string | null | undefined, email: string): string {
+  const parts = (name?.trim() || email).split(/\s+/).filter(Boolean);
+  const letters = parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : parts[0]?.slice(0, 2) ?? '';
+  return letters.toUpperCase();
+}
+
+/**
+ * Settings.
+ *
+ * One catalog (`lib/settings-nav`) drives the desktop rail, the phone's index
+ * and search, so the three cannot disagree about what exists. Every page is
+ * built from the same kit and draws its own header; this file only decides
+ * which page is showing and hands it what it needs.
+ *
+ * Two layouts. A desktop gets a rail beside the page, with every home listed in
+ * it — a home is the thing people come here for, and it used to be two clicks
+ * down. A phone gets a full-screen push stack: index → page → (a home, or a
+ * page's own item such as one share).
+ */
 export function SettingsDialog(props: SettingsDialogProps) {
   const {
-    open,
-    onOpenChange,
-    initialTab,
-    initialHomeId,
-    developerMode,
-    isInMacApp,
-    isInMobileApp,
-    isRelayCapable,
-    launchAtLoginSupported,
+    open, onOpenChange, initialTab, initialHomeId, developerMode, isInMacApp, isInMobileApp, isRelayCapable,
     showSmartDeals,
   } = props;
+  const { user } = useAuth();
 
-  // Cloud components — resolved at render time so initCloud() has completed
-  const _cloud = getCloud();
-  const PlanSection = _cloud?.PlanSection ?? null;
-  const SelfHostedRelaySection = _cloud?.SelfHostedRelaySection ?? null;
-  const AgentSection = _cloud?.AgentSection ?? null;
+  // Cloud panes — resolved at render time (not module-load time) because
+  // initCloud() is async and hasn't completed when static imports run.
+  const cloud = getCloud();
+  const PlanSection = (cloud?.PlanSection ?? null) as unknown as CloudPane | null;
+  const SelfHostedRelaySection = (cloud?.SelfHostedRelaySection ?? null) as unknown as CloudPane | null;
+  const AgentSection = (cloud?.AgentSection ?? null) as unknown as CloudPane | null;
 
-  // The relay's address on the LAN. `window.location.origin` is never it:
-  // on the relay Mac it is loopback, and on a phone the page is served by
-  // *that phone's* own loopback server, so the origin means "this device"
-  // wherever it is read — copying it to another device hands over a link to
-  // nothing. Two sources, because the answer lives in different places:
-  //   - on the relay, only the server knows, and it reports it on /health;
-  //   - on a client, it is the relay origin the app already paired with.
-  const [lanOrigin, setLanOrigin] = useState<string | null>(null);
-  useEffect(() => {
-    if (!isCommunity || !isRelayCapable()) return;
-    let cancelled = false;
-    fetch('/health', { signal: AbortSignal.timeout(4000) })
-      .then(r => r.json())
-      .then(d => {
-        if (cancelled || !d?.lanAddress) return;
-        setLanOrigin(`http://${d.lanAddress}:${d.port || window.location.port || 5656}`);
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, []);
-  // Falls back to the origin only where it is genuinely the relay's — a plain
-  // browser pointed at the relay over the LAN. A client with no paired relay
-  // has no portal address to offer, and shows no card rather than a wrong one.
-  const clientRelayOrigin = isCommunity && !isRelayCapable() ? getRelayAddress() : null;
-  // What this relay calls itself. Goes through the local resolver rather than
-  // touching IndexedDB directly, so the write also re-advertises — and so the
-  // same path is reachable over HTTP, which is the only way any of this is
-  // testable without driving the Mac's own window.
-  const [relayName, setRelayName] = useState('');
-  const [relayNameSaved, setRelayNameSaved] = useState(false);
-  const canNameRelay = isCommunity && isRelayCapable();
-  useEffect(() => {
-    if (!canNameRelay) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const { handleGraphQL } = await import('@/server/local-graphql');
-        // handleGraphQL is typed Promise<unknown> — it answers every operation,
-        // so it has no single return shape. Narrow at the call site.
-        const res = await handleGraphQL({ operationName: 'GetRelayName', variables: {}, local: true }) as
-          { data?: { relayName?: string } } | null;
-        if (!cancelled) setRelayName(res?.data?.relayName || '');
-      } catch { /* leave blank; the relay falls back to its hostname */ }
-    })();
-    return () => { cancelled = true; };
-  }, [canNameRelay]);
-
-  const saveRelayName = async (value: string) => {
-    const trimmed = value.trim();
-    try {
-      // Through the resolver, not straight to IndexedDB: it re-advertises for
-      // us, so Bonjour TXT and /health change without a restart. A rename
-      // nobody else can see is worse than no rename at all.
-      const { handleGraphQL } = await import('@/server/local-graphql');
-      await handleGraphQL({ operationName: 'SetRelayName', variables: { name: trimmed }, local: true });
-      setRelayNameSaved(true);
-      setTimeout(() => setRelayNameSaved(false), 2000);
-    } catch { /* the field keeps what was typed; nothing else to undo */ }
-  };
-
-  const portalUrl =
-    lanOrigin ??
-    clientRelayOrigin ??
-    ((window as any).isHomecastApp && !isRelayCapable() ? null : window.location.origin);
+  // Cloud only shows Relay on a Mac that can relay to Homecast. In Community
+  // every device has one: the relay Mac's own details, or the relay this
+  // device is connected to.
+  const relayPage = isCommunity ? true : isRelayCapable() && !!SelfHostedRelaySection;
+  const agentAvailable = !isCommunity && !!props.agentAvailable && !!AgentSection;
+  const planPage = !!PlanSection;
+  const flags = useMemo<SettingsNavFlags>(
+    () => ({ isCommunity, developerMode, agentAvailable, relayPage, planPage }),
+    [developerMode, agentAvailable, relayPage, planPage],
+  );
+  const flagsRef = useRef(flags);
+  flagsRef.current = flags;
+  const groups = useMemo(() => settingsNav(flags), [flags]);
 
   const isMobile = useIsMobile();
-  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab || 'plan');
-  // On mobile, null means showing the menu list; a tab value means showing that section
-  const [mobileSection, setMobileSection] = useState<SettingsTab | null>(null);
-  // Desktop: which home is selected within the Homes section (null = show Homes list)
-  const [selectedHomeId, setSelectedHomeId] = useState<string | null>(null);
+  const phone = !!isMobile;
+  const [sel, setSel] = useState<Selection>({ tab: DEFAULT_SETTINGS_TAB, homeId: null, item: null, nonce: 0 });
+  // Phone only: whether the index is showing rather than a page.
+  const [phoneIndex, setPhoneIndex] = useState(true);
+  const [indexSearching, setIndexSearching] = useState(false);
+  const searchActive = useRef(false);
 
-  // Reset to the initial tab when the dialog opens.
+  // Land where the opener asked, each time the dialog opens.
   //
-  // Mobile keeps its own selection in `mobileSection` — the push stack reads it,
-  // not `activeTab` — so seeding only `activeTab` sent every deep link
-  // (openSettingsTo, a ?settings= URL) to the menu index on a phone while
-  // working correctly on a desktop.
-  //
-  // The seed is deliberately unconditional rather than guarded on `isMobile`:
-  // useIsMobile() starts undefined and resolves in an effect, so it reads false
-  // on the first render and a guarded seed would lose the race and still land
-  // on the index. `mobileSection` is only ever read on the mobile branch, so
-  // setting it on a desktop is inert.
+  // Both layouts are seeded unconditionally rather than guarded on `isMobile`:
+  // useIsMobile() starts undefined and resolves in an effect, so a guarded seed
+  // loses the race on a phone and a deep link lands on the index. `phoneIndex`
+  // is only ever read on the phone branch, so setting it on a desktop is inert.
+  // A page asked for before it exists. Agent appears once the server has said
+  // the account has it, and Plan once the cloud package has loaded — both can
+  // land after Settings has opened. Until then the link falls back, and this
+  // keeps what it asked for; it is dropped the moment you go anywhere yourself.
+  const pendingTab = useRef<SettingsPage | null>(null);
+
   useEffect(() => {
-    if (open) {
-      setActiveTab(initialTab || 'plan');
-      setMobileSection(initialTab ?? null);
-      const deepLinked = initialTab === 'homes' && initialHomeId ? initialHomeId : null;
-      setSelectedHomeId(deepLinked);
-    }
+    if (!open) return;
+    const target = resolveSettingsTab(initialTab, flagsRef.current);
+    const asked = initialTab && (Object.keys(SETTINGS_PAGE_META) as SettingsPage[]).includes(initialTab as SettingsPage)
+      ? initialTab as SettingsPage
+      : null;
+    pendingTab.current = asked && asked !== target.tab ? asked : null;
+    setSel(prev => ({
+      tab: target.tab,
+      homeId: target.tab === 'homes' && initialHomeId ? initialHomeId : null,
+      item: null,
+      anchor: target.anchor,
+      nonce: prev.nonce + 1,
+    }));
+    setPhoneIndex(!initialTab);
+    setIndexSearching(false);
+    searchActive.current = false;
   }, [open, initialTab, initialHomeId]);
 
-  // Clear home selection whenever neither the desktop tab nor the mobile section is on 'homes'
+  // A page can stop existing under you — Agent switched off for the account,
+  // Developer Mode turned off elsewhere. Fall back rather than show nothing.
   useEffect(() => {
-    if (activeTab !== 'homes' && mobileSection !== 'homes' && selectedHomeId) {
-      setSelectedHomeId(null);
+    if (!visibleSettingsTabs(flags).includes(sel.tab)) {
+      setSel(prev => ({ tab: DEFAULT_SETTINGS_TAB, homeId: null, item: null, nonce: prev.nonce + 1 }));
     }
-  }, [activeTab, mobileSection, selectedHomeId]);
+  }, [flags, sel.tab]);
 
-  // If developer mode is toggled off and we're on a developer-only tab, fall back to plan
+  // The page a link asked for has appeared: go there, as the link meant.
   useEffect(() => {
-    if (!developerMode && (activeTab === 'api-access' || activeTab === 'webhooks' || activeTab === 'local-mode')) {
-      setActiveTab('plan');
-      setMobileSection((s) => (s === 'api-access' || s === 'webhooks' || s === 'local-mode' ? null : s));
-    }
-  }, [developerMode, activeTab]);
+    const asked = pendingTab.current;
+    if (!asked || !visibleSettingsTabs(flags).includes(asked)) return;
+    pendingTab.current = null;
+    setSel(prev => ({ tab: asked, homeId: null, item: null, nonce: prev.nonce + 1 }));
+  }, [flags]);
 
-  // Smart Deals is one switch on Display. The free plan carries deals, so there
+  const navigate = useCallback<SettingsLayout['navigate']>((tab, target) => {
+    pendingTab.current = null;
+    const resolved = resolveSettingsTab(tab, flagsRef.current);
+    setSel(prev => ({
+      tab: resolved.tab,
+      homeId: resolved.tab === 'homes' ? target?.homeId ?? null : null,
+      // Only for the page that was asked for: an item is that page's own.
+      item: resolved.tab === tab && resolved.tab !== 'homes' ? target?.item ?? null : null,
+      anchor: resolved.tab === tab ? target?.anchor : resolved.anchor,
+      nonce: prev.nonce + 1,
+    }));
+    setPhoneIndex(false);
+    setIndexSearching(false);
+    searchActive.current = false;
+  }, []);
+  const layout = useMemo<SettingsLayout>(() => ({ phone, navigate }), [phone, navigate]);
+
+  // Top of the page on arrival, or the group that was asked for. Pages mount
+  // lazily and several fetch before they have groups to show, so the anchor is
+  // looked for a few times rather than once.
+  const contentRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const scroller = contentRef.current;
+    if (!scroller) return;
+    if (!sel.anchor) {
+      scroller.scrollTop = 0;
+      return;
+    }
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const seek = () => {
+      const target = Array.from(scroller.querySelectorAll<HTMLElement>('[data-settings-group]'))
+        .find(el => el.dataset.settingsGroup === sel.anchor);
+      if (target) {
+        target.scrollIntoView?.({ block: 'start' });
+        return;
+      }
+      if (++tries < 20) timer = setTimeout(seek, 100);
+    };
+    seek();
+    return () => { if (timer) clearTimeout(timer); };
+  }, [open, sel.tab, sel.homeId, sel.item, sel.anchor, sel.nonce, phone, phoneIndex]);
+
+  // Matched case-insensitively: home ids reach us from sources that disagree on
+  // case (the relay and dashboard cache use uppercase, the cloud lowercase).
+  // Resolving to nothing is a real state — a cloud-relay removal shrinks the
+  // list under us — and falls back to the homes list rather than a blank pane.
+  const selectedHome = sel.tab === 'homes' && sel.homeId
+    ? props.homes.find(h => h.id.toUpperCase() === sel.homeId!.toUpperCase()) ?? null
+    : null;
+  const selectedHomeRole = selectedHome?.role;
+  const homeSections = useMemo(
+    () => visibleHomeSettingsSections({
+      isCommunity,
+      developerMode,
+      mqttBridgeAvailable: isMQTTAvailable(),
+      canManageMembers: canManageHome(selectedHomeRole),
+    }),
+    [developerMode, selectedHomeRole],
+  );
+
+  // Smart Deals is one switch on Plan. The free plan carries deals, so there
   // it reads on and locked, with the way out beside it.
   const smartDeals = showSmartDeals && !isCommunity
     ? (() => {
@@ -306,358 +384,40 @@ export function SettingsDialog(props: SettingsDialogProps) {
       })()
     : null;
 
-  const menuItems = useMemo(() => {
-    const items: MenuItem[] = [
-      { id: 'plan', label: isCommunity ? 'Community' : 'Plan', group: 'General', icon: isCommunity ? HomeIcon : CreditCard },
-    ];
-
-    items.push({ id: 'display', label: 'Display', group: 'General', icon: Monitor });
-
-    if (!isCommunity) {
-      items.push({ id: 'notifications', label: 'Notifications', group: 'General', icon: Bell });
-    }
-
-    if (!isCommunity && props.agentAvailable && AgentSection) {
-      items.push({ id: 'agent', label: 'Agent', group: 'General', icon: AgentIcon });
-    }
-
-    items.push({ id: 'homes', label: 'Homes', group: 'General', icon: HomeIcon });
-    items.push({ id: 'sharing', label: 'Sharing', group: 'General', icon: Share2 });
-
-    if (developerMode) {
-      items.push({ id: 'api-access', label: 'API Access', group: 'Developer', icon: Key });
-      items.push({ id: 'webhooks', label: 'Webhooks', group: 'Developer', icon: Webhook });
-    }
-
-    // Cloud only. A self-hosted relay is a Mac relaying HomeKit *to Homecast*,
-    // which is not a thing that happens in Community mode — there the Mac
-    // serves your network directly and nothing leaves it. The pane showed
-    // regardless, offering to "use this Mac as a relay to Homecast" on a
-    // relay that does no such thing.
-    if (!isCommunity && isRelayCapable() && SelfHostedRelaySection) {
-      items.push({ id: 'self-hosted-relay', label: 'Relay', group: 'Device', icon: Cloud });
-    }
-
-    // Local Mode needs no configuring — it takes over when the relay can't
-    // serve and steps back when it can, and the badge explains itself. The pane
-    // only exists to override that, so it sits behind developer mode with the
-    // other controls you reach for when you are testing rather than living in
-    // the app. Hiding it does not disable Local Mode itself.
-    //
-    // Gated on isLocalCapable() rather than isRelayCapable(): the device that
-    // most needs this is an iPhone, and iPhones are deliberately not
-    // relay-capable.
-    if (developerMode && isLocalCapable() && !isCommunity) {
-      items.push({ id: 'local-mode', label: 'Local Mode', group: 'Device', icon: HomeIcon });
-    }
-
-    // The tab bar used to be configured here. It is edited on the bar itself in
-    // Edit Layout now — this pane was gated on `isInMobileApp`, so a mobile
-    // browser rendered the bar and had no way to reach its settings.
-
-    items.push({ id: 'account', label: 'Account', group: 'Account', icon: User });
-
-    return items;
-  }, [developerMode, isInMacApp, isInMobileApp, isRelayCapable, launchAtLoginSupported, props.agentAvailable, AgentSection]);
-
-  // Matched case-insensitively: home ids reach us from sources that disagree on
-  // case (the relay and dashboard cache use uppercase, the cloud lowercase).
-  // Resolving to nothing is a real state — a cloud-relay removal shrinks the
-  // list under us — and falls back to the homes list rather than a blank pane.
-  const selectedHome = selectedHomeId
-    ? props.homes.find(h => h.id.toUpperCase() === selectedHomeId.toUpperCase()) ?? null
-    : null;
-
-  // Which sections the open home's page stacks.
-  const selectedHomeRole = selectedHome?.role;
-  const homeSections = useMemo(
-    () => visibleHomeSettingsSections({
-      isCommunity,
-      developerMode,
-      mqttBridgeAvailable: isMQTTAvailable(),
-      canManageMembers: canManageHome(selectedHomeRole),
-    }),
-    [developerMode, selectedHomeRole],
-  );
-
-  const selectHome = (homeId: string) => {
-    setSelectedHomeId(homeId);
-  };
-
-  // Group menu items by their group
-  const groupedItems = useMemo(() => {
-    const groups: { label: string; items: MenuItem[] }[] = [];
-    let currentGroup: string | null = null;
-    for (const item of menuItems) {
-      if (item.group !== currentGroup) {
-        currentGroup = item.group;
-        groups.push({ label: item.group, items: [] });
-      }
-      groups[groups.length - 1].items.push(item);
-    }
-    return groups;
-  }, [menuItems]);
-
-  const openExternalUrl = (url: string) => (e: React.MouseEvent) => {
-    const w = window as any;
-    if (w.webkit?.messageHandlers?.homecast) {
-      e.preventDefault();
-      w.webkit.messageHandlers.homecast.postMessage({ action: 'openUrl', url });
-    }
-  };
-
-  const renderSection = (tab: SettingsTab) => {
+  const kind = deviceKind(isInMacApp, isInMobileApp);
+  const plan = isCommunity ? null : planName(props.accountType);
+  const iconFor = (tab: SettingsPage): IconType => {
     switch (tab) {
-      case 'plan':
-        return isCommunity ? (
-          <div className="space-y-4">
-            <div>
-              <h3 className="text-sm font-medium">Homecast Community</h3>
-              <p className="text-xs text-muted-foreground mt-1">
-                You're running the Community edition — fully local, no cloud dependency, unlimited accessories.
-              </p>
-            </div>
-            {isCommunity && !isRelayCapable() && <RelayInfoCard />}
-            {canNameRelay && (
-              <div className="rounded-lg border p-3 space-y-2">
-                <div className="flex items-center justify-between">
-                  <p className="text-sm font-medium">Relay name</p>
-                  {relayNameSaved && <span className="text-xs text-muted-foreground">Saved</span>}
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  What this Mac is called on your other devices. Leave it blank to use the
-                  computer's name.
-                </p>
-                <Input
-                  value={relayName}
-                  onChange={(e) => setRelayName(e.target.value)}
-                  onBlur={(e) => saveRelayName(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-                  placeholder={(window as any).homecastHostName || "This Mac"}
-                  className="h-8 text-sm"
-                  maxLength={60}
-                />
-              </div>
-            )}
-            {portalUrl && (
-              <div className="rounded-lg border p-3 space-y-2">
-                <p className="text-sm font-medium">Local portal</p>
-                <p className="text-xs text-muted-foreground">
-                  Open Homecast from any device on your network at this address.
-                </p>
-                <div className="flex items-center gap-2">
-                  <a
-                    href={portalUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={openExternalUrl(portalUrl)}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline font-mono truncate"
-                  >
-                    {portalUrl}
-                    <ExternalLink className="h-3 w-3 shrink-0" />
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => props.copyToClipboard(portalUrl)}
-                    className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
-                    aria-label="Copy local portal URL"
-                  >
-                    <Copy className="h-3 w-3" />
-                    Copy
-                  </button>
-                </div>
-              </div>
-            )}
-            {/* Inside the App Store build → link to the repo (anti-steering safe).
-                In a regular browser → keep the GitHub Sponsors call-to-action. */}
-            {(window as any).isHomecastApp ? (
-              <div className="rounded-lg border p-3 space-y-2">
-                <p className="text-sm font-medium">Open source</p>
-                <p className="text-xs text-muted-foreground">
-                  Homecast Community is open source under the MIT licence. View the source, file
-                  issues, and follow development on GitHub.
-                </p>
-                <a
-                  href="https://github.com/parob/homecast"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={openExternalUrl('https://github.com/parob/homecast')}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
-                >
-                  View on GitHub →
-                </a>
-              </div>
-            ) : (
-              <div className="rounded-lg border p-3 space-y-2">
-                <p className="text-sm font-medium">Support Homecast</p>
-                <p className="text-xs text-muted-foreground">
-                  Homecast Community is free and open. If you find it useful, consider supporting the project.
-                </p>
-                <a
-                  href="https://github.com/sponsors/parob"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={openExternalUrl('https://github.com/sponsors/parob')}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
-                >
-                  Sponsor on GitHub →
-                </a>
-              </div>
-            )}
-            {(() => {
-              // "Want remote access?" was the old pitch, and it stopped being
-              // true: Community reaches a home from anywhere over a VPN or a
-              // tunnel, and the card above this one shows exactly that. Cloud's
-              // case is that you do not have to set any of it up — and the
-              // things a relay on its own cannot do.
-              //
-              // It was also ungated, so a phone was being told to reset "this
-              // Mac", and offered to stop a relay server it is not running.
-              const onRelay = isRelayCapable();
-              return (
-                <div className="rounded-lg border p-3 space-y-2">
-                  <p className="text-sm font-medium">Homecast Cloud</p>
-                  <p className="text-xs text-muted-foreground">
-                    Community reaches your home from anywhere once you have set up a VPN or a
-                    tunnel. Cloud needs none of that, and adds sharing with other people, push
-                    notifications and webhooks.
-                  </p>
-                  <AlertDialog>
-                    <AlertDialogTrigger asChild>
-                      <button
-                        type="button"
-                        className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
-                      >
-                        Switch {onRelay ? 'this Mac' : 'this device'} to Cloud →
-                      </button>
-                    </AlertDialogTrigger>
-                    <AlertDialogContent>
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>
-                          Switch {onRelay ? 'this Mac' : 'this device'} to Homecast Cloud?
-                        </AlertDialogTitle>
-                        <AlertDialogDescription asChild>
-                          <div className="space-y-2 text-sm">
-                            <p>This will:</p>
-                            <ul className="list-disc list-inside space-y-1 text-muted-foreground">
-                              {onRelay ? (
-                                <>
-                                  <li>Sign you out of the Community account on this Mac</li>
-                                  <li>Erase all local Community data (homes, settings, automations, accessory layouts)</li>
-                                  <li>Stop the local relay server and clear cached web content</li>
-                                </>
-                              ) : (
-                                <>
-                                  <li>Disconnect this device from your relay</li>
-                                  <li>Erase this device's local Community data (settings and accessory layouts)</li>
-                                  <li>Leave the relay itself untouched — other devices keep working</li>
-                                </>
-                              )}
-                              <li>Return to the mode-selector screen, where you can pick Homecast Cloud</li>
-                            </ul>
-                            <p className="text-foreground font-medium pt-1">This cannot be undone.</p>
-                          </div>
-                        </AlertDialogDescription>
-                      </AlertDialogHeader>
-                      <AlertDialogFooter>
-                        <AlertDialogCancel>Cancel</AlertDialogCancel>
-                        <AlertDialogAction onClick={() => props.resetAndUninstall?.()}>
-                          Switch to Cloud
-                        </AlertDialogAction>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
-                </div>
-              );
-            })()}
-            <p className="text-[11px] text-muted-foreground text-center pt-1">
-              <a
-                href="https://homecast.cloud/terms"
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={openExternalUrl('https://homecast.cloud/terms')}
-                className="text-primary hover:underline"
-              >Terms of Use</a>
-              {' · '}
-              <a
-                href="https://homecast.cloud/privacy"
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={openExternalUrl('https://homecast.cloud/privacy')}
-                className="text-primary hover:underline"
-              >Privacy Policy</a>
-            </p>
-          </div>
-        ) : PlanSection ? (
-          <PlanSection
-            accountType={props.accountType}
-            usedAccessorySlots={props.usedAccessorySlots}
-            accessoryLimit={props.accessoryLimit}
-            isInMacApp={props.isInMacApp}
-            isInMobileApp={props.isInMobileApp}
-            pricing={props.pricing}
-            handleUpgrade={props.handleUpgrade}
-            handleManageSubscription={props.handleManageSubscription}
-            billingBusy={props.billingBusy}
-            subscriptionSource={props.subscriptionSource}
-            hasSubscription={props.hasSubscription}
-            isRelayCapable={props.isRelayCapable}
-            setAccessorySelectionOpen={props.setAccessorySelectionOpen}
-          />
-        ) : null;
-      case 'display':
-        return (
-          <DisplaySection
-            hideInfoDevices={props.hideInfoDevices}
-            toggleHideInfoDevices={props.toggleHideInfoDevices}
-            hideAccessoryCounts={props.hideAccessoryCounts}
-            toggleHideAccessoryCounts={props.toggleHideAccessoryCounts}
-            groupByRoom={props.groupByRoom}
-            toggleGroupByRoom={props.toggleGroupByRoom}
-            showHomeStatus={props.showHomeStatus}
-            toggleShowHomeStatus={props.toggleShowHomeStatus}
-            smartDeals={smartDeals}
-            layoutMode={props.layoutMode}
-            changeLayoutMode={props.changeLayoutMode}
-            fullWidth={props.fullWidth}
-            toggleFullWidth={props.toggleFullWidth}
-            compactMode={props.compactMode}
-            toggleCompactMode={props.toggleCompactMode}
-            tabBarMode={props.tabBarMode}
-            changeTabBarMode={props.changeTabBarMode}
-            fontSize={props.fontSize}
-            changeFontSize={props.changeFontSize}
-            iconStyle={props.iconStyle}
-            changeIconStyle={props.changeIconStyle}
-            autoBackgrounds={props.autoBackgrounds}
-            toggleAutoBackgrounds={props.toggleAutoBackgrounds}
-            settingSaveError={props.settingSaveError}
-            isInMacApp={props.isInMacApp}
-            isInMobileApp={props.isInMobileApp}
-          />
-        );
-      case 'api-access':
-        return (
-          <ApiAccessSection
-            homes={props.homes}
-            copyToClipboard={props.copyToClipboard}
-            accountType={props.accountType}
-          />
-        );
-      case 'webhooks':
-        return <WebhooksSection />;
-      case 'sharing':
-        return <SharedItemsSection developerMode={props.developerMode} />;
-      case 'homes': {
+      case 'homes': return HomeIcon;
+      case 'display': return Monitor;
+      case 'notifications': return Bell;
+      case 'agent': return AgentIcon as IconType;
+      case 'sharing': return Share2;
+      case 'integrations': return Plug;
+      case 'plan': return CreditCard;
+      case 'account': return User;
+      case 'self-hosted-relay': return isCommunity ? Router : Cloud;
+      case 'app': return DEVICE_ICON[kind];
+    }
+  };
+  const groupLabel = (group: SettingsNavGroup) => group.label ?? deviceGroupLabel(kind);
+
+  const renderPage = (): ReactNode => {
+    switch (sel.tab) {
+      case 'homes':
         if (selectedHome) {
           return (
             <HomeDetailView
+              // A different home is a different page: its own fetches, its own
+              // open dialogs, nothing carried over from the last one.
+              key={selectedHome.id}
               home={selectedHome}
-              developerMode={props.developerMode}
+              developerMode={developerMode}
               sections={homeSections}
               cloudManaged={isCloudManagedHome(selectedHome, props.accountType)}
+              onBack={() => navigate('homes')}
               onCloudRelayRemoved={() => {
-                setSelectedHomeId(null);
+                navigate('homes');
                 // The homes list is served from the client-side HomeKit cache —
                 // drop it so the removed home disappears immediately rather than
                 // lingering until the TTL expires.
@@ -673,221 +433,496 @@ export function SettingsDialog(props: SettingsDialogProps) {
             autoOpenEnroll={props.autoOpenEnroll}
             accountType={props.accountType}
             handleUpgradeForCloudRelay={props.handleUpgradeForCloudRelay}
-            isInMacApp={props.isInMacApp}
-            isInMobileApp={props.isInMobileApp}
+            isInMacApp={isInMacApp}
+            isInMobileApp={isInMobileApp}
             cloudSignupsAvailable={props.cloudSignupsAvailable}
-            developerMode={props.developerMode}
-            onSelectHome={selectHome}
+            developerMode={developerMode}
+            onSelectHome={homeId => navigate('homes', { homeId })}
           />
         );
-      }
-      case 'self-hosted-relay':
-        // Not just "is the component present" — a Community build that happens
-        // to have the cloud package compiled in would otherwise render it.
-        return !isCommunity && SelfHostedRelaySection ? (
-          <SelfHostedRelaySection
-            accountType={props.accountType}
-          />
-        ) : (
-          <div className="text-sm text-muted-foreground p-4">Relay settings are not available in Community mode.</div>
+      case 'display':
+        return (
+          <div className="space-y-6">
+            <SettingsPageHeader
+              title={SETTINGS_PAGE_META.display.label}
+              description={SETTINGS_PAGE_META.display.description}
+            />
+            <DisplaySection
+              hideInfoDevices={props.hideInfoDevices}
+              toggleHideInfoDevices={props.toggleHideInfoDevices}
+              hideAccessoryCounts={props.hideAccessoryCounts}
+              toggleHideAccessoryCounts={props.toggleHideAccessoryCounts}
+              groupByRoom={props.groupByRoom}
+              toggleGroupByRoom={props.toggleGroupByRoom}
+              showHomeStatus={props.showHomeStatus}
+              toggleShowHomeStatus={props.toggleShowHomeStatus}
+              homes={props.homes}
+              layoutMode={props.layoutMode}
+              changeLayoutMode={props.changeLayoutMode}
+              fullWidth={props.fullWidth}
+              toggleFullWidth={props.toggleFullWidth}
+              compactMode={props.compactMode}
+              toggleCompactMode={props.toggleCompactMode}
+              tabBarMode={props.tabBarMode}
+              changeTabBarMode={props.changeTabBarMode}
+              fontSize={props.fontSize}
+              changeFontSize={props.changeFontSize}
+              iconStyle={props.iconStyle}
+              changeIconStyle={props.changeIconStyle}
+              autoBackgrounds={props.autoBackgrounds}
+              toggleAutoBackgrounds={props.toggleAutoBackgrounds}
+              settingSaveError={props.settingSaveError}
+              isInMacApp={isInMacApp}
+              isInMobileApp={isInMobileApp}
+            />
+          </div>
         );
-      case 'agent':
-        return !isCommunity && AgentSection ? (
-          <AgentSection onUpgrade={props.accountType === 'free' ? () => setActiveTab('plan') : undefined} />
-        ) : null;
-      case 'local-mode':
-        return <LocalModeSection />;
       case 'notifications':
-        return <NotificationsSection />;
+        return <NotificationsSection homes={props.homes} />;
+      case 'agent':
+        return AgentSection ? (
+          <AgentSection onUpgrade={props.accountType === 'free' ? () => navigate('plan') : undefined} />
+        ) : null;
+      case 'sharing':
+        return (
+          <SharedItemsSection
+            developerMode={developerMode}
+            openKey={sel.item?.key ?? null}
+            onOpen={(key, title) => navigate('sharing', key ? { item: { key, title: title ?? '' } } : undefined)}
+          />
+        );
+      case 'integrations':
+        return (
+          <IntegrationsSection
+            homes={props.homes}
+            copyToClipboard={props.copyToClipboard}
+            accountType={props.accountType}
+            developerMode={developerMode}
+          />
+        );
+      case 'plan':
+        if (!PlanSection) return null;
+        return (
+          <div className="space-y-6">
+            {!PlanSection.settingsKit && (
+              <SettingsPageHeader
+                title={SETTINGS_PAGE_META.plan.label}
+                description={SETTINGS_PAGE_META.plan.description}
+              />
+            )}
+            <PlanSection
+              accountType={props.accountType}
+              usedAccessorySlots={props.usedAccessorySlots}
+              accessoryLimit={props.accessoryLimit}
+              isInMacApp={isInMacApp}
+              isInMobileApp={isInMobileApp}
+              pricing={props.pricing}
+              handleUpgrade={props.handleUpgrade}
+              handleManageSubscription={props.handleManageSubscription}
+              billingBusy={props.billingBusy}
+              subscriptionSource={props.subscriptionSource}
+              hasSubscription={props.hasSubscription}
+              isRelayCapable={props.isRelayCapable}
+              setAccessorySelectionOpen={props.setAccessorySelectionOpen}
+              smartDeals={smartDeals}
+            />
+            {/* A cloud package older than this page has no Smart Deals row of
+                its own, and the switch has left Display — so until the package
+                catches up, the switch is drawn here rather than nowhere. */}
+            {!PlanSection.settingsKit && smartDeals && (
+              <SettingsGroup title="Included with your plan" id="included">
+                <SettingsSwitchRow
+                  title="Smart Deals"
+                  description={(
+                    <>
+                      Personalised deals on your accessories
+                      {smartDeals.locked && (
+                        <>
+                          {' · '}
+                          <button type="button" className="text-primary hover:underline" onClick={smartDeals.onUpgrade}>
+                            Upgrade to turn off
+                          </button>
+                        </>
+                      )}
+                    </>
+                  )}
+                  checked={smartDeals.locked || smartDeals.enabled}
+                  disabled={smartDeals.locked}
+                  onChange={smartDeals.onChange}
+                  failed={props.settingSaveError === 'smartDealsEnabled'}
+                />
+              </SettingsGroup>
+            )}
+          </div>
+        );
       case 'account':
         return (
           <AccountSection
             userEmail={props.userEmail}
-            developerMode={props.developerMode}
+            logout={props.logout}
+            resetAndUninstall={props.resetAndUninstall}
+          />
+        );
+      case 'self-hosted-relay':
+        if (isCommunity) return <CommunityRelaySection copyToClipboard={props.copyToClipboard} />;
+        // Not just "is the component present" — the nav already requires a
+        // relay-capable Mac, and Community never reaches this branch.
+        if (!SelfHostedRelaySection) return null;
+        return (
+          <div className="space-y-6">
+            {!SelfHostedRelaySection.settingsKit && (
+              <SettingsPageHeader
+                title={SETTINGS_PAGE_META['self-hosted-relay'].label}
+                description={SETTINGS_PAGE_META['self-hosted-relay'].description}
+              />
+            )}
+            <SelfHostedRelaySection accountType={props.accountType} />
+          </div>
+        );
+      case 'app':
+        return (
+          <AppSection
+            developerMode={developerMode}
             toggleDeveloperMode={props.toggleDeveloperMode}
             sendActivityLogs={props.sendActivityLogs}
             toggleSendActivityLogs={props.toggleSendActivityLogs}
             settingSaveError={props.settingSaveError}
-            logout={props.logout}
-            resetAndUninstall={props.resetAndUninstall}
             serverVersion={props.serverVersion}
             onReplayTutorial={props.onReplayTutorial}
             onReplaySetup={props.onReplaySetup}
-            showLaunchAtLogin={props.isInMacApp && props.launchAtLoginSupported}
+            showLaunchAtLogin={isInMacApp && props.launchAtLoginSupported}
             launchAtLogin={props.launchAtLogin}
             setLaunchAtLogin={props.setLaunchAtLogin}
+            // Local Mode needs no configuring — it takes over when the relay
+            // can't serve and steps back when it can. Its controls only exist
+            // to override that, so they sit behind Developer Mode. Gated on
+            // isLocalCapable() rather than isRelayCapable(): the device that
+            // most needs this is an iPhone, which is deliberately not
+            // relay-capable.
+            showLocalMode={developerMode && isLocalCapable() && !isCommunity}
+            resetAndUninstall={props.resetAndUninstall}
           />
         );
-      default:
-        return null;
     }
   };
 
-  const activeLabel = menuItems.find(i => i.id === (isMobile ? mobileSection : activeTab))?.label || 'Settings';
+  const pickSearchResult = (entry: { tab: SettingsPage; anchor?: string }) =>
+    navigate(entry.tab, { anchor: entry.anchor });
 
-  // Mobile is a push stack: menu → section → home. The title names the level
-  // you are on, and back pops exactly one.
-  const inHomes = mobileSection === 'homes';
-  const mobileTitle = inHomes && selectedHome
-    ? selectedHome.name
-    : (mobileSection ? activeLabel : 'Settings');
-  const handleMobileBack = () => {
-    if (inHomes && selectedHomeId) {
-      setSelectedHomeId(null);
-    } else {
-      setMobileSection(null);
-    }
-  };
+  // ---- Desktop: rail + page -------------------------------------------------
 
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className={cn(
-          "max-h-[80vh] min-h-[60vh] flex flex-col p-0",
-          isMobile ? "max-w-[95vw] sm:max-w-md" : "sm:max-w-3xl"
-        )}
-        style={{ zIndex: 10010 }}
-      >
-        {isMobile ? (
-          // Mobile: drill-down navigation
-          <>
-            <DialogHeader className="shrink-0 px-6 pt-6 pb-2">
-              <DialogTitle className="flex items-center gap-2">
-                {mobileSection && (
-                  <button
-                    onClick={handleMobileBack}
-                    className="p-1 -ml-1 rounded-md hover:bg-muted transition-colors"
-                  >
-                    <ArrowLeft className="h-4 w-4" />
-                  </button>
-                )}
-                {mobileTitle}
-              </DialogTitle>
-              <DialogDescription className="sr-only">Configure display and server settings</DialogDescription>
-            </DialogHeader>
-            <div className="flex-1 overflow-y-auto border-t">
-              {mobileSection ? (
-                <div className="p-6">
-                  {renderSection(mobileSection)}
-                </div>
-              ) : (
-                <div className="py-1">
-                  {groupedItems.map((group) => (
-                    <div key={group.label}>
-                      {group.label !== 'General' && (
-                        <div className="px-4 pt-3 pb-1">
-                          <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{group.label}</p>
-                        </div>
-                      )}
-                      {group.items.map((item) => {
-                        const Icon = item.icon;
+  const railRow = (active: boolean) => cn(
+    'mx-2 flex w-[calc(100%-1rem)] items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors',
+    active ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
+  );
+
+  const desktop = (
+    <>
+      <div className="flex shrink-0 items-center gap-4 border-b py-3 pl-5 pr-3">
+        <DialogTitle className="text-base font-semibold">Settings</DialogTitle>
+        <SettingsSearch
+          flags={flags}
+          onPick={pickSearchResult}
+          onActiveChange={active => { searchActive.current = active; }}
+          className="ml-auto w-72"
+        />
+        <DialogClose
+          className="rounded-full p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label="Close"
+        >
+          <X className="h-4 w-4" />
+        </DialogClose>
+      </div>
+      <div className="flex min-h-0 flex-1">
+        {/* Fixed width: the dialog's width is fixed too, so a rail that grew
+            would take it out of the page and make the page jump. */}
+        <nav aria-label="Settings" className="w-[15.25rem] shrink-0 overflow-y-auto border-r bg-muted/20 pb-3" data-testid="settings-rail">
+          {groups.map(group => (
+            <div key={group.id}>
+              <p className="px-[1.125rem] pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+                {groupLabel(group)}
+              </p>
+              {group.items.map(item => {
+                const Icon = iconFor(item.id);
+                if (item.id === 'homes') {
+                  return (
+                    <div key={item.id}>
+                      <button
+                        type="button"
+                        onClick={() => navigate('homes')}
+                        aria-current={sel.tab === 'homes' && !selectedHome ? 'page' : undefined}
+                        className={railRow(sel.tab === 'homes' && !selectedHome)}
+                      >
+                        <Icon className="h-4 w-4 shrink-0" />
+                        <span className="min-w-0 flex-1 truncate">All homes</span>
+                      </button>
+                      {/* Every home, always — not folded behind the row above.
+                          The dot is the dashboard's own status for that home. */}
+                      {props.homes.map(home => {
+                        const active = selectedHome?.id === home.id;
                         return (
                           <button
-                            key={item.id}
-                            onClick={() => setMobileSection(item.id)}
-                            className="w-full flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-muted/50 transition-colors"
+                            key={home.id}
+                            type="button"
+                            onClick={() => navigate('homes', { homeId: home.id })}
+                            aria-current={active ? 'page' : undefined}
+                            className={railRow(active)}
                           >
-                            <Icon className="h-4 w-4 text-muted-foreground" />
-                            <span className="flex-1 text-left">{item.label}</span>
-                            <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                            <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+                              <HomeStatusDot home={home} />
+                            </span>
+                            <span className="min-w-0 flex-1 truncate">{home.name}</span>
+                            {home.role && home.role !== 'owner' && (
+                              <span className="shrink-0 text-[11px] font-normal text-muted-foreground">Shared</span>
+                            )}
                           </button>
                         );
                       })}
                     </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </>
-        ) : (
-          // Desktop: sidebar + content area
-          <>
-            <DialogHeader className="shrink-0 px-6 pt-6 pb-2">
-              <DialogTitle>Settings</DialogTitle>
-              <DialogDescription className="sr-only">Configure display and server settings</DialogDescription>
-            </DialogHeader>
-            <div className="flex flex-1 min-h-0 border-t">
-              {/* Sidebar. w-52, not w-44: it now nests three levels deep
-                  (Homes → a home → that home's sections) and every third-level
-                  label truncated at the old width. Fixed rather than widening
-                  on expand, because the dialog's width is fixed too — a
-                  growing rail would take it out of the content pane and make
-                  the whole page jump every time you opened a home. */}
-              <nav className="w-52 shrink-0 border-r overflow-y-auto py-1">
-                {groupedItems.map((group) => (
-                  <div key={group.label}>
-                    {group.label !== 'General' && (
-                      <div className="px-3 pt-3 pb-1">
-                        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{group.label}</p>
-                      </div>
+                  );
+                }
+                const active = sel.tab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => navigate(item.id)}
+                    aria-current={active ? 'page' : undefined}
+                    className={railRow(active)}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                    {item.id === 'plan' && plan && (
+                      <span className="shrink-0 text-[11px] font-normal text-muted-foreground">{plan}</span>
                     )}
-                    {group.items.map((item) => {
-                      const Icon = item.icon;
-                      const isHomesRow = item.id === 'homes';
-                      const isActive = activeTab === item.id;
-                      const homesExpanded = isHomesRow && activeTab === 'homes' && props.homes.length > 0;
-                      return (
-                        <div key={item.id}>
-                          <button
-                            onClick={() => {
-                              setActiveTab(item.id);
-                              if (isHomesRow) {
-                                setSelectedHomeId(null);
-                              }
-                            }}
-                            className={cn(
-                              "w-[calc(100%-1rem)] mx-2 flex items-center gap-2 px-3 py-1.5 text-sm transition-colors rounded-lg",
-                              isActive && !(isHomesRow && selectedHomeId)
-                                ? "bg-muted font-medium text-foreground"
-                                : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-                            )}
-                          >
-                            <Icon className="h-4 w-4 shrink-0" />
-                            <span className="flex-1 text-left">{item.label}</span>
-                            {isHomesRow && props.homes.length > 0 && (
-                              homesExpanded
-                                ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                                : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                            )}
-                          </button>
-                          {homesExpanded && props.homes.map((home) => {
-                            const homeOpen = selectedHomeId === home.id;
-                            return (
-                              <div key={home.id}>
-                                <button
-                                  onClick={() => {
-                                    setActiveTab('homes');
-                                    selectHome(home.id);
-                                  }}
-                                  className={cn(
-                                    "w-[calc(100%-1rem)] mx-2 flex items-center gap-2 pl-7 pr-3 py-1 text-xs transition-colors rounded-lg",
-                                    homeOpen
-                                      ? "bg-muted font-medium text-foreground"
-                                      : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-                                  )}
-                                >
-                                  <span className="flex-1 text-left truncate">{home.name}</span>
-                                </button>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      );
-                    })}
-                  </div>
-                ))}
-              </nav>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
+        <div ref={contentRef} className="min-w-0 flex-1 overflow-y-auto" data-testid="settings-page">
+          <div className="p-6">{renderPage()}</div>
+        </div>
+      </div>
+    </>
+  );
 
-              {/* Content area */}
-              <div className="flex-1 min-w-0 overflow-y-auto">
-                <div className="p-6">
-                  {renderSection(activeTab)}
-                </div>
+  // ---- Phone: index → page → (a home, or a share) ----------------------------
+
+  // Three levels, and back always steps up exactly one: an item to its page,
+  // a page to the index.
+  const phoneTitle = selectedHome ? selectedHome.name : sel.item?.title || SETTINGS_PAGE_META[sel.tab].label;
+  const phoneBack = selectedHome
+    ? { label: SETTINGS_PAGE_META.homes.label, go: () => navigate('homes') }
+    : sel.item
+      ? { label: SETTINGS_PAGE_META[sel.tab].label, go: () => navigate(sel.tab) }
+      : { label: 'Settings', go: () => setPhoneIndex(true) };
+
+  const indexRow = (key: string, icon: ReactNode, label: ReactNode, value: ReactNode, onClick: () => void) => (
+    <button
+      key={key}
+      type="button"
+      onClick={onClick}
+      className="flex min-h-[3rem] w-full items-center gap-3 px-4 py-2.5 text-left text-sm transition-colors active:bg-muted/60"
+    >
+      <span className="flex h-5 w-5 shrink-0 items-center justify-center text-muted-foreground">{icon}</span>
+      {/* The name wins the width; the summary takes what is left and gives way first. */}
+      <span className="max-w-[65%] shrink-0 truncate">{label}</span>
+      <span className="flex min-w-0 flex-1 justify-end truncate text-xs text-muted-foreground">{value}</span>
+      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/60" />
+    </button>
+  );
+
+  const indexValue = (tab: SettingsPage): ReactNode => {
+    switch (tab) {
+      case 'display': return `${props.fontSize.charAt(0).toUpperCase()}${props.fontSize.slice(1)} text`;
+      case 'notifications': return <NotificationsSummary />;
+      case 'plan': return plan;
+      case 'app': return (window as Window & { homecastAppVersion?: string }).homecastAppVersion
+        ?? appVersionLabel(window)
+        ?? (config.version !== 'dev' ? config.version : null);
+      default: return null;
+    }
+  };
+
+  const phoneIndexView = (
+    <div className="px-4 pb-[calc(1.5rem+var(--safe-area-bottom,0px))]" data-testid="settings-index">
+      <h1 className="pb-3 pt-1 text-3xl font-bold tracking-tight" aria-hidden="true">Settings</h1>
+      <SettingsSearch flags={flags} onPick={pickSearchResult} inline onActiveChange={active => { searchActive.current = active; setIndexSearching(active); }} />
+      {!indexSearching && (
+        <div className="mt-4 space-y-5">
+          {!isCommunity && props.userEmail && (
+            <button
+              type="button"
+              onClick={() => navigate('account')}
+              className="flex w-full items-center gap-3 rounded-xl border bg-card px-4 py-3 text-left active:bg-muted/60"
+              data-testid="settings-profile-card"
+            >
+              <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold text-muted-foreground">
+                {initialsOf(user?.name, props.userEmail)}
+              </span>
+              <span className="min-w-0 flex-1">
+                {user?.name && user.name !== props.userEmail && (
+                  <span className="block truncate text-sm font-semibold">{user.name}</span>
+                )}
+                <span className="block truncate text-xs text-muted-foreground">
+                  {plan ? `${props.userEmail} · ${plan}` : props.userEmail}
+                </span>
+              </span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/60" />
+            </button>
+          )}
+          {groups.map(group => (
+            <div key={group.id}>
+              <p className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+                {groupLabel(group)}
+              </p>
+              <div className="divide-y divide-border/70 overflow-hidden rounded-xl border bg-card">
+                {group.items.flatMap(item => {
+                  const Icon = iconFor(item.id);
+                  if (item.id !== 'homes') {
+                    return [indexRow(item.id, <Icon className="h-4 w-4" />, item.label, indexValue(item.id), () => navigate(item.id))];
+                  }
+                  return [
+                    ...props.homes.map(home => indexRow(
+                      home.id,
+                      <HomeIcon className="h-4 w-4" />,
+                      home.name,
+                      <HomeStatusDot home={home} withLabel />,
+                      () => navigate('homes', { homeId: home.id }),
+                    )),
+                    <SetupIndexRows
+                      key="setup"
+                      enabled={!isCommunity && isPaidPlan(props.accountType)}
+                      row={(key, label, value) => indexRow(
+                        key, <Cloud className="h-4 w-4" />, label, value, () => navigate('homes', { anchor: 'setup' }),
+                      )}
+                    />,
+                    indexRow(
+                      'homes',
+                      <Icon className="h-4 w-4" />,
+                      props.homes.length > 0 ? 'All homes' : SETTINGS_PAGE_META.homes.label,
+                      null,
+                      () => navigate('homes'),
+                    ),
+                  ];
+                })}
               </div>
             </div>
-          </>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  const phoneView = (
+    <>
+      <div
+        className="relative flex shrink-0 items-center justify-between px-2 pb-1"
+        style={{ paddingTop: 'calc(var(--safe-area-top, 0px) + var(--mac-app-inset, 0px) + 0.375rem)' }}
+      >
+        {phoneIndex ? <span /> : (
+          <button
+            type="button"
+            onClick={phoneBack.go}
+            className="flex h-9 items-center gap-0.5 rounded-lg pl-1 pr-2 text-sm text-primary active:bg-muted/60"
+          >
+            <ChevronLeft className="h-5 w-5" />
+            {phoneBack.label}
+          </button>
         )}
+        <DialogTitle
+          className={cn(
+            'pointer-events-none absolute inset-x-24 bottom-1 flex h-9 items-center justify-center text-sm font-semibold',
+            phoneIndex && 'sr-only',
+          )}
+        >
+          <span className="truncate">{phoneIndex ? 'Settings' : phoneTitle}</span>
+        </DialogTitle>
+        <DialogClose className="flex h-9 items-center rounded-lg px-2 text-sm font-semibold text-primary active:bg-muted/60">
+          Done
+        </DialogClose>
+      </div>
+      <div ref={contentRef} className="min-h-0 flex-1 overflow-y-auto" data-testid="settings-page">
+        {phoneIndex
+          ? phoneIndexView
+          : <div className="px-4 pb-[calc(1.5rem+var(--safe-area-bottom,0px))] pt-2">{renderPage()}</div>}
+      </div>
+    </>
+  );
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        hideCloseButton
+        ownsThemeColor={phone}
+        // The search field takes the first Escape to clear itself; the dialog
+        // only closes on one pressed with nothing typed.
+        onEscapeKeyDown={e => { if (searchActive.current) e.preventDefault(); }}
+        // Focus goes to the dialog, not to its first control: that is the
+        // search field, and focusing it raises the keyboard over the index on
+        // a phone and draws a ring nobody asked for on a desktop.
+        onOpenAutoFocus={e => { e.preventDefault(); (e.currentTarget as HTMLElement | null)?.focus(); }}
+        className={cn(
+          'flex flex-col gap-0 overflow-hidden p-0',
+          phone
+            ? '!h-[100dvh] !max-h-[100dvh] !w-[100vw] !max-w-[100vw] !rounded-none border-0'
+            : 'h-[min(47.5rem,calc(100dvh-4rem))] w-[calc(100vw-2rem)] max-w-[65rem] sm:max-w-[65rem]',
+          'focus:outline-none',
+        )}
+        style={{ zIndex: 10010 }}
+      >
+        <DialogDescription className="sr-only">Homes, preferences, access, account and this device</DialogDescription>
+        <SettingsLayoutProvider value={layout}>
+          {/* The phone sheet keeps the dialog's own opaque background and adds
+              no tint of its own: a translucent sheet lets the dashboard show
+              through, and iOS Safari colours its bars from this surface's plain
+              background-color — a tint layered inside would leave the bars a
+              different colour from the sheet between them. */}
+          {phone ? phoneView : desktop}
+        </SettingsLayoutProvider>
       </DialogContent>
     </Dialog>
   );
+}
+
+/**
+ * A row on the phone index for each home still being set up on the cloud
+ * relay — "Step 2 of 3 · Relay accepts" — so an unfinished setup is one tap
+ * from the index rather than something to remember is waiting on Homes.
+ *
+ * Reads the enrolments from the cache the Homes page fills, and fetches only
+ * if nothing has yet. Only a paying account can have one.
+ */
+function SetupIndexRows({ enabled, row }: {
+  enabled: boolean;
+  row: (key: string, label: string, value: string) => ReactNode;
+}) {
+  const { data } = useQuery<MyCloudManagedEnrollmentsResponse>(GET_MY_ENROLLMENTS, { skip: !enabled });
+  const unfinished = (data?.myCloudManagedEnrollments ?? []).filter(e => e.status !== 'active');
+  return (
+    <>
+      {unfinished.map(enrollment => {
+        const step = enrollmentStep(enrollment);
+        return row(
+          `setup-${enrollment.id}`,
+          enrollmentDisplayName(enrollment),
+          step === null
+            ? enrollmentStatusLine(enrollment)
+            : `Step ${step + 1} of ${ENROLLMENT_STEPS.length} · ${ENROLLMENT_STEPS[step]}`,
+        );
+      })}
+    </>
+  );
+}
+
+/** "On · 2 silenced" — this device's notification standing, for the phone index. */
+function NotificationsSummary() {
+  const { fingerprint, deviceMuted, myMutes } = useNotificationMutes();
+  // A browser has no push, so there is nothing to summarise.
+  if (!fingerprint) return null;
+  if (deviceMuted) return <>Off</>;
+  const silenced = myMutes.filter(mute => mute.scope !== 'device').length;
+  return <>{silenced > 0 ? `On · ${silenced} silenced` : 'On'}</>;
 }

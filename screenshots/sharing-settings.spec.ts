@@ -50,9 +50,14 @@ test.describe('Settings → Sharing', () => {
     const dialog = page.locator('[role="dialog"]').first();
     await expect(dialog).toBeVisible();
 
-    // And the Sharing panel's own tabs must be there — a dialog that survived
-    // but rendered nothing useful is not a pass.
-    await expect(page.getByRole('tab', { name: /Authorized Apps/i })).toBeVisible();
+    // And the page itself must be there — a dialog that survived but rendered
+    // nothing useful is not a pass.
+    await expect(dialog.getByTestId('settings-page').getByRole('heading', { name: 'Sharing', exact: true })).toBeVisible();
+
+    // The apps you have signed in to used to be a second tab here. They are on
+    // Integrations now, and must render there too.
+    await dialog.locator('nav button', { hasText: 'Integrations' }).first().click();
+    await expect(dialog.locator('[data-settings-group="connected-apps"]')).toBeVisible();
 
     expect(
       pageErrors.map((e) => e.message),

@@ -100,18 +100,18 @@ export const HOMEKIT_EDIT_PERMISSION_ALIAS =
 export function homeEditPermissionSteps(relayKind?: RelayKind, relayEmail?: string | null): string[] {
   const who = relayEmail?.trim() || (relayKind ? RELAY_KIND_WHO[relayKind] : 'the relay user');
   return [
-    "Open the Apple Home app on a device signed in as this home's owner.",
-    'Tap the ⋯ button, then Home Settings.',
+    "Open the Apple Home app as this home's owner.",
+    'Tap ⋯, then Home Settings.',
     `Under People, tap ${who}.`,
     'Turn on "Add & Edit Accessories".',
   ];
 }
 
-/** What Full access adds, and what already works without it. */
+/** What Full access adds, and what already works without it — a sentence each. */
 export const HOMEKIT_EDIT_PERMISSION_GAIN =
-  'Homecast can create, edit and delete HomeKit scenes and automations.';
+  'Lets Homecast create and change your HomeKit scenes and automations.';
 export const HOMEKIT_EDIT_PERMISSION_WITHOUT =
-  'Without it, Homecast can still control accessories, run scenes, and run its own automations — it just can\'t change what Apple Home stores.';
+  'Everything else already works without it.';
 
 /**
  * How much the relay's Apple ID can do in a home, as one phrase.
@@ -137,8 +137,8 @@ export function homeAccessLabel(isAdmin: boolean | null | undefined): string | n
  * stay short enough to read at a glance.
  */
 export function homeAccessHint(isAdmin: boolean | null | undefined): string | null {
-  if (isAdmin === true) return 'Can control devices and manage HomeKit automations.';
-  if (isAdmin === false) return 'Can control devices. HomeKit automations are read-only.';
+  if (isAdmin === true) return 'Can control accessories and manage HomeKit automations.';
+  if (isAdmin === false) return 'Can control accessories. HomeKit automations are read-only.';
   return null;
 }
 

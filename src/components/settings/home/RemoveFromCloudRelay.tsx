@@ -17,6 +17,8 @@ import { isCommunity } from '@/lib/config';
 import { GET_MY_ENROLLMENTS } from '@/lib/graphql/queries';
 import { CANCEL_CLOUD_MANAGED_ENROLLMENT } from '@/lib/graphql/mutations';
 import type { HomeKitHome, MyCloudManagedEnrollmentsResponse } from '@/lib/graphql/types';
+import { enrollmentMatchesHome } from '@/lib/homes-list';
+import { SettingsGroup, SettingsRow, useSettingsLayout } from '../kit';
 
 /**
  * The active cloud-managed enrollment backing this home, if the signed-in user
@@ -31,17 +33,14 @@ export function useCloudEnrollment(home: Pick<HomeKitHome, 'id' | 'name' | 'isCl
   });
   if (!isCloudManaged) return undefined;
   return (data?.myCloudManagedEnrollments || []).find(
-    e => e.status === 'active' && (
-      (e.matchedHomeId && e.matchedHomeId.toUpperCase() === home.id.toUpperCase()) ||
-      (e.matchedHomeName || e.homeName).toLowerCase() === home.name.toLowerCase()
-    )
+    e => e.status === 'active' && enrollmentMatchesHome(e, home),
   );
 }
 
 /**
  * Remove this home from the cloud relay — the one destructive action on the
- * home's page, so it sits at the very bottom, after every setting. Only the
- * enrollment's owner sees it.
+ * home's page, so it is the last group on it, after every setting. Only the
+ * enrollment's owner sees it; for anyone else there is no group at all.
  */
 export function RemoveFromCloudRelay({
   home,
@@ -50,6 +49,7 @@ export function RemoveFromCloudRelay({
   home: HomeKitHome;
   onRemoved?: () => void;
 }) {
+  const { phone } = useSettingsLayout();
   const cloudEnrollment = useCloudEnrollment(home);
   const [cancelEnrollment] = useMutation(CANCEL_CLOUD_MANAGED_ENROLLMENT);
   const [removingRelay, setRemovingRelay] = useState(false);
@@ -69,46 +69,56 @@ export function RemoveFromCloudRelay({
 
   if (!cloudEnrollment) return null;
 
-  return (
-    <div className="flex justify-end border-t pt-4">
-      <AlertDialog>
-        <AlertDialogTrigger asChild>
-          <Button variant="ghost" size="sm" className="text-xs text-destructive hover:text-destructive" disabled={removingRelay}>
-            {removingRelay ? 'Removing…' : 'Remove Home from Cloud Relay'}
-          </Button>
-        </AlertDialogTrigger>
-        <AlertDialogContent style={{ zIndex: 10050 }}>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Remove "{home.name}" from the cloud relay?</AlertDialogTitle>
-            <AlertDialogDescription asChild>
-              <div className="space-y-2">
+  const dialog = (
+    <AlertDialog>
+      <AlertDialogTrigger asChild>
+        <Button variant="outline" size="sm" className="h-8 text-xs text-destructive hover:text-destructive" disabled={removingRelay}>
+          {removingRelay ? 'Removing…' : 'Remove…'}
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent style={{ zIndex: 10050 }}>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Remove "{home.name}" from the cloud relay?</AlertDialogTitle>
+          <AlertDialogDescription asChild>
+            <div className="space-y-2">
+              <p>
+                This disconnects the home from Homecast — remote access, API, and automations
+                through Homecast stop working. Your Apple Home itself is untouched, and you
+                can re-enroll at any time.
+              </p>
+              {cloudEnrollment?.inviteEmail && (
                 <p>
-                  This disconnects the home from Homecast — remote access, API, and automations
-                  through Homecast stop working. Your Apple Home itself is untouched, and you
-                  can re-enroll at any time.
+                  We recommend also removing the relay from your home: in the Apple Home app,
+                  open <strong>Home Settings</strong>, tap{' '}
+                  <strong className="font-mono text-xs">{cloudEnrollment.inviteEmail}</strong>{' '}
+                  and choose <strong>Remove</strong>.
                 </p>
-                {cloudEnrollment?.inviteEmail && (
-                  <p>
-                    We recommend also removing the relay from your home: in the Apple Home app,
-                    open <strong>Home Settings</strong>, tap{' '}
-                    <strong className="font-mono text-xs">{cloudEnrollment.inviteEmail}</strong>{' '}
-                    and choose <strong>Remove</strong>.
-                  </p>
-                )}
-              </div>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => { void handleRemoveFromCloudRelay(); }}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              Remove
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </div>
+              )}
+            </div>
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep</AlertDialogCancel>
+          <AlertDialogAction
+            onClick={() => { void handleRemoveFromCloudRelay(); }}
+            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+          >
+            Remove
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+
+  return (
+    <SettingsGroup id="remove" title="Remove">
+      <SettingsRow
+        title="Remove this home from the cloud relay"
+        info="Remote access, the API and Homecast automations stop for this home. Your Apple Home itself is untouched, and you can re-enroll at any time."
+        control={phone ? undefined : dialog}
+      >
+        {phone && <div className="mt-2">{dialog}</div>}
+      </SettingsRow>
+    </SettingsGroup>
   );
 }

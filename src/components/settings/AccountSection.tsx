@@ -1,10 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
-import { isRequestPanelEnabled, setRequestPanelEnabled } from '@/lib/request-log';
-import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -17,13 +16,15 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { LogOut, Trash2, Plus, UserIcon, X, Shield, Key, Loader2, BookOpen } from 'lucide-react';
-import { config, isCommunity, isClientMode, getRelayAddress } from '@/lib/config';
-import { appVersionLabel } from '@/lib/app-version';
+import { LogOut, Trash2, Plus, X, Key, Loader2 } from 'lucide-react';
+import { config, isCommunity } from '@/lib/config';
+import { thisDeviceNoun } from '@/lib/platform';
+import { SETTINGS_PAGE_META } from '@/lib/settings-nav';
 import { toast } from 'sonner';
-import HomeKit, { isRelayCapable } from '@/native/homekit-bridge';
+import { isRelayCapable } from '@/native/homekit-bridge';
 import { DeleteAccountSection } from './DeleteAccountSection';
 import { AccountDetailsSection } from './AccountDetailsSection';
+import { SettingsGroup, SettingsPageHeader, SettingsRow } from './kit';
 
 interface CommunityUser {
   id: string;
@@ -34,19 +35,8 @@ interface CommunityUser {
 
 interface AccountSectionProps {
   userEmail: string | undefined;
-  developerMode: boolean;
-  sendActivityLogs: boolean;
-  toggleDeveloperMode: (value: boolean) => void;
-  toggleSendActivityLogs: (value: boolean) => void;
-  settingSaveError: string | null;
   logout: () => void;
   resetAndUninstall?: () => Promise<void>;
-  serverVersion: string | undefined;
-  onReplayTutorial?: () => void;
-  onReplaySetup?: () => void;
-  showLaunchAtLogin: boolean;
-  launchAtLogin: boolean;
-  setLaunchAtLogin: (value: boolean) => void;
 }
 
 /**
@@ -88,28 +78,128 @@ async function communityGraphQL(operationName: string, variables: Record<string,
   return resp.json();
 }
 
-export function AccountSection({
-  userEmail,
-  developerMode,
-  sendActivityLogs,
-  toggleDeveloperMode,
-  toggleSendActivityLogs,
-  settingSaveError,
-  logout,
-  resetAndUninstall,
-  serverVersion,
-  onReplayTutorial,
-  onReplaySetup,
-  showLaunchAtLogin,
-  launchAtLogin,
-  setLaunchAtLogin,
-}: AccountSectionProps) {
-  // Local rather than an account setting: the log has to be on before the app
-  // starts fetching, and account settings arrive long after that — so it lives
-  // in localStorage and is read synchronously at boot. See request-log.ts.
-  const [requestLogOpen, setRequestLogOpen] = useState(() => isRequestPanelEnabled());
-  // Community auth management (relay Mac only)
-  const showAuthManagement = isCommunity && isRelayCapable();
+/**
+ * Settings → Account: who is signed in, and the ways out.
+ *
+ * Three different accounts share this page, and it shows the one this session
+ * has:
+ *  - Cloud — your Homecast account: profile, sign out, delete.
+ *  - A Community relay Mac — the relay's own sign-in: whether it asks for one,
+ *    who may use it, and wiping the Mac.
+ *  - A Community client — the account it signed in to its relay with.
+ *
+ * It used to end in startup, tutorial, developer and version rows as well.
+ * None of those is about an account; they are on App now.
+ */
+export function AccountSection({ userEmail, logout, resetAndUninstall }: AccountSectionProps) {
+  const onRelayMac = isCommunity && isRelayCapable();
+  const noun = thisDeviceNoun();
+  const thisDevice = noun === 'device' ? 'this device' : `this ${noun}`;
+
+  return (
+    <div className="space-y-6" data-testid="account-settings">
+      <SettingsPageHeader
+        title={SETTINGS_PAGE_META.account.label}
+        description={onRelayMac
+          ? 'Whether this relay asks people to sign in, and who can.'
+          : isCommunity
+            ? 'The account this device signed in to its relay with.'
+            : SETTINGS_PAGE_META.account.description}
+      />
+
+      {onRelayMac && <RelayAccounts />}
+
+      {userEmail && !onRelayMac && (
+        isCommunity ? (
+          <SettingsGroup title="Profile" id="profile">
+            <SettingsRow
+              title={<span className="text-xs font-normal text-muted-foreground">Signed in as</span>}
+              description={<span className="text-sm font-medium text-foreground">{userEmail}</span>}
+            />
+          </SettingsGroup>
+        ) : (
+          <AccountDetailsSection email={userEmail} />
+        )
+      )}
+
+      {onRelayMac ? (
+        <SettingsGroup title="Reset" id="reset">
+          <SettingsRow
+            title="Reset & Uninstall"
+            info="Permanently delete all data on this Mac, including users, settings, collections and automations."
+            control={(
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button variant="outline" size="sm" className="text-destructive border-destructive/50 hover:bg-destructive hover:text-destructive-foreground">
+                    <Trash2 className="h-4 w-4 mr-1.5" />Reset &amp; Uninstall
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Reset Homecast?</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      This will permanently delete all data including users, settings, collections, and automations. This cannot be undone.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                    <AlertDialogAction
+                      onClick={() => resetAndUninstall?.()}
+                      className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                    >
+                      Reset all data
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            )}
+          />
+        </SettingsGroup>
+      ) : (
+        <SettingsGroup title="This session" id="session">
+          <SettingsRow
+            title="Sign out"
+            info={isCommunity
+              ? `Sign out of your relay on ${thisDevice}.`
+              : `Sign out of Homecast on ${thisDevice}. Your homes and settings stay in your account.`}
+            control={(
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button variant="outline" size="sm" className="text-destructive border-destructive/50 hover:bg-destructive hover:text-destructive-foreground">
+                    <LogOut className="h-4 w-4 mr-1.5" />Sign Out
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Sign out?</AlertDialogTitle>
+                    <AlertDialogDescription>Are you sure you want to sign out of Homecast?</AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                    <AlertDialogAction
+                      onClick={logout}
+                      className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                    >
+                      Sign out
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            )}
+          />
+        </SettingsGroup>
+      )}
+
+      {/* Community accounts live on the relay Mac and are managed under Users
+          above; this is the cloud account, held by our server. It draws its
+          own group, because for an admin or a relay's account it draws nothing. */}
+      {!isCommunity && <DeleteAccountSection logout={logout} variant="group" />}
+    </div>
+  );
+}
+
+/** The relay Mac's own sign-in: whether it asks for one, and who has an account. */
+function RelayAccounts() {
   const [authEnabled, setAuthEnabled] = useState(false);
   const [authPending, setAuthPending] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
@@ -121,7 +211,6 @@ export function AccountSection({
   const [addError, setAddError] = useState('');
 
   const loadAuthState = useCallback(async () => {
-    if (!showAuthManagement) return;
     try {
       const [authResult, usersResult] = await Promise.all([
         communityGraphQL('GetAuthEnabled'),
@@ -129,9 +218,9 @@ export function AccountSection({
       ]);
       setAuthEnabled(authResult?.data?.authEnabled ?? false);
       setUsers(usersResult?.data?.communityUsers ?? []);
-    } catch {}
+    } catch { /* the page shows what it last knew */ }
     setAuthLoading(false);
-  }, [showAuthManagement]);
+  }, []);
 
   useEffect(() => { loadAuthState(); }, [loadAuthState]);
 
@@ -241,329 +330,164 @@ export function AccountSection({
     setChangingPassword(false);
   };
 
+  if (authLoading) return null;
+
   return (
-    <div className="space-y-6">
-      {/* Relay connection info (community client mode) */}
-      {isCommunity && isClientMode() && getRelayAddress() && (
-        <div className="space-y-1">
-          <p className="text-sm font-medium">Connected Relay</p>
-          <p className="text-xs font-mono text-muted-foreground">{getRelayAddress()}</p>
-        </div>
-      )}
-
-      {/* Community auth management */}
-      {showAuthManagement && !authLoading && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm font-medium">Require Authentication</p>
-              <p className="text-xs text-muted-foreground">
-                {authEnabled
-                  ? 'LAN clients must sign in with a username and password'
-                  : 'Anyone on your network can access this relay'}
-              </p>
-            </div>
-            <Switch checked={authEnabled} onCheckedChange={toggleAuth} disabled={authPending} />
-          </div>
-
-          {/* Always shown, not just when auth is on. Accounts have to exist
-              *before* authentication can be switched on — turning it on with
-              none would lock everyone out — so hiding this behind the switch
-              made the two settings mutually block each other. */}
-          {(
-            <div className="space-y-3 rounded-lg border p-3">
-              {!authEnabled && (
-                <p className="text-xs text-muted-foreground">
-                  Accounts are used once authentication is on. Create one first —
-                  turning authentication on without an account would leave nobody
-                  able to sign in.
-                </p>
-              )}
-              <div className="flex items-center justify-between">
-                <h4 className="text-sm font-medium flex items-center gap-1.5">
-                  <Shield className="h-3.5 w-3.5" />
-                  Users
-                </h4>
-                <Button variant="ghost" size="sm" onClick={() => setShowAddUser(true)} className="h-7 px-2 text-xs">
-                  <Plus className="h-3 w-3 mr-1" />
-                  Add User
-                </Button>
-              </div>
-
-              {users.length === 0 && !showAddUser && (
-                <p className="text-xs text-muted-foreground">No users yet. Add a user so LAN clients can sign in.</p>
-              )}
-
-              {users.map(user => (
-                <div key={user.id} className="flex items-center justify-between py-1.5 px-2 rounded-md bg-muted/50">
-                  <div className="flex items-center gap-2">
-                    <UserIcon className="h-3.5 w-3.5 text-muted-foreground" />
-                    <span className="text-sm">{user.name}</span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">{user.role}</span>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <Button variant="ghost" size="sm" className="h-6 px-1.5 text-[10px]" onClick={() => { setPasswordDialogUser(user); setEditPassword(''); setEditPasswordError(''); }}>
-                      <Key className="h-3 w-3 mr-1" />
-                      Change Password
-                    </Button>
-                    {user.role !== 'owner' && (
-                      <Button variant="ghost" size="sm" className="h-6 w-6 p-0 text-destructive hover:text-destructive" onClick={() => deleteUser(user.id)}>
-                        <X className="h-3 w-3" />
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              ))}
-
-              {/* Change Password Dialog */}
-              <Dialog open={!!passwordDialogUser} onOpenChange={(open) => { if (!open) setPasswordDialogUser(null); }}>
-                <DialogContent className="sm:max-w-sm">
-                  <DialogHeader>
-                    <DialogTitle>Change Password</DialogTitle>
-                    <DialogDescription>
-                      Set a new password for <span className="font-medium">{passwordDialogUser?.name}</span>
-                    </DialogDescription>
-                  </DialogHeader>
-                  <div className="space-y-3 py-2">
-                    <div className="space-y-1.5">
-                      <Label className="text-sm">New Password</Label>
-                      <Input
-                        type="password"
-                        value={editPassword}
-                        onChange={e => setEditPassword(e.target.value)}
-                        placeholder="Enter new password"
-                        onKeyDown={e => e.key === 'Enter' && changePassword()}
-                        autoFocus
-                      />
-                    </div>
-                    {editPasswordError && <p className="text-sm text-destructive">{editPasswordError}</p>}
-                  </div>
-                  <DialogFooter>
-                    <Button variant="outline" onClick={() => setPasswordDialogUser(null)}>Cancel</Button>
-                    <Button onClick={changePassword} disabled={changingPassword}>
-                      {changingPassword ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
-                      Save Password
-                    </Button>
-                  </DialogFooter>
-                </DialogContent>
-              </Dialog>
-
-              {showAddUser && (
-                <div className="space-y-2 rounded-md border p-2.5">
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Username</Label>
-                    <Input
-                      value={newUsername}
-                      onChange={e => setNewUsername(e.target.value.replace(/\s/g, ''))}
-                      placeholder="username"
-                      className="h-8 text-sm"
-                      autoFocus
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Password</Label>
-                    <Input
-                      type="password"
-                      value={newPassword}
-                      onChange={e => setNewPassword(e.target.value)}
-                      placeholder="••••••••"
-                      className="h-8 text-sm"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Role</Label>
-                    <Select value={newRole} onValueChange={setNewRole}>
-                      <SelectTrigger className="h-8 text-sm">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="admin">Admin</SelectItem>
-                        <SelectItem value="control">Control</SelectItem>
-                        <SelectItem value="view">View Only</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  {addError && <p className="text-xs text-destructive">{addError}</p>}
-                  <div className="flex gap-2 pt-1">
-                    <Button size="sm" className="h-7 text-xs" onClick={addUser}>
-                      Create User
-                    </Button>
-                    <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => { setShowAddUser(false); setAddError(''); }}>
-                      Cancel
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </div>
+    <>
+      <SettingsGroup title="Sign-in for this relay" id="relay-sign-in">
+        <SettingsRow
+          title="Require Authentication"
+          description={authEnabled
+            ? 'LAN clients must sign in with a username and password'
+            : 'Anyone on your network can access this relay'}
+          control={(
+            <Switch
+              checked={authEnabled}
+              onCheckedChange={toggleAuth}
+              disabled={authPending}
+              aria-label="Require Authentication"
+            />
           )}
+        />
+      </SettingsGroup>
 
-          <div className="border-t" />
-        </div>
-      )}
-
-      {userEmail && !showAuthManagement && (
-        isCommunity ? (
-          <div className="space-y-1">
-            <p className="text-xs text-muted-foreground">Signed in as</p>
-            <p className="text-sm font-medium">{userEmail}</p>
-          </div>
-        ) : (
-          <AccountDetailsSection email={userEmail} />
-        )
-      )}
-
-      <div className="space-y-4">
-        {showLaunchAtLogin && (
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm font-medium">Open at Login</p>
-              <p className="text-xs text-muted-foreground">Start Homecast when you log in to your Mac</p>
-            </div>
-            <Switch
-              checked={launchAtLogin}
-              onCheckedChange={async (checked) => {
-                setLaunchAtLogin(checked);
-                try {
-                  const result = await HomeKit.setLaunchAtLogin(checked);
-                  setLaunchAtLogin(result.launchAtLogin);
-                } catch {
-                  setLaunchAtLogin(!checked);
-                }
-              }}
-            />
-          </div>
+      {/* Always shown, not just when auth is on. Accounts have to exist
+          *before* authentication can be switched on — turning it on with none
+          would lock everyone out — so hiding this behind the switch made the
+          two settings mutually block each other. */}
+      <SettingsGroup
+        title="Users"
+        id="users"
+        description={<>
+          <p>Who can sign in to this relay.</p>
+          <p>Accounts are used once authentication is on. Create one first — turning authentication on without an account would leave nobody able to sign in.</p>
+        </>}
+        action={(
+          <Button variant="ghost" size="sm" onClick={() => setShowAddUser(true)} className="h-7 px-2 text-xs">
+            <Plus className="h-3 w-3 mr-1" />
+            Add User
+          </Button>
         )}
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="text-sm font-medium">Developer Mode</p>
-            <p className="text-xs text-muted-foreground">Show API access, webhooks, and developer tools</p>
-          </div>
-          <div className="relative flex items-center">
-            {settingSaveError === 'developerMode' && (
-              <div className="absolute right-full mr-2 whitespace-nowrap rounded bg-destructive px-2 py-1 text-xs text-destructive-foreground shadow-lg">
-                Failed to save
-              </div>
+      >
+        {users.length === 0 && !showAddUser && (
+          <SettingsRow description="No users yet. Add a user so LAN clients can sign in." />
+        )}
+
+        {users.map(user => (
+          <SettingsRow
+            key={user.id}
+            leading={(
+              <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-full bg-muted text-[11px] font-semibold uppercase text-muted-foreground">
+                {user.name.slice(0, 1)}
+              </span>
             )}
-            <Switch
-              checked={developerMode}
-              onCheckedChange={toggleDeveloperMode}
-            />
-          </div>
-        </div>
-        {/* Only meaningful with the developer tools on, and hidden otherwise so
-            it can't be switched on by someone who has no use for it. */}
-        {developerMode && (
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm font-medium">Send activity logs</p>
-              <p className="text-xs text-muted-foreground">
-                Report each step a request takes through the system, so its full
-                journey shows in the trace visualiser. Off by default — this is
-                per-request detail, and only useful while you are debugging.
-              </p>
-            </div>
-            <div className="relative flex items-center">
-              {settingSaveError === 'sendActivityLogs' && (
-                <div className="absolute right-full mr-2 whitespace-nowrap rounded bg-destructive px-2 py-1 text-xs text-destructive-foreground shadow-lg">
-                  Failed to save
-                </div>
-              )}
-              <Switch
-                checked={sendActivityLogs}
-                onCheckedChange={toggleSendActivityLogs}
+            title={(
+              <span className="flex items-center gap-2">
+                <span className="truncate">{user.name}</span>
+                <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">{user.role}</span>
+              </span>
+            )}
+            control={(
+              <>
+                <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => { setPasswordDialogUser(user); setEditPassword(''); setEditPasswordError(''); }}>
+                  <Key className="h-3 w-3 mr-1" />
+                  Change Password
+                </Button>
+                {user.role !== 'owner' && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 w-7 p-0 text-destructive hover:text-destructive"
+                    onClick={() => deleteUser(user.id)}
+                    aria-label={`Delete ${user.name}`}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </Button>
+                )}
+              </>
+            )}
+          />
+        ))}
+
+        {showAddUser && (
+          <div className="space-y-2 px-4 py-3">
+            <div className="space-y-1.5">
+              <Label className="text-xs">Username</Label>
+              <Input
+                value={newUsername}
+                onChange={e => setNewUsername(e.target.value.replace(/\s/g, ''))}
+                placeholder="username"
+                className="h-8 text-sm"
+                autoFocus
               />
             </div>
-          </div>
-        )}
-        {developerMode && (
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm font-medium">Request Log</p>
-              <p className="text-xs text-muted-foreground">
-                Dock a live log of every relay request under the app. Reload with it
-                open to see what happens at startup.
-              </p>
+            <div className="space-y-1.5">
+              <Label className="text-xs">Password</Label>
+              <Input
+                type="password"
+                value={newPassword}
+                onChange={e => setNewPassword(e.target.value)}
+                placeholder="••••••••"
+                className="h-8 text-sm"
+              />
             </div>
-            <Switch
-              checked={requestLogOpen}
-              onCheckedChange={(checked) => {
-                setRequestPanelEnabled(checked);
-                setRequestLogOpen(checked);
-              }}
-            />
-          </div>
-        )}
-        {onReplayTutorial && (
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm font-medium">App Tutorial</p>
-              <p className="text-xs text-muted-foreground">Learn how to use Homecast</p>
+            <div className="space-y-1.5">
+              <Label className="text-xs">Role</Label>
+              <Select value={newRole} onValueChange={setNewRole}>
+                <SelectTrigger className="h-8 text-sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="admin">Admin</SelectItem>
+                  <SelectItem value="control">Control</SelectItem>
+                  <SelectItem value="view">View Only</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
-            <Button variant="outline" size="sm" onClick={onReplayTutorial}>
-              <BookOpen className="h-3.5 w-3.5 mr-1.5" />
-              Replay
-            </Button>
-          </div>
-        )}
-        {/* The setup chooser normally only appears to a brand-new account with no
-            homes, which makes it the one screen nobody who could change it can
-            ever see. This is how you look at it again. */}
-        {onReplaySetup && (
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm font-medium">Connection Setup</p>
-              <p className="text-xs text-muted-foreground">Choose how Homecast connects to your homes</p>
+            {addError && <p className="text-xs text-destructive">{addError}</p>}
+            <div className="flex gap-2 pt-1">
+              <Button size="sm" className="h-7 text-xs" onClick={addUser}>
+                Create User
+              </Button>
+              <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => { setShowAddUser(false); setAddError(''); }}>
+                Cancel
+              </Button>
             </div>
-            <Button variant="outline" size="sm" onClick={onReplaySetup}>
-              <BookOpen className="h-3.5 w-3.5 mr-1.5" />
-              Show
-            </Button>
           </div>
         )}
-        <AlertDialog>
-          <AlertDialogTrigger asChild>
-            <Button variant="outline" size="sm" className="text-destructive border-destructive/50 hover:bg-destructive hover:text-destructive-foreground">
-              {isCommunity && isRelayCapable() ? (
-                <><Trash2 className="h-4 w-4 mr-1.5" />Reset &amp; Uninstall</>
-              ) : (
-                <><LogOut className="h-4 w-4 mr-1.5" />Sign Out</>
-              )}
-            </Button>
-          </AlertDialogTrigger>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{isCommunity && isRelayCapable() ? 'Reset Homecast?' : 'Sign out?'}</AlertDialogTitle>
-              <AlertDialogDescription>
-                {isCommunity && isRelayCapable()
-                  ? 'This will permanently delete all data including users, settings, collections, and automations. This cannot be undone.'
-                  : 'Are you sure you want to sign out of Homecast?'}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction
-                onClick={isCommunity && isRelayCapable() ? () => resetAndUninstall?.() : logout}
-                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              >
-                {isCommunity && isRelayCapable() ? 'Reset all data' : 'Sign out'}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-        {/* Community accounts live on the relay Mac and are managed under
-            Users above; this is the cloud account, held by our server. */}
-        {!isCommunity && <DeleteAccountSection logout={logout} />}
-      </div>
+      </SettingsGroup>
 
-      {/* Version */}
-      <div className="space-y-2 pt-4 border-t">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Version</h3>
-        <div className="text-xs text-muted-foreground space-y-0.5">
-          {config.version !== 'dev' && <div>Web: {config.version}</div>}
-          {serverVersion && serverVersion !== 'dev' && <div>Server: {serverVersion}</div>}
-          {appVersionLabel(window) && <div>App: {appVersionLabel(window)}</div>}
-        </div>
-      </div>
-    </div>
+      <Dialog open={!!passwordDialogUser} onOpenChange={(open) => { if (!open) setPasswordDialogUser(null); }}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Change Password</DialogTitle>
+            <DialogDescription>
+              Set a new password for <span className="font-medium">{passwordDialogUser?.name}</span>
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <div className="space-y-1.5">
+              <Label className="text-sm">New Password</Label>
+              <Input
+                type="password"
+                value={editPassword}
+                onChange={e => setEditPassword(e.target.value)}
+                placeholder="Enter new password"
+                onKeyDown={e => e.key === 'Enter' && changePassword()}
+                autoFocus
+              />
+            </div>
+            {editPasswordError && <p className="text-sm text-destructive">{editPasswordError}</p>}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPasswordDialogUser(null)}>Cancel</Button>
+            <Button onClick={changePassword} disabled={changingPassword}>
+              {changingPassword ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
+              Save Password
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

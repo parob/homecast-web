@@ -1,13 +1,9 @@
 // @vitest-environment jsdom
 //
-// The "Give the relay Full access" notice sits at the top of a home's settings
-// page, above the home's own details, on a home that works fine without it.
-// Two things are guarded here:
-//
-//  - it stays one line, with the explanation behind a popup rather than inline;
-//  - dismissing it is permanent. The old per-id localStorage key came back
-//    whenever the home's id was reported in a different case or re-minted,
-//    which is exactly when a user is least inclined to believe they dismissed it.
+// Letting Homecast edit a home's scenes and automations is optional — the home
+// works without it — so it is offered where the fact is, not in a banner above
+// the whole page: the "Apple Home access" fact says what the relay may do, and
+// when it may only control, the way to allow editing sits beside it.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { MockedProvider } from '@apollo/client/testing/react';
@@ -58,71 +54,39 @@ function renderHome(home: HomeKitHome = VIEW_ONLY_HOME) {
   );
 }
 
-/** The notice's headline, in one place so copy edits don't rewrite six tests. */
-const NOTICE = 'Let Homecast edit scenes and automations';
-
-describe('relay Full access notice', () => {
+describe('allowing Homecast to edit a home', () => {
   beforeEach(() => localStorage.clear());
   afterEach(cleanup);
 
-  it('is one line, with the steps behind the popup rather than inline', () => {
+  it('says what the relay may do, in words, with the way to change it beside it', () => {
     renderHome();
-    expect(screen.getByText(NOTICE)).toBeTruthy();
-    // The Apple Home path is not in the notice itself.
+    expect(screen.getByText('Apple Home access')).toBeTruthy();
+    expect(screen.getByText('Control only')).toBeTruthy();
+    // Not Apple's permission name: "View-only" read as "can't control anything".
+    expect(screen.queryByText('View-only')).toBeNull();
+    // The steps are not on the page until asked for.
     expect(screen.queryByText(/Add & Edit Accessories/)).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'How' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Allow editing' }));
+    expect(screen.getByRole('dialog', { name: 'Allow editing' })).toBeTruthy();
     expect(screen.getByText(/Add & Edit Accessories/)).toBeTruthy();
     expect(screen.getByText(/Under People/)).toBeTruthy();
   });
 
-  it('wraps rather than truncating, so the sentence never trails off', () => {
-    // It used to be `truncate`, which on a narrow phone cut the line mid-phrase
-    // — and the words that carried the meaning were the ones at the end.
+  it('puts no banner above the page', () => {
     renderHome();
-    const line = screen.getByText(NOTICE).parentElement!;
-    expect(line.className).not.toContain('truncate');
+    expect(screen.queryByText(/Let Homecast edit scenes and automations/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
   });
 
-  it('stays hidden after dismissal, across a remount', () => {
-    renderHome();
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(screen.queryByText(NOTICE)).toBeNull();
-
-    cleanup();
-    renderHome();
-    expect(screen.queryByText(NOTICE)).toBeNull();
-  });
-
-  it('stays hidden when the same home comes back under a re-cased id', () => {
-    renderHome();
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-    cleanup();
-
-    renderHome({ ...VIEW_ONLY_HOME, id: 'home-abcd' });
-    expect(screen.queryByText(NOTICE)).toBeNull();
-  });
-
-  it('still shows for a different home', () => {
-    renderHome();
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-    cleanup();
-
-    renderHome({ ...VIEW_ONLY_HOME, id: 'HOME-EEEE', name: 'County Hall' });
-    expect(screen.getByText(NOTICE)).toBeTruthy();
-  });
-
-  it('keeps the steps reachable from the access row once dismissed', () => {
-    renderHome();
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-
-    fireEvent.click(screen.getByRole('button', { name: 'View-only' }));
-    expect(screen.getByText(/Add & Edit Accessories/)).toBeTruthy();
-  });
-
-  it('shows no notice when the relay already has Full access', () => {
+  it('offers nothing to change when the relay can already edit', () => {
     renderHome({ ...VIEW_ONLY_HOME, isAdmin: true });
-    expect(screen.queryByText(NOTICE)).toBeNull();
-    expect(screen.getByText('Full access')).toBeTruthy();
+    expect(screen.getByText('Control and edit')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Allow editing' })).toBeNull();
+  });
+
+  it('says nothing about access a relay has never reported', () => {
+    renderHome({ ...VIEW_ONLY_HOME, isAdmin: undefined });
+    expect(screen.queryByText('Apple Home access')).toBeNull();
   });
 });

@@ -1,12 +1,14 @@
 /**
- * The home section catalog decides what a home's settings page stacks, and in
- * what order. The gates are pinned here rather than left to the page.
+ * The home section catalog decides what a home's settings page shows: who gets
+ * the People group, and which rows the Features group lists, in what order.
+ * The gates are pinned here rather than left to the page.
  */
 
 import { describe, it, expect } from 'vitest';
 import {
   HOME_SETTINGS_SECTION_ORDER,
   canManageHome,
+  homeSettingsGroups,
   visibleHomeSettingsSections,
   type HomeSettingsSectionFlags,
 } from '@/lib/home-settings-sections';
@@ -27,11 +29,14 @@ describe('visibleHomeSettingsSections', () => {
   it('shows the always-on sections for a plain cloud home', () => {
     expect(visibleHomeSettingsSections(flags())).toEqual([
       'members',
-      'home-screen',
-      'notifications',
       'analytics',
       'cameras',
+      'notifications',
     ]);
+  });
+
+  it('no longer has a Home Screen section — that switch is set on Display', () => {
+    expect(HOME_SETTINGS_SECTION_ORDER).not.toContain('home-screen');
   });
 
   it('shows Members only to someone who can manage the home', () => {
@@ -44,7 +49,7 @@ describe('visibleHomeSettingsSections', () => {
     expect(visibleHomeSettingsSections(flags({ isCommunity: true }))).not.toContain('members');
   });
 
-  it('shows Cameras to every cloud home and none in Community — the page explains when it is unavailable', () => {
+  it('shows Cameras to every cloud home and none in Community — the row explains when it is unavailable', () => {
     expect(visibleHomeSettingsSections(flags())).toContain('cameras');
     expect(visibleHomeSettingsSections(flags({ isCommunity: true }))).not.toContain('cameras');
   });
@@ -52,7 +57,7 @@ describe('visibleHomeSettingsSections', () => {
   it('hides Notifications in Community mode — push has no backend there', () => {
     const visible = visibleHomeSettingsSections(flags({ isCommunity: true }));
     expect(visible).not.toContain('notifications');
-    expect(visible).toEqual(['home-screen', 'analytics']);
+    expect(visible).toEqual(['analytics']);
   });
 
   it('hides MQTT unless developer mode is on', () => {
@@ -79,6 +84,26 @@ describe('visibleHomeSettingsSections', () => {
     const visible = visibleHomeSettingsSections(flags({ developerMode: true, mqttBridgeAvailable: true }));
     const canonical = HOME_SETTINGS_SECTION_ORDER.filter(id => visible.includes(id));
     expect(visible).toEqual(canonical);
+  });
+});
+
+describe('homeSettingsGroups', () => {
+  it('cuts the list into the People group and the Features rows', () => {
+    const groups = homeSettingsGroups(visibleHomeSettingsSections(flags({ developerMode: true })));
+    expect(groups).toEqual({ people: true, features: ['analytics', 'cameras', 'notifications', 'mqtt'] });
+  });
+
+  it('has no People group for someone who cannot manage the home', () => {
+    expect(homeSettingsGroups(visibleHomeSettingsSections(flags({ canManageMembers: false }))).people).toBe(false);
+  });
+
+  it('always has a feature to list, even in Community', () => {
+    expect(homeSettingsGroups(visibleHomeSettingsSections(flags({ isCommunity: true }))).features).toEqual(['analytics']);
+  });
+
+  it('keeps the order it is given and drops an id it does not know', () => {
+    // An older caller may still pass the section that moved to Display.
+    expect(homeSettingsGroups(['mqtt', 'home-screen', 'cameras'])).toEqual({ people: false, features: ['mqtt', 'cameras'] });
   });
 });
 

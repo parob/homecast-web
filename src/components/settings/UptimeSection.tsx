@@ -557,14 +557,27 @@ interface UptimeSectionProps {
   embedded?: boolean;
 }
 
-export function UptimeSection({ homeId, embedded = false }: UptimeSectionProps) {
+/**
+ * A home's reliability summary, polled once a minute.
+ *
+ * A hook as well as a component because the home's settings page lays the
+ * evidence out itself — beside the home's facts rather than under them — and
+ * still has to ask for it exactly the way this section does.
+ */
+export function useHomeUptime(homeId: string, skip = false): { summary: UptimeSummary | null; loading: boolean } {
   const { data, loading, error } = useQuery<GetHomeUptimeResponse>(GET_HOME_UPTIME, {
     variables: { homeId, days: 30 },
     pollInterval: 60_000,
     fetchPolicy: 'cache-and-network',
+    skip,
   });
+  return { summary: error ? null : data?.homeUptime ?? null, loading: loading && !data };
+}
 
-  if (loading && !data) {
+export function UptimeSection({ homeId, embedded = false }: UptimeSectionProps) {
+  const { summary, loading } = useHomeUptime(homeId);
+
+  if (loading) {
     if (embedded) return <div className="text-muted-foreground">Loading reliability…</div>;
     return (
       <div className="space-y-2">
@@ -573,9 +586,9 @@ export function UptimeSection({ homeId, embedded = false }: UptimeSectionProps) 
       </div>
     );
   }
-  if (error || !data?.homeUptime) {
+  if (!summary) {
     return null;
   }
 
-  return <UptimeSectionView summary={data.homeUptime} embedded={embedded} />;
+  return <UptimeSectionView summary={summary} embedded={embedded} />;
 }

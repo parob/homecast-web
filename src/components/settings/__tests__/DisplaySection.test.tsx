@@ -1,23 +1,37 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+
+// The per-home Homecast scenes switch reads that home's layout. Stand the hook
+// in so these tests are about the page, not about Apollo.
+const updateLayout = vi.fn(() => Promise.resolve());
+vi.mock('@/hooks/useEntityLayout', () => ({
+  useHomeLayout: () => ({ layout: null, updateLayout, loading: false }),
+}));
+// Choose lists the Homecast scenes a home's accessories make possible; two
+// lights are enough for "All lights" to be one of them.
+vi.mock('@apollo/client/react', () => ({
+  useQuery: () => ({ data: { accessories: [
+    { id: 'l1', name: 'Lamp', category: 'Lightbulb', services: [{ serviceType: 'lightbulb', characteristics: [{ characteristicType: 'on', value: true, isWritable: true }] }] },
+    { id: 'l2', name: 'Ceiling', category: 'Lightbulb', services: [{ serviceType: 'lightbulb', characteristics: [{ characteristicType: 'on', value: false, isWritable: true }] }] },
+  ] } }),
+}));
+
 import { DisplaySection } from '../DisplaySection';
 
 /**
- * Display leads with three settings and folds the rest away. The fold is only
- * worth having if it loses nothing: every setting must still be reachable, and
- * a save that fails inside it must not fail out of sight.
+ * Display is three headed groups. Grouping is only worth having if it loses
+ * nothing: every setting is on the page without opening anything, and a save
+ * that fails shows its error beside the setting it belongs to.
  */
 
-const TOP = ['Text size', 'Compact view', 'Tab bar'];
-const MORE = [
-  'Show counts',
+const TEXT = ['Text size', 'Compact view', 'Tab bar'];
+const HOME_SCREEN = [
   'Group by room',
+  'Show counts',
   'Home status',
-  'Full width',
-  'Auto backgrounds',
   'Hide info-only accessories',
-  'Smart Deals',
+  'Auto backgrounds',
 ];
 
 function renderDisplay(props: Record<string, unknown> = {}) {
@@ -32,7 +46,6 @@ function renderDisplay(props: Record<string, unknown> = {}) {
       toggleGroupByRoom={noop}
       showHomeStatus
       toggleShowHomeStatus={noop}
-      smartDeals={{ enabled: true, locked: false, onChange: noop, onUpgrade: noop }}
       layoutMode="masonry"
       changeLayoutMode={noop}
       fullWidth={false}
@@ -55,55 +68,85 @@ function renderDisplay(props: Record<string, unknown> = {}) {
   );
 }
 
-afterEach(cleanup);
+const group = (id: string) => document.querySelector(`[data-settings-group="${id}"]`) as HTMLElement;
+
+afterEach(() => { cleanup(); updateLayout.mockClear(); });
 
 describe('DisplaySection', () => {
-  it('opens on three settings, with the rest folded away', () => {
+  it('shows every setting without opening anything', () => {
     renderDisplay();
-    for (const title of TOP) expect(screen.getByText(title)).toBeTruthy();
-    for (const title of MORE) expect(screen.queryByText(title)).toBeNull();
-    expect(screen.getByTestId('display-more-toggle').getAttribute('aria-expanded')).toBe('false');
+    for (const title of [...TEXT, ...HOME_SCREEN, 'Full width']) expect(screen.getByText(title)).toBeTruthy();
+    // Compact view, the five home-screen switches, and Full width.
+    expect(screen.getAllByRole('switch')).toHaveLength(1 + HOME_SCREEN.length + 1);
   });
 
-  it('says what is inside the fold while it is closed', () => {
+  it('puts each setting under the heading it belongs to', () => {
     renderDisplay();
-    const toggle = screen.getByTestId('display-more-toggle');
-    expect(toggle.textContent).toContain('info-only accessories');
-    expect(toggle.textContent).toContain('Smart Deals');
+    for (const title of TEXT) expect(within(group('text')).getByText(title)).toBeTruthy();
+    for (const title of HOME_SCREEN) expect(within(group('home-screen')).getByText(title)).toBeTruthy();
+    expect(within(group('window')).getByText('Full width')).toBeTruthy();
   });
 
-  it('shows every other setting once opened, and loses none', () => {
-    renderDisplay();
-    fireEvent.click(screen.getByTestId('display-more-toggle'));
-    for (const title of [...TOP, ...MORE]) expect(screen.getByText(title)).toBeTruthy();
-    expect(screen.getAllByRole('switch')).toHaveLength(1 + MORE.length);
-  });
-
-  it('leaves out what does not apply, in the fold and in its summary', () => {
-    renderDisplay({ isInMacApp: true, smartDeals: null });
-    const toggle = screen.getByTestId('display-more-toggle');
-    expect(toggle.textContent).not.toContain('full width');
-    expect(toggle.textContent).not.toContain('Smart Deals');
-    fireEvent.click(toggle);
+  it('leaves out the browser window group inside an app', () => {
+    renderDisplay({ isInMacApp: true });
     expect(screen.queryByText('Full width')).toBeNull();
+    expect(group('window')).toBeNull();
+  });
+
+  it('no longer carries Smart Deals, which is set on Plan', () => {
+    renderDisplay();
     expect(screen.queryByText('Smart Deals')).toBeNull();
   });
 
-  it('opens itself when a save inside it fails', () => {
-    renderDisplay({ settingSaveError: 'groupByRoom' });
-    expect(screen.getByText('Group by room')).toBeTruthy();
-    expect(screen.getByText('Failed to save')).toBeTruthy();
+  it('changes text size and tab bar through one control each', () => {
+    const changeFontSize = vi.fn();
+    const changeTabBarMode = vi.fn();
+    renderDisplay({ changeFontSize, changeTabBarMode });
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Text size' })).getByRole('radio', { name: 'Large' }));
+    expect(changeFontSize).toHaveBeenCalledWith('large');
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Tab bar' })).getByRole('radio', { name: 'Icons' }));
+    expect(changeTabBarMode).toHaveBeenCalledWith('icon');
   });
 
-  it('stays closed when the failed save is one of the three on top', () => {
-    renderDisplay({ settingSaveError: 'compactMode' });
-    expect(screen.getByText('Failed to save')).toBeTruthy();
-    expect(screen.queryByText('Group by room')).toBeNull();
+  it('shows a failed save beside the setting that failed', () => {
+    renderDisplay({ settingSaveError: 'groupByRoom' });
+    const row = screen.getByText('Group by room').closest('div[class*="min-h"]') as HTMLElement;
+    expect(within(row).getByText('Failed to save')).toBeTruthy();
+    expect(screen.getAllByText('Failed to save')).toHaveLength(1);
+  });
+
+  it('offers Homecast scenes as one switch when there is one home', () => {
+    renderDisplay({ homes: [{ id: 'h1', name: 'County Hall' }] });
+    expect(screen.getByText('Homecast scenes')).toBeTruthy();
+    expect(screen.queryByText('County Hall')).toBeNull();
+    expect(screen.getAllByTestId('homecast-scenes-switch')).toHaveLength(1);
+  });
+
+  it('offers Homecast scenes per home when there are several, and saves to that home', () => {
+    renderDisplay({ homes: [{ id: 'h1', name: 'County Hall' }, { id: 'h2', name: 'Beach House' }] });
+    expect(screen.getByText('Homecast scenes')).toBeTruthy();
+    const rows = screen.getAllByTestId('homecast-scenes-switch');
+    expect(rows).toHaveLength(2);
+    expect(within(rows[1]).getByText('Beach House')).toBeTruthy();
+    fireEvent.click(within(rows[1]).getByRole('switch'));
+    expect(updateLayout).toHaveBeenCalledTimes(1);
+  });
+
+  it('chooses which Homecast scenes a home shows, from the same catalogue as the home screen', () => {
+    renderDisplay({ homes: [{ id: 'h1', name: 'County Hall' }] });
+    const row = screen.getByTestId('homecast-scenes-switch');
+    expect(row.textContent).toMatch(/\d+ of \d+ shown/);
+    fireEvent.click(within(row).getByRole('button', { name: 'Choose Homecast scenes for County Hall' }));
+    expect(screen.getByRole('dialog', { name: 'Homecast scenes' })).toBeTruthy();
+  });
+
+  it('says nothing about Homecast scenes before any home is known', () => {
+    renderDisplay();
+    expect(screen.queryByText('Homecast scenes')).toBeNull();
   });
 
   it('calls an accessory an accessory', () => {
-    renderDisplay();
-    fireEvent.click(screen.getByTestId('display-more-toggle'));
+    renderDisplay({ homes: [{ id: 'h1', name: 'County Hall' }] });
     expect(document.body.textContent).not.toMatch(/devices?\b/i);
   });
 });
