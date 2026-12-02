@@ -64,10 +64,10 @@ export const CATEGORY_STYLES: Record<NodeCategory, {
 export const TRIGGER_NODES: NodeDefinition[] = [
   {
     type: 'device_changed',
-    label: 'Device Changed',
+    label: 'Accessory Changes',
     icon: 'Zap',
     category: 'trigger',
-    description: 'When a device state changes (on/off, brightness, temperature, etc.)',
+    description: 'When an accessory changes: on or off, brightness, temperature and so on',
   },
   {
     type: 'schedule',
@@ -92,10 +92,10 @@ export const TRIGGER_NODES: NodeDefinition[] = [
   },
   {
     type: 'device_offline',
-    label: 'Device Offline',
+    label: 'Accessory Offline',
     icon: 'WifiOff',
     category: 'trigger',
-    description: 'When a device stops responding — Apple Home cannot detect this at all',
+    description: 'When an accessory stops responding — Apple Home cannot detect this at all',
   },
 ];
 
@@ -106,17 +106,17 @@ export const TRIGGER_NODES: NodeDefinition[] = [
 export const ACTION_NODES: NodeDefinition[] = [
   {
     type: 'set_device',
-    label: 'Set Device',
+    label: 'Set Accessory',
     icon: 'Lightbulb',
     category: 'action',
-    description: 'Control a HomeKit device (turn on, set brightness, etc.)',
+    description: 'Control an accessory: turn it on, set its brightness and so on',
   },
   {
     type: 'run_scene',
     label: 'Run Scene',
     icon: 'Play',
     category: 'action',
-    description: 'Execute a HomeKit scene',
+    description: 'Run one of your Apple Home scenes',
   },
   {
     type: 'delay',
@@ -179,7 +179,7 @@ export const LOGIC_NODES: NodeDefinition[] = [
     label: 'Wait',
     icon: 'Pause',
     category: 'logic',
-    description: 'Pause until a device changes or a timeout',
+    description: 'Pause until an accessory changes, or a time limit passes',
   },
   {
     type: 'merge',
@@ -298,13 +298,22 @@ export function nodeInputHandles(nodeType: string): NodeHandle[] {
 }
 
 export function nodeOutputHandles(nodeType: string): NodeHandle[] {
-  if (nodeType === 'if') return [{ id: 'true', label: 'T' }, { id: 'false', label: 'F' }];
-  if (nodeType === 'wait') return [{ id: 'triggered', label: '✓' }, { id: 'timeout', label: '⏱' }];
+  if (nodeType === 'if') return [{ id: 'true', label: 'If yes' }, { id: 'false', label: 'Otherwise' }];
+  if (nodeType === 'wait') return [{ id: 'triggered', label: 'It happened' }, { id: 'timeout', label: 'Time ran out' }];
   return [{ id: 'output' }];
 }
 
-export const NODE_WIDTH = 220;
-export const NODE_HEIGHT = 40; // Minimum height — expands with subtitle
+export const NODE_WIDTH = 240;
+/**
+ * How far apart, top to top, the automatic layout puts one step and the next.
+ *
+ * A step is about 65px tall and about 85 when its title wraps, and the
+ * connector between two of them carries a "+" for adding a step there. At 120
+ * the gap left was barely taller than that button, which sat on the connector
+ * and covered it, arrowhead and all. This leaves line showing above and below.
+ */
+export const STEP_SPACING = 160;
+export const NODE_HEIGHT = 52; // Minimum height — expands with a second line
 
 // ============================================================
 // Flow node data shape (stored in React Flow node.data)

@@ -19,7 +19,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Pencil, Trash2, Clock, Zap, Sunrise, MapPin, User } from 'lucide-react';
-import { AutomationTriggerSummary } from './AutomationTriggerSummary';
+import { whenHomeKit } from './summary';
 import { charLabel, formatValue } from './format';
 import { DELETE_AUTOMATION, SET_AUTOMATION_ENABLED } from '@/lib/graphql/mutations';
 import { toast } from 'sonner';
@@ -138,7 +138,7 @@ export function AutomationDetailDialog({ open, onOpenChange, automation, onEdit,
               <div className="flex items-center gap-2">
                 {trigger && getTriggerIcon(trigger)}
                 <span className="text-sm font-medium">
-                  {trigger && <AutomationTriggerSummary trigger={trigger} compact automationName={automation.name} />}
+                  {trigger && whenHomeKit(trigger).text}
                 </span>
               </div>
               {trigger?.timeZone && (

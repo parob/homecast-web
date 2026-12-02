@@ -14,8 +14,11 @@ import { Slider } from '@/components/ui/slider';
 import { Textarea } from '@/components/ui/textarea';
 import { Trash2, Copy, Play, Loader2, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { serverConnection } from '@/server/connection';
-import { getAutomationEngine } from '@/automation';
+import { requestTestRun } from '../test-run';
+import { STEP_TITLES } from '../step-titles';
+import { stepText } from '../step-text';
+import { useStepNames } from '../step-names-context';
+import { eventChoices } from '@/components/automations/summary';
 import { isRelayCapable, isRelayEnabled } from '@/native/homekit-bridge';
 import type { ExecutionTrace } from '@/automation/types/execution';
 import { StepList, STATUS_STYLES } from './ExecutionHistoryPanel';
@@ -192,30 +195,41 @@ export function NodeConfigPanel({ node, allNodes = [], allEdges = [], onUpdateDa
     [data, onUpdateData, accessories, serviceGroups],
   );
 
+  const stepKind = stepText(data, useStepNames()).kind;
+
   return (
     <>
-      <div className="w-full sm:w-auto flex flex-col min-h-0 h-full shrink-0 bg-background sm:rounded-xl sm:border sm:shadow-lg" data-testid="config-panel">
+      <div className="w-full flex flex-col min-h-0 h-full shrink-0 bg-background" data-testid="config-panel">
         {/* Header */}
         <div className="h-12 border-b flex items-center gap-2 px-3 shrink-0">
           {/* Was an empty coloured square — the node's icon was never rendered. */}
           <div className={cn('w-6 h-6 rounded-lg flex items-center justify-center shrink-0', styles.iconBg)}>
             {(() => { const Icon = getNodeIcon(data.icon); return <Icon className={cn('w-3.5 h-3.5', styles.iconColor)} />; })()}
           </div>
-          <span className="text-sm font-medium flex-1 truncate">{data.label}</span>
+          {/* The kind of step as its small label, then what that kind is in
+              plain words. It used to be the engine's name for the node. */}
+          <span className="min-w-0 flex-1">
+            <span className="block text-[9px] font-semibold uppercase tracking-wider leading-tight text-muted-foreground">{stepKind}</span>
+            <span className="block truncate text-sm font-semibold leading-tight" data-testid="config-title">{STEP_TITLES[data.nodeType] ?? data.label}</span>
+          </span>
           <NodeInfoPopover nodeType={data.nodeType} />
           {onClose && (
-            <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0" onClick={onClose}>
+            <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0" onClick={onClose} aria-label="Close step settings" data-testid="config-close">
               <X className="h-3.5 w-3.5" />
             </Button>
           )}
         </div>
 
         {/* Enabled toggle */}
-        <div className="px-4 py-2.5 border-b flex items-center justify-between shrink-0">
-          <Label className="text-xs">Enabled</Label>
+        <div className="px-4 py-2.5 border-b flex items-center justify-between gap-3 shrink-0">
+          <div className="min-w-0">
+            <Label className="text-xs">Use this step</Label>
+            <p className="text-[10px] leading-tight text-muted-foreground">Turn off to keep it without running it</p>
+          </div>
           <Switch
             checked={data.enabled}
             onCheckedChange={(checked) => onUpdateData({ enabled: checked })}
+            aria-label="Use this step"
           />
         </div>
 
@@ -280,8 +294,10 @@ export function NodeConfigPanel({ node, allNodes = [], allEdges = [], onUpdateDa
           <div className="px-4 py-3 border-t space-y-3">
             <Button
               size="sm"
+              variant="secondary"
               className="w-full h-8"
               disabled={isTesting}
+              data-testid="test-from-here"
               onClick={async () => {
                 if (!automationId) return;
                 if (onSaveBeforeTest) await onSaveBeforeTest();
@@ -310,21 +326,7 @@ export function NodeConfigPanel({ node, allNodes = [], allEdges = [], onUpdateDa
                 }
 
                 try {
-                  const engine = getAutomationEngine();
-                  let trace: ExecutionTrace | null;
-                  if (engine) {
-                    trace = await engine.manualTrigger(automationId, { triggerData });
-                  } else {
-                    const result = await serverConnection.request<{ trace: ExecutionTrace }>(
-                      'automation.test',
-                      // homeId lets the server resolve the relay by home
-                      // (get_device_id_for_home) rather than by user, which is
-                      // the only lookup that works for shared and cloud-managed
-                      // relays.
-                      { automationId, homeId, triggerData },
-                    );
-                    trace = result.trace;
-                  }
+                  const trace = await requestTestRun({ automationId, homeId: homeId ?? '', triggerData });
                   if (trace) {
                     setTestTrace(trace);
                   } else {
@@ -351,7 +353,7 @@ export function NodeConfigPanel({ node, allNodes = [], allEdges = [], onUpdateDa
               }}
             >
               {isTesting ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : <Play className="h-3.5 w-3.5 mr-1.5" />}
-              {isTesting ? 'Running...' : 'Run Test'}
+              {isTesting ? 'Running…' : 'Test from here'}
             </Button>
 
             {testTrace && (
@@ -384,9 +386,9 @@ export function NodeConfigPanel({ node, allNodes = [], allEdges = [], onUpdateDa
 
         {/* Footer: Delete node */}
         <div className="p-3 border-t flex items-center shrink-0">
-          <Button variant="ghost" size="sm" onClick={onDelete} className="text-destructive hover:text-destructive h-8 px-2">
+          <Button variant="ghost" size="sm" onClick={onDelete} className="h-8 px-2 text-red-500 hover:text-red-500 dark:text-red-400 dark:hover:text-red-400" data-testid="remove-step">
             <Trash2 className="h-3.5 w-3.5 mr-1.5" />
-            <span className="text-xs">Delete node</span>
+            <span className="text-xs font-semibold">Remove step</span>
           </Button>
         </div>
       </div>
@@ -440,7 +442,7 @@ function renderConfigForm(
         return (
           <>
             {/* Unified device/group picker — one dialog for both */}
-            <ConfigField label="Device or Group">
+            <ConfigField label="Accessory or group">
               <DeviceOrGroupPicker
                 accessoryId={config.accessoryId as string | undefined}
                 serviceGroupId={config.serviceGroupId as string | undefined}
@@ -462,7 +464,7 @@ function renderConfigForm(
 
             {/* Characteristic picker */}
             {(config.accessoryId || config.serviceGroupId) && (
-              <ConfigField label="Characteristic">
+              <ConfigField label="Property">
                 <CharacteristicPicker
                   value={config.characteristicType as string | undefined}
                   characteristics={chars.map((c) => ({ type: c.characteristicType, meta: getCharMeta(c) }))}
@@ -474,7 +476,48 @@ function renderConfigForm(
             {/* Trigger condition — pick ONE filter type */}
             {(config.accessoryId || config.serviceGroupId) && config.characteristicType && (
               <div className="border-t pt-3 mt-3">
-                <ConfigField label="Trigger when">
+                {(() => {
+                  // A switch-like reading can only do two things, so the choice
+                  // is those two and "either" — not a mode menu and then a
+                  // value under it.
+                  const choices = eventChoices(config.characteristicType as string);
+                  if (!choices) return null;
+                  const mode = (config.filterMode as string) ?? 'any';
+                  const to = config.to;
+                  const isOn = to === true || to === 1 || to === '1' || to === 'true';
+                  const picked = mode === 'value' ? (isOn ? 'on' : 'off') : 'either';
+                  // Keep the form the reading already uses: a contact sensor
+                  // reports 1 and 0, a switch true and false.
+                  const numeric = typeof to === 'number' || typeof selectedChar?.value === 'number';
+                  const pick = (which: 'on' | 'off' | 'either') => {
+                    if (!updateConfigBatch) return;
+                    if (which === 'either') updateConfigBatch({ filterMode: 'any', to: undefined, from: undefined, above: undefined, below: undefined });
+                    else updateConfigBatch({ filterMode: 'value', to: numeric ? (which === 'on' ? 1 : 0) : which === 'on', from: undefined, above: undefined, below: undefined });
+                  };
+                  return (
+                    <ConfigField label="Runs when it">
+                      <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1" role="group" data-testid="runs-when">
+                        {([['on', choices.on], ['off', choices.off], ['either', 'Either']] as const).map(([which, label]) => (
+                          <button
+                            key={which}
+                            type="button"
+                            aria-pressed={picked === which}
+                            onClick={() => pick(which)}
+                            className={cn(
+                              'min-h-8 rounded-lg px-1.5 py-1 text-xs leading-tight transition-colors',
+                              picked === which ? 'bg-primary font-semibold text-primary-foreground' : 'text-foreground hover:bg-background/60',
+                            )}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </ConfigField>
+                  );
+                })()}
+
+                {!eventChoices(config.characteristicType as string) && (<>
+                <ConfigField label="Runs when it">
                   <Select
                     value={(config.filterMode as string) ?? 'any'}
                     onValueChange={(v) => {
@@ -545,6 +588,7 @@ function renderConfigForm(
                     </div>
                   </div>
                 )}
+                </>)}
               </div>
             )}
 
@@ -552,7 +596,7 @@ function renderConfigForm(
                 at all, so "the garage has been open for 5 minutes" normally
                 costs a delay-switch chain plus a fake contact sensor. */}
             <div className="mt-3 border-t pt-3">
-              <ConfigField label="Only after it stays that way for">
+              <ConfigField label="And stays that way for">
                 <div className="flex items-center gap-1.5">
                   {([
                     ['forHours', 'h'],
@@ -574,7 +618,7 @@ function renderConfigForm(
                 </div>
               </ConfigField>
               <p className="text-[10px] text-muted-foreground">
-                Leave empty to fire immediately. If the device changes back before the time is up,
+                Leave empty to run straight away. If the accessory changes back before the time is up,
                 nothing runs.
               </p>
             </div>
@@ -585,7 +629,7 @@ function renderConfigForm(
       case 'device_offline': {
         return (
           <>
-            <ConfigField label="Device">
+            <ConfigField label="Accessory">
               <DevicePicker
                 value={config.accessoryId as string | undefined}
                 accessories={accessories}
@@ -772,7 +816,7 @@ function renderConfigForm(
         const setDeviceChar = setDeviceChars.find((c) => c.characteristicType === config.characteristicType);
         return (
           <>
-            <ConfigField label="Device or Group">
+            <ConfigField label="Accessory or group">
               <DeviceOrGroupPicker
                 accessoryId={config.accessoryId as string | undefined}
                 serviceGroupId={config.serviceGroupId as string | undefined}
@@ -788,7 +832,7 @@ function renderConfigForm(
               />
             </ConfigField>
             {(config.accessoryId || config.serviceGroupId) && (
-              <ConfigField label="Characteristic">
+              <ConfigField label="Property">
                 <CharacteristicPicker
                   value={config.characteristicType as string | undefined}
                   characteristics={setDeviceChars.map((c) => ({ type: c.characteristicType, meta: getCharMeta(c) }))}
@@ -1144,7 +1188,7 @@ function renderConfigForm(
         const condChar = condChars.find((c) => c.characteristicType === config.characteristicType);
         return (
           <>
-            <ConfigField label="Device">
+            <ConfigField label="Accessory">
               <DevicePicker
                 value={config.accessoryId as string | undefined}
                 accessories={accessories}
@@ -1156,7 +1200,7 @@ function renderConfigForm(
               />
             </ConfigField>
             {config.accessoryId && (
-              <ConfigField label="Characteristic">
+              <ConfigField label="Property">
                 <CharacteristicPicker
                   value={config.characteristicType as string | undefined}
                   characteristics={condChars.map((c) => ({ type: c.characteristicType, meta: getCharMeta(c) }))}

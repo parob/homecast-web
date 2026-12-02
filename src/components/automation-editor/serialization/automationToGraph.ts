@@ -16,11 +16,11 @@ import { isConditionBlock } from '@/automation/types/automation';
 import { flattenTriggerBranches } from '@/automation/trigger-branches';
 import { conditionBlockToIfConfig, summarizeIfConfig } from './if-condition';
 import { httpAuthToConfig, httpBodyToConfig } from './http-request';
-import { TRIGGER_NODES, ACTION_NODES, LOGIC_NODES, ANNOTATION_NODES, ALL_NODE_DEFINITIONS, isNodeConfigured, nodeOutputHandles } from '../constants';
+import { TRIGGER_NODES, ACTION_NODES, LOGIC_NODES, ANNOTATION_NODES, ALL_NODE_DEFINITIONS, NODE_WIDTH, STEP_SPACING, isNodeConfigured, nodeOutputHandles } from '../constants';
 
-// Room for a two-line node and a connector with its arrowhead between each pair.
-const VERTICAL_GAP = 120;
+const VERTICAL_GAP = STEP_SPACING;
 const HORIZONTAL_OFFSET = 300;
+const BRANCH_OFFSET = NODE_WIDTH / 2 + 24;
 
 // ============================================================
 // Engine type → Simplified editor type mapping
@@ -418,8 +418,9 @@ function emitIfBranches(
     if (branchY > maxY) maxY = branchY;
   };
 
-  emitBranch(action.then ?? [], 'true', x - 180);
-  emitBranch(action.else ?? [], 'false', x + 180);
+  // Half a node each way, plus a gap: the two paths sit side by side.
+  emitBranch(action.then ?? [], 'true', x - BRANCH_OFFSET);
+  emitBranch(action.else ?? [], 'false', x + BRANCH_OFFSET);
 
   return { y: maxY, tails };
 }

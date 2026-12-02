@@ -10,10 +10,19 @@ import {
   DialogContent,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Loader2, Clock, Lightbulb, Radio, Sunrise, Plus, X, Check } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronRight, Loader2, Clock, Lightbulb, Radio, Sunrise, Plus, X, Check } from 'lucide-react';
+import { toast } from 'sonner';
+import { Switch } from '@/components/ui/switch';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { useDarkSurface } from '@/hooks/useDarkSurface';
+import { accessoryEvent, actionPhrase, conditionSentence, type AutomationGlyph } from './summary';
+import { AUTOMATION_GLYPHS } from './glyphs';
 import { AccessoryPicker } from '@/components/AccessoryPicker';
 import { GET_ACCESSORIES, GET_HOMES } from '@/lib/graphql/queries';
-import { CREATE_AUTOMATION, UPDATE_AUTOMATION } from '@/lib/graphql/mutations';
+import { CREATE_AUTOMATION, DELETE_AUTOMATION, SET_AUTOMATION_ENABLED, UPDATE_AUTOMATION } from '@/lib/graphql/mutations';
 import { charLabel, formatValue } from './format';
 import { CharacteristicValueInput } from './CharacteristicValueInput';
 import { canonicalCharacteristic } from '@/lib/characteristic-aliases';
@@ -21,11 +30,10 @@ import { defaultValueFor, findAccessoryById, getWritableCharacteristics, isHidde
 import { translateHomeKitError, homeEditPermissionFix, HOMEKIT_EDIT_PERMISSION_ALIAS } from '@/lib/homekit-errors';
 import { useHomeRelayKind } from '@/hooks/useRelayCannotEdit';
 import { changedAutomationParts, type AutomationEditParts } from '@/lib/automation-edit';
-import type { HomeKitAutomation, HomeKitAccessory, HomeKitHome, CreateAutomationResponse, UpdateAutomationResponse } from '@/lib/graphql/types';
+import type { HomeKitAutomation, HomeKitAccessory, HomeKitHome, CreateAutomationResponse, DeleteAutomationResponse, SetAutomationEnabledResponse, UpdateAutomationResponse } from '@/lib/graphql/types';
 
 type TriggerCategory = 'time' | 'accessory' | 'sensor';
 type TimeSubType = 'specific' | 'sun';
-type WizardStep = 'when' | 'conditions' | 'actions';
 
 const SENSOR_TYPES = ['motion_sensor', 'occupancy_sensor', 'temperature_sensor',
   'humidity_sensor', 'contact_sensor', 'light_sensor', 'smoke_sensor',
@@ -62,14 +70,6 @@ function getCurrentCharValue(accessory: HomeKitAccessory | undefined, charType: 
   return null;
 }
 
-function extractTriggerHint(name: string): string {
-  const whenMatch = name.match(/when\s+(.+)/i);
-  if (whenMatch) return `When ${whenMatch[1]}`;
-  const colonMatch = name.match(/^([^:]+):/);
-  if (colonMatch) return colonMatch[1].trim();
-  return 'Device condition';
-}
-
 function getReadableChars(accessory: HomeKitAccessory | undefined) {
   if (!accessory) return [];
   const chars: Array<{ type: string; label: string; isBool: boolean }> = [];
@@ -87,18 +87,73 @@ function getReadableChars(accessory: HomeKitAccessory | undefined) {
   return chars;
 }
 
+/** The picture for what an action sets, by the same rule a trigger's is chosen. */
+function glyphForAction(characteristicType: string | undefined): AutomationGlyph {
+  if (!characteristicType) return 'accessory';
+  return conditionSentence('', characteristicType, null).glyph;
+}
+
+function Plate({ children }: { children: React.ReactNode }) {
+  return <div className="overflow-hidden rounded-[1.4rem] bg-muted/50 ring-1 ring-inset ring-border/50">{children}</div>;
+}
+
+function SectionTitle({ children }: { children: React.ReactNode }) {
+  return <h3 className="px-1.5 text-xs font-semibold text-muted-foreground">{children}</h3>;
+}
+
+/**
+ * One line of the editor: what has been chosen, as a sentence, and a chevron
+ * that opens the controls which chose it.
+ */
+function EditorRow({ icon: Icon, title, detail, value, empty, open, onClick, testId }: {
+  icon: React.ElementType;
+  title: string;
+  detail?: string;
+  /** Said on the right: what an action does to its accessory. */
+  value?: string;
+  empty?: boolean;
+  open: boolean;
+  onClick: () => void;
+  testId?: string;
+}) {
+  return (
+    <button type="button" onClick={onClick} aria-expanded={open} data-testid={testId} className="flex w-full items-center gap-3 px-3.5 py-3 text-left">
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-foreground/10 text-foreground">
+        <Icon className="h-4 w-4" strokeWidth={1.8} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className={`block break-words text-sm font-semibold ${empty && !value ? 'font-medium text-muted-foreground' : ''}`}>{title}</span>
+        {detail && <span className="block break-words text-xs text-muted-foreground">{detail}</span>}
+      </span>
+      {value && <span className={`max-w-[45%] shrink-0 text-right text-xs ${empty ? 'text-muted-foreground' : 'font-medium'}`}>{value}</span>}
+      {open
+        ? <ChevronDown aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground/70" />
+        : <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground/70" />}
+    </button>
+  );
+}
+
+function AddLine({ label, onClick, testId }: { label: string; onClick: () => void; testId?: string }) {
+  return (
+    <button type="button" onClick={onClick} data-testid={testId} className="flex w-full items-center gap-3 px-3.5 py-3 text-left text-sm font-semibold text-primary">
+      <span className="flex w-8 shrink-0 justify-center"><Plus className="h-4 w-4" strokeWidth={2.4} /></span>
+      {label}
+    </button>
+  );
+}
+
 interface AutomationFormDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   homeId: string;
   automation?: HomeKitAutomation | null;
-  onSaved?: () => void;
+  /** Something was saved, switched or deleted. `keepOpen` asks the caller to refresh without closing. */
+  onSaved?: (options?: { keepOpen?: boolean }) => void;
 }
 
 export function AutomationFormDialog({ open, onOpenChange, homeId, automation, onSaved }: AutomationFormDialogProps) {
   const isEditing = !!automation;
 
-  const [step, setStep] = useState<WizardStep>('when');
   const [name, setName] = useState('');
   const [triggerCategory, setTriggerCategory] = useState<TriggerCategory | null>(null);
   const [timeSubType, setTimeSubType] = useState<TimeSubType>('specific');
@@ -139,6 +194,13 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
   const [pickingTriggerDevice, setPickingTriggerDevice] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  // Which row is showing its controls. One at a time, so the page stays a
+  // page of sentences with one of them open, not a wall of fields.
+  const [openPart, setOpenPart] = useState<string | null>(null);
+  const togglePart = (part: string) => setOpenPart(prev => (prev === part ? null : part));
+  const [enabledOverride, setEnabledOverride] = useState<boolean | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const isEnabled = enabledOverride ?? automation?.isEnabled ?? true;
   const [initialSnapshot, setInitialSnapshot] = useState<string | null>(null);
   // What the automation serialised to when the dialog opened, so a save sends only what changed
   const initialPartsRef = useRef<AutomationEditParts | null>(null);
@@ -150,13 +212,11 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
 
   const [createAutomation] = useMutation<CreateAutomationResponse>(CREATE_AUTOMATION);
   const [updateAutomation] = useMutation<UpdateAutomationResponse>(UPDATE_AUTOMATION);
+  const [setAutomationEnabled] = useMutation<SetAutomationEnabledResponse>(SET_AUTOMATION_ENABLED);
+  const [deleteAutomation] = useMutation<DeleteAutomationResponse>(DELETE_AUTOMATION);
 
-  // All 3 trigger types support conditions (all create HMEventTrigger)
-  const steps: { id: WizardStep; label: string }[] = [
-    { id: 'when', label: 'Trigger' },
-    { id: 'conditions', label: 'Conditions' },
-    { id: 'actions', label: 'Actions' },
-  ];
+  // Drawn dark, with everything it opens. See useDarkSurface.
+  useDarkSurface(open);
 
   // Edit pre-population
   useEffect(() => {
@@ -166,6 +226,9 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
     setAccessoryTrigger({ id: '', name: '', charType: '', value: true, operator: 'equal' });
     setSensorTrigger({ id: '', name: '', charType: '', value: true, operator: 'equal' });
     setConditions([]); setAddingDevice(false); setAddingConditionDevice(false); setPickingTriggerDevice(false); setErrors({});
+    // A new automation opens on its first question; an existing one opens as
+    // a page of what it already says.
+    setOpenPart(automation ? null : 'when'); setEnabledOverride(null); setConfirmingDelete(false);
 
     if (automation) {
       setName(automation.name);
@@ -228,9 +291,8 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
         })));
       }
 
-      setStep('when');
     } else {
-      setName(''); setStep('when'); setActions([]);
+      setName(''); setActions([]);
     }
   }, [open, automation]);
 
@@ -307,7 +369,7 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
 
   const handleSave = async () => {
     if (!name.trim()) { setErrors({ name: 'Name is required' }); return; }
-    if (validActionsOf().length === 0) { setErrors({ actions: 'Add at least one action' }); setStep('actions'); return; }
+    if (validActionsOf().length === 0) { setErrors({ actions: 'Add at least one thing to do' }); return; }
     setSaving(true);
     try {
       const parts = buildParts();
@@ -347,44 +409,96 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
     const acc = accessories.find(a => a.id === accessoryId);
     if (!acc) return;
     if (selectedActionIdKeys.has(accessoryId.toLowerCase())) setActions(actions.filter(a => a.accessoryId.toLowerCase() !== accessoryId.toLowerCase()));
-    else setActions([...actions, { accessoryId, accessoryName: acc.name, characteristicType: '', targetValue: null }]);
+    else { setActions([...actions, { accessoryId, accessoryName: acc.name, characteristicType: '', targetValue: null }]); setOpenPart(`do-${accessoryId.toLowerCase()}`); }
   };
 
   const handlePickConditionDevice = (accessoryId: string) => {
     const acc = accessories.find(a => a.id === accessoryId);
     if (!acc) return;
     if (selectedConditionIdKeys.has(accessoryId.toLowerCase())) setConditions(conditions.filter(c => c.accessoryId.toLowerCase() !== accessoryId.toLowerCase()));
-    else setConditions([...conditions, { accessoryId, accessoryName: acc.name, characteristicType: '', operator: 'equal', value: true }]);
+    else { setConditions([...conditions, { accessoryId, accessoryName: acc.name, characteristicType: '', operator: 'equal', value: true }]); setOpenPart(`cond-${conditions.length}`); }
   };
 
-  const triggerSummary = triggerCategory === 'time'
-    ? (timeSubType === 'sun'
-      ? (offsetMinutes === 0 ? `At ${sigEvent}` : `${Math.abs(offsetMinutes)} min ${offsetMinutes < 0 ? 'before' : 'after'} ${sigEvent}`)
-      : (recurrenceType === 'once'
-        ? `${triggerDate} at ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
-        : `${recurrenceType === 'daily' ? 'Daily' : recurrenceType === 'weekly' ? 'Weekly' : 'Weekdays'} at ${[{ hour, minute }, ...extraTimes].map(t => `${String(t.hour).padStart(2, '0')}:${String(t.minute).padStart(2, '0')}`).join(', ')}`))
-    : (triggerCategory === 'accessory' || triggerCategory === 'sensor')
-      ? (triggerAccessoryId
-        ? `When ${triggerAccessory?.name || triggerAccessoryName || 'device'} ${triggerCharType ? charLabel(triggerCharType) : ''} ${formatValue(triggerValue, triggerCharType) || 'changes'}`.trim()
-        : automation ? extractTriggerHint(automation.name) : 'When a device changes')
-    : 'Not configured';
+  // ── What each row says ────────────────────────────────────────────────────
+  // A row is a sentence about what has been chosen; opening it shows the
+  // controls that chose it. The sentence is built from the same state the
+  // controls write, so it cannot say something other than what will be saved.
+  const clock = (h: number, m: number) => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  const whenRow: { title: string; detail: string; glyph: AutomationGlyph; empty?: boolean } = (() => {
+    if (triggerCategory === 'time') {
+      if (timeSubType === 'sun') {
+        const amount = Math.abs(offsetMinutes);
+        return {
+          title: offsetMinutes === 0 ? `At ${sigEvent}` : `${amount} minute${amount === 1 ? '' : 's'} ${offsetMinutes < 0 ? 'before' : 'after'} ${sigEvent}`,
+          detail: 'Sunrise or sunset',
+          glyph: sigEvent === 'sunrise' ? 'sunrise' : 'sunset',
+        };
+      }
+      const times = [{ hour, minute }, ...(recurrenceType === 'once' ? [] : extraTimes)].map(t => clock(t.hour, t.minute)).join(', ');
+      const repeats = recurrenceType === 'once' ? `On ${triggerDate}` : recurrenceType === 'daily' ? 'Every day' : recurrenceType === 'weekly' ? 'Every week' : 'Weekdays';
+      return { title: `${repeats} at ${times}`, detail: 'A time of day', glyph: 'clock' };
+    }
+    if (triggerCategory === 'accessory' || triggerCategory === 'sensor') {
+      const kind = triggerCategory === 'sensor' ? 'A sensor' : 'An accessory';
+      const accessoryName = triggerAccessory?.name || triggerAccessoryName;
+      if (!accessoryName) return { title: triggerCategory === 'sensor' ? 'Choose a sensor' : 'Choose an accessory', detail: kind, glyph: 'accessory', empty: true };
+      if (!triggerCharType) return { title: accessoryName, detail: 'Choose what it does', glyph: 'accessory', empty: true };
+      const sentence = accessoryEvent(accessoryName, triggerCharType, triggerValue, triggerOperator);
+      return {
+        title: sentence.text.replace(/^When /, ''),
+        detail: [triggerAccessory?.roomName, kind].filter(Boolean).join(' · '),
+        glyph: sentence.glyph,
+      };
+    }
+    return { title: 'Choose when it runs', detail: 'A time, an accessory or a sensor', glyph: 'none', empty: true };
+  })();
+
+  const toggleEnabled = async (checked: boolean) => {
+    if (!automation) return;
+    setEnabledOverride(checked);
+    try {
+      await setAutomationEnabled({ variables: { automationId: automation.id, enabled: checked, homeId } });
+      onSaved?.({ keepOpen: true });
+    } catch (error) {
+      setEnabledOverride(null);
+      toast.error('Could not update automation', { description: translateHomeKitError(error) });
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!automation) return;
+    try {
+      await deleteAutomation({ variables: { automationId: automation.id, homeId } });
+      setConfirmingDelete(false);
+      onOpenChange(false);
+      onSaved?.();
+    } catch (error) {
+      setConfirmingDelete(false);
+      toast.error('Could not delete automation', { description: translateHomeKitError(error) });
+    }
+  };
+
+  const WhenGlyph = AUTOMATION_GLYPHS[whenRow.glyph];
+  const deviceIds = [...new Map(actions.filter(a => a.accessoryId).map(a => [a.accessoryId.toLowerCase(), a.accessoryId])).values()];
 
   return (
     <>
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md max-h-[85vh] flex flex-col p-0 gap-0">
+      <DialogContent className="dark sm:max-w-lg max-h-[90vh] flex flex-col p-0 gap-0 bg-background text-foreground" data-testid="home-automation-editor">
         <DialogTitle className="sr-only">{isEditing ? 'Edit Automation' : 'Create Automation'}</DialogTitle>
-        {/* Header with HomeKit branding + name */}
-        <div className="shrink-0 px-6 pt-5 pb-2">
-          <div className="flex items-center gap-2 mb-2">
-            <img src="/homekit_logo.png" alt="HomeKit" className="h-5 w-5 shrink-0 opacity-50" />
-            <span className="text-xs text-muted-foreground font-medium">HomeKit Automation</span>
-          </div>
-          <Input value={name} onChange={(e) => { setName(e.target.value); setErrors({}); }} placeholder="Automation name" className={`h-auto text-lg font-semibold placeholder:text-muted-foreground/40 ${isEditing ? 'px-3 py-2 rounded-lg' : 'border-0 p-0 shadow-none focus-visible:ring-0'}`} />
-          {errors.name && <p className="text-xs text-red-500 mt-1">{errors.name}</p>}
+
+        {/* Whose automation this is. The ✕ is DialogContent's own, top right,
+            where every dialog in the app closes from; the row is padded to
+            clear it. */}
+        <div className="shrink-0 px-5 pt-4 pb-2 pr-14">
+          <div className="text-base font-semibold">{isEditing ? 'Automation' : 'New automation'}</div>
+          <div className="text-xs text-muted-foreground">Apple Home</div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-4 pb-5 pt-2 space-y-5">
           {relayCannotEdit && (
-            <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-50/80 dark:bg-amber-950/20 p-2.5 mt-2">
-              <span className="text-amber-500 shrink-0 text-sm">!</span>
+            <div className="flex items-start gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
               {/* The user is mid-save here, so the reason has to be present —
                   but one line, with the full path on hover. */}
               <p
@@ -395,26 +509,43 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
               </p>
             </div>
           )}
-        </div>
 
-        {/* Step tabs */}
-        <div className="shrink-0 px-4 flex justify-center border-b overflow-x-auto">
-          {steps.map(({ id, label }, i) => (
-            <button key={id} onClick={() => { setAddingDevice(false); setAddingConditionDevice(false); setStep(id); }}
-              className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium border-b-2 transition-colors whitespace-nowrap ${step === id ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
-              <span className={`flex items-center justify-center rounded-full text-[9px] font-bold leading-none ${step === id ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`} style={{ width: 18, height: 18 }}>{i + 1}</span>
-              {label}
-            </button>
-          ))}
-        </div>
+          <div>
+            <Plate>
+              <div className="flex items-center gap-3 px-4 py-3">
+                <label className="min-w-0 flex-1">
+                  <span className="block text-xs font-semibold text-muted-foreground">Name</span>
+                  <input
+                    value={name}
+                    onChange={(e) => { setName(e.target.value); setErrors({}); }}
+                    placeholder="Name this automation"
+                    aria-label="Automation name"
+                    className="w-full bg-transparent text-sm font-semibold outline-none placeholder:font-normal placeholder:text-muted-foreground/70"
+                  />
+                </label>
+                {isEditing && (
+                  <Switch checked={isEnabled} onCheckedChange={toggleEnabled} disabled={relayCannotEdit} aria-label="Automation on" />
+                )}
+              </div>
+            </Plate>
+            {errors.name && <p className="mt-1.5 px-1 text-xs text-red-500">{errors.name}</p>}
+          </div>
 
-        {/* Content */}
-        <div className="flex-1 overflow-y-auto px-6 py-4">
-
-          {/* TRIGGER */}
-          {step === 'when' && (
-            <div className="space-y-4">
-              <Label className="text-xs text-muted-foreground">What should trigger this?</Label>
+          {/* WHEN */}
+          <section className="space-y-2" data-testid="home-automation-when">
+            <SectionTitle>When</SectionTitle>
+            <Plate>
+              <EditorRow
+                icon={WhenGlyph}
+                title={whenRow.title}
+                detail={whenRow.detail}
+                empty={whenRow.empty}
+                open={openPart === 'when'}
+                onClick={() => togglePart('when')}
+                testId="home-when-row"
+              />
+              {openPart === 'when' && (
+                <div className="space-y-4 border-t border-border/60 p-3">
               <div className="grid grid-cols-3 gap-2">
                 {([
                   { id: 'time' as const, icon: Clock, label: 'A Time of Day', desc: 'Time or sunrise/sunset' },
@@ -546,7 +677,7 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
                         )}
                         {triggerCharType && !isBoolChar && (
                           <div className="space-y-2">
-                            <Label className="text-xs text-muted-foreground">Trigger when value is</Label>
+                            <Label className="text-xs text-muted-foreground">Runs when the value is</Label>
                             <div className="flex gap-1.5">
                               {([
                                 { id: 'greater' as const, label: 'Above' },
@@ -572,17 +703,18 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
                   })()}
                 </div>
               )}
-            </div>
-          )}
+                </div>
+              )}
+            </Plate>
+          </section>
 
-          {/* CONDITIONS */}
-          {step === 'conditions' && !addingConditionDevice && (
-            <div className="space-y-3">
-              <div>
-                <Label className="text-xs text-muted-foreground">Only run when these conditions are met</Label>
-                <p className="text-[10px] text-muted-foreground mt-0.5">Optional — leave empty to always run</p>
-              </div>
-
+          {/* ONLY IF */}
+          <section className="space-y-2" data-testid="home-automation-only-if">
+            <SectionTitle>Only if</SectionTitle>
+            <Plate>
+              {conditions.length === 0 && (
+                <p className="px-4 pt-3 text-xs text-muted-foreground">Nothing else has to be true. It runs every time.</p>
+              )}
               {conditions.map((cond, i) => {
                 const acc = findAccessoryById(accessories, cond.accessoryId);
                 const chars = getReadableChars(acc);
@@ -593,12 +725,23 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
                 const isBoolCond = cond.characteristicType ? BOOL_COND_TYPES.includes(cond.characteristicType) : selectedChar?.isBool ?? false;
                 const updateCond = (updates: Partial<ConditionData>) => { const next = [...conditions]; next[i] = { ...next[i], ...updates }; setConditions(next); };
 
+                const part = `cond-${i}`;
+                const sentence = conditionSentence(acc?.name || cond.accessoryName, cond.characteristicType, cond.value, cond.operator);
+                const ConditionGlyph = AUTOMATION_GLYPHS[sentence.glyph];
+
                 return (
-                  <div key={i} className="rounded-xl border p-3 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-medium truncate">{cond.accessoryName}</span>
-                      <button onClick={() => setConditions(conditions.filter((_, j) => j !== i))} className="text-muted-foreground hover:text-foreground"><X className="h-3.5 w-3.5" /></button>
-                    </div>
+                  <div key={i} className={i > 0 ? 'border-t border-border/60' : ''}>
+                    <EditorRow
+                      icon={ConditionGlyph}
+                      title={cond.characteristicType ? sentence.text : (acc?.name || cond.accessoryName)}
+                      detail={cond.characteristicType ? (acc?.roomName ?? '') : 'Choose what has to be true'}
+                      empty={!cond.characteristicType}
+                      open={openPart === part}
+                      onClick={() => togglePart(part)}
+                      testId="home-condition-row"
+                    />
+                    {openPart === part && (
+                      <div className="space-y-3 border-t border-border/60 p-3">
                     <Select value={cond.characteristicType} onValueChange={(type) => {
                       const isBool = BOOL_COND_TYPES.includes(type);
                       const currentVal = getCurrentCharValue(acc, type);
@@ -635,42 +778,49 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
                         />
                       </div>
                     )}
+                        <button type="button" onClick={() => { setConditions(conditions.filter((_, j) => j !== i)); setOpenPart(null); }} className="text-xs font-semibold text-destructive">
+                          Remove this condition
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })}
+              <div className={conditions.length > 0 ? 'border-t border-border/60' : ''}>
+                <AddLine label="Add a condition" onClick={() => setAddingConditionDevice(true)} testId="home-add-condition" />
+              </div>
+            </Plate>
+          </section>
 
-              <button onClick={() => setAddingConditionDevice(true)}
-                className="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-dashed text-sm text-muted-foreground hover:text-foreground hover:border-muted-foreground/30 transition-colors">
-                <Plus className="h-3.5 w-3.5" /> Add condition
-              </button>
-            </div>
-          )}
-
-          {/* ACTIONS */}
-          {step === 'actions' && (() => {
-            const deviceIds = [...new Map(actions.filter(a => a.accessoryId).map(a => [a.accessoryId.toLowerCase(), a.accessoryId])).values()];
-
-            return (
-              <div className="space-y-3">
-                <Label className="text-xs text-muted-foreground">What should happen?</Label>
-                {!isEditing && (
-                  <p className="text-[10px] text-muted-foreground mt-0.5">A HomeKit scene will be created to run these actions. This is a requirement of Apple's HomeKit platform.</p>
-                )}
-
-                {deviceIds.map(deviceId => {
+          {/* DO */}
+          <section className="space-y-2" data-testid="home-automation-do">
+            <SectionTitle>Do</SectionTitle>
+            <Plate>
+              {deviceIds.map((deviceId, d) => {
                   const deviceActions = actions.filter(a => a.accessoryId.toLowerCase() === deviceId.toLowerCase());
                   const acc = findAccessoryById(accessories, deviceId);
                   const chars = getWritableCharacteristics(acc);
                   const usedCharTypes = new Set(deviceActions.map(a => a.characteristicType).filter(Boolean));
                   const availableChars = chars.filter(c => !usedCharTypes.has(c.type));
 
-                  return (
-                    <div key={deviceId} className="rounded-xl border p-3 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-medium truncate">{deviceActions[0]?.accessoryName || 'Unknown device'}</span>
-                        <button onClick={() => setActions(actions.filter(a => a.accessoryId.toLowerCase() !== deviceId.toLowerCase()))} className="text-muted-foreground hover:text-foreground shrink-0"><X className="h-3.5 w-3.5" /></button>
-                      </div>
+                const part = `do-${deviceId.toLowerCase()}`;
+                const does = deviceActions.map(a => actionPhrase(a.characteristicType, a.targetValue)).filter(Boolean).join(', ');
+                const ActionGlyph = AUTOMATION_GLYPHS[glyphForAction(deviceActions[0]?.characteristicType)];
 
+                return (
+                  <div key={deviceId} className={d > 0 ? 'border-t border-border/60' : ''}>
+                    <EditorRow
+                      icon={ActionGlyph}
+                      title={acc?.name || deviceActions[0]?.accessoryName || 'Unknown accessory'}
+                      detail={acc?.roomName ?? ''}
+                      value={does || 'Choose what to do'}
+                      empty={!does}
+                      open={openPart === part}
+                      onClick={() => togglePart(part)}
+                      testId="home-action-row"
+                    />
+                    {openPart === part && (
+                      <div className="space-y-2 border-t border-border/60 p-3">
                       {deviceActions.map((action, j) => {
                         const idx = actions.indexOf(action);
                         const selectedChar = chars.find(c => c.type === action.characteristicType);
@@ -698,39 +848,72 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
                         <button onClick={() => setActions([...actions, { accessoryId: deviceId, accessoryName: deviceActions[0]?.accessoryName || '', characteristicType: availableChars[0].type, targetValue: defaultValueFor(availableChars[0]) }])}
                           className="text-xs text-muted-foreground hover:text-foreground transition-colors">+ Add property</button>
                       )}
-                    </div>
-                  );
-                })}
-
-                {errors.actions && <p className="text-xs text-red-500">{errors.actions}</p>}
-                {errors.save && <p className="text-xs text-red-500">{errors.save}</p>}
-
-                <button onClick={() => setAddingDevice(true)}
-                  className="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-dashed text-sm text-muted-foreground hover:text-foreground hover:border-muted-foreground/30 transition-colors">
-                  <Plus className="h-3.5 w-3.5" /> Add a device
-                </button>
+                        <div>
+                          <button type="button" onClick={() => { setActions(actions.filter(a => a.accessoryId.toLowerCase() !== deviceId.toLowerCase())); setOpenPart(null); }} className="text-xs font-semibold text-destructive">
+                            Remove this accessory
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+              <div className={deviceIds.length > 0 ? 'border-t border-border/60' : ''}>
+                <AddLine label="Add an accessory" onClick={() => setAddingDevice(true)} testId="home-add-action" />
               </div>
-            );
-          })()}
+            </Plate>
+            {errors.actions && <p className="px-1 text-xs text-red-500">{errors.actions}</p>}
+            {errors.save && <p className="px-1 text-xs text-red-500">{errors.save}</p>}
+            <p className="px-1 text-xs text-muted-foreground">
+              Runs on your home hub, so it keeps working when the Homecast relay is off.
+              {!isEditing && ' Apple Home keeps what it does as a scene, which is made for you.'}
+            </p>
+          </section>
         </div>
 
-        {/* Footer */}
-        <div className="shrink-0 px-6 pb-5 pt-2 flex justify-between">
-          <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>Cancel</Button>
-          {(isEditing || step === 'actions') && (
-            <Button size="sm" onClick={handleSave} disabled={saving || relayCannotEdit || (isEditing && !isDirty)}>
-              {saving && <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />}
-              {isEditing ? 'Save' : 'Create'}
-            </Button>
-          )}
+        {/* Delete on the left, well away from Save. Save is always here: it
+            used to appear only on the last of three tabs. */}
+        <div className="shrink-0 flex items-center justify-between gap-3 border-t border-border/60 px-4 py-3">
+          {isEditing ? (
+            <button
+              type="button"
+              onClick={() => setConfirmingDelete(true)}
+              disabled={relayCannotEdit}
+              className="text-sm font-semibold text-red-500 disabled:opacity-40 dark:text-red-400"
+              data-testid="home-delete-automation"
+            >
+              Delete Automation
+            </button>
+          ) : <span />}
+          <Button size="sm" className="rounded-full px-5" onClick={handleSave} disabled={saving || relayCannotEdit || (isEditing && !isDirty)}>
+            {saving && <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />}
+            {isEditing ? 'Save' : 'Create'}
+          </Button>
         </div>
       </DialogContent>
     </Dialog>
 
+    <AlertDialog open={confirmingDelete} onOpenChange={setConfirmingDelete}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete this automation?</AlertDialogTitle>
+          <AlertDialogDescription>
+            “{name}” is removed from Apple Home as well. This cannot be undone.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={handleDelete}>
+            Delete
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+
     {/* Picker dialogs */}
     <Dialog open={pickingTriggerDevice} onOpenChange={setPickingTriggerDevice}>
       <DialogContent className="max-w-[95%] sm:max-w-[500px] max-h-[85vh] flex flex-col p-0 gap-0" onOpenAutoFocus={(e) => e.preventDefault()}>
-        <DialogTitle className="sr-only">Select Trigger Device</DialogTitle>
+        <DialogTitle className="sr-only">Choose the accessory to watch</DialogTitle>
         <AccessoryPicker accessories={filteredTriggerAccessories} homes={homes} selectedIds={new Set(triggerAccessoryId ? [triggerAccessoryId] : [])} onToggle={(id) => {
           if (triggerAccessoryId === id) { setTriggerAccessoryId(''); setTriggerAccessoryName(''); }
           else { setTriggerAccessoryId(id); setTriggerAccessoryName(accessories.find(a => a.id === id)?.name ?? ''); }
@@ -741,7 +924,7 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
 
     <Dialog open={addingDevice} onOpenChange={setAddingDevice}>
       <DialogContent className="max-w-[95%] sm:max-w-[500px] max-h-[85vh] flex flex-col p-0 gap-0" onOpenAutoFocus={(e) => e.preventDefault()}>
-        <DialogTitle className="sr-only">Add Devices</DialogTitle>
+        <DialogTitle className="sr-only">Add accessories</DialogTitle>
         <AccessoryPicker accessories={accessories} homes={homes} selectedIds={selectedActionIds} onToggle={handlePickDevice} />
         <div className="shrink-0 px-4 py-3 border-t flex justify-end">
           <Button size="sm" onClick={() => setAddingDevice(false)}>Done</Button>
@@ -751,7 +934,7 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
 
     <Dialog open={addingConditionDevice} onOpenChange={setAddingConditionDevice}>
       <DialogContent className="max-w-[95%] sm:max-w-[500px] max-h-[85vh] flex flex-col p-0 gap-0" onOpenAutoFocus={(e) => e.preventDefault()}>
-        <DialogTitle className="sr-only">Add Condition Device</DialogTitle>
+        <DialogTitle className="sr-only">Choose an accessory for the condition</DialogTitle>
         <AccessoryPicker accessories={accessories} homes={homes} selectedIds={selectedConditionIds} onToggle={handlePickConditionDevice} />
         <div className="shrink-0 px-4 py-3 border-t flex justify-end">
           <Button size="sm" onClick={() => setAddingConditionDevice(false)}>Done</Button>

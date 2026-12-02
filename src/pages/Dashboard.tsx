@@ -4290,6 +4290,9 @@ const Dashboard = () => {
   const rooms = tutorialDemoActive ? DEMO_ROOMS : (roomsData?.rooms || []);
   const accessories = tutorialDemoActive ? DEMO_ACCESSORIES : ((accessoriesData?.accessories || []) as HomeKitAccessory[]);
   const serviceGroups = tutorialDemoActive ? [] : (serviceGroupsData?.serviceGroups || []);
+  // What a Homecast automation's row names its trigger with. Memoised so the
+  // rows do not rebuild their sentences on every dashboard render.
+  const automationEntityNames = useMemo(() => ({ accessories, serviceGroups }), [accessories, serviceGroups]);
 
   // Selected home role - used to enforce view-only permissions
   const selectedHomeRole = useMemo(() => {
@@ -9569,6 +9572,7 @@ const Dashboard = () => {
                     showHidden={showHiddenItems}
                     startCreating={automationCreatePending}
                     onCreateStarted={() => setAutomationCreatePending(false)}
+                    entityNames={automationEntityNames}
                   />
                 </div>
               ) : (!tutorialDemoActive && accessoriesLoading && !accessoriesData) ? (

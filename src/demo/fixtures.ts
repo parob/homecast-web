@@ -631,12 +631,30 @@ export const MOCK_DEAL_PRICE_HISTORY: Record<string, { date: string; price: numb
 
 // ── HomeKit Native Automations ────────────────────────────────────────────────
 
+/**
+ * A daily automation's clock time and the last time it ran, both in the
+ * viewer's own time zone. Pinning either to one zone made the demo read
+ * "Every day at 7:00" beside "Ran yesterday at 23:00" for everyone outside it.
+ */
+function dailyAt(hour: number): string {
+  return new Date(2026, 0, 1, hour, 0, 0, 0).toISOString();
+}
+
+/** Today's run if that hour has passed, otherwise yesterday's. */
+function lastDailyRun(hour: number): string {
+  const at = new Date();
+  if (at.getHours() < hour) at.setDate(at.getDate() - 1);
+  at.setHours(hour, 0, 0, 0);
+  return at.toISOString();
+}
+
 export const MOCK_HOMEKIT_AUTOMATIONS = [
   {
     id: 'hk-auto-1',
     name: 'Good Morning',
     isEnabled: true,
-    trigger: { type: 'time', fireDate: '2026-01-01T07:00:00Z', recurrence: 'daily', timeZone: 'Europe/London', events: [] },
+    lastFireDate: lastDailyRun(7),
+    trigger: { type: 'timer', fireDate: dailyAt(7), recurrence: '{"day":1}', events: [] },
     actions: [
       { accessoryId: 'acc-lr-ceiling', accessoryName: 'Ceiling Light', characteristicType: 'power_state', targetValue: '1' },
       { accessoryId: 'acc-br-blinds', accessoryName: 'Bedroom Blinds', characteristicType: 'target_position', targetValue: '100' },
@@ -646,7 +664,8 @@ export const MOCK_HOMEKIT_AUTOMATIONS = [
     id: 'hk-auto-2',
     name: 'Good Night',
     isEnabled: true,
-    trigger: { type: 'time', fireDate: '2026-01-01T23:00:00Z', recurrence: 'daily', timeZone: 'Europe/London', events: [] },
+    lastFireDate: lastDailyRun(23),
+    trigger: { type: 'timer', fireDate: dailyAt(23), recurrence: '{"day":1}', events: [] },
     actions: [
       { accessoryId: 'acc-fd-lock', accessoryName: 'Front Door Lock', characteristicType: 'lock_target_state', targetValue: '1' },
     ],
@@ -827,7 +846,7 @@ export const MOCK_HC_AUTOMATIONS = [
         {
           type: 'state',
           id: 'trigger-1',
-          accessoryId: 'acc-motion',
+          accessoryId: 'acc-fd-motion',
           characteristicType: 'motion_detected',
           to: true,
         },
@@ -837,7 +856,7 @@ export const MOCK_HC_AUTOMATIONS = [
         {
           type: 'set_characteristic',
           id: 'action-1',
-          accessoryId: 'acc-ceiling-light',
+          accessoryId: 'acc-lr-ceiling',
           characteristicType: 'on',
           value: true,
         },
@@ -849,7 +868,7 @@ export const MOCK_HC_AUTOMATIONS = [
         {
           type: 'set_characteristic',
           id: 'action-3',
-          accessoryId: 'acc-ceiling-light',
+          accessoryId: 'acc-lr-ceiling',
           characteristicType: 'on',
           value: false,
         },

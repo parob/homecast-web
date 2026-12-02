@@ -14,10 +14,25 @@ async function openEditor(page: Page) {
   await page.getByTestId('new-automation-button').click();
   await page.getByTestId('new-advanced-automation').click();
   await expect(page.getByTestId('automation-editor')).toBeVisible();
+  await showFlow(page);
+}
+
+/**
+ * These checks are about the canvas. A phone opens on the step list instead
+ * (see automation-step-list.spec.ts), with the canvas one tap away.
+ */
+async function showFlow(page: Page) {
+  const viewFlow = page.getByTestId('view-as-flow');
+  if (await viewFlow.isVisible().catch(() => false)) await viewFlow.click();
 }
 
 async function openPalette(page: Page) {
-  if (!(await palette(page).count())) await page.getByTestId('mobile-palette-button').click();
+  // The palette is closed until asked for: a header button on a desktop, the
+  // "+" on a phone's canvas.
+  if (!(await palette(page).count())) {
+    const desktop = page.getByTestId('open-palette-button');
+    await ((await desktop.isVisible()) ? desktop : page.getByTestId('mobile-palette-button')).click();
+  }
   await expect(palette(page)).toBeVisible();
   return palette(page);
 }
@@ -73,7 +88,7 @@ test.describe('Automation Editor', () => {
     await addNode(page, 'action-set_device');
     await configureNode(page);
     await page.getByTestId('select-device-button').click();
-    const picker = page.getByRole('dialog', { name: 'Select Device or Group', exact: true });
+    const picker = page.getByRole('dialog', { name: 'Choose an accessory or group', exact: true });
     await expect(picker).toBeVisible();
     await picker.getByText('Ceiling Light', { exact: true }).click();
     await expect(picker).not.toBeVisible();
@@ -128,7 +143,7 @@ test.describe('Automation Editor', () => {
     await openEditor(page);
     await addNode(page, 'trigger-schedule');
     await configureNode(page);
-    await config(page).getByRole('button', { name: 'Delete node', exact: true }).click();
+    await config(page).getByTestId('remove-step').click();
     await expect(nodes(page)).toHaveCount(0);
   });
 
@@ -145,7 +160,7 @@ test.describe('Automation Editor', () => {
     await addNode(page, 'action-delay');
     await configureNode(page);
     await config(page).locator('input[type="number"]').first().fill('5');
-    await expect(nodes(page).first()).toContainText('5m');
+    await expect(nodes(page).first()).toContainText('Wait 5 minutes');
   });
 
   test('warns before discarding unsaved changes', async ({ page }) => {
