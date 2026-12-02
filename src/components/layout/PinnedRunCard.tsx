@@ -115,8 +115,8 @@ export function PinnedSceneCard({ sceneId, homeId, name }: {
       scene={scene}
       homeId={homeId}
       editMode={false}
-      // No menu and no dots: a pinned tab has nowhere to open a sheet from,
-      // and the whole row is the button.
+      // No menu and no details: a pinned tab has nowhere to open a sheet
+      // from, so the whole row runs it, as the play button beside it does.
       touchMode
       style={view.style}
       summary={view.summary}

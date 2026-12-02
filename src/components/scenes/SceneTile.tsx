@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
-import { Ellipsis, Play } from 'lucide-react';
+import { Play } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { WidgetWrapper } from '@/components/widgets/WidgetWrapper';
@@ -21,15 +21,22 @@ import type { IconColor, IconStyle } from '@/components/widgets/iconColors';
  * including the wallpaper-aware ink decision that took several attempts to get
  * right over there.
  *
- * The rule the tile enforces is the one the whole redesign rests on: **the
- * tile, or the switch in its corner, acts; the dots explain.** What "acts"
- * means is the caller's — run a scene, open a group's controls — but a press on
- * the body never opens an editor.
+ * The rule the tile enforces: **the tile explains, the button in its corner
+ * acts.** A press on the body opens what the scene is — its details sheet, or a
+ * two-way scene's group panel — and the corner holds the one thing that changes
+ * the home: a play button that runs it, or a switch. The play button is there
+ * only while a press would actually run something, so its absence says as much
+ * as its presence: settled, running, editing, or not yours to run.
+ *
+ * It used to be the other way round — the whole tile ran the scene and three
+ * dots opened the details — and a tile that runs looked exactly like one that
+ * does not. A scene sets several accessories at once; running it should be
+ * the deliberate press, not the accidental one.
  */
 export function SceneTile({
   tile = false, lit, iconStyle, colors, Icon, pendingKey, pending,
-  title, subtitle, subtitleLive, emphasis, control, onPress, pressLabel, runs, inert,
-  expanded, dimmed, isHidden, testId, hint, onDetails, detailsLabel,
+  title, subtitle, subtitleLive, emphasis, control, onPress, pressLabel, inert,
+  expanded, dimmed, isHidden, testId, hint, onRun, runLabel,
 }: {
   /** Tile (in a grid of accessory tiles) or the compact row (a pinned tab). */
   tile?: boolean;
@@ -48,18 +55,13 @@ export function SceneTile({
   subtitleLive?: boolean;
   /** The subtitle is reporting a problem, not a state. */
   emphasis?: boolean;
-  /** What sits in the corner instead of the dots: a switch. */
+  /** What sits in the corner instead of the play button: a switch. */
   control?: ReactNode;
-  /** A press on the body. Absent ⇒ the body is not a button at all. */
+  /** A press on the body — details, or a panel. Absent ⇒ the body is not a button. */
   onPress?: () => void;
   /** Accessible name for that press, when the title alone would mislead. */
   pressLabel?: string;
-  /**
-   * The press runs something, as opposed to opening a panel. Draws the play
-   * mark in the corner for as long as a press would actually do it.
-   */
-  runs?: boolean;
-  /** Present but must not fire: editing, running, nothing to do. */
+  /** The body must not answer: editing. */
   inert?: boolean;
   /** For a body that opens a panel. */
   expanded?: boolean;
@@ -70,9 +72,12 @@ export function SceneTile({
   testId?: string;
   /** Native tooltip. Not a Radix one — see the note on ActionCard. */
   hint?: string;
-  /** Opens the details sheet. Absent ⇒ no dots (editing, or a switch owns the corner). */
-  onDetails?: () => void;
-  detailsLabel?: string;
+  /**
+   * Runs the scene, from the play button. Absent ⇒ no button: the caller
+   * withholds it whenever a press would do nothing.
+   */
+  onRun?: () => void;
+  runLabel?: string;
 }) {
   // Driven from state rather than `:active`: the glass that shrinks is
   // WidgetWrapper's, an ancestor of the press layer, not the layer itself.
@@ -101,29 +106,29 @@ export function SceneTile({
     </PendingRing>
   );
 
-  const corner = control ?? (onDetails && (
+  const corner = control ?? (onRun && (
+    // A div's worth of reach round a 24px disc: the disc is what you see, the
+    // `after:` layer is what a thumb hits, which is the only way a control this
+    // small is usable on a phone. Its own colour, like the chip, so it reads
+    // as the scene's button on a lit tile and a dark one alike.
     <button
       type="button"
-      aria-label={detailsLabel ?? `${title} details`}
-      title="Details"
-      onClick={onDetails}
-      // The two layers are the disc and the reach. The disc is `currentColor`
-      // at low strength so it follows the tile's ink onto a lit tile without a
-      // second colour decision; the reach widens the target past the 24px you
-      // can see, which is the only way a control this small is hittable on a
-      // phone.
+      data-scene-play=""
+      aria-label={runLabel ?? `Run ${title}`}
+      title="Run"
+      onClick={onRun}
       className={cn(
-        'tile-ink relative flex h-6 w-6 items-center justify-center rounded-full',
-        "before:absolute before:inset-0 before:rounded-full before:bg-current before:opacity-[0.14] before:content-['']",
+        'relative flex h-6 w-6 items-center justify-center rounded-full shadow-sm',
         "after:absolute after:-inset-2.5 after:content-['']",
-        'transition-opacity duration-fast hover:opacity-70',
+        'transition-transform duration-fast hover:scale-110 active:scale-95',
+        'outline-none focus-visible:ring-2 focus-visible:ring-current focus-visible:ring-offset-1',
+        colors.bg, colors.text,
       )}
     >
-      <Ellipsis className="relative h-4 w-4" />
+      <Play className="relative h-3 w-3 translate-x-px fill-current" />
     </button>
   ));
 
-  const showPlay = !!runs && pressable;
   const titleId = useId();
   const subtitleId = useId();
 
@@ -142,18 +147,17 @@ export function SceneTile({
         style={{ minHeight: tile ? 'var(--scene-tile-height, 96px)' : undefined }}
       >
         {/* The press target is a layer under the content, not a wrapper round
-            it. Wrapped round, the corner control was a button inside a button:
-            a button's children are presentational, and `aria-disabled` reaches
-            every focusable descendant — so a settled scene ("All locked", body
-            disabled) took its own details button down with it. As a sibling,
-            the body can be disabled and the corner stay live. */}
+            it. Wrapped round, the corner control would be a button inside a
+            button: a button's children are presentational, and `aria-disabled`
+            reaches every focusable descendant. As siblings, either can be off
+            without taking the other with it. */}
         {onPress && (
           <button
             type="button"
             data-scene-press=""
             tabIndex={inert ? -1 : 0}
-            // Not `disabled`: a scene that is running was pressed a moment ago,
-            // and a disabled button drops the focus it was holding.
+            // Not `disabled`: Edit Layout starts on the press that begins a
+            // drag, and a disabled button drops the focus it was holding.
             aria-disabled={inert || undefined}
             aria-label={pressLabel}
             aria-labelledby={pressLabel ? undefined : titleId}
@@ -200,40 +204,14 @@ export function SceneTile({
               {subtitle || (tile ? ' ' : '')}
             </p>
           </div>
-          {(corner || showPlay) && (
-            <div className={cn('shrink-0 flex items-center gap-1.5', tile && 'order-2 relative scale-90 origin-top-right')}>
-              {/* Says "this runs when you press it", and is there only while
-                  that is true — a whole tile that is a button looked exactly
-                  like one that is not. A mark, not a second button: it lets the
-                  press through to the layer beneath, so there is still one
-                  thing to press and one thing for a screen reader to find. It
-                  sits inside the dots so they do not move when it comes and
-                  goes. */}
-              {showPlay && (
-                // A div, not a span: WidgetWrapper inks every span on the tile
-                // in the secondary text colour, which on a lit tile is dark —
-                // and the mark carries its own colour, like the chip.
-                <div
-                  aria-hidden
-                  data-scene-play=""
-                  className={cn(
-                    'flex h-6 w-6 items-center justify-center rounded-full shadow-sm',
-                    colors.bg, colors.text,
-                  )}
-                >
-                  <Play className="h-3 w-3 translate-x-px fill-current" />
-                </div>
-              )}
-              {corner && (
-                <div
-                  className="pointer-events-auto flex items-center"
-                  // A press that starts on the corner is the corner's: it must
-                  // not become a drag.
-                  onPointerDown={(e) => e.stopPropagation()}
-                >
-                  {corner}
-                </div>
-              )}
+          {corner && (
+            <div
+              className={cn('pointer-events-auto shrink-0 flex items-center', tile && 'order-2 relative scale-90 origin-top-right')}
+              // A press that starts on the corner is the corner's: it must not
+              // become a drag.
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              {corner}
             </div>
           )}
         </div>

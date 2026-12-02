@@ -19,12 +19,11 @@ import { runningSubtitle } from './running-subtitle';
  * One Homecast scene.
  *
  * Drawn with the same tile an Apple Home scene uses (`SceneTile`), and it obeys
- * the same rule: the tile, or the switch in its corner, acts; the dots explain.
- * Which of the two it has depends on the scene. A one-way scene — Lock up,
- * Everything off — is a button, with dots. A two-way one — All lights — carries
- * a switch where the dots would be, and its body opens the group's controls,
- * exactly as a group tile's does; its details are a row at the foot of that
- * panel.
+ * the same rule: the tile explains, the button in its corner acts. A one-way
+ * scene — Lock up, Everything off — opens its details from the tile and runs
+ * from the play button. A two-way one — All lights — carries a switch instead,
+ * and its tile opens the group's controls, exactly as a group tile's does; its
+ * details are the About pill at the foot of that panel.
  *
  * State is shown the way an accessory shows it. A two-way scene is lit while
  * anything in it is on. A one-way scene with nothing left to do is lit too —
@@ -73,13 +72,12 @@ export function ActionCard({
 }) {
   const Icon = ACTION_ICONS[action.icon];
   const colors = getIconColor(action.serviceType);
-  // Nothing left to do, or no permission to do it. Either way the card stays
-  // in place so the row doesn't reflow under the press. Editing joins the
-  // reasons a card must not fire: a scene runs the moment you touch it, and a
-  // mis-grab on the way to a drag would turn the whole house off. `running`
-  // bars a one-way scene, which has no way to express "actually, stop" —
-  // pressing Lock up twice is just two runs. A two-way one stays live: its
-  // press means something new.
+  // Whether it may run now. Nothing left to do, or no permission to do it, and
+  // the card stays in place so the row doesn't reflow — it just offers no run.
+  // Editing joins the reasons: a mis-grab on the way to a drag must not turn
+  // the whole house off. `running` bars a one-way scene, which has no way to
+  // express "actually, stop" — pressing Lock up twice is just two runs. A
+  // two-way one stays live: its switch means something new.
   const inert = action.disabled || !!isViewOnly || editMode
     || (running && !action.toggle);
   // A two-way scene carries its own control, and the card must then stop being
@@ -138,18 +136,24 @@ export function ActionCard({
       testId={`action-${action.id}`}
       dimmed={!!isViewOnly}
       isHidden={isHidden}
+      // The tile opens: the panel on a two-way scene, the details sheet on a
+      // one-way one — or, where there is no sheet to open (a pinned tab), it
+      // runs, as it always has there.
       onPress={toggle
         ? (canExpand ? () => setPanelOpen(true) : undefined)
-        : () => onPress(action)}
+        : openDetails ?? (() => onPress(action))}
       // Named for what the press does, not for the card — the label beside it
       // already says "All lights", and a button announced as "All lights"
       // twice says nothing about where it goes.
-      pressLabel={toggle && canExpand ? `${HOME_ACTION_NAMES[action.id]} controls` : undefined}
+      pressLabel={toggle
+        ? (canExpand ? `${HOME_ACTION_NAMES[action.id]} controls` : undefined)
+        : openDetails ? `${HOME_ACTION_NAMES[action.id]} details` : undefined}
       expanded={toggle && canExpand ? panelOpen : undefined}
-      inert={toggle ? !canExpand : inert}
-      // A one-way scene's press runs it; a two-way one's opens its panel, and
-      // its switch is already plainly a control.
-      runs={!action.toggle}
+      // Opening the details is never barred but by editing; running is barred
+      // by everything `inert` names, and then the play button is simply gone.
+      inert={toggle ? !canExpand : openDetails ? editMode : inert}
+      onRun={!toggle && !inert ? () => onPress(action) : undefined}
+      runLabel={`Run ${HOME_ACTION_NAMES[action.id]}`}
       control={toggle ? (
         // No spinner swap here, and the thumb does NOT move on its own — a
         // two-way scene always supplies an AbortSignal, which skips the
@@ -164,8 +168,6 @@ export function ActionCard({
           checkedColorClass={colors.switchBg}
         />
       ) : undefined}
-      onDetails={!editMode && !toggle ? openDetails : undefined}
-      detailsLabel={`${HOME_ACTION_NAMES[action.id]} details`}
     />
   );
 
@@ -209,9 +211,9 @@ export function ActionCard({
           // by side plus a two-column member grid need the room.
           width={360}
         >
-          {/* The switch has the tile's corner, so the panel is where a two-way
-              scene keeps its dots: handed in, and drawn as one more pill in
-              the cluster the panel already has. */}
+          {/* A two-way scene's tile opens this panel rather than its details,
+              so the panel is where the details are reached: handed in, and
+              drawn as an About pill at its foot. */}
           {renderPanel!({ onDetails: openDetails })}
         </ExpandedOverlay>
       )}

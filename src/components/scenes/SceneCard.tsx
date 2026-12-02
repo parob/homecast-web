@@ -27,12 +27,14 @@ export type SceneRunState = 'idle' | 'running' | 'failed';
 /**
  * One Apple Home scene.
  *
- * **A press runs it.** It used to open the editor, with a 24px play arrow in
- * the corner as the only way to do the thing a scene is for — the reverse of
- * Apple Home, and the reverse of the Homecast scene sitting beside it in the
- * same grid, whose whole body was the button. The corner now holds the dots,
- * which open the details sheet; editing is one step further in, where the
- * rarer thing belongs.
+ * **A press opens it; the play button runs it.** A press on the tile opens the
+ * details sheet — what the scene sets, what is already there, and from there
+ * Edit, Pin and Hide. Running it is the play button in the corner, which is
+ * there only while a run is possible: not while it is running, and not while
+ * the layout is being arranged.
+ *
+ * A pinned tab has no details to open (`onDetails` absent), so there the whole
+ * row runs it too.
  *
  * The tile is lit while the home matches the scene (`active`), which is the
  * only notion of "on" a scene has — see scene-state.ts.
@@ -62,7 +64,7 @@ export function SceneCard({
   /** Turned off for this home. Only rendered at all while revealing. */
   isHidden?: boolean;
   onRun: (scene: HomeKitScene) => void;
-  /** Absent ⇒ no dots: a pinned tab has nowhere to open a sheet from. */
+  /** Absent ⇒ a press runs it instead: a pinned tab has nowhere to open a sheet from. */
   onDetails?: (scene: HomeKitScene) => void;
   /** Absent for a scene that cannot be changed, or where nothing can be. */
   onEdit?: (scene: HomeKitScene) => void;
@@ -95,17 +97,17 @@ export function SceneCard({
       subtitle={subtitle}
       subtitleLive={running}
       emphasis={runState === 'failed'}
-      onPress={() => onRun(scene)}
-      pressLabel={`Run ${scene.name}`}
-      runs
-      // Editing bars the press for a reason about the gesture: a scene runs
-      // the moment you touch it, and a mis-grab on the way to a drag would set
-      // the whole room. Running bars it because a scene has no "stop".
-      inert={editMode || running}
+      onPress={onDetails ? () => onDetails(scene) : () => onRun(scene)}
+      pressLabel={onDetails ? `${scene.name} details` : `Run ${scene.name}`}
+      // Editing bars the press for a reason about the gesture: Edit Layout
+      // starts on the press that begins a drag, and a mis-grab must not open
+      // anything. Running bars a press that would run it again — a scene has
+      // no "stop" — but never one that only opens its details.
+      inert={editMode || (!onDetails && running)}
       isHidden={isHidden}
       testId={`scene-${scene.id}`}
-      onDetails={!editMode && onDetails ? () => onDetails(scene) : undefined}
-      detailsLabel={`${scene.name} details`}
+      onRun={!editMode && !running ? () => onRun(scene) : undefined}
+      runLabel={`Run ${scene.name}`}
     />
   );
 
@@ -149,9 +151,9 @@ export function SceneCard({
           {scene.name}
         </ContextMenuLabel>
         <ContextMenuSeparator />
-        {/* Everything the tile and the sheet can do, in one place. A desktop
-            had no route to a scene's editor, its placement or Delete except
-            through the tile, and the tile now runs. */}
+        {/* Everything the tile and the sheet can do, in one place, so a
+            desktop reaches Edit, placement and Delete without opening the
+            sheet first. */}
         <ContextMenuItem onClick={() => onRun(scene)} disabled={running}>
           <Play className="mr-2 h-4 w-4" />
           Run

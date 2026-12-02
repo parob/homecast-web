@@ -115,6 +115,9 @@ const card = (id: string) => screen.getByTestId(`action-${id}`);
  */
 const body = (id: string) => card(id).querySelector<HTMLElement>('[data-scene-press]');
 const press = (id: string) => fireEvent.click(body(id) ?? card(id));
+/** The play button: on a one-way scene, the only thing that runs it. */
+const play = (id: string) => card(id).querySelector<HTMLElement>('[data-scene-play]');
+const run = (id: string) => fireEvent.click(play(id)!);
 // Edit Layout's badges are rendered *beside* the card, never inside it — a
 // button within the drag handle would turn every tap into a long-press race
 // (see EditActions). So scoping to one card's badges means its wrapper.
@@ -164,23 +167,24 @@ describe('shortcut cards', () => {
     expect(screen.getByText('Everything off')).toBeTruthy();
   });
 
-  it('gives a two-way action a toggle, and a one-way action a card that is the button', () => {
+  it('gives a two-way action a toggle, and a one-way action a play button', () => {
     renderSection([lightOn, lockOpen]);
     // Lights can go either way, so the control says which way — and the card
-    // body never runs it. The body is a button in its own right now, but for
-    // opening the panel, which is why it is labelled for that and not for the
-    // action: see 'opens its panel when the body is pressed'.
+    // body never runs it. The body opens the panel, which is why it is
+    // labelled for that and not for the action: see 'opens its panel when the
+    // body is pressed'.
     expect(within(card('lights')).getByRole('switch')).toBeTruthy();
     expect(body('lights')!.getAttribute('aria-label')).toBe('Lights controls');
-    // Lock up is one-way on purpose: no toggle, and the card still presses.
+    expect(play('lights')).toBeNull();
+    // Lock up is one-way: no toggle, a play button that runs it, and a body
+    // that opens its details.
     expect(within(card('locks')).queryByRole('switch')).toBeNull();
-    expect(body('locks')!.tagName).toBe('BUTTON');
-    // The play mark is how you can tell: the scene that runs on a press has
-    // one, the scene whose press opens a panel does not.
-    expect(card('locks').querySelector('[data-scene-play]')).toBeTruthy();
-    expect(card('lights').querySelector('[data-scene-play]')).toBeNull();
-    // …and the body is beside the card's content, never round it.
+    expect(play('locks')!.getAttribute('aria-label')).toBe('Run Lock up');
+    expect(body('locks')!.getAttribute('aria-label')).toBe('Lock up details');
+    // …and the body is beside the card's content, never round it, so the play
+    // button is not a button inside a button.
     expect(body('locks')!.childElementCount).toBe(0);
+    expect(body('locks')!.contains(play('locks'))).toBe(false);
   });
 
   it('parks the thumb in the middle when only some are on, and offers both ends', () => {
@@ -242,14 +246,17 @@ describe('shortcut cards', () => {
     expect(screen.getByTestId('action-panel-lights')).toBeTruthy();
   });
 
-  it('does not open a one-way card into anything', () => {
-    // Lock up has no set to adjust, so the body stays the button that runs it.
+  it('opens a one-way card into its details, and runs it only from the play button', () => {
+    // Lock up has no set to adjust, so there is no panel: the body opens what
+    // the scene is, and running it is the deliberate press.
     const { onRunAction } = renderSection([lockOpen]);
     expect(body('locks')!.getAttribute('aria-expanded')).toBeNull();
 
     press('locks');
-
     expect(screen.queryByTestId('action-panel-locks')).toBeNull();
+    expect(onRunAction).not.toHaveBeenCalled();
+
+    run('locks');
     expect(onRunAction).toHaveBeenCalledTimes(1);
   });
 
@@ -312,8 +319,9 @@ describe('shortcut cards', () => {
       <Shortcuts accessories={[lockOpen]} homeLayout={null} open onRunAction={onRunAction} />
     );
 
-    press('locks');
-    press('locks');
+    run('locks');
+    // While it runs there is no play button to press a second time.
+    expect(play('locks')).toBeNull();
     expect(onRunAction).toHaveBeenCalledTimes(1);
     // and it runs without a signal: there is nothing to call off
     expect(onRunAction.mock.calls[0][1]?.signal).toBeUndefined();
@@ -389,7 +397,7 @@ describe('shortcut cards', () => {
     }
   });
 
-  it('leaves a nothing-to-do scene in place, unpressable, and no longer greyed out', () => {
+  it('leaves a nothing-to-do scene in place, with nothing to run, and no longer greyed out', () => {
     // Every lock already secured: the card stays so the grid doesn't reflow,
     // and it no longer does anything. It used to be drawn at half strength,
     // which read as broken; "All locked" is the scene being on, so it is drawn
@@ -397,10 +405,11 @@ describe('shortcut cards', () => {
     const { onRunAction } = renderSection([lockShut]);
     const lockUp = card('locks');
     expect(within(lockUp).getByText('All locked')).toBeTruthy();
-    expect(body('locks')!.getAttribute('aria-disabled')).toBe('true');
     expect(lockUp.className).not.toContain('opacity-50');
-    // Nothing to run, so nothing says "press me".
-    expect(lockUp.querySelector('[data-scene-play]')).toBeNull();
+    // Nothing to run, so no play button — but the tile still opens, because
+    // "why is there nothing to press?" is exactly what its details answer.
+    expect(play('locks')).toBeNull();
+    expect(body('locks')!.getAttribute('aria-disabled')).toBeNull();
 
     press('locks');
     expect(onRunAction).not.toHaveBeenCalled();
@@ -438,13 +447,15 @@ describe('shortcut cards', () => {
   it('disables every card for a view-only member', () => {
     const { onRunAction } = renderSection([lightOn, lockOpen], { isViewOnly: true });
     fireEvent.click(switchOn('lights'));
+    // Not theirs to run: no play button at all.
+    expect(play('locks')).toBeNull();
     press('locks');
     expect(onRunAction).not.toHaveBeenCalled();
   });
 
   it('asks before arming, and only runs once confirmed', () => {
     const { onRunAction } = renderSection([alarm]);
-    press('security');
+    run('security');
     expect(onRunAction).not.toHaveBeenCalled();
 
     const dialog = screen.getByRole('alertdialog');
@@ -456,7 +467,7 @@ describe('shortcut cards', () => {
 
   it('does not run when the confirmation is cancelled', () => {
     const { onRunAction } = renderSection([alarm]);
-    press('security');
+    run('security');
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
     expect(onRunAction).not.toHaveBeenCalled();
   });

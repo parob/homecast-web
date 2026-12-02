@@ -132,9 +132,12 @@ const runMock = (sceneId: string, error?: Error): MockLink.MockedResponse => ({
 });
 
 const sceneTile = (id: string) => screen.findByTestId(`scene-${id}`);
-/** The press target: a layer under the tile's content, beside its dots. */
+/** The body: a layer under the tile's content. A press on it opens the details. */
 const sceneBody = async (id: string) =>
   (await sceneTile(id)).querySelector<HTMLElement>('[data-scene-press]')!;
+/** The play button in the corner: the one thing on the tile that runs it. */
+const scenePlay = async (id: string) =>
+  (await sceneTile(id)).querySelector<HTMLElement>('[data-scene-play]');
 
 /** A layout writer that records what it was asked to write, from the layout given. */
 function layoutWriter(from: HomeLayoutData | null = null) {
@@ -151,12 +154,12 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe('pressing an Apple Home scene', () => {
-  it('runs it, and opens nothing', async () => {
+describe('running an Apple Home scene', () => {
+  it('runs from the play button, and opens nothing', async () => {
     const updateCharacteristicInCache = vi.fn();
     renderSection([MOVIE], [lampOff], { updateCharacteristicInCache }, [runMock('S1')]);
 
-    fireEvent.click(await sceneBody('S1'));
+    fireEvent.click((await scenePlay('S1'))!);
 
     // The relay cannot say what a scene changed, so the scene's own writes are
     // applied to this client's cache once HomeKit reports success.
@@ -164,45 +167,41 @@ describe('pressing an Apple Home scene', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('carries a play mark, which is a mark and not a second button', async () => {
-    renderSection([MOVIE], [lampOff]);
-    const mark = (await sceneTile('S1')).querySelector('[data-scene-play]')!;
-    expect(mark).toBeTruthy();
-    // One thing to press, and one thing for a screen reader to find: the mark
-    // is decoration over the press layer, never inside it.
-    expect(mark.getAttribute('aria-hidden')).toBe('true');
-    expect(mark.closest('button')).toBeNull();
+  it('does not run from a press on the tile', async () => {
+    const updateCharacteristicInCache = vi.fn();
+    renderSection([MOVIE], [lampOff], { updateCharacteristicInCache }, [runMock('S1')]);
+
+    fireEvent.click(await sceneBody('S1'));
+
+    await screen.findByRole('dialog');
+    expect(updateCharacteristicInCache).not.toHaveBeenCalled();
   });
 
-  it('drops the play mark while a press would not run it', async () => {
-    renderSection([MOVIE], [lampOff], {}, [], { touchMode: true, editMode: true });
-    expect((await sceneTile('S1')).querySelector('[data-scene-play]')).toBeNull();
-  });
-
-  it('is named for what the press does', async () => {
+  it('names the play button for what it does, and keeps it out of the tile\'s own button', async () => {
     renderSection([MOVIE], [lampOff]);
-    expect((await sceneBody('S1')).getAttribute('aria-label')).toBe('Run Movie Night');
+    const play = (await scenePlay('S1'))!;
+    expect(play.getAttribute('aria-label')).toBe('Run Movie Night');
+    expect(play.tagName).toBe('BUTTON');
+    // Siblings, not one inside the other: a button's contents are
+    // presentational, so a play button inside the tile's button would vanish
+    // for a screen reader.
+    expect((await sceneBody('S1')).contains(play)).toBe(false);
   });
 
   it('says when it did not run, and leaves that up until the next press', async () => {
     renderSection([MOVIE], [lampOff], {}, [runMock('S1', new Error('Accessory not reachable'))]);
 
-    fireEvent.click(await sceneBody('S1'));
+    fireEvent.click((await scenePlay('S1'))!);
 
     expect(await within(await sceneTile('S1')).findByText('Did not run')).toBeTruthy();
     expect(toastError).toHaveBeenCalledWith('"Movie Night" did not run', expect.anything());
   });
 
-  it('does not run while the layout is being arranged', async () => {
-    const updateCharacteristicInCache = vi.fn();
-    renderSection([MOVIE], [lampOff], { updateCharacteristicInCache }, [runMock('S1')], { touchMode: true, editMode: true });
-
-    const tile = await sceneBody('S1');
-    fireEvent.click(tile);
-
-    expect(tile.getAttribute('aria-disabled')).toBe('true');
-    await new Promise(r => setTimeout(r, 50));
-    expect(updateCharacteristicInCache).not.toHaveBeenCalled();
+  it('offers no play button while the layout is being arranged', async () => {
+    renderSection([MOVIE], [lampOff], {}, [], { touchMode: true, editMode: true });
+    expect(await scenePlay('S1')).toBeNull();
+    // …and the tile opens nothing either: a mis-grab on the way to a drag.
+    expect((await sceneBody('S1')).getAttribute('aria-disabled')).toBe('true');
   });
 });
 
@@ -223,11 +222,11 @@ describe('what a scene tile says', () => {
   });
 });
 
-describe('the dots on a scene', () => {
-  it('open its details: where it came from, what it sets, what is already there', async () => {
+describe('a press on a scene tile', () => {
+  it('opens its details: where it came from, what it sets, what is already there', async () => {
     renderSection([MOVIE], [lampOn]);
 
-    fireEvent.click(await screen.findByLabelText('Movie Night details'));
+    fireEvent.click(await sceneBody('S1'));
 
     const sheet = await screen.findByRole('dialog');
     expect(within(sheet).getByText('Apple Home scene · whole home')).toBeTruthy();
@@ -237,7 +236,7 @@ describe('the dots on a scene', () => {
     expect(within(sheet).getByRole('button', { name: /run again/i })).toBeTruthy();
   });
 
-  it('lead on to the editor, one step further in', async () => {
+  it('leads on to the editor, one step further in', async () => {
     renderSection([MOVIE], [lampOn], layoutWriter());
 
     fireEvent.click(await screen.findByLabelText('Movie Night details'));
@@ -246,7 +245,7 @@ describe('the dots on a scene', () => {
     expect(await screen.findByLabelText('Scene name')).toBeTruthy();
   });
 
-  it('say why a built-in scene cannot be edited, and still offer its icon and place', async () => {
+  it('says why a built-in scene cannot be edited, and still offers its icon and place', async () => {
     renderSection([MORNING], [lampOn], layoutWriter());
 
     fireEvent.click(await screen.findByLabelText('Good Morning details'));
@@ -256,10 +255,11 @@ describe('the dots on a scene', () => {
     expect(within(sheet).getByRole('button', { name: 'Icon and place' })).toBeTruthy();
   });
 
-  it('are not offered while arranging', async () => {
+  it('opens nothing while arranging', async () => {
     renderSection([MOVIE], [lampOn], {}, [], { touchMode: true, editMode: true });
-    await sceneTile('S1');
-    expect(screen.queryByLabelText('Movie Night details')).toBeNull();
+    fireEvent.click(await sceneBody('S1'));
+    await new Promise(r => setTimeout(r, 50));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 
@@ -439,20 +439,16 @@ describe('a Homecast scene\'s details', () => {
   });
 
   it('still open from a scene with nothing left to do', async () => {
-    // Every lock shut: the body is disabled, and a disabled button takes every
-    // focusable thing inside it down too. The dots are beside the body, not in
-    // it, so the one scene you most want explained ("why won't this press?")
-    // can still be opened.
+    // Every lock shut: nothing to run, so no play button — and the tile still
+    // opens, because the scene you most want explained is the one that offers
+    // nothing to press.
     const shut = acc('front', 'lock', [['lock_current_state', 1], ['lock_target_state', 1]], 'Front Door');
     renderSection([], [shut], layoutWriter());
 
-    const dots = await screen.findByLabelText('Lock up details');
-    const body = (await screen.findByTestId('action-locks')).querySelector('[data-scene-press]')!;
-    expect(body.getAttribute('aria-disabled')).toBe('true');
-    expect(body.contains(dots)).toBe(false);
-    expect(dots.closest('[aria-disabled="true"]')).toBeNull();
+    const tile = await screen.findByTestId('action-locks');
+    expect(tile.querySelector('[data-scene-play]')).toBeNull();
 
-    fireEvent.click(dots);
+    fireEvent.click(await screen.findByLabelText('Lock up details'));
     expect(await screen.findByText(/Homecast built this from the locks/)).toBeTruthy();
   });
 

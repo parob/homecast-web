@@ -23,7 +23,7 @@ import { sceneActionsComplete, sceneMatch, sceneOrigin, sceneTargets, type Scene
 import type { SceneRunState } from './SceneCard';
 
 /**
- * What the dots on a scene tile open.
+ * What a press on a scene tile opens.
  *
  * Before this, an Apple Home scene had no summary anywhere: the only thing a
  * tile opened was its editor, a form, with no way to run the scene from inside
