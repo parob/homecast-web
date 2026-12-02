@@ -298,6 +298,11 @@ export function formatValue(value: any, simpleName: string): any {
 export function getDeviceType(accessory: any): string {
   const services = (accessory.services || []).map((s: any) => (s.serviceType || '').toLowerCase());
   const category = (accessory.category || '').toLowerCase();
+  // Engine-owned helpers, as the cloud classifies them: their services are
+  // named virtual_* and a boolean one is published as a switch, so without
+  // this they came back as 'switch' or 'other' and filter_by_type="virtual"
+  // could never match here.
+  if (accessory.isVirtual || services.some((s: string) => s.startsWith('virtual_'))) return 'virtual';
   if (services.includes('lightbulb')) return 'light';
   if (services.includes('switch')) return 'switch';
   if (services.includes('outlet')) return 'outlet';
@@ -395,11 +400,33 @@ export function nameMatches(needle: string, key: string, name: string | undefine
  * or cooling.
  */
 function switchedOn(state: Record<string, any>): boolean | null {
+  // A virtual accessory is a value the home keeps, not a thing switched on in
+  // it: a virtual switch that reads `on` is a mode. Neither on nor off here.
+  if (state.type === 'virtual') return null;
   for (const key of ['on', 'active']) {
     if (typeof state[key] === 'boolean') return state[key];
   }
   if (state.hvac_state === 'heating' || state.hvac_state === 'cooling') return true;
   return null;
+}
+
+/**
+ * Which rooms a room filter means, given the home's rooms as [key, name].
+ *
+ * A filter that is exactly one room's name means that room. Asked for
+ * "Bedroom 2", a home that also has "Bedroom 2 Ensuite" returned both, because
+ * every room containing the words matched. Only when no room is called
+ * exactly that does it fall back to matching part of a name or slug.
+ */
+function roomMatcher(roomFilter: string | null, rooms: Array<[string, string]>): (key: string, name: string) => boolean {
+  if (!roomFilter) return () => true;
+  const wanted = roomFilter.trim().toLowerCase();
+  const spaced = wanted.replace(/_/g, ' ');
+  const exact = new Set(rooms
+    .filter(([key, name]) => [wanted, spaced].includes((name ?? '').trim().toLowerCase()) || key.toLowerCase() === wanted)
+    .map(([key]) => key));
+  if (exact.size > 0) return (key) => exact.has(key);
+  return (key, name) => nameMatches(roomFilter, key, name);
 }
 
 async function getState(params: URLSearchParams, authorization?: string): Promise<Record<string, any>> {
@@ -455,6 +482,8 @@ async function getState(params: URLSearchParams, authorization?: string): Promis
     const homeData: Record<string, any> = {};
     const accessoryById: Record<string, any> = {};
     for (const acc of accessories) accessoryById[acc.id] = acc;
+    const inRoom = roomMatcher(roomFilter, accessories.map((acc: any): [string, string] =>
+      [uniqueKey(acc.roomName || 'Unknown', acc.roomId || ''), acc.roomName || 'Unknown']));
 
     for (const acc of accessories) {
       const roomName = acc.roomName || 'Unknown';
@@ -463,7 +492,7 @@ async function getState(params: URLSearchParams, authorization?: string): Promis
       const accKey = uniqueKey(acc.name || 'Unknown', acc.id || '');
       const simplified = simplifyAccessory(acc);
 
-      if (roomFilter && !nameMatches(roomFilter, roomKey, roomName)) continue;
+      if (!inRoom(roomKey, roomName)) continue;
       if (typeFilter && simplified.type !== typeFilter) continue;
       if (nameFilter && !nameMatches(nameFilter, accKey, acc.name)) continue;
       if (onFilter !== null && switchedOn(simplified) !== onFilter) continue;
@@ -489,7 +518,7 @@ async function getState(params: URLSearchParams, authorization?: string): Promis
       if (!firstMember) continue;
 
       const roomKey = uniqueKey(firstMember.roomName || 'Unknown', firstMember.roomId || '');
-      if (roomFilter && !nameMatches(roomFilter, roomKey, firstMember.roomName)) continue;
+      if (!inRoom(roomKey, firstMember.roomName || 'Unknown')) continue;
 
       // A group's own state is its first member's — under the on/off filter,
       // the first that matches: a group listed as on must not say it is off.
