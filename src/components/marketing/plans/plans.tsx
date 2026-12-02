@@ -7,12 +7,14 @@
  * "Runs on your own Mac or our cloud relay" and "Works at home and away",
  * which described where Homecast runs and read as the same thing twice.
  *
- * Community and Basic both need a Mac left on at home, so the second line says
- * what that Mac does, which is the whole difference between them: on Community
- * it is the server and nothing leaves the house; on Basic it connects Apple
- * Home to our cloud, and that is why Basic works from anywhere. Standard is
- * the same cloud with us doing the connecting. The word "relay" is not used:
- * the lines say what it does instead.
+ * Community and Basic both involve a Mac left on at home, so the second line
+ * says what that Mac is for, which is the difference between them. On
+ * Community it is the server: everything runs on it. On Basic an iPhone, iPad
+ * or Mac reaches Apple Home by itself (Local Mode), and the Mac left on is
+ * what automations, sharing, the integrations and every device without Apple
+ * Home access (Android, Windows, a browser) go through. Standard is the same
+ * list with our cloud doing it. The word "relay" is not used: the lines say
+ * what it does instead.
  *
  * A tile lists nothing the plans share (automations, sharing, the APIs and
  * the rest come with all three), and nothing the server does not actually hold
@@ -40,9 +42,9 @@ export function tiers(p: PricingShape): Tier[] {
     { id: 'community', name: 'Community', price: 'Free',
       lines: ['Use it from any device on your home network', 'A Mac left on at home runs everything, with no account and no cloud', 'Unlimited accessories', 'Open source'] },
     { id: 'basic', name: 'Basic', price: 'Free',
-      lines: ['Use it from anywhere, at home or away', 'A Mac left on at home connects Apple Home to our cloud', '10 accessories', 'Ad-supported'] },
+      lines: ['Use it from anywhere, at home or away', 'Works by itself on iPhone and iPad. A Mac left on at home adds automations, sharing, integrations, and Android, Windows and web access.', '10 accessories', 'Ad-supported'] },
     { id: 'standard', name: 'Standard', price: p.standard.formatted, per: '/month',
-      lines: ['Use it from anywhere, at home or away', 'No Mac needed: we connect Apple Home to our cloud for you', 'Unlimited accessories', 'No ads'],
+      lines: ['Use it from anywhere, at home or away', 'No Mac needed: our cloud adds all of that for you', 'Unlimited accessories', 'No ads'],
       footnote: 'Connecting without a Mac needs an Apple TV or HomePod at home, and homes connected this way are subject to fair use. You can use your own Mac instead.' },
   ];
 }
