@@ -196,7 +196,10 @@ export function plotTimeChart(model: TimeChartModel, width: number, height: numb
 
   const tick = (value: number) => ({ y: y(value), value, label: withUnit(value, model.unit) });
   const ticks = [tick(high)];
-  if (height >= 150) ticks.push(tick((low + high) / 2));
+  // A scale that counts whole things (how many lights, how many unlocked)
+  // has no half-way mark worth numbering: "0.5 lights" is not a reading.
+  const counts = !!model.scale && Number.isInteger(low) && Number.isInteger(high) && !model.unit;
+  if (height >= 150 && !(counts && !Number.isInteger((low + high) / 2))) ticks.push(tick((low + high) / 2));
   ticks.push(tick(low));
 
   // Along the top of the spread and back along the bottom.
