@@ -1,18 +1,16 @@
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { aggregateNumericSeries, stateToNumericSeriesWith, type OnPredicate } from '@/history/aggregate';
 import { sanitizeSeriesData } from '@/history/sanitize';
 import { onMsWith, eventCount } from '@/history/insights';
 import { canonicalHistoryType } from '@/history/keys';
 import { stateValueLabel } from '@/history/labels';
-import HistoryChart from '@/components/widgets/HistoryChart';
 import StateTimeline from '@/components/widgets/StateTimeline';
-import { seriesColor, type ChartSeries } from './chartColors';
-import { PLOT_LEFT, PLOT_RIGHT } from './chartGeometry';
+import { ChartKey, TimeChart, type ChartKeyRow } from '@/components/charts/TimeChart';
+import { lineNumbers, momentLabel, valuesAt, withUnit, type TimeChartModel, type TimeSeries } from '@/components/charts/chartModel';
+import { CHART_GUTTER, PLOT_LEFT, PLOT_RIGHT } from './chartGeometry';
 import { formatDuration } from './AccessorySections';
-import type { HistoryPointData, HistorySeriesData } from '@/lib/graphql/types';
-
-// Only loaded when someone actually splits a chart apart — it pulls ECharts.
-const EChartsTimeChart = lazy(() => import('./EChartsTimeChart'));
+import { INKS, NO_INK, toTimeSeries } from './measureCharts';
+import type { HistorySeriesData } from '@/lib/graphql/types';
 
 const NONZERO_IS_ON: OnPredicate = v => v !== 0;
 
@@ -35,7 +33,8 @@ export interface AggregateEntry {
  * An average is a claim about a group, and sometimes the question is which
  * member made it — so a section with more than one series can be split into
  * its parts: the numeric chart redraws as a line per sensor over the same
- * band, and the state chart becomes one timeline per member. Nothing is
+ * band, each named with what it reads, and the state chart becomes one
+ * timeline per member. Nothing is
  * recomputed and nothing is refetched; it is the same data, ungrouped.
  *
  * Extracted from the service-group view so the group popup, the Groups
@@ -50,7 +49,6 @@ export default function AggregateSeriesSection({
   unit,
   fromTs,
   toTs,
-  gradientId,
   isOn = NONZERO_IS_ON,
   onLabel,
   note,
@@ -64,8 +62,6 @@ export default function AggregateSeriesSection({
   unit: string | null;
   fromTs: number;
   toTs: number;
-  /** Must be unique on the page — it names an SVG gradient. */
-  gradientId: string;
   /** State only: what counts as "on". Defaults to non-zero. */
   isOn?: OnPredicate;
   /** State only: the word in "___ for 2h 14m in total". */
@@ -74,6 +70,9 @@ export default function AggregateSeriesSection({
   note?: string;
 }) {
   const [separate, setSeparate] = useState(false);
+  const [moment, setMoment] = useState<number | null>(null);
+  // Lines switched off by hand, once the average is split into its parts.
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
 
   const numeric = kind === 'numeric';
   // Radio-fault sentinels (-40°) never reach the aggregate or the lines —
@@ -90,15 +89,15 @@ export default function AggregateSeriesSection({
     [prepared, fromTs, toTs],
   );
 
-  const chartSeries = useMemo<ChartSeries[]>(
-    () => prepared.map((e, i) => ({
+  // A line per member, for when the average is split apart. Six have a
+  // colour; any more are drawn in grey and told apart by name.
+  const memberLines = useMemo<TimeSeries[]>(
+    () => prepared.map((e, i) => toTimeSeries(e.data, fromTs, {
       key: `${e.data.accessoryId}|${e.data.characteristicType}`,
       label: e.label,
-      unit: numeric ? unit : null,
-      data: e.data,
-      color: seriesColor(i),
+      ink: i < INKS ? i : NO_INK,
     })),
-    [prepared, numeric, unit],
+    [prepared, fromTs],
   );
 
   if (entries.length === 0) return null;
@@ -108,7 +107,7 @@ export default function AggregateSeriesSection({
   const frame = (children: React.ReactNode, caption?: string) => (
     <div className="space-y-1.5">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-xs font-medium">{title}</span>
+        <span className="text-sm font-semibold leading-5">{title}</span>
         <span className="flex min-w-0 items-baseline justify-end gap-2">
           <span className="truncate text-[0.625rem] text-muted-foreground text-right">{source}</span>
           {splittable && (
@@ -129,75 +128,111 @@ export default function AggregateSeriesSection({
       </div>
       {children}
       {caption && (
-        <p className="text-[0.6875rem] text-muted-foreground">
+        <p className="text-[0.6875rem] text-muted-foreground" style={{ paddingLeft: PLOT_LEFT }}>
           {caption}{note ? ` · ${note}` : ''}
         </p>
       )}
     </div>
   );
 
-  if (numeric) {
-    const points: HistoryPointData[] = aggregate
-      .map(p => ({ ts: p.ts, min: p.min, avg: p.avg, max: p.max, last: p.avg, count: p.count }));
-    if (points.length === 0) return null;
+  const now = Date.now();
+  const chart = (model: TimeChartModel, height = 160) => (
+    <TimeChart
+      model={model}
+      height={height}
+      now={now}
+      moment={moment}
+      onMoment={setMoment}
+      gutter={CHART_GUTTER}
+      padRight={PLOT_RIGHT}
+      label={title}
+    />
+  );
 
-    let min = Infinity;
-    let max = -Infinity;
-    let sum = 0;
-    for (const p of points) {
-      min = Math.min(min, p.min);
-      max = Math.max(max, p.max);
-      sum += p.avg;
-    }
-    const suffix = unit ?? '';
-    const caption =
-      `min ${min.toFixed(1)}${suffix} · avg ${(sum / points.length).toFixed(1)}${suffix} · max ${max.toFixed(1)}${suffix}`;
+  if (numeric) {
+    if (aggregate.length === 0) return null;
+    // Sampled from values that each stood until the next, so drawn the same way.
+    const average: TimeSeries = {
+      key: 'average', label: 'Average', ink: 0, held: true,
+      points: aggregate.map(p => [p.ts, p.avg] as [number, number]),
+    };
+    const numbers = lineNumbers(average, fromTs, toTs);
+    const low = Math.min(...aggregate.map(p => p.min));
+    const high = Math.max(...aggregate.map(p => p.max));
+    const caption = moment !== null
+      ? `At ${momentLabel({ from: fromTs, to: toTs }, moment)}: ${(() => {
+          const read = valuesAt([average], moment)[0];
+          return read === null ? 'no reading' : `average ${withUnit(read, unit)}`;
+        })()}`
+      : `${withUnit(low, unit)} to ${withUnit(high, unit)}${numbers ? `, average ${withUnit(numbers.avg, unit)}` : ''}`;
 
     if (separate) {
+      const shown = memberLines.filter(line => !hidden.has(line.key));
+      const read = moment !== null ? valuesAt(memberLines, moment) : null;
+      const rows: ChartKeyRow[] = memberLines.map((line, i) => ({
+        key: line.key,
+        label: line.label,
+        ink: line.ink,
+        hidden: hidden.has(line.key),
+        value: (() => {
+          const value = read ? read[i] : lineNumbers(line, fromTs, toTs)?.latest;
+          return value === null || value === undefined ? '–' : withUnit(value, unit);
+        })(),
+      }));
       return frame(
-        <Suspense fallback={<div className="h-[220px]" />}>
-          {/* The band stays: each line is worth more against the spread it
-              came from than floating on its own. */}
-          <EChartsTimeChart
-            series={chartSeries}
-            band={aggregate}
-            bandLabel="average"
-            fromTs={fromTs}
-            toTs={toTs}
-            normalize={false}
-            height={220}
-            hideSlider
-          />
-        </Suspense>,
+        <>
+          {/* The spread stays: each line is worth more against the range it came from. */}
+          {chart({
+            unit, from: fromTs, to: toTs, series: shown,
+            spread: aggregate.map(p => [p.ts, p.min, p.max] as [number, number, number]),
+          }, 200)}
+          <div style={{ paddingLeft: PLOT_LEFT, paddingRight: PLOT_RIGHT }}>
+            <ChartKey
+              rows={rows}
+              dense
+              className="grid gap-x-4 gap-y-0.5 sm:grid-cols-2"
+              onToggle={(key) => setHidden((prev) => {
+                const next = new Set(prev);
+                if (next.has(key)) next.delete(key); else next.add(key);
+                return next;
+              })}
+            />
+          </div>
+        </>,
         caption,
       );
     }
 
     return frame(
-      <HistoryChart points={points} unit={unit} gradientId={gradientId} fromTs={fromTs} toTs={toTs} />,
+      chart({
+        unit, from: fromTs, to: toTs, series: [average],
+        spread: entries.length > 1 ? aggregate.map(p => [p.ts, p.min, p.max] as [number, number, number]) : undefined,
+      }),
       caption,
     );
   }
 
-  // State kinds: "how many are on" over time — the honest aggregate of a set
-  // of on/off members — plus totals.
-  const points: HistoryPointData[] = aggregate.map(p => {
-    const on = p.avg * p.count;
-    return { ts: p.ts, min: on, avg: on, max: on, last: on, count: p.count };
-  });
-  if (points.length === 0) return null;
+  // State kinds: "how many are on" over time, the honest aggregate of a set
+  // of on/off members, plus totals.
+  if (aggregate.length === 0) return null;
+  const counting: TimeSeries = {
+    key: 'count', label: onLabel ?? 'On', ink: 0, held: true,
+    points: aggregate.map(p => [p.ts, p.avg * p.count] as [number, number]),
+  };
 
   const totalOnMs = entries.reduce((a, e) => a + onMsWith(e.data, fromTs, toTs, isOn), 0);
   const changes = entries.reduce((a, e) => a + eventCount(e.data), 0);
   const changeText = `${changes} change${changes === 1 ? '' : 's'}`;
-  const caption = onLabel
-    ? `${onLabel} for ${formatDuration(totalOnMs)} in total · ${changeText}`
-    : `combined on-time ${formatDuration(totalOnMs)} · ${changeText}`;
+  const caption = moment !== null && !separate
+    ? `At ${momentLabel({ from: fromTs, to: toTs }, moment)}: ${Math.round(valuesAt([counting], moment)[0] ?? 0)} of ${entries.length}`
+    : onLabel
+      ? `${onLabel} for ${formatDuration(totalOnMs)} in total · ${changeText}`
+      : `combined on-time ${formatDuration(totalOnMs)} · ${changeText}`;
 
   if (separate) {
     // A count-of-N line per member would be N lines pinned to 0 and 1, drawn
     // on top of each other. A state series' own chart is its timeline, so
-    // that is what each member gets — one labelled row apiece.
+    // that is what each member gets: one labelled row apiece.
     return frame(
       <div className="space-y-1">
         {entries.map(e => (
@@ -221,8 +256,9 @@ export default function AggregateSeriesSection({
     );
   }
 
+  // Whole members only, on a scale that always runs to all of them.
   return frame(
-    <HistoryChart points={points} unit={null} gradientId={gradientId} fromTs={fromTs} toTs={toTs} />,
+    chart({ unit: null, from: fromTs, to: toTs, series: [counting], scale: { min: 0, max: entries.length } }),
     caption,
   );
 }

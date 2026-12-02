@@ -29,7 +29,6 @@ import {
 } from '@/components/ui/dialog';
 import { AccessorySeriesSection } from '@/components/home-analytics/AccessorySections';
 
-const HistoryChart = lazy(() => import('./HistoryChart'));
 // Lazy for the same reason: it pulls the charting stack.
 const GroupHistorySections = lazy(() => import('@/components/home-analytics/GroupHistorySections'));
 const StatusHistorySections = lazy(() => import('@/components/home-analytics/StatusHistorySections'));
@@ -183,7 +182,6 @@ export function HistoryDialog({ target, onClose, onOpenSettings }: HistoryDialog
       fromTs={fromTs}
       toTs={toTs}
       char={charByType.get(raw.characteristicType)}
-      gradientKey={target?.accessory?.id ?? 'group'}
     />
   );
 

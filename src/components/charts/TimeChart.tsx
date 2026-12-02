@@ -13,13 +13,23 @@
  */
 import { useMemo, type PointerEvent } from 'react';
 
-import { inkVar, plotTimeChart, type TimeChartModel } from './chartModel';
+import { inkVar, plotTimeChart, withUnit, type TimeChartModel } from './chartModel';
 
 const WIDTH = 600;
 
-export function TimeChart({ model, height, now, moment = null, onMoment, label }: {
+export function TimeChart({ model, height, now, moment = null, onMoment, label, gutter, padRight = 0 }: {
   model: TimeChartModel;
   height: number;
+  /**
+   * Fix the width of the scale's gutter, in pixels, so charts and strips
+   * stacked on one page share a left edge and one moment reads straight down
+   * them. A gutter that narrow has no room for a unit in words, so the scale
+   * is then numbered bare and the unit is left to the heading. Unset, the
+   * gutter is as wide as its numbers.
+   */
+  gutter?: number;
+  /** Space kept clear at the right, to match strips drawn under the chart. */
+  padRight?: number;
   /** The present, so a chart that runs up to it can say "Now". */
   now: number;
   /** The moment being pointed at, when whoever holds the chart is tracking one. */
@@ -37,9 +47,16 @@ export function TimeChart({ model, height, now, moment = null, onMoment, label }
   };
 
   return (
-    <div className="flex gap-2">
-      <div className="flex flex-none flex-col justify-between text-right text-[0.625rem] tabular-nums leading-none text-muted-foreground" style={{ height }}>
-        {plot.ticks.map((tick, index) => <span key={index}>{tick.label}</span>)}
+    <div className="flex gap-2" style={padRight ? { paddingRight: padRight } : undefined}>
+      <div
+        className="flex flex-none flex-col justify-between overflow-hidden whitespace-nowrap text-right text-[0.625rem] tabular-nums leading-none text-muted-foreground"
+        style={{ height, width: gutter }}
+      >
+        {plot.ticks.map((tick, index) => (
+          <span key={index}>
+            {gutter !== undefined && model.unit && model.unit !== '°' && model.unit !== '%' ? withUnit(tick.value, null) : tick.label}
+          </span>
+        ))}
       </div>
       <div className="min-w-0 flex-1">
         <div
@@ -54,6 +71,7 @@ export function TimeChart({ model, height, now, moment = null, onMoment, label }
             {plot.ticks.map((tick, index) => (
               <line key={index} x1={0} x2={WIDTH} y1={tick.y} y2={tick.y} className="stroke-foreground/15" strokeWidth={1} strokeDasharray="2 4" vectorEffect="non-scaling-stroke" />
             ))}
+            {plot.band && <path d={plot.band} fill={inkVar(model.series[0]?.ink ?? 0)} fillOpacity={0.14} stroke="none" />}
             {/* The compared stretch first, so the readings being looked at are drawn over it. */}
             {plot.ghosts.map((line) => line.d && (
               <path key={`ghost-${line.key}`} d={line.d} fill="none" stroke={inkVar(line.ink)} strokeOpacity={0.3} strokeWidth={1.5}

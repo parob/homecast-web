@@ -67,17 +67,19 @@ export default function AccessoryScopeView({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {loading && <SeriesProgress progress={progress} />}
+      {/* A card each, as a place's measures are: the popup draws the same
+          sections bare, where the dialog is already the card. */}
       {sections.map(section => (
-        <AccessorySeriesSection
-          key={section.type}
-          raw={section.data}
-          fromTs={fromTs}
-          toTs={toTs}
-          char={charByType.get(section.type)}
-          gradientKey={accessoryId}
-        />
+        <div key={section.type} className="rounded-2xl bg-muted/50 p-3.5">
+          <AccessorySeriesSection
+            raw={section.data}
+            fromTs={fromTs}
+            toTs={toTs}
+            char={charByType.get(section.type)}
+          />
+        </div>
       ))}
     </div>
   );

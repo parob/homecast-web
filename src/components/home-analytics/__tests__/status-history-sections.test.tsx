@@ -1,29 +1,11 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, cleanup, waitFor, fireEvent, act } from '@testing-library/react';
 import { MockedProvider } from '@apollo/client/testing/react';
 import StatusHistorySections from '../StatusHistorySections';
 import { buildStatusCategories } from '@/history/status-series';
 import { GET_HISTORY } from '@/lib/graphql/queries';
 import type { AggregatedSensorData, SensorReading } from '@/hooks/useSensorAggregation';
-
-// ECharts needs a real canvas; the split-apart view only has to prove it
-// hands the right lines over, which the stub reports as text.
-vi.mock('../EChartsTimeChart', () => ({
-  default: ({ series, bandLabel }: { series: Array<{ label: string }>; bandLabel?: string }) => (
-    <div data-testid="echarts">
-      {series.map(s => <span key={s.label}>{s.label}</span>)}
-      <span>band:{bandLabel}</span>
-    </div>
-  ),
-}));
-
-// Recharts measures its container; jsdom has no ResizeObserver.
-class ResizeObserverStub {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-}
 
 const HOUR = 3_600_000;
 
@@ -71,13 +53,7 @@ const CATEGORIES = buildStatusCategories({
 });
 
 describe('StatusHistorySections', () => {
-  beforeEach(() => {
-    vi.stubGlobal('ResizeObserver', ResizeObserverStub);
-  });
-  afterEach(() => {
-    cleanup();
-    vi.unstubAllGlobals();
-  });
+  afterEach(cleanup);
 
   it('draws one aggregate panel per category, in bubble order', async () => {
     const toTs = 1_700_000_000_000;
@@ -94,7 +70,7 @@ describe('StatusHistorySections', () => {
 
     // Numeric: an average across the sensors, with the spread behind it.
     expect(screen.getByText('average of 2 sensors · shaded = spread')).toBeTruthy();
-    expect(screen.getByText(/^min .* · avg .* · max /)).toBeTruthy();
+    expect(screen.getByText(/° to .*°, average .*°$/)).toBeTruthy();
 
     // State: how many are open, phrased from the category, not "on".
     expect(screen.getByText('how many of 1 are open')).toBeTruthy();
@@ -120,14 +96,18 @@ describe('StatusHistorySections', () => {
       fireEvent.click(buttons[0]);
     });
 
-    const chart = await screen.findByTestId('echarts');
-    expect(chart.textContent).toContain('band:average');
-    // Named by accessory, trimmed to what tells them apart — the same
-    // shortening the Analytics legend uses: "Living Room Sensor" in the
-    // Living Room is "Sensor", and the shared "Sensor" token drops off the
-    // other one.
-    expect(chart.textContent).toContain('Sensor');
-    expect(chart.textContent).toContain('Bookshelf');
+    // Each sensor is now a line of its own, named and switchable. Named by
+    // accessory, trimmed to what tells them apart: "Living Room Sensor" in
+    // the Living Room is "Sensor", and the shared "Sensor" token drops off
+    // the other one.
+    const lines = await screen.findAllByRole('button', { pressed: true });
+    expect(lines.map(line => line.textContent)).toEqual([
+      expect.stringContaining('Sensor'),
+      expect.stringContaining('Bookshelf'),
+    ]);
+    // Tapping a name hides its line.
+    fireEvent.click(lines[0]);
+    expect(lines[0].getAttribute('aria-pressed')).toBe('false');
     // And it goes back.
     expect(screen.getByRole('button', { name: 'Combine' })).toBeTruthy();
   });
