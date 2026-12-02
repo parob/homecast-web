@@ -38,6 +38,7 @@ import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import type { HomeKitScene } from '@/lib/graphql/types';
 import type { HomeLayoutData } from '@/hooks/useEntityLayout';
 import { ScenesSection } from '../ScenesSection';
+import { ScenesIntroCard } from '../AddSceneDialog';
 import { GET_SCENES, GET_HOMES, GET_ACCESSORIES } from '@/lib/graphql/queries';
 import { EXECUTE_SCENE } from '@/lib/graphql/mutations';
 import { LayoutEditProvider } from '@/contexts/LayoutEditContext';
@@ -390,6 +391,26 @@ describe('Add a scene', () => {
 });
 
 describe('the introduction to Homecast scenes', () => {
+  it('keeps Got it legible over a dark wallpaper', () => {
+    // The ghost button is a solid white pill in this app. Turning only its
+    // text white for a dark wallpaper made "Got it" white on white; the fill
+    // has to change with it.
+    render(<ScenesIntroCard count={3} isDarkBackground onChoose={vi.fn()} onDismiss={vi.fn()} />);
+    const classes = screen.getByRole('button', { name: 'Got it' }).className.split(/\s+/);
+    expect(classes).toContain('text-white');
+    expect(classes).not.toContain('bg-white');
+    expect(classes).toContain('bg-white/15');
+  });
+
+  it('takes the theme\'s card colours without a dark wallpaper', () => {
+    // A fixed light grey left the dark theme's light text on a light card.
+    render(<ScenesIntroCard count={3} onChoose={vi.fn()} onDismiss={vi.fn()} />);
+    const card = screen.getByTestId('scenes-intro').className;
+    expect(card).toContain('bg-card/80');
+    expect(card).toContain('text-card-foreground');
+    expect(card).not.toContain('slate');
+  });
+
   it('counts what this home has, and is put away for good', async () => {
     const { onUpdateLayout, written } = layoutWriter();
     renderSection([], [lampOn, frontDoor], { onUpdateLayout });

@@ -262,7 +262,11 @@ export function ScenesIntroCard({ count, isDarkBackground, inert, onChoose, onDi
       data-testid="scenes-intro"
       className={cn(
         'relative mb-2 overflow-hidden rounded-2xl p-4 ring-1 ring-inset',
-        isDarkBackground ? 'bg-black/25 text-white ring-transparent' : 'bg-slate-100/80 ring-slate-200',
+        // Over a dark wallpaper the card is dark glass with white ink. Without
+        // one it takes the theme's own card colours rather than a fixed light
+        // grey: in the dark theme the text is light, and on a light card it
+        // vanished.
+        isDarkBackground ? 'bg-black/25 text-white ring-transparent' : 'bg-card/80 text-card-foreground ring-border',
         'backdrop-blur-xl',
       )}
     >
@@ -278,7 +282,13 @@ export function ScenesIntroCard({ count, isDarkBackground, inert, onChoose, onDi
           size="sm"
           variant="ghost"
           disabled={inert}
-          className={isDarkBackground ? 'text-white hover:bg-white/15 hover:text-white' : ''}
+          // `ghost` is not transparent here — it is a white pill. Turning only
+          // its text white over a dark wallpaper made "Got it" white on white,
+          // so the fill is replaced too, with the same translucent white the
+          // wallpaper-aware controls elsewhere use.
+          className={isDarkBackground
+            ? 'bg-white/15 text-white hover:bg-white/25 hover:text-white active:bg-white/10'
+            : ''}
           onClick={onDismiss}
         >
           Got it
