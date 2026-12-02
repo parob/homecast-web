@@ -641,6 +641,30 @@ describe('REST endpoint routing (handleREST)', () => {
       } finally { restore(); }
     });
 
+    it('counts heating that is running as on, whatever its last service says', async () => {
+      const restore = await home();
+      try {
+        const { HomeKit } = await import('@/native/homekit-bridge');
+        const unit = (id: string, name: string, doing: number, fanActive: boolean) => ({
+          id, name, roomName: 'Bedroom 2', roomId: 'ROOM-BED2',
+          services: [
+            { serviceType: 'heater_cooler', characteristics: [
+              { characteristicType: 'current_heater_cooler_state', value: doing, isWritable: false },
+              { characteristicType: 'active', value: true, isWritable: true },
+            ] },
+            // Its fan is a service of its own, with its own `active`, read last.
+            { serviceType: 'fanv2', characteristics: [{ characteristicType: 'active', value: fanActive, isWritable: true }] },
+          ],
+        });
+        (HomeKit.listAccessories as any).mockResolvedValue([unit('ACC-0101', 'Bedroom AC', 2, false), unit('ACC-0102', 'Spare AC', 0, false)]);
+        (HomeKit.listServiceGroups as any).mockResolvedValue([]);
+        const on = await handleREST({ method: 'GET', path: '/rest/state?on=true' }) as any;
+        expect(names(on)).toEqual(['bedroom_ac_0101']);
+        const off = await handleREST({ method: 'GET', path: '/rest/state?on=false' }) as any;
+        expect(names(off)).toEqual(['spare_ac_0102']);
+      } finally { restore(); }
+    });
+
     it('is offered by the MCP tool as a boolean', async () => {
       const restore = await home();
       try {
