@@ -73,9 +73,17 @@ describe('a window as the session holds it', () => {
     expect(windowOfSettings({ rangeMs: 86_400_000, windowEnd: TO })).toEqual({ rangeMs: 86_400_000 });
   });
 
-  it('is said in words: times within a day, days and times across two, days alone across weeks', () => {   // these tests run in UTC
-    expect(windowLabel(Date.parse('2026-12-01T05:40:00Z'), Date.parse('2026-12-01T10:00:00Z'))).toMatch(/^1 Dec, 05:40.* to 10:00/);
-    expect(windowLabel(FROM, TO)).toMatch(/^1 Dec, 20:16.* to 2 Dec, 20:16/);
-    expect(windowLabel(Date.parse('2026-11-01T00:00:00Z'), Date.parse('2026-12-01T00:00:00Z'))).toBe('1 Nov to 1 Dec');
+  it('is said in words: times within a day, days and times across two, days alone across weeks', () => {
+    // In whatever way this machine writes a date and a time: what is fixed is
+    // which parts are said, not how the locale spells them.
+    const day = (at: number) => new Date(at).toLocaleDateString([], { day: 'numeric', month: 'short' });
+    const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const morning = Date.parse('2026-12-01T05:40:00Z');
+    const later = Date.parse('2026-12-01T10:00:00Z');
+    expect(windowLabel(morning, later)).toBe(`${day(morning)}, ${clock(morning)} to ${clock(later)}`);
+    expect(windowLabel(FROM, TO)).toBe(`${day(FROM)}, ${clock(FROM)} to ${day(TO)}, ${clock(TO)}`);
+    const november = Date.parse('2026-11-01T00:00:00Z');
+    const december = Date.parse('2026-12-01T00:00:00Z');
+    expect(windowLabel(november, december)).toBe(`${day(november)} to ${day(december)}`);
   });
 });
