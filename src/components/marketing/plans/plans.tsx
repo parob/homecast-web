@@ -1,7 +1,22 @@
 /**
- * What the site sells: three plans, each said in the same four lines — what it
- * runs on, where it works, how many accessories, and the one thing that sets
- * it apart — so they can be compared by reading across.
+ * What the site sells: three plans, each said in the same four lines, so they
+ * can be compared by reading across: where you can use it, whether a Mac has
+ * to be left on at home, how many accessories, and what sets it apart.
+ *
+ * The first two lines were "Runs on your own Mac or our cloud relay" and "Works
+ * at home and away", which described where Homecast runs and read as the same
+ * thing twice. They now say what you can control it from, and what a Mac has
+ * to do with it.
+ *
+ * On an account the Mac is an addition, not a requirement, and the cards say
+ * it that way. An iPhone or iPad reaches Apple Home by itself (Local Mode), so
+ * that is what Basic starts as. A Mac left on at home is what Agent (an MCP
+ * client of the server, like any integration), automations, sharing, the
+ * integrations and every device without Apple Home access of its own
+ * (Android, Windows, a browser) go through, so Basic offers it as the thing
+ * to add, and Standard includes all of it from our cloud. Community is the one
+ * place the Mac is the product: it is the server. The word "relay" is not
+ * used: the lines say what it does instead.
  *
  * A tile lists nothing the plans share (automations, sharing, the APIs and
  * the rest come with all three), and nothing the server does not actually hold
@@ -18,8 +33,8 @@ export interface Tier {
   name: string;
   price: string;
   per?: string;
-  /** What it runs on, where it works, how many accessories, and what sets it apart. */
-  lines: [runsOn: string, worksWhere: string, accessories: string, apart: string];
+  /** What you control it from, what a Mac has to do with it, how many accessories, and what sets it apart. */
+  lines: [controlFrom: string, mac: string, accessories: string, apart: string];
   /** A condition on the plan, said small beneath its lines. */
   footnote?: string;
 }
@@ -27,12 +42,12 @@ export interface Tier {
 export function tiers(p: PricingShape): Tier[] {
   return [
     { id: 'community', name: 'Community', price: 'Free',
-      lines: ['Runs on your own Mac', 'Works at home, on your own network', 'Unlimited accessories', 'Open source'] },
+      lines: ['Control your home from any device on your home network', 'Runs on a Mac left on at home, with no account and no cloud', 'Unlimited accessories', 'Open source'] },
     { id: 'basic', name: 'Basic', price: 'Free',
-      lines: ['Runs on your own Mac', 'Works at home and away', '10 accessories', 'Ad-supported'] },
+      lines: ['Control your home from iPhone and iPad, at home or away', 'Add a Mac left on at home for Agent, automations, sharing, integrations, and Android, Windows and web access', '10 accessories', 'Ad-supported'] },
     { id: 'standard', name: 'Standard', price: p.standard.formatted, per: '/month',
-      lines: ['Runs on your own Mac or our cloud relay', 'Works at home and away', 'Unlimited accessories', 'No ads'],
-      footnote: 'The cloud relay needs an Apple TV or HomePod at home. Homes on it are subject to fair use.' },
+      lines: ['Control your home from any device, at home or away', 'Agent, automations, sharing and integrations included, with no Mac needed', 'Unlimited accessories', 'No ads'],
+      footnote: 'Going without a Mac needs an Apple TV or HomePod at home, and homes connected this way are subject to fair use. You can use your own Mac instead.' },
   ];
 }
 
