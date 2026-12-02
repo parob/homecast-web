@@ -68,7 +68,11 @@ export function HomeOverviewSection({
             middle in one case and across in the other. */}
         <div
           className="grid gap-px bg-border/70"
-          style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 15rem), 1fr))' }}
+          // Two columns only when each can hold a fact and its value on one
+          // line, and the three uptime tiles side by side; narrower than that
+          // the second column broke emails mid-word and stacked every tile's
+          // caption a word a line.
+          style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 21rem), 1fr))' }}
         >
           <div className="min-w-0 bg-card py-1.5">
             {!isCommunity && (

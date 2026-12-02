@@ -121,8 +121,11 @@ export function SettingsPageHeader({ title, description, subtitle, actions, brea
     );
   }
   return (
-    <div className="flex flex-wrap items-start gap-x-4 gap-y-2" data-testid="settings-page-header">
-      <div className="min-w-0 flex-1">
+    <div className="flex flex-wrap items-start gap-x-4 gap-y-3" data-testid="settings-page-header">
+      {/* The title keeps a reasonable width, and the actions wrap under it
+          when there is not room for both — rather than the actions keeping
+          their line and squeezing the title to a word or a letter a line. */}
+      <div className="min-w-[min(100%,15rem)] flex-1">
         {breadcrumb && <div className="mb-1 text-xs text-muted-foreground">{breadcrumb}</div>}
         {/* The ⓘ sits beside the heading, not in it, so the heading is read
             out as its title alone. */}
