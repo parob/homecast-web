@@ -60,6 +60,13 @@ interface AutomationsSectionProps {
    */
   startCreating?: boolean;
   onCreateStarted?: () => void;
+  /**
+   * To look at, not to run: a share link's page. No Create, no switches, and a
+   * Homecast automation does not open — what a link is sent of one is its
+   * card and nothing more (the server reduces it). An Apple Home automation
+   * still opens its details, without Edit or Delete.
+   */
+  readOnly?: boolean;
 }
 
 /**
@@ -124,7 +131,7 @@ const cardKey = (c: AutomationCard) => automationCardKey(c.kind, c.id);
 export function AutomationsSection({
   homeId, compact, isDarkBackground, open: expanded, demoAutomations,
   homeLayout, onReorderCards, onToggleAutomationHidden, showHidden,
-  startCreating, onCreateStarted,
+  startCreating, onCreateStarted, readOnly,
 }: AutomationsSectionProps) {
   const { editMode, touchMode } = useLayoutEdit();
   /**
@@ -240,6 +247,7 @@ export function AutomationsSection({
         automation={card.automation}
         onClick={() => handleCardClick(card.automation)}
         onUpdated={() => refetch()}
+        readOnly={readOnly}
         editMode={editMode}
         touchMode={touchMode}
         compact={compact}
@@ -250,8 +258,9 @@ export function AutomationsSection({
     ) : (
       <AutomationCard
         hcAutomation={card.hc}
-        onClick={() => handleHcAutomationClick(card.hc)}
-        onToggle={() => handleToggleHcAutomation(card.hc)}
+        onClick={readOnly ? undefined : () => handleHcAutomationClick(card.hc)}
+        onToggle={readOnly ? undefined : () => handleToggleHcAutomation(card.hc)}
+        readOnly={readOnly}
         editMode={editMode}
         touchMode={touchMode}
         compact={compact}
@@ -315,8 +324,10 @@ export function AutomationsSection({
               fix lives in Settings → the home, where you can act on it. */}
           {isEmpty && (
             <p className={`text-xs mb-2 ${isDarkBackground ? 'text-white/40' : 'text-muted-foreground/50'}`}>
-              No automations yet. Automations run your home for you — on a schedule, when a device
-              changes, or on logic Apple Home can't express.
+              {readOnly ? 'This home has no automations.' : <>
+                No automations yet. Automations run your home for you — on a schedule, when a device
+                changes, or on logic Apple Home can't express.
+              </>}
             </p>
           )}
           {/* Wider minimum track than the scenes grid: automation names are
@@ -347,7 +358,7 @@ export function AutomationsSection({
                 arranging: it would add a card to the grid you are rearranging.
                 Outside the SortableItems, and last in an auto-fill grid, so
                 removing it moves nothing that is being dragged. */}
-            {!editMode && <button
+            {!editMode && !readOnly && <button
               type="button"
               data-testid="new-automation-button"
               onClick={() => setNewTypeOpen(true)}
@@ -374,6 +385,7 @@ export function AutomationsSection({
           onEdit={handleEdit}
           onDeleted={handleDeleted}
           onUpdated={() => refetch()}
+          readOnly={readOnly}
         />
       )}
 

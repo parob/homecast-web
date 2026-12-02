@@ -17,7 +17,7 @@
  * or sharing of their own, and the server would refuse each of them anyway.
  */
 import type {
-  HomeKitAccessory, SharedEntityData, PublicEntityAccessoriesData,
+  HomeKitAccessory, HomeKitAutomation, SharedEntityData, PublicEntityAccessoriesData,
 } from '@/lib/graphql/types';
 import { shareHousehold, sameShape, type ShareHousehold } from './household';
 
@@ -31,6 +31,7 @@ export const PUBLIC_OPERATIONS = new Set([
   'GetPublicEntity', 'GetPublicEntityAccessories',
   'PublicEntitySetCharacteristic', 'PublicEntitySetServiceGroup',
   'GetPublicEntityHistorySeries', 'GetPublicEntityHistory',
+  'GetPublicEntityAutomations', 'GetPublicEntityHcAutomations',
 ]);
 
 export interface ShareWriteResult {
@@ -38,11 +39,24 @@ export interface ShareWriteResult {
   error?: string | null;
 }
 
-/** The three requests a share makes of the server, as the page performs them. */
+/** A Homecast automation as the server hands it to a link: a stored row, reduced to its card. */
+export interface SharedHcAutomationRow {
+  id: string;
+  entityType: string;
+  entityId: string;
+  parentId: string | null;
+  dataJson: string;
+  updatedAt: string;
+}
+
+/** What a share asks of the server, as the page performs it. */
 export interface ShareTransport {
   readAccessories(): Promise<PublicEntityAccessoriesData>;
   setCharacteristic(accessoryId: string, characteristicType: string, value: unknown): Promise<ShareWriteResult>;
   setServiceGroup(groupId: string, characteristicType: string, value: unknown): Promise<ShareWriteResult>;
+  /** A whole home's automations, read-only. Asked for only on a link to a whole home. */
+  readAutomations(): Promise<HomeKitAutomation[]>;
+  readHcAutomations(): Promise<SharedHcAutomationRow[]>;
 }
 
 interface OpenShare {
@@ -279,8 +293,16 @@ function layoutKey(entityType: unknown, entityId: unknown): string | null {
   }) ?? null;
 }
 
-/** Answer a GraphQL operation by name. `undefined` means the share has no answer for it. */
-export function shareGraphQL(opName: string | null | undefined, variables?: Json): Json | undefined {
+/** Whether this link carries its home's automations: only a link to the whole home does. */
+export function sharesAutomations(): boolean {
+  return open?.household.kind === 'home';
+}
+
+/**
+ * Answer a GraphQL operation by name. `undefined` means the share has no answer
+ * for it; a promise means the answer is the server's, asked through the share.
+ */
+export function shareGraphQL(opName: string | null | undefined, variables?: Json): Json | Promise<Json> | undefined {
   if (!open) return undefined;
   const { homeId, name, accessories, serviceGroups } = open.household;
 
@@ -380,10 +402,15 @@ export function shareGraphQL(opName: string | null | undefined, variables?: Json
       return { backgroundPresets: [] };
     case 'GetActiveDeals':
       return { activeDeals: [] };
+    // A whole home's automations, from the server, to look at. A narrower link
+    // has none: an automation reaches across every room, so a room has no
+    // honest subset of them — and the server refuses to say otherwise.
     case 'GetAutomations':
-      return { automations: [] };
+      if (!sharesAutomations()) return { automations: [] };
+      return open.transport.readAutomations().then((automations) => ({ automations }));
     case 'HcAutomations':
-      return { hcAutomations: [] };
+      if (!sharesAutomations()) return { hcAutomations: [] };
+      return open.transport.readHcAutomations().then((hcAutomations) => ({ hcAutomations }));
     case 'VirtualAccessories':
       return { virtualAccessories: [] };
     case 'GetAccessTokens':

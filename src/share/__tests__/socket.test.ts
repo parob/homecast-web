@@ -21,7 +21,7 @@ beforeEach(() => {
   openShare(
     { entityType: 'home', entityId: HOME, entityName: 'George Street', role: 'view' } as SharedEntityData,
     { accessories: [lamp] } as unknown as PublicEntityAccessoriesData,
-    { readAccessories: vi.fn(), setCharacteristic: vi.fn(), setServiceGroup: vi.fn() },
+    { readAccessories: vi.fn(), setCharacteristic: vi.fn(), setServiceGroup: vi.fn(), readAutomations: vi.fn(), readHcAutomations: vi.fn() },
   );
 });
 afterEach(() => { vi.useRealTimers(); });
