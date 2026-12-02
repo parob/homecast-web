@@ -7,7 +7,6 @@ import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { AutomationCard } from './AutomationCard';
-import { AutomationDetailDialog } from './AutomationDetailDialog';
 import { AutomationFormDialog } from './AutomationFormDialog';
 // Lazy: pulls in the whole flow editor (@xyflow/react) — only load once the user opens it
 const AutomationEditorDialog = lazy(() => import('@/components/automation-editor/AutomationEditorDialog'));
@@ -141,8 +140,6 @@ export function AutomationsSection({
    * animation lands in the wrong place without it.
    */
   const [optimisticOrder, setOptimisticOrder] = useState<string[] | null>(null);
-  const [selectedAutomation, setSelectedAutomation] = useState<HomeKitAutomation | null>(null);
-  const [detailOpen, setDetailOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [editingAutomation, setEditingAutomation] = useState<HomeKitAutomation | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
@@ -269,26 +266,19 @@ export function AutomationsSection({
     );
   };
 
+  // A row opens the editor. There was a read-only dialog in between, whose
+  // only jobs were the on/off switch, Delete and an Edit button; the editor
+  // has all three now, so the stop on the way to it is gone.
   const handleCardClick = (automation: HomeKitAutomation) => {
-    setSelectedAutomation(automation);
-    setDetailOpen(true);
+    setEditingAutomation(automation);
+    setFormOpen(true);
   };
 
-  const handleEdit = () => {
-    setDetailOpen(false);
-    setEditingAutomation(selectedAutomation);
-    setTimeout(() => setFormOpen(true), 150);
-  };
-
-  const handleSaved = () => {
+  const handleSaved = (options?: { keepOpen?: boolean }) => {
     refetch();
+    if (options?.keepOpen) return;
     setFormOpen(false);
     setEditingAutomation(null);
-  };
-
-  const handleDeleted = () => {
-    refetch();
-    setSelectedAutomation(null);
   };
 
   const handleHcAutomationClick = (automation: Automation) => {
@@ -383,18 +373,6 @@ export function AutomationsSection({
           </div>
         </div>
       </AnimatedCollapse>
-
-      {/* Detail dialog */}
-      {selectedAutomation && (
-        <AutomationDetailDialog
-          open={detailOpen}
-          onOpenChange={setDetailOpen}
-          automation={selectedAutomation}
-          onEdit={handleEdit}
-          onDeleted={handleDeleted}
-          onUpdated={() => refetch()}
-        />
-      )}
 
       {/* Create/Edit HomeKit automation dialog */}
       <AutomationFormDialog

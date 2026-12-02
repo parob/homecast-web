@@ -9,10 +9,7 @@ import type React from 'react';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery } from '@apollo/client/react';
 import { Switch } from '@/components/ui/switch';
-import {
-  Activity, AlertTriangle, CircleDot, Clock, DoorOpen, EyeOff, Eye, Globe, Lock,
-  MapPin, Power, Sunrise, Sunset, Thermometer, Users, WifiOff, Zap,
-} from 'lucide-react';
+import { AlertTriangle, EyeOff, Eye } from 'lucide-react';
 import {
   ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel,
   ContextMenuSeparator, ContextMenuTrigger,
@@ -27,27 +24,8 @@ import { translateHomeKitError } from '@/lib/homekit-errors';
 import type { HomeKitAutomation, SetAutomationEnabledResponse } from '@/lib/graphql/types';
 import type { Automation } from '@/automation/types/automation';
 import type { EntityNameSource } from '@/components/automation-editor/entity-labels';
-import {
-  runStatus, whenHomeKit, whenHomecast,
-  type AutomationGlyph, type LastRun,
-} from './summary';
-
-const GLYPHS: Record<AutomationGlyph, React.ElementType> = {
-  clock: Clock,
-  sunrise: Sunrise,
-  sunset: Sunset,
-  location: MapPin,
-  people: Users,
-  webhook: Globe,
-  motion: Activity,
-  contact: DoorOpen,
-  power: Power,
-  climate: Thermometer,
-  lock: Lock,
-  offline: WifiOff,
-  accessory: CircleDot,
-  none: Zap,
-};
+import { runStatus, whenHomeKit, whenHomecast, type LastRun } from './summary';
+import { AUTOMATION_GLYPHS } from './glyphs';
 
 interface AutomationCardProps {
   // Pass one or the other
@@ -162,7 +140,7 @@ export function AutomationCard({
   const ink = isDarkBackground
     ? { name: isEnabled ? 'text-white' : 'text-white/65', when: isEnabled ? 'text-white/80' : 'text-white/60', meta: 'text-white/60', glyph: isEnabled ? 'bg-white/[0.12] text-white' : 'bg-white/[0.07] text-white/60', hover: '[@media(hover:hover)]:hover:bg-white/[0.06]', warning: 'text-amber-300' }
     : { name: isEnabled ? 'text-foreground' : 'text-muted-foreground', when: 'text-muted-foreground', meta: 'text-muted-foreground', glyph: isEnabled ? 'bg-black/[0.06] text-foreground' : 'bg-black/[0.04] text-muted-foreground', hover: '[@media(hover:hover)]:hover:bg-black/[0.04]', warning: 'text-amber-700' };
-  const Glyph = GLYPHS[when.glyph];
+  const Glyph = AUTOMATION_GLYPHS[when.glyph];
 
   // A revealed row is also marked `data-hidden-item` (below), which is what
   // fades it out when the reveal ends — `[data-hidden-exiting]` in index.css.

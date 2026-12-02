@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { durationText, relativeRunTime, runStatus, whenHcTrigger, whenHomeKit, whenHomecast } from '../summary';
+import {
+  accessoryEvent, actionPhrase, conditionSentence, durationText, relativeRunTime, runStatus,
+  whenHcTrigger, whenHomeKit, whenHomecast,
+} from '../summary';
 import type { Trigger } from '@/automation/types/automation';
 
 const names = {
@@ -179,5 +182,34 @@ describe('when it last ran', () => {
     expect(durationText({ hours: 1, minutes: 30 })).toBe('1 hour 30 minutes');
     expect(durationText({ seconds: 1 })).toBe('1 second');
     expect(durationText(undefined)).toBe('');
+  });
+});
+
+// The Apple Home editor is a page of sentences, one per thing chosen.
+describe('what an editor row says', () => {
+  it('reads a trigger as an event', () => {
+    expect(accessoryEvent('Front Door', 'contact_state', 1).text).toBe('When Front Door opens');
+    expect(accessoryEvent('Hall Lamp', 'power_state', false).text).toBe('When Hall Lamp turns off');
+    expect(accessoryEvent('Thermostat', 'current_temperature', 25, 'greater').text).toMatch(/^When Thermostat .* goes above 25/);
+    expect(accessoryEvent('Thermostat', 'current_temperature', 16, 'less').text).toMatch(/^When Thermostat .* drops below 16/);
+  });
+
+  it('reads a condition as a state, not an event', () => {
+    // "opens" is something that happens; a condition is how things stand.
+    expect(conditionSentence('Bedroom Window', 'contact_state', 0).text).toBe('Bedroom Window is closed');
+    expect(conditionSentence('Bedroom Window', 'contact_state', 1).text).toBe('Bedroom Window is open');
+    expect(conditionSentence('Hall Lamp', 'on', true).text).toBe('Hall Lamp is on');
+    expect(conditionSentence('Hall Motion', 'motion_detected', false).text).toBe('Hall Motion detects no motion');
+    expect(conditionSentence('Thermostat', 'current_temperature', 25, 'greater').text).toMatch(/^Thermostat .* is above 25/);
+  });
+
+  it('reads an action as what it does to the accessory', () => {
+    expect(actionPhrase('power_state', '1')).toBe('Turn on');
+    expect(actionPhrase('on', false)).toBe('Turn off');
+    expect(actionPhrase('target_position', '100')).toBe('Open fully');
+    expect(actionPhrase('target_position', 0)).toBe('Close');
+    expect(actionPhrase('target_position', 40)).toBe('Open to 40%');
+    expect(actionPhrase('brightness', 80)).toBe('Brightness 80%');
+    expect(actionPhrase('', null)).toBe('');
   });
 });

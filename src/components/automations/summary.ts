@@ -135,6 +135,76 @@ function changeSentence(
   return `When ${entity} ${named} changes`.replace(/\s+/g, ' ');
 }
 
+/** How a value is compared: exactly, or against a threshold. */
+export type Comparison = 'equal' | 'greater' | 'less';
+
+/**
+ * A trigger on an accessory, from the pieces a form holds: "When Front Door
+ * opens", "When Thermostat Temperature goes above 25".
+ */
+export function accessoryEvent(
+  name: string,
+  characteristicType: string,
+  value: unknown,
+  comparison: Comparison = 'equal',
+): WhenSummary {
+  const label = charLabel(characteristicType);
+  const shown = value == null || value === '' ? '' : formatValue(value, characteristicType || undefined);
+  const glyph = glyphForCharacteristic(characteristicType);
+  if (comparison !== 'equal' && shown) {
+    return { text: `When ${name} ${label} ${comparison === 'greater' ? 'goes above' : 'drops below'} ${shown}`, glyph };
+  }
+  return { text: changeSentence(name, characteristicType, value, label, shown), glyph };
+}
+
+/** The same vocabulary as a state rather than an event: "is open", not "opens". */
+const SENSOR_STATES: Record<string, { on: string; off: string }> = {
+  motion_detected: { on: 'detects motion', off: 'detects no motion' },
+  occupancy_detected: { on: 'is occupied', off: 'is empty' },
+  contact_state: { on: 'is open', off: 'is closed' },
+  contact_sensor_state: { on: 'is open', off: 'is closed' },
+  smoke_detected: { on: 'detects smoke', off: 'detects no smoke' },
+  leak_detected: { on: 'detects a leak', off: 'detects no leak' },
+  carbon_monoxide_detected: { on: 'detects carbon monoxide', off: 'detects no carbon monoxide' },
+};
+
+/** A condition: something that has to be true. "Bedroom Window is closed". */
+export function conditionSentence(
+  name: string,
+  characteristicType: string,
+  value: unknown,
+  comparison: Comparison = 'equal',
+): WhenSummary {
+  const glyph = glyphForCharacteristic(characteristicType);
+  if (!characteristicType) return { text: name, glyph };
+  const label = charLabel(characteristicType);
+  const shown = value == null || value === '' ? '' : formatValue(value, characteristicType || undefined);
+  if (comparison !== 'equal' && shown) {
+    return { text: `${name} ${label} is ${comparison === 'greater' ? 'above' : 'below'} ${shown}`, glyph };
+  }
+  const on = truthiness(value);
+  const state = SENSOR_STATES[characteristicType];
+  if (state && on !== null) return { text: `${name} ${on ? state.on : state.off}`, glyph };
+  if (POWER_TYPES.has(characteristicType) && on !== null) return { text: `${name} is ${on ? 'on' : 'off'}`, glyph };
+  return { text: shown ? `${name} ${label} is ${shown}` : `${name} ${label}`, glyph };
+}
+
+/** What an action does to an accessory: "Turn on", "Brightness 80%". */
+export function actionPhrase(characteristicType: string, value: unknown): string {
+  if (!characteristicType) return '';
+  const on = truthiness(value);
+  if (POWER_TYPES.has(characteristicType) && on !== null) return on ? 'Turn on' : 'Turn off';
+  // A blind or a door is opened and closed, not given a "Target Position".
+  if (characteristicType === 'target_position') {
+    const position = Number(typeof value === 'string' ? value.replace(/"/g, '') : value);
+    if (position === 100) return 'Open fully';
+    if (position === 0) return 'Close';
+    if (Number.isFinite(position)) return `Open to ${position}%`;
+  }
+  const shown = value == null || value === '' ? '' : formatValue(value, characteristicType || undefined);
+  return shown ? `${charLabel(characteristicType)} ${shown}` : charLabel(characteristicType);
+}
+
 // ── Apple Home automations ──────────────────────────────────────────────────
 
 const WEEKDAYS = ['', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
