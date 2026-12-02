@@ -21,7 +21,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { ConnectionQuality } from '@/server/connection-quality';
 import { connectionPresentation } from '@/lib/connection-presentation';
-import { headerDotClass, headerGlassClass, headerGlassControlClass } from '@/lib/header-chrome';
+import { headerGlassClass, headerGlassControlClass } from '@/lib/header-chrome';
+import { statusDotButtonClass, statusDotClass } from '@/lib/status-dot';
 
 export interface ShareSession {
   hash: string;
@@ -244,31 +245,19 @@ export function ShareHeaderLabel({ inkIsLight }: { inkIsLight: boolean }) {
  * the account's connection to Homecast; a link holder has none, so this one
  * reports the share's socket — the only thing here that can go quiet.
  */
-export function ShareStatusDot({ inkIsLight, haloStrong }: { inkIsLight: boolean; haloStrong?: boolean }) {
+export function ShareStatusDot({ inkIsLight }: { inkIsLight: boolean }) {
   const share = useShareSession();
   const popover = useTouchSafePopover();
   if (!share) return null;
   const connection = connectionPresentation(share.quality);
 
+  // Drawn by the same classes as the app's own dot (lib/status-dot.ts), so the
+  // two cannot drift: only what it reports differs.
   return (
     <Popover open={popover.open} onOpenChange={popover.onOpenChange}>
       <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label={connection.srLabel}
-          className={cn(
-            'flex items-center justify-center rounded-full font-medium transition-all duration-300 window-no-drag',
-            connection.label ? 'h-7 gap-1.5 px-2 text-[12px]' : 'h-7 w-7 p-0',
-            headerDotClass(inkIsLight, haloStrong),
-            connection.label && (inkIsLight ? 'bg-white/15' : 'bg-black/10'),
-          )}
-        >
-          <span className={cn(
-            'shrink-0 rounded-full',
-            connection.label ? 'h-2 w-2' : 'h-3 w-3 shadow-[0_1px_2px_rgba(0,0,0,0.35)]',
-            share.quality === 'good' ? 'bg-emerald-500' : connection.dotClass,
-            connection.pulse && 'motion-safe:animate-pulse',
-          )} />
+        <button type="button" aria-label={connection.srLabel} className={statusDotButtonClass(connection, inkIsLight)}>
+          <span className={statusDotClass(connection)} />
           {connection.label}
         </button>
       </PopoverTrigger>

@@ -57,6 +57,7 @@ import { useLocalMode } from '@/hooks/useLocalMode';
 import { statusPresentation } from '@/lib/status-badge';
 import { buildAnswerCard } from '@/lib/answer-card';
 import { headerDotClass, headerGlassControlClass } from '@/lib/header-chrome';
+import { statusDotButtonClass, statusDotClass } from '@/lib/status-dot';
 import { linkFine } from '@/lib/connection-chain';
 import {
   composeServing,
@@ -308,35 +309,9 @@ export function StatusBadge({
             pointerEvents: 'none',
             visibility: 'visible',
           } : undefined}
-          className={cn(
-            'flex items-center justify-center text-[13px] font-medium',
-            // Width changes when a label appears. Eased rather than snapped:
-            // the badge sits in a right-anchored cluster, so it grows leftward
-            // and never disturbs the title — but a sudden jump still reads as a
-            // glitch rather than as information.
-            'transition-all duration-300 window-no-drag',
-            // Beside the home name: a bare dot with a modest tap target, and
-            // a small pill only once it has words. The same spot the iOS
-            // native bar draws its dot (parob/homecast-cloud#120).
-            'rounded-full',
-            p.label ? 'h-7 gap-1.5 px-2 text-[12px]' : 'h-7 w-7 p-0',
-            inkIsLight
-              ? 'text-white bg-transparent hover:bg-white/15'
-              : 'text-foreground bg-transparent hover:bg-black/10',
-            p.label && (inkIsLight ? 'bg-white/15' : 'bg-black/10'),
-          )}
+          className={statusDotButtonClass(p, inkIsLight)}
         >
-          <span
-            className={cn(
-              'rounded-full shrink-0',
-              // Bigger on its own; the pill's dot stays small beside its text.
-              p.label ? 'h-2 w-2' : 'h-3 w-3 shadow-[0_1px_2px_rgba(0,0,0,0.35)]',
-              p.dotClass,
-              // `motion-safe:` so a viewer who has asked for less movement gets
-              // the colour and the label without the animation.
-              p.pulse && 'motion-safe:animate-pulse',
-            )}
-          />
+          <span className={statusDotClass(p)} />
           {p.label}
         </button>
       </PopoverTrigger>
