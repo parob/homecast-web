@@ -537,6 +537,435 @@ All colors MUST be HSL.
 .material-agent-dark { background-color: rgb(0 0 0 / calc(var(--menu-glass-dark) * 1.5)); }
 .material-agent-light { background-color: rgb(255 255 255 / calc(var(--menu-glass-light) * 1.5)); }
 
+/* ── The native-style menu ────────────────────────────────────────────────
+   The web's twin of the menu iOS draws from a bar button (`UIMenu`). The iOS
+   app shows the dashboard's two menus natively; everywhere else they are
+   Radix dropdowns, and these are the measurements that make the two the same
+   object. Taken off the system menu in the iOS 26.5 simulator (iPhone 17 Pro,
+   Files → ⋯), from its accessibility frames and its pixels, 2026-12-02:
+
+     width 250pt · corner radius ≈32pt · 10pt above the first row and below
+     the last · rows 42pt · 17pt regular · icon centred 40pt from the left,
+     label at 64pt (28pt in a row with no icon) · every one of those 15pt
+     further in once any row is ticked, the tick centred 27pt ·
+     sections 21pt apart with a hairline between, inset 24pt each side ·
+     a rim about ⅔pt wide, brighter along the top and left than the bottom
+     and right.
+
+   The glass itself was measured the same way, with the system menu held over
+   a grey ramp, colour bars, hard edges, stripes and two photographs:
+
+     about 27% of what is behind it comes through (a grey ramp behind reads
+     24 + 0.27 × its value in dark, 181 + 0.27 × in light) · blurred only
+     lightly, an edge spreading over about 17pt (σ ≈ 7pt), so shapes behind
+     stay shapes · colour pushed well past its original saturation.
+
+   So: a fill at 73% for the tone curve, over a 10pt blur with the colour
+   pushed to 2.2× (2.5× in light). The blur is wider than the edge alone
+   suggests because the system also mixes in a far wider, fainter one: over a
+   real dashboard anything from 8 to 12pt scores the same, and the wider end
+   keeps a bright tile behind the menu from reading through its rows. Candidates were scored against the captures; this lands
+   about 5 levels in 255 from the system menu across all of them, and 1–3 over
+   a photograph. Three things the system does are left out. It bends the
+   backdrop along its rim like a lens. It mixes in a much wider, fainter blur
+   (over flat black it settles nearer #101010 than this does). And it darkens
+   before it saturates, so a pure primary behind it stays vivid where this
+   greys it a little — doing that here needs `brightness()` in the backdrop
+   filter, and Chromium fades a blurred backdrop along its right and bottom
+   edges as soon as one is in the chain.
+
+   It does nothing to the page behind it — no dim, no blur — which is why
+   `native` replaces `scrim` on the component.
+
+   Rows are styled from here by role, so a call site keeps writing an ordinary
+   `<DropdownMenuItem><Icon/> Label {selected && <Check className="ml-auto"/>}`
+   and gets the native columns: the icon moves into the icon column and the
+   trailing tick into the leading one. */
+.menu-native {
+  --mn-ink: rgb(10 10 10);
+  --mn-secondary: rgb(0 0 0 / 0.5);
+  --mn-disabled: rgb(0 0 0 / 0.55);
+  --mn-separator: rgb(0 0 0 / 0.08);
+  --mn-fill: rgb(249 249 249 / 0.726);
+  --mn-glass: blur(10px) saturate(250%);
+  --mn-press: rgb(0 0 0 / 0.068);
+  --mn-glow-peak: 0;
+  --mn-destructive: #ff3b30;
+  --mn-selected: rgb(0 0 0 / 0.076);
+  /* Where a row's content starts. The system keeps a 15pt column for ticks
+     down the leading edge, and only in a menu that has one to show. */
+  --mn-lead: 43px;
+  /* The rim is one ring a point wide, brightest at the very edge: three device
+     pixels stepping 247 / 243 / 237 over a 230 glass (255 / 254 / 252 over
+     white), and in dark about +50 / +37 / +23 whatever is beneath. Three
+     nested insets step it the same way: 75%, 55% and 30% white here, 24%, 17%
+     and 10.5% in dark. */
+  --mn-rim: inset 0 0 0 1px rgb(255 255 255 / 0.3), inset 0 0 0 0.67px rgb(255 255 255 / 0.357), inset 0 0 0 0.34px rgb(255 255 255 / 0.444);
+  /* Measured off white: 6% under the bottom edge, 4.3% beside it, 2.5% above,
+     gone 43pt below. That is one shadow, 9pt down with a 34pt blur. */
+  --mn-shadow: 0 9px 34px rgb(0 0 0 / 0.095);
+  box-sizing: border-box;
+  width: 250px;
+  min-width: 250px;
+  max-width: calc(100vw - 32px);
+  padding: 10px 0;
+  border: 0;
+  /* Where the open starts from when nothing has measured a control: a small
+     plate at the corner. The component overwrites these. */
+  --mn-sx0: 0.37;
+  --mn-sy0: 0.1;
+  --mn-r0x: var(--mn-radius);
+  --mn-r0y: var(--mn-radius);
+  --mn-fill0: var(--mn-fill);
+  --mn-radius: 32px;
+  border-radius: var(--mn-radius);
+  background-color: var(--mn-fill);
+  -webkit-backdrop-filter: var(--mn-glass);
+  backdrop-filter: var(--mn-glass);
+  box-shadow: var(--mn-rim), var(--mn-shadow);
+  color: var(--mn-ink);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+  font-size: 17px;
+  line-height: 22px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.menu-native[data-appearance="dark"] {
+  --mn-ink: rgb(246 246 246);
+  --mn-secondary: rgb(255 255 255 / 0.48);
+  --mn-disabled: rgb(255 255 255 / 0.6);
+  --mn-separator: rgb(255 255 255 / 0.078);
+  --mn-fill: rgb(34 34 34 / 0.73);
+  --mn-glass: blur(10px) saturate(220%);
+  --mn-press: rgb(255 255 255 / 0.127);
+  --mn-glow-peak: 0.19;
+  --mn-destructive: #ff453a;
+  --mn-selected: rgb(255 255 255 / 0.121);
+  --mn-rim: inset 0 0 0 1px rgb(255 255 255 / 0.105), inset 0 0 0 0.67px rgb(255 255 255 / 0.0726), inset 0 0 0 0.34px rgb(255 255 255 / 0.0843);
+}
+/* Opening and closing, traced frame by frame off a recording of the system
+   menu (60 frames a second, its outline measured in each).
+
+   The menu does not appear beside its control; the control becomes it. The
+   first frame is the control's own outline — the header's capsule, or a
+   heading's words — and the last frame of the close is that outline again,
+   at which point the control is given back. In between the control is hidden
+   (`data-menu-morphed`). The component measures the control and passes its
+   size, shape and tint down as `--mn-sx0`, `--mn-sy0`, `--mn-r0x`, `--mn-r0y`
+   and `--mn-fill0`; the keyframes below are progress from that to the menu.
+
+   Opening: height leads. Half grown at 45ms, full height at 145ms and on past
+   it to 105.7% at 195ms; width reaches 103% at the same moment; both settled
+   by 420ms. A spring, written out as the points it passed through, since a
+   cubic bezier cannot overshoot and come back. The shape starts as the
+   control's and is the menu's by the peak; the tint likewise. The rows arrive
+   after the glass: blurred and faint, sharp by the time the menu is its size.
+
+   Closing is quicker and has no bounce: the rows go first, the width is back
+   to the control's by 170ms, the height by 260ms.
+
+   The transform's origin is the corner shared with the control (the component
+   sets it from Radix). The selectors carry `[role]` only to outrank the stock
+   zoom-and-fade classes every dropdown is given. */
+@keyframes mn-open {
+  0% { transform: scale(var(--mn-sx0), var(--mn-sy0)); border-radius: var(--mn-r0x) / var(--mn-r0y); background-color: var(--mn-fill0); }
+  3% { transform: scale(var(--mn-sx0), calc(var(--mn-sy0) + (1 - var(--mn-sy0)) * 0.057)); }
+  7% { transform: scale(var(--mn-sx0), calc(var(--mn-sy0) + (1 - var(--mn-sy0)) * 0.21)); }
+  11% { transform: scale(calc(var(--mn-sx0) + (1 - var(--mn-sx0)) * 0.26), calc(var(--mn-sy0) + (1 - var(--mn-sy0)) * 0.53)); }
+  15% { transform: scale(calc(var(--mn-sx0) + (1 - var(--mn-sx0)) * 0.42), calc(var(--mn-sy0) + (1 - var(--mn-sy0)) * 0.68)); }
+  23% { transform: scale(calc(var(--mn-sx0) + (1 - var(--mn-sx0)) * 0.575), calc(var(--mn-sy0) + (1 - var(--mn-sy0)) * 0.8)); }
+  27% { transform: scale(calc(var(--mn-sx0) + (1 - var(--mn-sx0)) * 0.7), calc(var(--mn-sy0) + (1 - var(--mn-sy0)) * 0.9)); }
+  30% { transform: scale(calc(var(--mn-sx0) + (1 - var(--mn-sx0)) * 0.8), calc(var(--mn-sy0) + (1 - var(--mn-sy0)) * 0.96)); background-color: var(--mn-fill); }
+  35% { transform: scale(calc(var(--mn-sx0) + (1 - var(--mn-sx0)) * 0.87), calc(var(--mn-sy0) + (1 - var(--mn-sy0)) * 1.005)); }
+  39% { transform: scale(calc(var(--mn-sx0) + (1 - var(--mn-sx0)) * 0.92), calc(var(--mn-sy0) + (1 - var(--mn-sy0)) * 1.035)); }
+  42% { transform: scale(calc(var(--mn-sx0) + (1 - var(--mn-sx0)) * 0.98), calc(var(--mn-sy0) + (1 - var(--mn-sy0)) * 1.05)); }
+  46% { transform: scale(calc(var(--mn-sx0) + (1 - var(--mn-sx0)) * 1.03), calc(var(--mn-sy0) + (1 - var(--mn-sy0)) * 1.057)); border-radius: var(--mn-radius); }
+  54% { transform: scale(calc(var(--mn-sx0) + (1 - var(--mn-sx0)) * 1.03), calc(var(--mn-sy0) + (1 - var(--mn-sy0)) * 1.05)); }
+  62% { transform: scale(calc(var(--mn-sx0) + (1 - var(--mn-sx0)) * 1.03), calc(var(--mn-sy0) + (1 - var(--mn-sy0)) * 1.04)); }
+  70% { transform: scale(calc(var(--mn-sx0) + (1 - var(--mn-sx0)) * 1.025), calc(var(--mn-sy0) + (1 - var(--mn-sy0)) * 1.03)); }
+  78% { transform: scale(calc(var(--mn-sx0) + (1 - var(--mn-sx0)) * 1.02), calc(var(--mn-sy0) + (1 - var(--mn-sy0)) * 1.02)); }
+  86% { transform: scale(calc(var(--mn-sx0) + (1 - var(--mn-sx0)) * 1.01), calc(var(--mn-sy0) + (1 - var(--mn-sy0)) * 1.01)); }
+  100% { transform: none; }
+}
+@keyframes mn-close {
+  0% { transform: none; }
+  6% { transform: scale(calc(var(--mn-sx0) + (1 - var(--mn-sx0)) * 0.86), calc(var(--mn-sy0) + (1 - var(--mn-sy0)) * 0.98)); }
+  13% { transform: scale(calc(var(--mn-sx0) + (1 - var(--mn-sx0)) * 0.62), calc(var(--mn-sy0) + (1 - var(--mn-sy0)) * 0.83)); }
+  25% { transform: scale(calc(var(--mn-sx0) + (1 - var(--mn-sx0)) * 0.53), calc(var(--mn-sy0) + (1 - var(--mn-sy0)) * 0.73)); }
+  32% { transform: scale(calc(var(--mn-sx0) + (1 - var(--mn-sx0)) * 0.3), calc(var(--mn-sy0) + (1 - var(--mn-sy0)) * 0.5)); border-radius: var(--mn-radius); }
+  45% { transform: scale(calc(var(--mn-sx0) + (1 - var(--mn-sx0)) * 0.2), calc(var(--mn-sy0) + (1 - var(--mn-sy0)) * 0.4)); }
+  52% { transform: scale(calc(var(--mn-sx0) + (1 - var(--mn-sx0)) * 0.12), calc(var(--mn-sy0) + (1 - var(--mn-sy0)) * 0.31)); }
+  58% { transform: scale(calc(var(--mn-sx0) + (1 - var(--mn-sx0)) * 0.05), calc(var(--mn-sy0) + (1 - var(--mn-sy0)) * 0.23)); background-color: var(--mn-fill); }
+  65% { transform: scale(var(--mn-sx0), calc(var(--mn-sy0) + (1 - var(--mn-sy0)) * 0.18)); }
+  72% { transform: scale(var(--mn-sx0), calc(var(--mn-sy0) + (1 - var(--mn-sy0)) * 0.13)); }
+  78% { transform: scale(var(--mn-sx0), calc(var(--mn-sy0) + (1 - var(--mn-sy0)) * 0.09)); }
+  85% { transform: scale(var(--mn-sx0), calc(var(--mn-sy0) + (1 - var(--mn-sy0)) * 0.06)); }
+  100% { transform: scale(var(--mn-sx0), var(--mn-sy0)); border-radius: var(--mn-r0x) / var(--mn-r0y); background-color: var(--mn-fill0); }
+}
+@keyframes mn-rows-in {
+  0%, 7% { opacity: 0; filter: blur(8px); }
+  20% { opacity: 0.3; filter: blur(6px); }
+  35% { opacity: 0.8; filter: blur(3px); }
+  46% { opacity: 1; filter: blur(0.5px); }
+  55%, 100% { opacity: 1; filter: none; }
+}
+@keyframes mn-rows-out {
+  0% { opacity: 1; filter: none; }
+  30%, 100% { opacity: 0; filter: blur(6px); }
+}
+@keyframes mn-sub-in { from { opacity: 0; transform: scale(0.96); } }
+@keyframes mn-sub-out { to { opacity: 0; transform: scale(0.96); } }
+@keyframes mn-fade-in { from { opacity: 0; } }
+@keyframes mn-fade-out { to { opacity: 0; } }
+.menu-native[role="menu"][data-state="open"] { animation: mn-open 420ms linear both; }
+.menu-native[role="menu"][data-state="open"] > * { animation: mn-rows-in 420ms linear both; }
+.menu-native[role="menu"][data-state="closed"] { animation: mn-close 260ms linear both; }
+.menu-native[role="menu"][data-state="closed"] > * { animation: mn-rows-out 260ms linear both; }
+/* A submenu opens beside its row; it has no control to grow out of. */
+.menu-native[role="menu"][data-menu-sub][data-state="open"] { animation: mn-sub-in 140ms ease-out both; }
+.menu-native[role="menu"][data-menu-sub][data-state="closed"] { animation: mn-sub-out 100ms ease-in both; }
+.menu-native[role="menu"][data-menu-sub][data-state] > * { animation: none; }
+/* The control a menu has taken the place of. */
+[data-menu-morphed] { opacity: 0 !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .menu-native[role="menu"][data-state="open"] { animation: mn-fade-in 150ms linear both; }
+  .menu-native[role="menu"][data-state="closed"] { animation: mn-fade-out 120ms linear both; }
+  .menu-native[role="menu"][data-state] > * { animation: none; }
+}
+
+/* Asked for less transparency, the menu is a plain card. */
+@media (prefers-reduced-transparency: reduce) {
+  .menu-native {
+    --mn-fill: #fafafa;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .menu-native[data-appearance="dark"] { --mn-fill: #1c1c1c; }
+}
+/* The system's corners are its continuous curve, not an arc: flatter where
+   they leave the straight edge, tighter in the middle. Where the browser can
+   draw a superellipse this is that curve, fitted to the native contour at 17
+   heights (worst miss one device pixel); elsewhere, the 32pt arc that comes
+   nearest it. */
+@supports (corner-shape: superellipse(1.55)) {
+  .menu-native {
+    --mn-radius: 43px;
+    corner-shape: superellipse(1.55);
+  }
+}
+/* Over the trigger, in its place, as the system opens a menu. From a button
+   on a plate, the menu's corner is the plate's corner (the capsule and the
+   menu both measured with their top edge at 62pt): the component reports how
+   far the plate's edge is outside the button's, and 4pt stands in until it
+   has. From a heading, its top-left corner is on the words' own (the title
+   and the menu both measured at 16, 124). Only when it opens downward —
+   flipped above for want of room, it is an ordinary menu sitting on its
+   trigger.
+
+   A phone caps the system menu at 520pt and scrolls the rest; with a mouse the
+   list is left its full height, where a hidden scroll is easy to miss. */
+.menu-native[data-cover="bar"][data-side="bottom"] {
+  margin-top: calc(-1 * var(--radix-dropdown-menu-trigger-height, 0px) - var(--mn-cover-top, 4px));
+}
+.menu-native[data-cover="bar"][data-align="end"] { margin-right: calc(-1 * var(--mn-cover-end, 4px)); }
+.menu-native[data-cover="bar"][data-align="start"] { margin-left: calc(-1 * var(--mn-cover-start, 4px)); }
+.menu-native[data-cover="text"][data-side="bottom"] {
+  margin-top: calc(-1 * var(--radix-dropdown-menu-trigger-height, 0px) + var(--mn-cover-inset, 0px));
+}
+@media (pointer: coarse) {
+  .menu-native[role="menu"] {
+    max-height: min(520px, var(--radix-dropdown-menu-content-available-height, 520px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+}
+
+/* No tick anywhere in the list, no column for one. Written as the exception
+   so a browser without `:has()` keeps the column, where a tick still fits,
+   rather than losing it and drawing the tick over the icon. The row of homes
+   does not count: the system marks its current one with a filled cell. */
+.menu-native:not(:has([role^="menuitem"]:not([data-menu-row] *) > .lucide-check:last-child)) {
+  --mn-lead: 28px;
+}
+
+.menu-native [role="menuitem"],
+.menu-native [role="menuitemradio"],
+.menu-native [role="menuitemcheckbox"] {
+  position: relative;
+  min-height: 42px;
+  padding: 0 20px 0 var(--mn-lead);
+  border-radius: 0;
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+  background: none;
+  isolation: isolate;
+}
+/* The row under the finger, pointer or keyboard. Not a bar across the menu:
+   a capsule the height of the row, 10pt in from each side, its ends a plain
+   half-circle (traced at twelve depths off the light capture — a 21pt arc to
+   the pixel). 6.8% black in light, 12.7% white in dark. */
+.menu-native [role^="menuitem"]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 10px;
+  border-radius: 21px;
+  background: transparent;
+}
+.menu-native [role^="menuitem"][data-highlighted],
+.menu-native [role^="menuitem"]:focus,
+.menu-native [role^="menuitem"]:active,
+.menu-native [role^="menuitem"][data-state="open"] {
+  background: none;
+  color: inherit;
+}
+.menu-native [role^="menuitem"][data-highlighted]::before,
+.menu-native [role^="menuitem"]:active::before,
+.menu-native [role^="menuitem"][data-state="open"]::before {
+  background: var(--mn-press);
+}
+/* Under a press the dark glass also lights up around the finger: +45 levels
+   at the touch, falling away as a bell about 95pt wide, gone by the far end
+   of the menu (measured at eleven distances; the light glass does not do it —
+   250 stays 250). The component reports where the press is and sets
+   `data-press`; the gradient's stops are that bell, and the registered
+   property lets it fade in and out. */
+@property --mn-glow {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+.menu-native[role="menu"] {
+  --mn-glow: 0;
+  --mn-g: calc(var(--mn-glow) * var(--mn-glow-peak));
+  background-image: radial-gradient(
+    circle at var(--mn-px, 50%) var(--mn-py, 50%),
+    rgb(255 255 255 / var(--mn-g)) 0,
+    rgb(255 255 255 / calc(var(--mn-g) * 0.88)) 47px,
+    rgb(255 255 255 / calc(var(--mn-g) * 0.61)) 95px,
+    rgb(255 255 255 / calc(var(--mn-g) * 0.32)) 142px,
+    rgb(255 255 255 / calc(var(--mn-g) * 0.135)) 190px,
+    rgb(255 255 255 / calc(var(--mn-g) * 0.044)) 237px,
+    rgb(255 255 255 / 0) 285px
+  );
+  transition: --mn-glow 180ms ease-out;
+}
+.menu-native[role="menu"][data-press] {
+  --mn-glow: 1;
+  transition: --mn-glow 80ms ease-out;
+}
+.menu-native [role^="menuitem"][data-disabled] { color: var(--mn-disabled); opacity: 1; }
+.menu-native [role^="menuitem"].text-destructive,
+.menu-native [role^="menuitem"].text-destructive[data-highlighted] { color: var(--mn-destructive); }
+/* The icon column: a 20pt box centred 12pt past the row's leading edge, the
+   label 36pt past it. The system's symbols draw about 17pt wide there; this
+   icon set fills five sixths of its box, so 20 gives the same ink. They are
+   the light weight, a stroke measured at 1.17pt. */
+.menu-native [role^="menuitem"] > svg:first-child {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  /* The system sets a symbol a third of a point below the row's centre. */
+  margin: 0.67px 14px 0 2px;
+  stroke-width: 1.4;
+  opacity: 1;
+}
+/* The tick: written last in the row, drawn first. It is the system's shape,
+   not the icon set's — theirs is wider and flatter — so the icon's own stroke
+   is hidden and the tick is cut from the row's ink with a mask: 10.7 × 10.3pt,
+   centred 27.7pt in, as measured. */
+.menu-native [role^="menuitem"] > .lucide-check:last-child {
+  position: absolute;
+  left: 22px;
+  top: 50%;
+  width: 11.33px;
+  height: 11px;
+  margin: -5.33px 0 0;
+  background-color: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11.33 11'%3E%3Cpath d='M1.3 6.1 4.25 9.6 10 1.4' fill='none' stroke='%23000' stroke-width='1.95' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11.33 11'%3E%3Cpath d='M1.3 6.1 4.25 9.6 10 1.4' fill='none' stroke='%23000' stroke-width='1.95' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+}
+.menu-native [role^="menuitem"] > .lucide-check:last-child > * { display: none; }
+/* A row indented under its group keeps its step. */
+.menu-native [role^="menuitem"].pl-8 { padding-left: calc(var(--mn-lead) + 17px); }
+.menu-native [role^="menuitem"] > svg.ml-auto:not(.lucide-check) { width: 16px; height: 16px; color: var(--mn-secondary); }
+.menu-native [role="separator"] {
+  height: 0;
+  margin: 10px 24px;
+  border: 0;
+  border-top: 1px solid var(--mn-separator);
+  background: none;
+}
+/* A section's title: 13pt medium, on the rows' leading edge, 2⅓pt under
+   where the section starts and 10⅓pt above its first row — 28⅓pt in all. */
+.menu-native [data-menu-label] {
+  padding: 2.33px 24px 10.33px var(--mn-lead);
+  font-size: 13px;
+  line-height: 15.67px;
+  font-weight: 500;
+  color: var(--mn-secondary);
+}
+.menu-native [data-menu-label] > span { font: inherit; color: inherit; }
+
+/* A row of choices side by side — the system's "medium" elements, which is
+   how the iOS app offers the homes. Up to three across, 8pt in from each
+   side; each an icon over a 12pt medium label. 77pt tall, or 93 when a name runs to
+   a second line; the row sits flush with the menu's top edge and the hairline
+   follows it directly. The current one is on a filled cell: 10pt in from the
+   top and bottom, 2⅓pt from each side, its ends the same continuous curve as
+   the menu's own at a 28½pt radius — traced off the light capture, where the
+   rim does not confuse the edge. */
+.menu-native [data-menu-row] {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  padding: 0 8px;
+}
+.menu-native > [data-menu-row]:first-child { margin-top: -10px; }
+.menu-native [data-menu-row] + [role="separator"] { margin-top: 0; }
+.menu-native [data-menu-row] > [role^="menuitem"] {
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  min-height: 77px;
+  padding: 18.67px 8px 17px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  text-align: center;
+  background: none;
+  isolation: isolate;
+}
+.menu-native [data-menu-row] > [role^="menuitem"]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 10px 2.33px;
+  border-radius: 21px;
+  background: transparent;
+}
+@supports (corner-shape: superellipse(1.55)) {
+  .menu-native [data-menu-row] > [role^="menuitem"]::before {
+    border-radius: 28.5px;
+    corner-shape: superellipse(1.45);
+  }
+}
+.menu-native [data-menu-row] > [role^="menuitem"][data-highlighted]::before,
+.menu-native [data-menu-row] > [role^="menuitem"]:active::before { background: var(--mn-press); }
+.menu-native [data-menu-row] > [role^="menuitem"][data-current]::before { background: var(--mn-selected); }
+.menu-native [data-menu-row] > [role^="menuitem"] > svg:first-child { margin: 0 0 5.33px; }
+.menu-native [data-menu-row] > [role^="menuitem"] > span {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.menu-native [data-menu-row] .lucide-check { display: none; }
+
 /* ── Agent's window, docked ───────────────────────────────────────────────
    It opens under the header's buttons, joined to the Agent button by a tab.
    It appears and goes at once: it was tried growing out of the button, and

@@ -5,8 +5,85 @@ import { Check, ChevronRight, Circle } from "lucide-react";
 import { cn } from "@/lib/utils"
 import { EdgeSampleSlivers } from "@/components/shared/EdgeSampleSlivers";
 import { OVERLAY_SCRIM, scrimCutout } from "@/lib/overlay-scrim";
+import { useBackgroundContext } from "@/contexts/BackgroundContext";
+
+/**
+ * Set inside a `native` menu, so its submenus wear the same glass without
+ * each call site saying so. Null everywhere else.
+ */
+const NativeMenuContext = React.createContext<"light" | "dark" | null>(null);
 
 const DropdownMenu = DropdownMenuPrimitive.Root;
+
+/**
+ * A covering menu grows out of the control that opened it and takes its
+ * place, as the system's does: the control is gone while the menu is up, and
+ * the menu's first frame is the control's own outline.
+ *
+ * The control is the trigger, or the nearest ancestor marked
+ * `data-menu-source` when the trigger is one button of a larger plate (⋯ in
+ * the header's capsule: the whole capsule becomes the menu). A marked source
+ * is taken whole, glass and all; a bare trigger is a heading, and the menu
+ * starts from its words, inside its padding.
+ *
+ * Everything the stylesheet needs is handed over as custom properties on the
+ * menu: how small it starts (`--mn-sx0`, `--mn-sy0`), the corner rounding that
+ * makes that first frame the control's shape (`--mn-r0x`, `--mn-r0y`), the
+ * control's own tint (`--mn-fill0`), and how far the control's edge sits
+ * outside the trigger's (`--mn-cover-top`, `--mn-cover-start`, `--mn-cover-end`).
+ *
+ * Returns the control, marked hidden; the caller unmarks it when the menu
+ * has gone.
+ */
+function beginMorph(content: HTMLElement): HTMLElement | null {
+  const trigger = document.getElementById(content.getAttribute('aria-labelledby') ?? '');
+  if (!trigger) return null;
+  const marked = trigger.closest<HTMLElement>('[data-menu-source]');
+  const source = marked ?? trigger;
+  const box = source.getBoundingClientRect();
+  const style = getComputedStyle(source);
+  const px = (v: string) => parseFloat(v) || 0;
+  let width = box.width;
+  let height = box.height;
+  if (!marked) {
+    width -= px(style.paddingLeft) + px(style.paddingRight);
+    height -= px(style.paddingTop) + px(style.paddingBottom);
+  }
+  const menuWidth = content.offsetWidth;
+  const menuHeight = content.offsetHeight;
+  // jsdom, or a menu not laid out yet: leave the stylesheet's defaults.
+  if (width > 0 && height > 0 && menuWidth > 0 && menuHeight > 0) {
+    const sx = Math.min(1, width / menuWidth);
+    const sy = Math.min(1, height / menuHeight);
+    // The rounding that, once squeezed to the control's size, is the
+    // control's own: a capsule's half-height, a heading's gentle corner.
+    const radius = marked ? Math.min(px(style.borderTopLeftRadius), width / 2, height / 2) : Math.min(12, height / 2);
+    content.style.setProperty('--mn-sx0', sx.toFixed(4));
+    content.style.setProperty('--mn-sy0', sy.toFixed(4));
+    content.style.setProperty('--mn-r0x', `${(radius / sx).toFixed(2)}px`);
+    content.style.setProperty('--mn-r0y', `${(radius / sy).toFixed(2)}px`);
+    const tint = marked ? style.backgroundColor : '';
+    content.style.setProperty('--mn-fill0', tint && tint !== 'rgba(0, 0, 0, 0)' ? tint : 'transparent');
+    if (marked) {
+      const t = trigger.getBoundingClientRect();
+      content.style.setProperty('--mn-cover-top', `${(t.top - box.top).toFixed(2)}px`);
+      content.style.setProperty('--mn-cover-end', `${(box.right - t.right).toFixed(2)}px`);
+      content.style.setProperty('--mn-cover-start', `${(t.left - box.left).toFixed(2)}px`);
+    }
+  }
+  source.setAttribute('data-menu-morphed', '');
+  return source;
+}
+
+/** How long after opening a release in place is the click that opened it. */
+const OPENING_CLICK_MS = 450;
+/** Travel, in px, past which a release is a choice and not that click. */
+const OPENING_CLICK_SLOP = 6;
+/** Where the last press landed — the press that opened a menu, when one just did. */
+let lastPress: { x: number; y: number } | null = null;
+if (typeof window !== 'undefined') {
+  window.addEventListener('pointerdown', (event) => { lastPress = { x: event.clientX, y: event.clientY }; }, true);
+}
 
 /**
  * The trigger, which goes solid white while its menu is open.
@@ -145,16 +222,22 @@ DropdownMenuSubTrigger.displayName = DropdownMenuPrimitive.SubTrigger.displayNam
 const DropdownMenuSubContent = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.SubContent>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubContent>
->(({ className, ...props }, ref) => (
-  <DropdownMenuPrimitive.SubContent
-    ref={ref}
-    className={cn(
-      "z-[10060] min-w-[8rem] overflow-hidden rounded-xl border bg-popover p-1 text-popover-foreground shadow-lg data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
-      className,
-    )}
-    {...props}
-  />
-));
+>(({ className, ...props }, ref) => {
+  const native = React.useContext(NativeMenuContext);
+  return (
+    <DropdownMenuPrimitive.SubContent
+      ref={ref}
+      data-appearance={native ?? undefined}
+      className={cn(
+        "z-[10060] min-w-[8rem] overflow-hidden rounded-xl border bg-popover p-1 text-popover-foreground shadow-lg data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
+        native && "menu-native",
+        className,
+      )}
+      data-menu-sub={native ? "" : undefined}
+      {...props}
+    />
+  );
+});
 DropdownMenuSubContent.displayName = DropdownMenuPrimitive.SubContent.displayName;
 
 const DropdownMenuContent = React.forwardRef<
@@ -170,8 +253,95 @@ const DropdownMenuContent = React.forwardRef<
      * would be a lot of ceremony.
      */
     scrim?: boolean;
+    /**
+     * Draw the menu the way iOS draws its own: a card of glass in the page's
+     * appearance (dark over a dark page), 250 wide, with a leading tick and
+     * icon column and inset hairlines between sections — and nothing done to
+     * the page behind it. The iOS app shows these same menus as a real
+     * `UIMenu`; this is that menu's twin for everywhere the web draws it.
+     * The look is `.menu-native` in index.css, measured off the system menu.
+     *
+     * Takes the place of `scrim`: a native menu does not dim or blur the page.
+     */
+    native?: boolean;
+    /**
+     * With `native`: open over the trigger, not beneath it, the way the
+     * system's menus do. `"bar"` (or `true`) is a round button in a bar: the
+     * menu's corner sits 4pt outside the button's. `"text"` is a heading that
+     * is itself the trigger: the menu's corner lands on the words' own corner
+     * — the call site says how far inside the trigger's box they start, with
+     * `--mn-cover-inset` for the top and `alignOffset` for the side.
+     */
+    cover?: boolean | "bar" | "text";
   }
->(({ className, sideOffset = 4, scrim, ...props }, ref) => (
+>(({ className, sideOffset, scrim: scrimProp, native, cover, children, onPointerUpCapture, onPointerDownCapture, onPointerMoveCapture, onPointerCancelCapture, onPointerLeave, ...props }, ref) => {
+  const { isDarkBackground } = useBackgroundContext();
+  const appearance = native ? (isDarkBackground ? "dark" : "light") : null;
+  // A native menu leaves the page alone.
+  const scrim = scrimProp && !native;
+  const covering = !!(native && cover);
+
+  // The control the menu replaced, to be given back when the menu unmounts —
+  // which Radix does only once the close animation has ended, so the control
+  // returns in the frame the menu has shrunk back onto it.
+  const morphed = React.useRef<HTMLElement | null>(null);
+  const openedAt = React.useRef(0);
+  const setNode = React.useCallback((node: HTMLDivElement | null) => {
+    if (typeof ref === 'function') ref(node);
+    else if (ref) ref.current = node;
+    if (!covering) return;
+    if (node) {
+      openedAt.current = performance.now();
+      morphed.current = beginMorph(node);
+    } else {
+      morphed.current?.removeAttribute('data-menu-morphed');
+      morphed.current = null;
+    }
+  }, [ref, covering]);
+
+  // A menu that opens over its trigger opens under the pointer. Radix opens
+  // on pointer-down and chooses an item on a pointer-up it did not see go
+  // down — which is how press, drag, release works — so with a mouse the
+  // click that opened the menu would also choose whichever row landed under
+  // it. A release that comes at once, where the press was, is that same
+  // click, and is not passed on. An ordinary click on a row is untouched: it
+  // chooses on `click`, not on the release.
+  const handlePointerUpCapture = (event: React.PointerEvent<HTMLDivElement>) => {
+    onPointerUpCapture?.(event);
+    endPress(event);
+    if (!covering) return;
+    if (!lastPress || performance.now() - openedAt.current > OPENING_CLICK_MS) return;
+    if (Math.hypot(event.clientX - lastPress.x, event.clientY - lastPress.y) <= OPENING_CLICK_SLOP) event.stopPropagation();
+  };
+
+  // Where the menu is being pressed, for the glow the glass gives off around
+  // a finger (see `--mn-glow` in index.css). Straight onto the element: this
+  // moves with the pointer, and nothing in React needs to know.
+  const trackPress = (event: React.PointerEvent<HTMLDivElement>) => {
+    const el = event.currentTarget;
+    const box = el.getBoundingClientRect();
+    el.style.setProperty('--mn-px', `${(event.clientX - box.left).toFixed(1)}px`);
+    el.style.setProperty('--mn-py', `${(event.clientY - box.top).toFixed(1)}px`);
+  };
+  const endPress = (event: React.PointerEvent<HTMLDivElement>) => event.currentTarget.removeAttribute('data-press');
+  const handlePointerDownCapture = (event: React.PointerEvent<HTMLDivElement>) => {
+    onPointerDownCapture?.(event);
+    trackPress(event);
+    event.currentTarget.setAttribute('data-press', '');
+  };
+  const handlePointerMoveCapture = (event: React.PointerEvent<HTMLDivElement>) => {
+    onPointerMoveCapture?.(event);
+    if (event.currentTarget.hasAttribute('data-press')) trackPress(event);
+  };
+  const handlePointerCancelCapture = (event: React.PointerEvent<HTMLDivElement>) => {
+    onPointerCancelCapture?.(event);
+    endPress(event);
+  };
+  const handlePointerLeave = (event: React.PointerEvent<HTMLDivElement>) => {
+    onPointerLeave?.(event);
+    endPress(event);
+  };
+  return (
   <>
     {/* Its own portal, not a sibling of the content inside one.
         Radix's Portal renders `<Primitive.div asChild>`, which is
@@ -214,13 +384,22 @@ const DropdownMenuContent = React.forwardRef<
     )}
     <DropdownMenuPrimitive.Portal>
       <DropdownMenuPrimitive.Content
-      ref={ref}
-      sideOffset={sideOffset}
+      ref={setNode}
+      onPointerUpCapture={native ? handlePointerUpCapture : onPointerUpCapture}
+      onPointerDownCapture={native ? handlePointerDownCapture : onPointerDownCapture}
+      onPointerMoveCapture={native ? handlePointerMoveCapture : onPointerMoveCapture}
+      onPointerCancelCapture={native ? handlePointerCancelCapture : onPointerCancelCapture}
+      onPointerLeave={native ? handlePointerLeave : onPointerLeave}
+      // Covering the trigger, the offset is the menu's own business (a
+      // negative margin in .menu-native), so Radix is asked for none.
+      sideOffset={sideOffset ?? (native && cover ? 0 : native ? 8 : 4)}
+      data-appearance={appearance ?? undefined}
+      data-cover={native && cover ? (cover === "text" ? "text" : "bar") : undefined}
       // Radix computes the corner nearest the trigger. Scaling from there is
       // what makes the menu look like it unfolded out of the button; the
       // default origin scales it from its own middle, which reads as a
       // separate object arriving.
-      style={scrim ? { transformOrigin: "var(--radix-dropdown-menu-content-transform-origin)" } : undefined}
+      style={scrim || native ? { transformOrigin: "var(--radix-dropdown-menu-content-transform-origin)" } : undefined}
       className={cn(
         // Never taller than the room Radix measured beneath (or above) the
         // trigger: a long menu — every room of a big home — scrolls inside
@@ -242,13 +421,20 @@ const DropdownMenuContent = React.forwardRef<
           // so dark mode is unaffected.
           "bg-popover/80 backdrop-blur-xl backdrop-saturate-150",
         ],
+        // Its open and close are the system menu's, as keyframes in
+        // index.css beside the rest of `.menu-native`; they replace the
+        // zoom-and-fade the classes above ask for.
+        native && "menu-native",
         className,
       )}
       {...props}
-      />
+      >
+        <NativeMenuContext.Provider value={appearance}>{children}</NativeMenuContext.Provider>
+      </DropdownMenuPrimitive.Content>
     </DropdownMenuPrimitive.Portal>
   </>
-));
+  );
+});
 DropdownMenuContent.displayName = DropdownMenuPrimitive.Content.displayName;
 
 const DropdownMenuItem = React.forwardRef<
@@ -322,6 +508,7 @@ const DropdownMenuLabel = React.forwardRef<
 >(({ className, inset, ...props }, ref) => (
   <DropdownMenuPrimitive.Label
     ref={ref}
+    data-menu-label=""
     className={cn("px-2 py-1.5 text-sm font-semibold", inset && "pl-8", className)}
     {...props}
   />

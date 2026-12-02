@@ -132,6 +132,7 @@ import type { VirtualAccessoryDefinition } from '@/automation/types/automation';
 import { DragHandleArea } from '@/components/shared/DragHandleArea';
 import { SortableItem } from '@/components/shared/SortableItem';
 import { LazyWidget } from '@/components/shared/LazyWidget';
+import { HouseFilled } from '@/components/shared/HouseFilled';
 import { AppBootFallback, SidebarRowsSkeleton, AccessoryGridSkeleton } from '@/components/LoadingSkeletons';
 import { DraggableGrid, useDraggableGrid } from '@/components/shared/DraggableGrid';
 import { ExpandedOverlay } from '@/components/shared/ExpandedOverlay';
@@ -193,6 +194,10 @@ import { startHiddenItemEntrance } from '@/lib/hidden-item-entrance';
 /** Backstop for a drag that never reports an end. Long enough to never race a
  *  real one, short enough that a stuck mode rights itself. */
 const LIFT_WATCHDOG_MS = 8000;
+
+// How many homes the switcher shows side by side before the rest become
+// ordinary rows. The system's "medium" menu elements fit three across.
+const HOMES_PER_MENU_ROW = 3;
 
 /**
  * How long the revealed hidden things stay mounted after you have finished with
@@ -269,7 +274,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import {
-  Home, House, Folder, RefreshCw, Lightbulb,
+  Home, House, Folder, RefreshCw, RotateCw, Share, Lightbulb,
   Thermometer, Loader2, Power, Sun, Moon, Lock,
   Wind, Droplets, AlertCircle, DoorOpen, DoorClosed, Camera,
   Plug, Speaker, Tv, Globe, Layers, ChevronDown, ChevronUp, ChevronRight, ChevronLeft, Blinds,
@@ -7334,7 +7339,7 @@ const Dashboard = () => {
   };
 
   const refreshing = accessoriesLoading || collectionsLoading;
-  const refreshItem: OverflowItem = { id: 'refresh', label: 'Refresh', icon: RefreshCw, symbol: 'arrow.clockwise', onSelect: refreshAll, disabled: refreshing, spin: refreshing };
+  const refreshItem: OverflowItem = { id: 'refresh', label: 'Refresh', icon: RotateCw, symbol: 'arrow.clockwise', onSelect: refreshAll, disabled: refreshing, spin: refreshing };
   const overflowSections: OverflowSection[] = [];
 
   if (selectedCollectionId && selectedCollectionGroupId && hasContentAccess) {
@@ -7342,7 +7347,7 @@ const Dashboard = () => {
       id: 'group',
       title: collectionPayload.groups.find(g => g.id === selectedCollectionGroupId)?.name || 'Group',
       items: [
-        { id: 'group-share', label: 'Share', icon: Share2, symbol: 'square.and.arrow.up', tour: 'share-menu-item', onSelect: () => {
+        { id: 'group-share', label: 'Share', icon: Share, symbol: 'square.and.arrow.up', tour: 'share-menu-item', onSelect: () => {
           const collection = allCollections.find(c => c.id === selectedCollectionId);
           const collectionPayloadForGroup = collection ? parseCollectionPayload(collection.payload) : { groups: [], items: [] };
           const group = collectionPayloadForGroup.groups.find(g => g.id === selectedCollectionGroupId);
@@ -7366,7 +7371,7 @@ const Dashboard = () => {
       id: 'collection',
       title: selectedCollection?.name || 'Collection',
       items: [
-        { id: 'collection-share', label: 'Share', icon: Share2, symbol: 'square.and.arrow.up', tour: 'share-menu-item', onSelect: () => {
+        { id: 'collection-share', label: 'Share', icon: Share, symbol: 'square.and.arrow.up', tour: 'share-menu-item', onSelect: () => {
           const collection = allCollections.find(c => c.id === selectedCollectionId);
           if (collection) setSidebarShareCollection(collection);
         } },
@@ -7391,7 +7396,7 @@ const Dashboard = () => {
       id: 'room',
       title: rooms.find(r => r.id === selectedRoomId)?.name || 'Room',
       items: [
-        { id: 'room-share', label: 'Share', icon: Share2, symbol: 'square.and.arrow.up', tour: 'share-menu-item', onSelect: () => {
+        { id: 'room-share', label: 'Share', icon: Share, symbol: 'square.and.arrow.up', tour: 'share-menu-item', onSelect: () => {
           const room = rooms.find(r => r.id === selectedRoomId);
           if (room) setSidebarShareRoom({ room, homeId: selectedHomeId! });
         } },
@@ -7414,7 +7419,7 @@ const Dashboard = () => {
       id: 'home',
       title: homes.find(h => h.id === selectedHomeId)?.name || 'Home',
       items: [
-        { id: 'home-share', label: 'Share', icon: Share2, symbol: 'square.and.arrow.up', tour: 'share-menu-item', onSelect: () => {
+        { id: 'home-share', label: 'Share', icon: Share, symbol: 'square.and.arrow.up', tour: 'share-menu-item', onSelect: () => {
           const home = homes.find(h => h.id === selectedHomeId);
           if (home) setSidebarShareHome(home);
         } },
@@ -7739,7 +7744,23 @@ const Dashboard = () => {
     <>
       {nativeHomes.length > 1 && (
         <>
-          {nativeHomes.map((home) => (
+          {/* The homes, as the iOS app's menu lays them out: the first three
+              side by side — an icon over a name, the current one filled — and
+              any more as ordinary rows straight after. In a menu that is not
+              the native style the wrapper is just a box and these are rows. */}
+          <div data-menu-row="" role="group" aria-label="Homes">
+            {nativeHomes.slice(0, HOMES_PER_MENU_ROW).map((home) => {
+              const current = home.id === statusHomeId;
+              return (
+                <DropdownMenuItem key={home.id} data-current={current ? '' : undefined} aria-current={current || undefined} onClick={() => handleSelectHome(home.id)}>
+                  {current ? <HouseFilled className="h-4 w-4 mr-2" /> : <House className="h-4 w-4 mr-2" />}
+                  <span className="truncate">{home.name}</span>
+                  {current && <Check className="ml-auto h-4 w-4" />}
+                </DropdownMenuItem>
+              );
+            })}
+          </div>
+          {nativeHomes.slice(HOMES_PER_MENU_ROW).map((home) => (
             <DropdownMenuItem key={home.id} onClick={() => handleSelectHome(home.id)}>
               <House className="h-4 w-4 mr-2" />
               <span className="truncate">{home.name}</span>
@@ -7774,7 +7795,7 @@ const Dashboard = () => {
     <div className={`transition-opacity duration-base ${headingHidden ? 'opacity-100' : 'opacity-0 pointer-events-none'}`} aria-hidden={!headingHidden}>
       <DropdownMenu>
         <DropdownMenuTrigger asChild plain>
-          <button type="button" className={`group/title flex max-w-full flex-col items-center justify-center rounded-full px-3.5 ${compactHomeName ? 'py-1' : 'h-[max(2.5rem,40px)]'} leading-tight ${headerGlassClass(headerInkLight)}`}>
+          <button type="button" data-menu-source="" className={`group/title flex max-w-full flex-col items-center justify-center rounded-full px-3.5 ${compactHomeName ? 'py-1' : 'h-[max(2.5rem,40px)]'} leading-tight ${headerGlassClass(headerInkLight)}`}>
             <span className="flex max-w-full items-center gap-1.5 text-[15px] font-semibold">
               <span className="truncate">{compactPageName}</span>
               <ChevronDown className="h-3.5 w-3.5 shrink-0" strokeWidth={3} />
@@ -7782,7 +7803,7 @@ const Dashboard = () => {
             {compactHomeName && <span className="block max-w-full truncate text-[11px] font-medium opacity-70">{compactHomeName}</span>}
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent scrim align="center" className="min-w-[220px]">
+        <DropdownMenuContent native cover="text" align="center">
           {renderSwitcherItems()}
         </DropdownMenuContent>
       </DropdownMenu>
@@ -7823,7 +7844,7 @@ const Dashboard = () => {
         </DropdownMenuTrigger>
         {/* The pill's negative margin pulls the trigger's box past the text;
             the menu lines up with the words, not the box. */}
-        <DropdownMenuContent data-tour="home-navigation-menu" scrim align="start" alignOffset={asHeading ? 15 : 10} className="min-w-[220px]">
+        <DropdownMenuContent data-tour="home-navigation-menu" native cover={asHeading ? 'text' : false} className="[--mn-cover-inset:0.25rem]" align="start" alignOffset={asHeading ? 15 : 10}>
           {renderSwitcherItems()}
         </DropdownMenuContent>
       </DropdownMenu>{isHeading && headingStatusDot}</>
@@ -7932,7 +7953,7 @@ const Dashboard = () => {
   ) : null;
 
   const headerRightMenu = (
-    <div className={`flex items-center p-[2px] transition-colors duration-300 ${agentAttached ? `relative isolate rounded-full ${headerInkLight ? 'text-white' : 'text-neutral-900'}` : headerGlassClass(headerInkLight)}`}>
+    <div data-menu-source="" className={`flex items-center p-[2px] transition-colors duration-300 ${agentAttached ? `relative isolate rounded-full ${headerInkLight ? 'text-white' : 'text-neutral-900'}` : headerGlassClass(headerInkLight)}`}>
     {/* With Agent's window attached, the capsule's glass moves onto a layer of
         its own behind the buttons, with a slot cut out of it over the Agent
         button. The window's tab shows through the slot from underneath — so
@@ -7957,12 +7978,14 @@ const Dashboard = () => {
     </Button>
     )}
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
+      <DropdownMenuTrigger asChild plain>
         <Button data-native-header="overflow" data-tour="header-menu" variant="ghost" size="icon" className={`relative h-[max(2.25rem,36px)] w-[max(2.5rem,40px)] rounded-full focus-visible:ring-0 focus-visible:ring-offset-0 transition-colors duration-300 ${headerGlassControlClass(headerInkLight)}`}>
           <MoreHorizontal className="h-5 w-5" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent scrim align="end" className="min-w-[200px]">
+      {/* In the capsule's place, as the system menu opens: the capsule is
+          the menu's first frame and is hidden while it is up. */}
+      <DropdownMenuContent native cover align="end">
         {/* One card with hairline dividers between logical groups — what a
             native UIMenu looks like — rather than the titled section sitting
             in its own boxed, separately-tinted panel (parob/homecast-cloud#199).
@@ -7972,17 +7995,12 @@ const Dashboard = () => {
           <React.Fragment key={section.id}>
             {section.title ? (
               <>
-                <div className="flex items-center justify-between px-2.5 py-1.5">
-                  <span className="text-xs font-medium text-muted-foreground truncate">{section.title}</span>
-                  <button
-                    onClick={refreshAll}
-                    disabled={refreshing}
-                    className="-mr-1 p-1 rounded hover:bg-accent disabled:opacity-50"
-                  >
-                    <RefreshCw className={`h-3.5 w-3.5 text-muted-foreground ${refreshing ? 'animate-spin' : ''}`} />
-                  </button>
-                </div>
-                {section.items.map(renderOverflowItem)}
+                {/* Refresh is the last row of the titled section, as it is in
+                    the iOS app's menu (`nativeMenu` above appends the same
+                    item). It was a small button beside the title, which the
+                    system menu has no place for. */}
+                <DropdownMenuLabel className="truncate text-xs font-medium text-muted-foreground">{section.title}</DropdownMenuLabel>
+                {[...section.items, refreshItem].map(renderOverflowItem)}
               </>
             ) : (
               <>
@@ -9434,7 +9452,7 @@ const Dashboard = () => {
                             {discChevron}
                           </button>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent data-tour="home-navigation-menu" scrim align="start" alignOffset={15} className="min-w-[220px]">
+                        <DropdownMenuContent data-tour="home-navigation-menu" native cover="text" className="[--mn-cover-inset:0.25rem]" align="start" alignOffset={15}>
                           {renderSwitcherItems()}
                         </DropdownMenuContent>
                       </DropdownMenu>
@@ -9632,7 +9650,7 @@ const Dashboard = () => {
                                 <span className={`cursor-pointer ${crumbNameClass}`}>{roomName}</span>
                               )}
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent scrim={largeHeading} align="start" alignOffset={largeHeading ? 15 : 0} className={largeHeading ? 'min-w-[220px]' : undefined}>
+                            <DropdownMenuContent native={largeHeading} cover="text" className="[--mn-cover-inset:0.25rem]" align="start" alignOffset={largeHeading ? 15 : 0}>
                               {/* On a phone the room's name is the switcher, like the
                                   home's; the room's own actions follow under its name. */}
                               {largeHeading && (
@@ -9701,7 +9719,7 @@ const Dashboard = () => {
                             <span className={`cursor-pointer ${crumbNameClass}`}>{selectedRoomGroup.name}</span>
                           )}
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent scrim={largeHeading} align="start" alignOffset={largeHeading ? 15 : 0} className={largeHeading ? 'min-w-[220px]' : undefined}>
+                        <DropdownMenuContent native={largeHeading} cover="text" className="[--mn-cover-inset:0.25rem]" align="start" alignOffset={largeHeading ? 15 : 0}>
                           {largeHeading && (
                             <>
                               {renderSwitcherItems()}
