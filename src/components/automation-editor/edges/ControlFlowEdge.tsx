@@ -9,7 +9,8 @@ import {
   useReactFlow,
   type EdgeProps,
 } from '@xyflow/react';
-import { Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
+import { useFlowActions } from '../flow-actions-context';
 
 // Arrowhead ids. React Flow's injected MarkerType.ArrowClosed takes a single
 // static colour from defaultEdgeOptions, so a selected or errored edge kept a
@@ -84,6 +85,7 @@ export const ControlFlowEdge = memo(function ControlFlowEdge({
   data,
 }: EdgeProps) {
   const { deleteElements } = useReactFlow();
+  const { insertOnEdge } = useFlowActions();
   // React Flow gives edges `selected` but no hover state, and the delete
   // control lives in an HTML overlay outside the SVG — so CSS :hover/group-hover
   // can't reach it from the path. Track it ourselves across both.
@@ -149,6 +151,23 @@ export const ControlFlowEdge = memo(function ControlFlowEdge({
           onMouseEnter={() => setHovered(true)}
           onMouseLeave={() => setHovered(false)}
         >
+          {insertOnEdge && (
+            <button
+              type="button"
+              aria-label="Add a step here"
+              title="Add a step here"
+              onClick={(e) => { e.stopPropagation(); insertOnEdge(id); }}
+              className={[
+                'mr-1 h-5 w-5 items-center justify-center rounded-full border bg-background shadow-sm',
+                'text-muted-foreground hover:text-primary hover:border-primary',
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                selected || hovered ? 'inline-flex' : 'hidden',
+              ].join(' ')}
+              data-testid="edge-add-step"
+            >
+              <Plus className="h-3 w-3" strokeWidth={2.4} />
+            </button>
+          )}
           <button
             type="button"
             aria-label="Delete connection"
@@ -166,7 +185,7 @@ export const ControlFlowEdge = memo(function ControlFlowEdge({
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
               // Hidden until hover or selection — same affordance as a node's
               // delete button, rather than a permanently visible faded control.
-              selected || hovered ? 'flex' : 'hidden',
+              selected || hovered ? 'inline-flex' : 'hidden',
             ].join(' ')}
           >
             <Trash2 className="h-2.5 w-2.5" />

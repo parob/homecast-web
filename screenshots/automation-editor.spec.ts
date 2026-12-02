@@ -27,7 +27,12 @@ async function showFlow(page: Page) {
 }
 
 async function openPalette(page: Page) {
-  if (!(await palette(page).count())) await page.getByTestId('mobile-palette-button').click();
+  // The palette is closed until asked for: a header button on a desktop, the
+  // "+" on a phone's canvas.
+  if (!(await palette(page).count())) {
+    const desktop = page.getByTestId('open-palette-button');
+    await ((await desktop.isVisible()) ? desktop : page.getByTestId('mobile-palette-button')).click();
+  }
   await expect(palette(page)).toBeVisible();
   return palette(page);
 }
@@ -83,7 +88,7 @@ test.describe('Automation Editor', () => {
     await addNode(page, 'action-set_device');
     await configureNode(page);
     await page.getByTestId('select-device-button').click();
-    const picker = page.getByRole('dialog', { name: 'Select Device or Group', exact: true });
+    const picker = page.getByRole('dialog', { name: 'Choose an accessory or group', exact: true });
     await expect(picker).toBeVisible();
     await picker.getByText('Ceiling Light', { exact: true }).click();
     await expect(picker).not.toBeVisible();

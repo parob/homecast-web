@@ -64,10 +64,10 @@ export const CATEGORY_STYLES: Record<NodeCategory, {
 export const TRIGGER_NODES: NodeDefinition[] = [
   {
     type: 'device_changed',
-    label: 'Device Changed',
+    label: 'Accessory Changes',
     icon: 'Zap',
     category: 'trigger',
-    description: 'When a device state changes (on/off, brightness, temperature, etc.)',
+    description: 'When an accessory changes: on or off, brightness, temperature and so on',
   },
   {
     type: 'schedule',
@@ -92,10 +92,10 @@ export const TRIGGER_NODES: NodeDefinition[] = [
   },
   {
     type: 'device_offline',
-    label: 'Device Offline',
+    label: 'Accessory Offline',
     icon: 'WifiOff',
     category: 'trigger',
-    description: 'When a device stops responding — Apple Home cannot detect this at all',
+    description: 'When an accessory stops responding — Apple Home cannot detect this at all',
   },
 ];
 
@@ -106,17 +106,17 @@ export const TRIGGER_NODES: NodeDefinition[] = [
 export const ACTION_NODES: NodeDefinition[] = [
   {
     type: 'set_device',
-    label: 'Set Device',
+    label: 'Set Accessory',
     icon: 'Lightbulb',
     category: 'action',
-    description: 'Control a HomeKit device (turn on, set brightness, etc.)',
+    description: 'Control an accessory: turn it on, set its brightness and so on',
   },
   {
     type: 'run_scene',
     label: 'Run Scene',
     icon: 'Play',
     category: 'action',
-    description: 'Execute a HomeKit scene',
+    description: 'Run one of your Apple Home scenes',
   },
   {
     type: 'delay',
@@ -179,7 +179,7 @@ export const LOGIC_NODES: NodeDefinition[] = [
     label: 'Wait',
     icon: 'Pause',
     category: 'logic',
-    description: 'Pause until a device changes or a timeout',
+    description: 'Pause until an accessory changes, or a time limit passes',
   },
   {
     type: 'merge',

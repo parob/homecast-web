@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { Edge, Node } from '@xyflow/react';
 import type { FlowNodeData, NodeCategory } from '../constants';
 import {
-  addTrigger, appendStep, buildStepTree, findItem, isListable, nodesOf, removeStep, removeTrigger, tailsOf,
+  addTrigger, appendStep, buildStepTree, findItem, insertOnEdge, isListable, nodesOf, removeStep, removeTrigger, tailsOf,
   type StepItem,
 } from '../step-list';
 
@@ -222,5 +222,29 @@ describe('removing a step', () => {
     const next = removeStep({ nodes, edges }, findItem(tree.steps, 'a')!);
     expect(shape(buildStepTree(next).steps)).toEqual([['if', [], []], 'end']);
     expect(next.edges.find((e) => e.source === 'if' && e.sourceHandle === 'true')!.target).toBe('end');
+  });
+});
+
+describe('adding a step on a connector', () => {
+  it('goes between the two steps the connector joined', () => {
+    const graph = { nodes: [trigger('t'), action('a'), action('b')], edges: [edge('t', 'a'), edge('a', 'b')] };
+    const next = insertOnEdge(graph, 'a-b-output', action('new'));
+    expect(shape(buildStepTree(next).steps)).toEqual(['a', 'new', 'b']);
+    expect(next.edges.some((e) => e.source === 'a' && e.target === 'b')).toBe(false);
+  });
+
+  it('keeps the path of an If it was on', () => {
+    const graph = forked();
+    const next = insertOnEdge(graph, 'if-on-true', action('new'));
+    expect(shape(buildStepTree(next).steps)).toEqual([['if', ['new', 'on', 'wait', 'off'], []], 'notify']);
+    expect(next.edges.find((e) => e.source === 'if' && e.target === 'new')!.sourceHandle).toBe('true');
+  });
+
+  it('takes the place of the step below and moves the rest down', () => {
+    const graph = { nodes: [trigger('t'), action('a'), action('b')], edges: [edge('t', 'a'), edge('a', 'b')] };
+    const wasAt = graph.nodes.find((n) => n.id === 'b')!.position.y;
+    const next = insertOnEdge(graph, 'a-b-output', action('new'));
+    expect(next.nodes.find((n) => n.id === 'new')!.position.y).toBe(wasAt);
+    expect(next.nodes.find((n) => n.id === 'b')!.position.y).toBeGreaterThan(wasAt);
   });
 });

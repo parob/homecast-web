@@ -182,7 +182,7 @@ describe('NodePalette', () => {
 
   it('lists the device offline trigger', () => {
     renderPalette();
-    expect(screen.getByText('Device Offline')).toBeTruthy();
+    expect(screen.getByText('Accessory Offline')).toBeTruthy();
   });
 
   it('renders a distinct icon per palette row rather than a wall of fallbacks', () => {

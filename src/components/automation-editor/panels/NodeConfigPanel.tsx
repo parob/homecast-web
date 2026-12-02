@@ -194,7 +194,7 @@ export function NodeConfigPanel({ node, allNodes = [], allEdges = [], onUpdateDa
 
   return (
     <>
-      <div className="w-full sm:w-auto flex flex-col min-h-0 h-full shrink-0 bg-background sm:rounded-xl sm:border sm:shadow-lg" data-testid="config-panel">
+      <div className="w-full flex flex-col min-h-0 h-full shrink-0 bg-background" data-testid="config-panel">
         {/* Header */}
         <div className="h-12 border-b flex items-center gap-2 px-3 shrink-0">
           {/* Was an empty coloured square — the node's icon was never rendered. */}
@@ -440,7 +440,7 @@ function renderConfigForm(
         return (
           <>
             {/* Unified device/group picker — one dialog for both */}
-            <ConfigField label="Device or Group">
+            <ConfigField label="Accessory or group">
               <DeviceOrGroupPicker
                 accessoryId={config.accessoryId as string | undefined}
                 serviceGroupId={config.serviceGroupId as string | undefined}
@@ -462,7 +462,7 @@ function renderConfigForm(
 
             {/* Characteristic picker */}
             {(config.accessoryId || config.serviceGroupId) && (
-              <ConfigField label="Characteristic">
+              <ConfigField label="Property">
                 <CharacteristicPicker
                   value={config.characteristicType as string | undefined}
                   characteristics={chars.map((c) => ({ type: c.characteristicType, meta: getCharMeta(c) }))}
@@ -474,7 +474,7 @@ function renderConfigForm(
             {/* Trigger condition — pick ONE filter type */}
             {(config.accessoryId || config.serviceGroupId) && config.characteristicType && (
               <div className="border-t pt-3 mt-3">
-                <ConfigField label="Trigger when">
+                <ConfigField label="Runs when it">
                   <Select
                     value={(config.filterMode as string) ?? 'any'}
                     onValueChange={(v) => {
@@ -574,7 +574,7 @@ function renderConfigForm(
                 </div>
               </ConfigField>
               <p className="text-[10px] text-muted-foreground">
-                Leave empty to fire immediately. If the device changes back before the time is up,
+                Leave empty to run straight away. If the accessory changes back before the time is up,
                 nothing runs.
               </p>
             </div>
@@ -585,7 +585,7 @@ function renderConfigForm(
       case 'device_offline': {
         return (
           <>
-            <ConfigField label="Device">
+            <ConfigField label="Accessory">
               <DevicePicker
                 value={config.accessoryId as string | undefined}
                 accessories={accessories}
@@ -772,7 +772,7 @@ function renderConfigForm(
         const setDeviceChar = setDeviceChars.find((c) => c.characteristicType === config.characteristicType);
         return (
           <>
-            <ConfigField label="Device or Group">
+            <ConfigField label="Accessory or group">
               <DeviceOrGroupPicker
                 accessoryId={config.accessoryId as string | undefined}
                 serviceGroupId={config.serviceGroupId as string | undefined}
@@ -788,7 +788,7 @@ function renderConfigForm(
               />
             </ConfigField>
             {(config.accessoryId || config.serviceGroupId) && (
-              <ConfigField label="Characteristic">
+              <ConfigField label="Property">
                 <CharacteristicPicker
                   value={config.characteristicType as string | undefined}
                   characteristics={setDeviceChars.map((c) => ({ type: c.characteristicType, meta: getCharMeta(c) }))}
@@ -1144,7 +1144,7 @@ function renderConfigForm(
         const condChar = condChars.find((c) => c.characteristicType === config.characteristicType);
         return (
           <>
-            <ConfigField label="Device">
+            <ConfigField label="Accessory">
               <DevicePicker
                 value={config.accessoryId as string | undefined}
                 accessories={accessories}
@@ -1156,7 +1156,7 @@ function renderConfigForm(
               />
             </ConfigField>
             {config.accessoryId && (
-              <ConfigField label="Characteristic">
+              <ConfigField label="Property">
                 <CharacteristicPicker
                   value={config.characteristicType as string | undefined}
                   characteristics={condChars.map((c) => ({ type: c.characteristicType, meta: getCharMeta(c) }))}

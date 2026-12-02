@@ -63,8 +63,11 @@ import { StepNamesContext } from './step-names-context';
 import { StepList, type AddStepTarget } from './panels/StepList';
 import { StepPicker } from './panels/StepPicker';
 import {
-  addTrigger, appendStep, buildStepTree, findItem, isListable, removeStep, removeTrigger,
+  addTrigger, appendStep, buildStepTree, findItem, insertOnEdge, isListable, removeStep, removeTrigger,
+  type Endpoint,
 } from './step-list';
+import { FlowActionsContext } from './flow-actions-context';
+import type { SidebarTab } from './panels/NodePalette';
 import type { StepNames } from './step-text';
 
 const nodeTypes: NodeTypes = {
@@ -216,7 +219,12 @@ function AutomationEditorInner({
   const agentAvailable = useAgentAvailable();
   const [describeDismissed, setDescribeDismissed] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // The canvas comes first: the side panel is closed until the header, or a
+  // "+" on the canvas, asks for it.
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>('nodes');
+  /** Where the next step chosen from the panel goes: on a connector, or after a step. */
+  const [placing, setPlacing] = useState<{ edgeId: string } | { after: Endpoint } | null>(null);
 
   // Run view: a selected execution overlaid on the canvas, read-only.
   const [viewedTrace, setViewedTrace] = useState<any>(null);
@@ -534,13 +542,43 @@ function AutomationEditorInner({
         data: createDefaultNodeData(def),
       };
 
-      setNodes((nds) => [...nds, newNode]);
+      // A "+" on the canvas already said where this goes, so it arrives wired
+      // in. A trigger or a note has no place in the middle of a flow.
+      const placeable = def.category === 'action' || def.category === 'logic';
+      if (placing && placeable && !position) {
+        const graph = { nodes, edges };
+        const next = 'edgeId' in placing
+          ? insertOnEdge(graph, placing.edgeId, newNode)
+          : appendStep(graph, [], [placing.after], newNode);
+        setNodes(next.nodes);
+        setEdges(next.edges);
+        setPlacing(null);
+        setConfigNodeId(id);
+      } else {
+        setNodes((nds) => [...nds, newNode]);
+      }
       setSelectedNodeId(id);
       setIsDirty(true);
       setTimeout(() => commitHistory(), 0);
     },
-    [nodes, setNodes, commitHistory, runView],
+    [nodes, edges, placing, setNodes, setEdges, commitHistory, runView],
   );
+
+  const openSidebar = useCallback((tab: SidebarTab) => {
+    setSidebarTab(tab);
+    setSidebarCollapsed(false);
+  }, []);
+
+  const flowActions = useMemo(() => (runView ? {} : {
+    insertOnEdge: (edgeId: string) => {
+      setPlacing({ edgeId });
+      if (isPhone) setShowMobilePalette(true); else openSidebar('nodes');
+    },
+    appendAfter: (nodeId: string, handle: string) => {
+      setPlacing({ after: { id: nodeId, handle } });
+      if (isPhone) setShowMobilePalette(true); else openSidebar('nodes');
+    },
+  }), [runView, isPhone, openSidebar]);
 
   // Update node config — debounced history commit so typing collapses into one entry
   const updateNodeData = useCallback(
@@ -723,6 +761,7 @@ function AutomationEditorInner({
     // raises the same warning the close button does.
     <EditorCloseContext.Provider value={() => (isDirty ? setShowCloseWarning(true) : onClose())}>
     <StepNamesContext.Provider value={stepNames}>
+    <FlowActionsContext.Provider value={flowActions}>
     <div className="flex flex-col h-full safe-area-top safe-area-bottom safe-area-left safe-area-right" data-testid="automation-editor">
       {/* Toolbar */}
       <div className="h-12 border-b flex items-center gap-1 sm:gap-2 px-2 sm:px-3 shrink-0">
@@ -760,6 +799,38 @@ function AutomationEditorInner({
           </Button>
         </TooltipTrigger><TooltipContent side="bottom">Redo (⌘⇧Z)</TooltipContent></Tooltip>
         <div className="flex-1" />
+        <Button
+          variant={!sidebarCollapsed && sidebarTab === 'nodes' ? 'secondary' : 'ghost'}
+          size="sm"
+          className="h-8 hidden sm:inline-flex"
+          onClick={() => (!sidebarCollapsed && sidebarTab === 'nodes' ? setSidebarCollapsed(true) : openSidebar('nodes'))}
+          data-testid="open-palette-button"
+        >
+          <Plus className="h-3.5 w-3.5 mr-1.5" />
+          Add step
+        </Button>
+        {existingIdRef.current && (
+          <>
+            <Button
+              variant={!sidebarCollapsed && sidebarTab === 'executions' ? 'secondary' : 'ghost'}
+              size="sm"
+              className="h-8 hidden sm:inline-flex"
+              onClick={() => (!sidebarCollapsed && sidebarTab === 'executions' ? setSidebarCollapsed(true) : openSidebar('executions'))}
+              data-testid="open-runs-button"
+            >
+              Runs
+            </Button>
+            <Button
+              variant={!sidebarCollapsed && sidebarTab === 'versions' ? 'secondary' : 'ghost'}
+              size="sm"
+              className="h-8 hidden sm:inline-flex"
+              onClick={() => (!sidebarCollapsed && sidebarTab === 'versions' ? setSidebarCollapsed(true) : openSidebar('versions'))}
+              data-testid="open-versions-button"
+            >
+              Versions
+            </Button>
+          </>
+        )}
         {!isNew && onDelete && (
           <Button
             variant="ghost"
@@ -802,6 +873,10 @@ function AutomationEditorInner({
           onVersionRestored={() => onClose()}
           collapsed={sidebarCollapsed}
           onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
+          tab={sidebarTab}
+          onTabChange={setSidebarTab}
+          placing={placing ? ('edgeId' in placing ? 'Choose the step to put here' : 'Choose the step that comes next') : null}
+          onCancelPlacing={() => setPlacing(null)}
           entitySource={entitySource}
           onSelectTrace={enterRunView}
           followLive={followLive}
@@ -813,7 +888,7 @@ function AutomationEditorInner({
           <div className="absolute inset-0 z-20 bg-background/95 backdrop-blur-sm sm:hidden flex flex-col">
             <div className="p-3 border-b flex items-center justify-between shrink-0">
               <span className="text-sm font-medium">Add Node</span>
-              <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setShowMobilePalette(false)}>
+              <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => { setShowMobilePalette(false); setPlacing(null); }}>
                 <X className="h-4 w-4" />
               </Button>
             </div>
@@ -926,7 +1001,9 @@ function AutomationEditorInner({
               </div>
             )}
             <Controls showInteractive={false} className="!bg-background !border !shadow-sm !rounded-xl" />
-            <MiniMap
+            {/* A map of a handful of steps only covers them up. It earns its
+                corner once the flow is bigger than the canvas shows at once. */}
+            {nodes.length > 8 && <MiniMap
               className="!bg-background !border !shadow-sm !rounded-xl"
               maskColor="hsl(var(--muted) / 0.5)"
               nodeColor={(n: Node) => {
@@ -934,7 +1011,7 @@ function AutomationEditorInner({
                 if (!data) return '#888';
                 return CATEGORY_STYLES[data.category]?.miniMapColor ?? '#888';
               }}
-            />
+            />}
           </ReactFlow>
 
           {/* Run view banner */}
@@ -995,7 +1072,7 @@ function AutomationEditorInner({
         {/* Run view: step inspector in the config-panel slot. The config panel
             wins the slot when open (a live Run Test keeps it up). */}
         {runView && runViewNode && !configNode && (
-          <div className="absolute inset-0 z-10 sm:absolute sm:inset-auto sm:right-3 sm:top-3 sm:bottom-3 sm:w-80">
+          <div className="absolute inset-0 z-10 sm:static sm:inset-auto sm:z-auto sm:w-[21rem] sm:shrink-0 sm:border-l">
             <RunStepPanel
               nodeId={runViewNode.id}
               nodeLabel={(runViewNode.data as FlowNodeData).label}
@@ -1008,7 +1085,9 @@ function AutomationEditorInner({
 
         {/* Right: Config panel (floating card on desktop, full overlay on mobile) */}
         {configNode && (
-          <div className="absolute inset-0 z-10 sm:absolute sm:inset-auto sm:right-3 sm:top-3 sm:bottom-3 sm:w-80">
+          // Docked beside the canvas, not floating over it: the step you are
+          // editing used to sit underneath its own settings.
+          <div className="absolute inset-0 z-10 sm:static sm:inset-auto sm:z-auto sm:w-[21rem] sm:shrink-0 sm:border-l" data-testid="step-settings">
           <NodeConfigPanel
             node={configNode}
             allNodes={nodes}
@@ -1094,6 +1173,7 @@ function AutomationEditorInner({
       </AlertDialog>
 
     </div>
+    </FlowActionsContext.Provider>
     </StepNamesContext.Provider>
     </EditorCloseContext.Provider>
   );

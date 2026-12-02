@@ -270,6 +270,29 @@ export function appendStep(graph: Graph, items: StepItem[], owners: Endpoint[], 
   return { nodes, edges };
 }
 
+/** Put `step` in the middle of a connection, and make room for it below. */
+export function insertOnEdge(graph: Graph, edgeId: string, step: FlowNode): Graph {
+  const target = graph.edges.find((e) => e.id === edgeId);
+  if (!target) return { nodes: [...graph.nodes, step], edges: graph.edges };
+  const byId = new Map([...graph.nodes, step].map((n) => [n.id, n]));
+  const after = byId.get(target.target);
+  const position = after ? { ...after.position } : { x: 300, y: 50 + VERTICAL_STEP };
+  const moved = new Set([target.target, ...reachable(graph.edges, [{ id: target.target }])]);
+  return {
+    nodes: [
+      ...graph.nodes.map((n) => (moved.has(n.id) && n.position.y >= position.y - 1
+        ? { ...n, position: { x: n.position.x, y: n.position.y + VERTICAL_STEP } }
+        : n)),
+      { ...step, position },
+    ],
+    edges: dedupe([
+      ...graph.edges.filter((e) => e.id !== edgeId),
+      edge({ id: target.source, handle: target.sourceHandle ?? undefined }, step.id, byId),
+      edge({ id: step.id }, target.target, byId),
+    ]),
+  };
+}
+
 /**
  * Add a trigger. It leads where the triggers already there lead, since any
  * trigger firing runs the same steps; the first one leads to the loose steps.

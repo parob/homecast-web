@@ -2,14 +2,15 @@
 // Clean card style with colored icon circle
 
 import { memo } from 'react';
-import { Handle, Position, useReactFlow, type NodeProps, type Node } from '@xyflow/react';
-import { AlertTriangle, Check, X, Loader2, Trash2 } from 'lucide-react';
+import { Handle, Position, useReactFlow, useStore, type NodeProps, type Node } from '@xyflow/react';
+import { AlertTriangle, Check, Plus, X, Loader2, Trash2 } from 'lucide-react';
 import { getNodeIcon } from '../icons';
 import { getNotificationIcon } from '../notificationIcons';
 import { cn } from '@/lib/utils';
 import { CATEGORY_STYLES, NODE_WIDTH, NODE_HEIGHT, nodeInputHandles, nodeOutputHandles, type FlowNodeData } from '../constants';
 import { stepText } from '../step-text';
 import { useStepNames } from '../step-names-context';
+import { useFlowActions } from '../flow-actions-context';
 
 /**
  * A Notify node wears the icon it will send, so a canvas full of them reads as
@@ -33,6 +34,16 @@ export const BaseNode = memo(function BaseNode({ id, data, selected }: NodeProps
   const outputs = nodeOutputHandles(nodeData.nodeType);
   const { deleteElements } = useReactFlow();
   const text = stepText(nodeData, useStepNames());
+  // An output nothing follows gets a "+" under it, so the next step can be
+  // added where it goes instead of dropped on the canvas to be wired in.
+  const { appendAfter } = useFlowActions();
+  const used = useStore((state) => state.edges
+    .filter((e) => e.source === id)
+    .map((e) => e.sourceHandle ?? outputs[0]?.id ?? '')
+    .sort()
+    .join('|'));
+  const usedHandles = new Set(used ? used.split('|') : []);
+  const terminal = nodeData.nodeType === 'stop';
 
   const handleDelete = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -186,6 +197,26 @@ export const BaseNode = memo(function BaseNode({ id, data, selected }: NodeProps
           );
         })
       )}
+
+      {appendAfter && !terminal && outputs.map((out, i) => {
+        if (usedHandles.has(out.id)) return null;
+        const pct = outputs.length === 1 ? 50 : (i === 0 ? 35 : 65);
+        return (
+          <button
+            key={`add-${out.id}`}
+            type="button"
+            aria-label="Add a step after this"
+            title="Add a step after this"
+            onClick={(e) => { e.stopPropagation(); appendAfter(id, out.id); }}
+            onMouseDown={(e) => e.stopPropagation()}
+            className="nodrag nopan absolute z-10 flex h-5 w-5 -translate-x-1/2 items-center justify-center rounded-full border border-dashed border-muted-foreground/50 bg-background text-muted-foreground hover:border-primary hover:text-primary"
+            style={{ left: `${pct}%`, top: 'calc(100% + 14px)' }}
+            data-testid="node-add-step"
+          >
+            <Plus className="h-3 w-3" strokeWidth={2.4} />
+          </button>
+        );
+      })}
 
       {/* Output labels for multi-output nodes */}
       {outputs.length > 1 && (
