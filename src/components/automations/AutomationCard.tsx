@@ -25,7 +25,8 @@ interface AutomationCardProps {
   // Pass one or the other
   automation?: HomeKitAutomation;
   hcAutomation?: Automation;
-  onClick: () => void;
+  /** Absent where the card does not open — a Homecast automation on a share link. */
+  onClick?: () => void;
   onUpdated?: () => void;
   onToggle?: (enabled: boolean) => void;
   /** Edit Layout is running: arrange it, don't operate it. */
@@ -42,9 +43,11 @@ interface AutomationCardProps {
   isHidden?: boolean;
   /** Absent where the layout cannot be written (a shared home, the tutorial). */
   onToggleHidden?: () => void;
+  /** Shown on or off, never switched: a share link's page. */
+  readOnly?: boolean;
 }
 
-export function AutomationCard({ automation, hcAutomation, onClick, onUpdated, onToggle, onDelete, compact, isDarkBackground, editMode, touchMode, isHidden, onToggleHidden }: AutomationCardProps) {
+export function AutomationCard({ automation, hcAutomation, onClick, onUpdated, onToggle, onDelete, compact, isDarkBackground, editMode, touchMode, isHidden, onToggleHidden, readOnly }: AutomationCardProps) {
   const isHomeKit = !!automation;
   const [optimisticEnabled, setOptimisticEnabled] = useState<boolean | null>(null);
   const [setEnabled] = useMutation<SetAutomationEnabledResponse>(SET_AUTOMATION_ENABLED);
@@ -70,6 +73,7 @@ export function AutomationCard({ automation, hcAutomation, onClick, onUpdated, o
 
   const handleToggle = async (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (readOnly) return;
     if (isHomeKit && relayCannotEdit) { setViewOnlyOpen(true); return; }
 
     const newEnabled = !isEnabled;
@@ -123,7 +127,7 @@ export function AutomationCard({ automation, hcAutomation, onClick, onUpdated, o
   // fades it out when the reveal ends — `[data-hidden-exiting]` in index.css.
   const card = (
     <div
-      className={`relative rounded-2xl h-fit shadow-sm ${editMode ? '' : 'cursor-pointer'} transition-[background-color,box-shadow,opacity] duration-300 ${colorClass} ${borderClass} ${darkTextClass} ${dimClass}`}
+      className={`relative rounded-2xl h-fit shadow-sm ${editMode || !onClick ? '' : 'cursor-pointer'} transition-[background-color,box-shadow,opacity] duration-300 ${colorClass} ${borderClass} ${darkTextClass} ${dimClass}`}
       {...(isHidden ? { 'data-hidden-item': 'true' } : {})}
       onClick={editMode ? undefined : onClick}
       data-testid={isHomeKit ? `automation-${automation.id}` : `hc-automation-${hcAutomation?.id}`}
@@ -189,10 +193,10 @@ export function AutomationCard({ automation, hcAutomation, onClick, onUpdated, o
               // wrapper gives it a text line box and drops it onto the baseline
               // a couple of pixels off its own centre.
               <div className="flex items-center" onClick={handleToggle}>
-                <Switch checked={isEnabled} className={compact ? 'scale-90' : ''} />
+                <Switch checked={isEnabled} disabled={readOnly} className={compact ? 'scale-90' : ''} />
               </div>
             )}
-            {onDelete && !editMode && (
+            {onDelete && !editMode && !readOnly && (
               <button
                 type="button"
                 onClick={handleDelete}
@@ -206,7 +210,7 @@ export function AutomationCard({ automation, hcAutomation, onClick, onUpdated, o
                 settings row. A disclosure chevron is what iOS uses for "this
                 opens". A desktop has the cursor and the right-click menu; there
                 it would only be clutter. */}
-            {touchMode && !editMode && (
+            {touchMode && !editMode && onClick && (
               <ChevronRight
                 aria-hidden
                 className={`h-4 w-4 shrink-0 ${isDarkBackground ? 'text-white/40' : 'text-muted-foreground/50'}`}

@@ -5,8 +5,9 @@ import * as mutations from '@/lib/graphql/mutations';
 import * as queries from '@/lib/graphql/queries';
 import {
   PUBLIC_OPERATIONS, SHARE_ONLY, currentShare, onShareBroadcast, openShare, shareBroadcast, shareGraphQL, shareRelay,
-  type ShareTransport, type ShareWriteResult,
+  type ShareTransport, type ShareWriteResult, type SharedHcAutomationRow, sharesAutomations,
 } from '../backend';
+import type { HomeKitAutomation } from '@/lib/graphql/types';
 
 type Loose = Record<string, unknown>;
 
@@ -30,11 +31,19 @@ const payload = (over: Loose = {}) => ({
   ...over,
 } as unknown as PublicEntityAccessoriesData);
 
+const AUTOMATION = { id: 'HK-1', name: 'Lights at sunset', isEnabled: true, actions: [] } as unknown as HomeKitAutomation;
+const HC_ROW: SharedHcAutomationRow = {
+  id: 'hc-1', entityType: 'hc_automation', entityId: 'hc-1', parentId: null,
+  dataJson: JSON.stringify({ id: 'hc-1', name: 'Door', enabled: true, triggers: [], actions: [] }), updatedAt: '2026-12-02T00:00:00Z',
+};
+
 function transport() {
   return {
     readAccessories: vi.fn(async () => payload()),
     setCharacteristic: vi.fn(async (): Promise<ShareWriteResult> => ({ success: true })),
     setServiceGroup: vi.fn(async (): Promise<ShareWriteResult> => ({ success: true })),
+    readAutomations: vi.fn(async (): Promise<HomeKitAutomation[]> => [AUTOMATION]),
+    readHcAutomations: vi.fn(async (): Promise<SharedHcAutomationRow[]> => [HC_ROW]),
   } satisfies ShareTransport;
 }
 
@@ -150,7 +159,26 @@ describe('what the dashboard is told on a share link', () => {
     expect(settings).toMatchObject({ onboardingCompleted: true, tutorialCompleted: true, homeOrder: [HOME] });
     expect(shareGraphQL('GetAccount')).toMatchObject({ account: { smartDealsEnabled: false, adsenseAdsEnabled: false } });
     expect(shareGraphQL('GetCollections')).toEqual({ collections: [] });
-    expect(shareGraphQL('HcAutomations')).toEqual({ hcAutomations: [] });
+    expect(shareGraphQL('VirtualAccessories')).toEqual({ virtualAccessories: [] });
+  });
+
+  it("asks the server for a whole home's automations, through the share", async () => {
+    expect(sharesAutomations()).toBe(true);
+    expect(await shareGraphQL('GetAutomations', { homeId: HOME })).toEqual({ automations: [AUTOMATION] });
+    expect(await shareGraphQL('HcAutomations', { homeId: HOME })).toEqual({ hcAutomations: [HC_ROW] });
+    expect(wire.readAutomations).toHaveBeenCalledTimes(1);
+    expect(wire.readHcAutomations).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives a narrower link no automations, and does not ask', async () => {
+    for (const kind of ['room', 'room_group', 'accessory', 'accessory_group', 'collection', 'collection_group']) {
+      openShare(entity({ entityType: kind, entityId: 'x1', data: null }), payload(), wire);
+      expect(sharesAutomations()).toBe(false);
+      expect(await shareGraphQL('GetAutomations', { homeId: HOME })).toEqual({ automations: [] });
+      expect(await shareGraphQL('HcAutomations', { homeId: HOME })).toEqual({ hcAutomations: [] });
+    }
+    expect(wire.readAutomations).not.toHaveBeenCalled();
+    expect(wire.readHcAutomations).not.toHaveBeenCalled();
   });
 
   it('has no answer for anything else, so a change is refused rather than faked', () => {
