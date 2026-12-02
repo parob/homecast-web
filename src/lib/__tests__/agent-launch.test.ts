@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   AGENT_DOCK_MIN_WIDTH, AGENT_PAGE_MIN_WIDTH, AGENT_PANE_NARROW_WIDTH, AGENT_PANE_WIDTH, AGENT_ROOMY_MIN_WIDTH, agentColumnWidth,
-  AGENT_COLUMN_MAX_WIDTH, agentColumnWidthFor, agentPaneIsRoomy, describeAgentView, isAgentAvailable, launchAgent, onAgentLaunch, setAgentAvailable,
+  AGENT_COLUMN_MAX_WIDTH, AGENT_TAB_FILLET, AGENT_TAB_RADIUS, agentColumnWidthFor, agentGlassPath, agentPaneIsRoomy, describeAgentView, isAgentAvailable, launchAgent, onAgentLaunch, setAgentAvailable,
 } from '@/lib/agent-launch';
 
 afterEach(() => setAgentAvailable(false));
@@ -137,5 +137,51 @@ describe('the column sized to the tiles', () => {
   it('uses the fixed widths when there is no grid to measure', () => {
     expect(agentColumnWidthFor({ roomy: true, tile: null })).toBe(agentColumnWidth(true));
     expect(agentColumnWidthFor({ roomy: false, tile: { unit: 0, columns: 0 } })).toBe(agentColumnWidth(false));
+  });
+});
+
+describe("the outline of Agent's window and its tab, as one shape", () => {
+  // One element has one blurred backdrop. Two (a tab and a window in the same
+  // material) met in different colours over a photo, so the outline of both is
+  // what the one element is clipped to.
+  const shape = { width: 368, height: 62 + 705, tabLeft: 249, tabWidth: 50, tabHeight: 62, radius: 20 };
+  const numbers = (path: string) => path.match(/-?\d+(\.\d+)?/g)!.map(Number);
+
+  it('is one closed outline: along the window, up round the tab, and back', () => {
+    const path = agentGlassPath(shape);
+    expect(path.startsWith('M20,62 ')).toBe(true);
+    expect(path.endsWith('Z')).toBe(true);
+    expect(path.match(/M/g)).toHaveLength(1);
+    // The tab's top edge is the top of the element, between its two rounded corners.
+    expect(path).toContain(`L249,${AGENT_TAB_RADIUS} A16,16 0 0 1 ${249 + AGENT_TAB_RADIUS},0`);
+    expect(path).toContain(`L${299 - AGENT_TAB_RADIUS},0`);
+    // It lands on the window through two concave corners (sweep 0), one each side.
+    expect(path).toContain(`L${249 - AGENT_TAB_FILLET},62 A12,12 0 0 0 249,50`);
+    expect(path).toContain(`L299,50 A12,12 0 0 0 ${299 + AGENT_TAB_FILLET},62`);
+    // The window keeps its own four corners, down to the bottom of the element.
+    expect(path).toContain('A20,20 0 0 1 368,82');
+    expect(path).toContain('A20,20 0 0 1 348,767 L20,767');
+  });
+
+  it('never leaves the element', () => {
+    const cases = [
+      shape,
+      { ...shape, tabHeight: 10 },                  // barely any drop: the corners shrink to fit
+      { ...shape, tabLeft: 30, tabWidth: 40 },      // hard against the window's own corner
+      { ...shape, width: 300.5, tabLeft: 181.21 },  // the measured numbers are never whole
+    ];
+    for (const one of cases) {
+      const path = agentGlassPath(one);
+      expect(path).not.toMatch(/NaN|Infinity|-\d/);
+      for (const value of numbers(path)) expect(value).toBeLessThanOrEqual(Math.max(one.width, one.height));
+    }
+  });
+
+  it('is the window alone when there is no tab to draw', () => {
+    const windowOnly = 'M20,0 L348,0 A20,20 0 0 1 368,20 L368,685 A20,20 0 0 1 348,705 L20,705 A20,20 0 0 1 0,685 L0,20 A20,20 0 0 1 20,0 Z';
+    expect(agentGlassPath({ ...shape, height: 705, tabHeight: 0 })).toBe(windowOnly);
+    // A tab that would hang off the window's straight top edge is not drawn either.
+    expect(agentGlassPath({ ...shape, tabLeft: 340 })).not.toContain('A16,16');
+    expect(agentGlassPath({ ...shape, tabLeft: 5 })).not.toContain('A16,16');
   });
 });

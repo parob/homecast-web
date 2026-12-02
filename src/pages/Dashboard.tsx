@@ -275,7 +275,7 @@ import {
   LayoutGrid, Grid3X3, List, Settings, LogOut, SquarePen, Maximize2, Minimize2, AlertTriangle, FolderPlus, Plus,
   Eye, EyeOff, Trash2, Share2, MoreHorizontal, Bug, ImageIcon, WifiOff, Search, ArrowDown, Pin, PinOff, FlaskConical, Cloud, LineChart, Zap, Sparkle} from 'lucide-react';
 import { CreateDialog } from '@/components/create/CreateDialog';
-import { AGENT_DOCK_MIN_WIDTH, AGENT_ROOMY_MIN_WIDTH, agentColumnWidth, agentColumnWidthFor, agentPaneIsRoomy, describeAgentView, onAgentLaunch, setAgentAvailable as publishAgentAvailable, type AgentLaunch } from '@/lib/agent-launch';
+import { AGENT_DOCK_MIN_WIDTH, AGENT_ROOMY_MIN_WIDTH, agentColumnWidth, agentColumnWidthFor, agentGlassPath, agentPaneIsRoomy, describeAgentView, onAgentLaunch, setAgentAvailable as publishAgentAvailable, type AgentLaunch } from '@/lib/agent-launch';
 import { visibleCreateOptions, type CreateOptionId } from '@/lib/create-options';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent, DropdownMenuLabel } from '@/components/ui/dropdown-menu';
 import {
@@ -1598,7 +1598,7 @@ const Dashboard = () => {
   }, []);
   const agentColumnRef = useRef<HTMLDivElement>(null);
   const agentButtonRef = useRef<HTMLButtonElement>(null);
-  const [agentTabBox, setAgentTabBox] = useState<{ left: number; top: number; width: number; height: number; slotLeft: number; slotTop: number } | null>(null);
+  const [agentTabBox, setAgentTabBox] = useState<{ left: number; top: number; width: number; height: number; slotLeft: number; slotTop: number; paneLeft: number; paneWidth: number; paneHeight: number; paneRadius: number } | null>(null);
   // Other parts of the app (an accessory's panel, the automation editor) can
   // open Agent with something to say; see lib/agent-launch.
   const [agentLaunch, setAgentLaunch] = useState<(AgentLaunch & { id: number }) | null>(null);
@@ -6517,9 +6517,11 @@ const Dashboard = () => {
       const pane = { left: box.left + parseFloat(padding.paddingLeft), top: box.top + parseFloat(padding.paddingTop) };
       const b = button.getBoundingClientRect();
       // The tab: from the top of the Agent button, rounded there like the
-      // button it stands in for, on down to the window's top edge. Placed
-      // inside the column, so it is in the window's own layer; `slotLeft` and
-      // `slotTop` are where the capsule's glass is cut away over it.
+      // button it stands in for, on down to the window's top edge. Drawn in
+      // the column as part of the window's own glass (see `agentGlassPath`);
+      // `slotLeft` and `slotTop` are where the capsule's glass is cut away
+      // over it. The window is the column's content box, and its corners are
+      // the pane's `rounded-2xl`, which is one rem.
       const capsule = button.parentElement?.getBoundingClientRect() ?? b;
       const next = {
         left: b.left - box.left,
@@ -6528,18 +6530,31 @@ const Dashboard = () => {
         height: Math.max(0, pane.top - b.top),
         slotLeft: b.left - capsule.left,
         slotTop: b.top - capsule.top,
+        paneLeft: pane.left - box.left,
+        paneWidth: Math.max(0, box.width - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight)),
+        paneHeight: Math.max(0, box.height - parseFloat(padding.paddingTop) - parseFloat(padding.paddingBottom)),
+        paneRadius: parseFloat(getComputedStyle(document.documentElement).fontSize) || 16,
       };
-      setAgentTabBox(prev => (prev && prev.left === next.left && prev.top === next.top && prev.width === next.width
-        && prev.height === next.height && prev.slotLeft === next.slotLeft && prev.slotTop === next.slotTop ? prev : next));
+      setAgentTabBox(prev => (prev && (Object.keys(next) as Array<keyof typeof next>).every(key => prev[key] === next[key]) ? prev : next));
     };
     place();
     window.addEventListener('resize', place);
-    return () => window.removeEventListener('resize', place);
+    // The column's own box changes without the window's doing so: its width is
+    // set as Agent opens, and its height follows the page's.
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
+    observer?.observe(column);
+    return () => {
+      window.removeEventListener('resize', place);
+      observer?.disconnect();
+    };
   }, [agentColumnOpen, agentAvailable]);
   // Attached: under the header's buttons and joined to the Agent one. Only
   // where the web header is what is on screen — under the iOS native bar the
   // button is not ours to join to, and the column keeps its old place.
   const agentAttached = agentColumnOpen && !nativeHeaderActive;
+  // Joined: the tab has somewhere to go, so the page draws tab and window as
+  // one piece of glass and the window is told not to draw its own.
+  const agentJoined = agentAttached && !!agentTabBox && agentTabBox.height > 0 && agentTabBox.paneWidth > 0 && agentTabBox.paneHeight > 0;
   // Sized to the tiles while the layout is still the one they were measured
   // in; a resize, or the left menu coming or going, puts it back on the fixed
   // widths until Agent is next opened.
@@ -10311,23 +10326,31 @@ const Dashboard = () => {
               captureScreen={captureForAgent}
               dark={isDarkBackground}
               demo={demoAgent ?? undefined}
+              glass={!agentJoined}
             />
-            {/* The tab: what joins the Agent button to the window. One piece
-                of the window's glass, from the top of the Agent button (seen
-                through the slot cut in the capsule) down to the window's top
-                edge, rounded at the top like the button and with the two
-                small concave corners where it lands on the window. In
-                here, after the window, so it is the same glass in the same
-                layer and there is no seam to find. */}
-            {agentAttached && agentTabBox && agentTabBox.height > 0 && (() => {
-              const glass = isDarkBackground ? 'material-agent-dark' : 'material-agent-light';
-              const { left, top, width, height } = agentTabBox;
+            {/* The window's glass, and the tab that joins it to the Agent
+                button, as ONE element: from the top of the button (seen
+                through the slot cut in the capsule) to the bottom of the
+                window, clipped to the outline of the two together. One
+                element has one blurred backdrop, so there is no join to
+                match. It was a tab, two corners and the window, four pieces
+                of the same material, and over a photo they met in different
+                colours: see `agentGlassPath`. Behind the window's contents
+                (z-index -1 in the column's own stacking context). */}
+            {agentJoined && agentTabBox && (() => {
+              const { left, top, width, height, paneLeft, paneWidth, paneHeight, paneRadius } = agentTabBox;
+              const outline = agentGlassPath({
+                width: paneWidth, height: height + paneHeight,
+                tabLeft: left - paneLeft, tabWidth: width, tabHeight: height, radius: paneRadius,
+              });
               return (
-                <>
-                  <span aria-hidden data-agent-tab className={`agent-tab ${glass}`} style={{ left, top, width, height }} />
-                  <span aria-hidden className={`agent-tab-fillet ${glass}`} style={{ left: left - 12, top: top + height - 12 }} />
-                  <span aria-hidden className={`agent-tab-fillet agent-tab-fillet-right ${glass}`} style={{ left: left + width, top: top + height - 12 }} />
-                </>
+                <span
+                  aria-hidden
+                  data-agent-glass
+                  data-agent-tab={JSON.stringify({ left, top, width, height })}
+                  className={`agent-glass ${isDarkBackground ? 'material-agent-dark' : 'material-agent-light'}`}
+                  style={{ left: paneLeft, top, width: paneWidth, height: height + paneHeight, clipPath: `path('${outline}')` }}
+                />
               );
             })()}
           </div>
