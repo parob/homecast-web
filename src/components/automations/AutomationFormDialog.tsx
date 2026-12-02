@@ -25,7 +25,6 @@ import type { HomeKitAutomation, HomeKitAccessory, HomeKitHome, CreateAutomation
 
 type TriggerCategory = 'time' | 'accessory' | 'sensor';
 type TimeSubType = 'specific' | 'sun';
-type WizardStep = 'when' | 'conditions' | 'actions';
 
 const SENSOR_TYPES = ['motion_sensor', 'occupancy_sensor', 'temperature_sensor',
   'humidity_sensor', 'contact_sensor', 'light_sensor', 'smoke_sensor',
@@ -62,14 +61,6 @@ function getCurrentCharValue(accessory: HomeKitAccessory | undefined, charType: 
   return null;
 }
 
-function extractTriggerHint(name: string): string {
-  const whenMatch = name.match(/when\s+(.+)/i);
-  if (whenMatch) return `When ${whenMatch[1]}`;
-  const colonMatch = name.match(/^([^:]+):/);
-  if (colonMatch) return colonMatch[1].trim();
-  return 'Device condition';
-}
-
 function getReadableChars(accessory: HomeKitAccessory | undefined) {
   if (!accessory) return [];
   const chars: Array<{ type: string; label: string; isBool: boolean }> = [];
@@ -98,7 +89,6 @@ interface AutomationFormDialogProps {
 export function AutomationFormDialog({ open, onOpenChange, homeId, automation, onSaved }: AutomationFormDialogProps) {
   const isEditing = !!automation;
 
-  const [step, setStep] = useState<WizardStep>('when');
   const [name, setName] = useState('');
   const [triggerCategory, setTriggerCategory] = useState<TriggerCategory | null>(null);
   const [timeSubType, setTimeSubType] = useState<TimeSubType>('specific');
@@ -150,13 +140,6 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
 
   const [createAutomation] = useMutation<CreateAutomationResponse>(CREATE_AUTOMATION);
   const [updateAutomation] = useMutation<UpdateAutomationResponse>(UPDATE_AUTOMATION);
-
-  // All 3 trigger types support conditions (all create HMEventTrigger)
-  const steps: { id: WizardStep; label: string }[] = [
-    { id: 'when', label: 'Trigger' },
-    { id: 'conditions', label: 'Conditions' },
-    { id: 'actions', label: 'Actions' },
-  ];
 
   // Edit pre-population
   useEffect(() => {
@@ -228,9 +211,8 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
         })));
       }
 
-      setStep('when');
     } else {
-      setName(''); setStep('when'); setActions([]);
+      setName(''); setActions([]);
     }
   }, [open, automation]);
 
@@ -307,7 +289,7 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
 
   const handleSave = async () => {
     if (!name.trim()) { setErrors({ name: 'Name is required' }); return; }
-    if (validActionsOf().length === 0) { setErrors({ actions: 'Add at least one action' }); setStep('actions'); return; }
+    if (validActionsOf().length === 0) { setErrors({ actions: 'Add at least one thing to do' }); return; }
     setSaving(true);
     try {
       const parts = buildParts();
@@ -357,30 +339,20 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
     else setConditions([...conditions, { accessoryId, accessoryName: acc.name, characteristicType: '', operator: 'equal', value: true }]);
   };
 
-  const triggerSummary = triggerCategory === 'time'
-    ? (timeSubType === 'sun'
-      ? (offsetMinutes === 0 ? `At ${sigEvent}` : `${Math.abs(offsetMinutes)} min ${offsetMinutes < 0 ? 'before' : 'after'} ${sigEvent}`)
-      : (recurrenceType === 'once'
-        ? `${triggerDate} at ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
-        : `${recurrenceType === 'daily' ? 'Daily' : recurrenceType === 'weekly' ? 'Weekly' : 'Weekdays'} at ${[{ hour, minute }, ...extraTimes].map(t => `${String(t.hour).padStart(2, '0')}:${String(t.minute).padStart(2, '0')}`).join(', ')}`))
-    : (triggerCategory === 'accessory' || triggerCategory === 'sensor')
-      ? (triggerAccessoryId
-        ? `When ${triggerAccessory?.name || triggerAccessoryName || 'device'} ${triggerCharType ? charLabel(triggerCharType) : ''} ${formatValue(triggerValue, triggerCharType) || 'changes'}`.trim()
-        : automation ? extractTriggerHint(automation.name) : 'When a device changes')
-    : 'Not configured';
-
   return (
     <>
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md max-h-[85vh] flex flex-col p-0 gap-0">
+      <DialogContent className="sm:max-w-lg max-h-[88vh] flex flex-col p-0 gap-0">
         <DialogTitle className="sr-only">{isEditing ? 'Edit Automation' : 'Create Automation'}</DialogTitle>
-        {/* Header with HomeKit branding + name */}
-        <div className="shrink-0 px-6 pt-5 pb-2">
-          <div className="flex items-center gap-2 mb-2">
-            <img src="/homekit_logo.png" alt="HomeKit" className="h-5 w-5 shrink-0 opacity-50" />
-            <span className="text-xs text-muted-foreground font-medium">HomeKit Automation</span>
+        {/* Whose automation this is, and its name. One page: when it runs,
+            what has to be true, what it does. It used to be three numbered
+            tabs, which hid two thirds of a small form behind the first. */}
+        <div className="shrink-0 px-5 pt-5 pb-3">
+          <div className="mb-2.5">
+            <div className="text-base font-semibold">{isEditing ? 'Automation' : 'New automation'}</div>
+            <div className="text-xs text-muted-foreground">Apple Home</div>
           </div>
-          <Input value={name} onChange={(e) => { setName(e.target.value); setErrors({}); }} placeholder="Automation name" className={`h-auto text-lg font-semibold placeholder:text-muted-foreground/40 ${isEditing ? 'px-3 py-2 rounded-lg' : 'border-0 p-0 shadow-none focus-visible:ring-0'}`} />
+          <Input value={name} onChange={(e) => { setName(e.target.value); setErrors({}); }} placeholder="Name" aria-label="Automation name" className="h-auto rounded-xl px-3 py-2 text-sm font-semibold placeholder:font-normal placeholder:text-muted-foreground/60" />
           {errors.name && <p className="text-xs text-red-500 mt-1">{errors.name}</p>}
           {relayCannotEdit && (
             <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-50/80 dark:bg-amber-950/20 p-2.5 mt-2">
@@ -397,24 +369,13 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
           )}
         </div>
 
-        {/* Step tabs */}
-        <div className="shrink-0 px-4 flex justify-center border-b overflow-x-auto">
-          {steps.map(({ id, label }, i) => (
-            <button key={id} onClick={() => { setAddingDevice(false); setAddingConditionDevice(false); setStep(id); }}
-              className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium border-b-2 transition-colors whitespace-nowrap ${step === id ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
-              <span className={`flex items-center justify-center rounded-full text-[9px] font-bold leading-none ${step === id ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`} style={{ width: 18, height: 18 }}>{i + 1}</span>
-              {label}
-            </button>
-          ))}
-        </div>
-
         {/* Content */}
-        <div className="flex-1 overflow-y-auto px-6 py-4">
+        <div className="flex-1 overflow-y-auto px-5 pb-4 space-y-5">
 
-          {/* TRIGGER */}
-          {step === 'when' && (
-            <div className="space-y-4">
-              <Label className="text-xs text-muted-foreground">What should trigger this?</Label>
+          {/* WHEN */}
+          <section className="space-y-2" data-testid="home-automation-when">
+            <h3 className="px-1 text-xs font-semibold text-muted-foreground">When</h3>
+            <div className="space-y-4 rounded-2xl bg-muted/40 p-3">
               <div className="grid grid-cols-3 gap-2">
                 {([
                   { id: 'time' as const, icon: Clock, label: 'A Time of Day', desc: 'Time or sunrise/sunset' },
@@ -546,7 +507,7 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
                         )}
                         {triggerCharType && !isBoolChar && (
                           <div className="space-y-2">
-                            <Label className="text-xs text-muted-foreground">Trigger when value is</Label>
+                            <Label className="text-xs text-muted-foreground">Runs when the value is</Label>
                             <div className="flex gap-1.5">
                               {([
                                 { id: 'greater' as const, label: 'Above' },
@@ -573,15 +534,15 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
                 </div>
               )}
             </div>
-          )}
+          </section>
 
-          {/* CONDITIONS */}
-          {step === 'conditions' && !addingConditionDevice && (
-            <div className="space-y-3">
-              <div>
-                <Label className="text-xs text-muted-foreground">Only run when these conditions are met</Label>
-                <p className="text-[10px] text-muted-foreground mt-0.5">Optional — leave empty to always run</p>
-              </div>
+          {/* ONLY IF */}
+          <section className="space-y-2" data-testid="home-automation-only-if">
+            <h3 className="px-1 text-xs font-semibold text-muted-foreground">Only if</h3>
+            <div className="space-y-3 rounded-2xl bg-muted/40 p-3">
+              {conditions.length === 0 && (
+                <p className="px-1 text-xs text-muted-foreground">Nothing else has to be true. It runs every time.</p>
+              )}
 
               {conditions.map((cond, i) => {
                 const acc = findAccessoryById(accessories, cond.accessoryId);
@@ -641,21 +602,19 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
 
               <button onClick={() => setAddingConditionDevice(true)}
                 className="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-dashed text-sm text-muted-foreground hover:text-foreground hover:border-muted-foreground/30 transition-colors">
-                <Plus className="h-3.5 w-3.5" /> Add condition
+                <Plus className="h-3.5 w-3.5" /> Add a condition
               </button>
             </div>
-          )}
+          </section>
 
-          {/* ACTIONS */}
-          {step === 'actions' && (() => {
+          {/* DO */}
+          {(() => {
             const deviceIds = [...new Map(actions.filter(a => a.accessoryId).map(a => [a.accessoryId.toLowerCase(), a.accessoryId])).values()];
 
             return (
-              <div className="space-y-3">
-                <Label className="text-xs text-muted-foreground">What should happen?</Label>
-                {!isEditing && (
-                  <p className="text-[10px] text-muted-foreground mt-0.5">A HomeKit scene will be created to run these actions. This is a requirement of Apple's HomeKit platform.</p>
-                )}
+              <section className="space-y-2" data-testid="home-automation-do">
+                <h3 className="px-1 text-xs font-semibold text-muted-foreground">Do</h3>
+                <div className="space-y-3 rounded-2xl bg-muted/40 p-3">
 
                 {deviceIds.map(deviceId => {
                   const deviceActions = actions.filter(a => a.accessoryId.toLowerCase() === deviceId.toLowerCase());
@@ -667,7 +626,7 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
                   return (
                     <div key={deviceId} className="rounded-xl border p-3 space-y-2">
                       <div className="flex items-center justify-between">
-                        <span className="text-sm font-medium truncate">{deviceActions[0]?.accessoryName || 'Unknown device'}</span>
+                        <span className="text-sm font-medium truncate">{deviceActions[0]?.accessoryName || 'Unknown accessory'}</span>
                         <button onClick={() => setActions(actions.filter(a => a.accessoryId.toLowerCase() !== deviceId.toLowerCase()))} className="text-muted-foreground hover:text-foreground shrink-0"><X className="h-3.5 w-3.5" /></button>
                       </div>
 
@@ -707,22 +666,25 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
 
                 <button onClick={() => setAddingDevice(true)}
                   className="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-dashed text-sm text-muted-foreground hover:text-foreground hover:border-muted-foreground/30 transition-colors">
-                  <Plus className="h-3.5 w-3.5" /> Add a device
+                  <Plus className="h-3.5 w-3.5" /> Add an accessory
                 </button>
-              </div>
+                </div>
+                <p className="px-1 text-xs text-muted-foreground">
+                  Runs on your home hub, so it keeps working when the Homecast relay is off.
+                  {!isEditing && ' Apple Home keeps what it does as a scene, which is made for you.'}
+                </p>
+              </section>
             );
           })()}
         </div>
 
         {/* Footer */}
-        <div className="shrink-0 px-6 pb-5 pt-2 flex justify-between">
+        <div className="shrink-0 px-5 pb-5 pt-3 flex justify-between border-t">
           <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>Cancel</Button>
-          {(isEditing || step === 'actions') && (
-            <Button size="sm" onClick={handleSave} disabled={saving || relayCannotEdit || (isEditing && !isDirty)}>
-              {saving && <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />}
-              {isEditing ? 'Save' : 'Create'}
-            </Button>
-          )}
+          <Button size="sm" onClick={handleSave} disabled={saving || relayCannotEdit || (isEditing && !isDirty)}>
+            {saving && <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />}
+            {isEditing ? 'Save' : 'Create'}
+          </Button>
         </div>
       </DialogContent>
     </Dialog>
@@ -730,7 +692,7 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
     {/* Picker dialogs */}
     <Dialog open={pickingTriggerDevice} onOpenChange={setPickingTriggerDevice}>
       <DialogContent className="max-w-[95%] sm:max-w-[500px] max-h-[85vh] flex flex-col p-0 gap-0" onOpenAutoFocus={(e) => e.preventDefault()}>
-        <DialogTitle className="sr-only">Select Trigger Device</DialogTitle>
+        <DialogTitle className="sr-only">Choose the accessory to watch</DialogTitle>
         <AccessoryPicker accessories={filteredTriggerAccessories} homes={homes} selectedIds={new Set(triggerAccessoryId ? [triggerAccessoryId] : [])} onToggle={(id) => {
           if (triggerAccessoryId === id) { setTriggerAccessoryId(''); setTriggerAccessoryName(''); }
           else { setTriggerAccessoryId(id); setTriggerAccessoryName(accessories.find(a => a.id === id)?.name ?? ''); }
@@ -741,7 +703,7 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
 
     <Dialog open={addingDevice} onOpenChange={setAddingDevice}>
       <DialogContent className="max-w-[95%] sm:max-w-[500px] max-h-[85vh] flex flex-col p-0 gap-0" onOpenAutoFocus={(e) => e.preventDefault()}>
-        <DialogTitle className="sr-only">Add Devices</DialogTitle>
+        <DialogTitle className="sr-only">Add accessories</DialogTitle>
         <AccessoryPicker accessories={accessories} homes={homes} selectedIds={selectedActionIds} onToggle={handlePickDevice} />
         <div className="shrink-0 px-4 py-3 border-t flex justify-end">
           <Button size="sm" onClick={() => setAddingDevice(false)}>Done</Button>
@@ -751,7 +713,7 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
 
     <Dialog open={addingConditionDevice} onOpenChange={setAddingConditionDevice}>
       <DialogContent className="max-w-[95%] sm:max-w-[500px] max-h-[85vh] flex flex-col p-0 gap-0" onOpenAutoFocus={(e) => e.preventDefault()}>
-        <DialogTitle className="sr-only">Add Condition Device</DialogTitle>
+        <DialogTitle className="sr-only">Choose an accessory for the condition</DialogTitle>
         <AccessoryPicker accessories={accessories} homes={homes} selectedIds={selectedConditionIds} onToggle={handlePickConditionDevice} />
         <div className="shrink-0 px-4 py-3 border-t flex justify-end">
           <Button size="sm" onClick={() => setAddingConditionDevice(false)}>Done</Button>
