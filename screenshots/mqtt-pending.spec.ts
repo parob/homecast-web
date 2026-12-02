@@ -91,7 +91,8 @@ test('keeps the latest toggle and reports a publish failure', async ({ page }) =
 
 test('JSON publishes wait for every field, then time out visibly', async ({ page, isMobile }) => {
   const panel = inspector(page);
-  if (isMobile) await panel.getByRole('button', { name: 'JSON', exact: true }).click();
+  // The sheet shows one inspector section at a time.
+  if (isMobile) await panel.getByRole('tab', { name: 'Payload' }).click();
   await page.clock.install();
   await panel.locator('textarea').fill('{"on":false,"brightness":25}');
   await panel.getByRole('button', { name: 'Publish', exact: true }).click();
@@ -101,6 +102,6 @@ test('JSON publishes wait for every field, then time out visibly', async ({ page
   await expect(panel.getByRole('alert')).toContainText('No matching update received');
   await expect(panel.getByRole('status')).toHaveCount(0);
   await expect(panel.locator('textarea')).toHaveValue(/"brightness": 60/);
-  if (isMobile) await panel.getByRole('button', { name: 'Controls', exact: true }).click();
+  if (isMobile) await panel.getByRole('tab', { name: 'Control' }).click();
   await expect(panel.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
 });

@@ -1,10 +1,16 @@
 import { useHomeServing } from '@/hooks/useHomeServing';
 import { homeRelayStatus } from './home-relay-status';
 import { Loader2, Send, X } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import { AccessoryWidget } from '@/components/widgets/AccessoryWidget';
-import { PropertyEditor, TopicPath, TypeBadge } from './helpers';
+import { PropertyEditor, AccessoryTypeIcon, CopyButton, SectionLabel, formatClock, type PublishEntry } from './helpers';
+import { AvailabilityDot } from './TreeRow';
+import { PublishLog } from './PublishLog';
 import { mqttToAccessory, mqttPublishFor, type DeviceInfo } from './widget-adapter';
 import type { TopicMessage, MqttRowType } from './topic-tree';
+
+/** The sheet shows one of these at a time; the pane shows all three stacked. */
+export type InspectorTab = 'control' | 'payload' | 'published';
 
 interface InspectorPanelProps {
   topic: string;
@@ -15,28 +21,45 @@ interface InspectorPanelProps {
   /** The retained `/info` for this topic, when the bridge published one. */
   info?: DeviceInfo | null;
   rowType: MqttRowType;
+  /** 'online' | 'offline', when the accessory has published its availability. */
+  availability?: string;
+  /** How many accessories a group holds. */
+  memberCount?: number;
+  /** The group this accessory is a member of, if any — a way to it. */
+  groupTopic?: string;
+  onSelectTopic?: (topic: string) => void;
   home?: { id: string; name: string };
   managed?: boolean;
-  // Controls/JSON tabs — only used by the 'sheet' variant.
-  rawMode: boolean;
-  onRawModeChange: (v: boolean) => void;
+  // Only used by the 'sheet' variant.
+  tab: InspectorTab;
+  onTabChange: (tab: InspectorTab) => void;
   publishValue: string;
   onPublishValueChange: (v: string) => void;
   onPublishToSet: (topic: string, payload: string) => void;
   onPublishProp: (topic: string, key: string, value: unknown) => void;
+  /** What this browser has sent to this topic's `/set`, newest first. */
+  history?: PublishEntry[];
+  /** How many publishes the session holds in all — the way to the full list. */
+  historyTotal?: number;
+  onShowSession?: () => void;
   onClose: () => void;
-  // 'pane': desktop sidebar — widget and payload stacked, no tabs.
+  // 'pane': desktop sidebar — every section stacked, no tabs.
   // 'sheet': mobile bottom drawer — one section at a time via tabs.
   variant: 'pane' | 'sheet';
 }
 
+const formatJson = (raw: string) => {
+  try { return JSON.stringify(JSON.parse(raw), null, 2); } catch { return raw; }
+};
+
 // Detail view for the selected topic: the real Dashboard widget (or a raw
-// property editor for unknown types) plus the JSON payload editor that
-// publishes to <topic>/set.
+// property editor for unknown types), the JSON payload editor that publishes
+// to <topic>/set, and what has been sent there from this browser.
 export function InspectorPanel({
-  topic, message, effectivePayload, pending = false, publishError, info, rowType, home, managed,
-  rawMode, onRawModeChange, publishValue, onPublishValueChange,
-  onPublishToSet, onPublishProp, onClose, variant,
+  topic, message, effectivePayload, pending = false, publishError, info, rowType,
+  availability, memberCount, groupTopic, onSelectTopic, home, managed,
+  tab, onTabChange, publishValue, onPublishValueChange,
+  onPublishToSet, onPublishProp, history = [], historyTotal = 0, onShowSession, onClose, variant,
 }: InspectorPanelProps) {
   const serving = useHomeServing(home?.id, 'cloud');
   const relay = homeRelayStatus(home?.name ?? 'This home', serving, managed);
@@ -74,74 +97,140 @@ export function InspectorPanel({
     );
   };
 
-  const showControls = variant === 'pane' || !rawMode;
-  const showJson = variant === 'pane' || rawMode;
+  const cut = topic.lastIndexOf('/');
+  const prefix = topic.slice(0, cut + 1);
+  const name = topic.slice(cut + 1);
+  const kind = rowType === 'group'
+    ? `Group${memberCount ? ` · ${memberCount} ${memberCount === 1 ? 'member' : 'members'}` : ''}`
+    : rowType === 'home' ? 'Home status' : 'Accessory';
+  const maker = [info?.manufacturer, info?.model].filter(Boolean).join(' · ');
+  const liveValue = formatJson(effectivePayload);
+  const sheet = variant === 'sheet';
+  const show = (t: InspectorTab) => !sheet || tab === t;
+  const TABS: Array<[InspectorTab, string]> = [
+    ['control', 'Control'],
+    ['payload', 'Payload'],
+    ['published', history.length ? `Published · ${history.length}` : 'Published'],
+  ];
 
   return (
-    <div data-mqtt-inspector className="rounded-lg border bg-muted/20 shadow-sm overflow-hidden">
-      {/* Header: badge + full topic path + meta + close */}
-      <div className="flex items-center justify-between gap-2 border-b bg-background/60 px-3 py-2">
-        <span className="flex min-w-0 items-center gap-2">
-          <TypeBadge type={rowType} />
-          <span className="min-w-0 truncate font-mono text-xs" title={topic}><TopicPath topic={topic} /></span>
-        </span>
-        <span className="flex shrink-0 items-center gap-2 text-[10px] text-muted-foreground">
+    <div data-mqtt-inspector className="flex min-w-0 flex-col">
+      {/* What is selected: name, kind, the full topic, and how fresh it is */}
+      <div className="space-y-2.5 border-b px-4 py-3.5">
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[9px] bg-muted">
+            <AccessoryTypeIcon payload={effectivePayload} info={info} className="h-[18px] w-[18px]" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate font-mono text-[15px] font-semibold" title={name}>{name}</h2>
+            <p className="truncate text-[12px] text-muted-foreground">
+              {kind}
+              {groupTopic && (
+                <> · in group{' '}
+                  <button type="button" onClick={() => onSelectTopic?.(groupTopic)} className="font-mono text-primary hover:underline">
+                    {groupTopic.split('/').pop()}
+                  </button>
+                </>
+              )}
+            </p>
+          </div>
+          <button type="button" onClick={onClose} title="Close (Esc)" aria-label="Close inspector" className="-mr-1.5 shrink-0 rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
+            <X aria-hidden="true" className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="flex items-center gap-1 rounded-md border bg-background py-0.5 pl-2.5 pr-0.5 font-mono text-[12px]">
+          <span className="min-w-0 flex-1 truncate" title={topic}><span className="text-muted-foreground">{prefix}</span>{name}</span>
+          <CopyButton text={topic} label="Copy topic" />
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[12px] text-muted-foreground">
+          {availability && (
+            <span className="inline-flex items-center gap-1.5 text-foreground">
+              <AvailabilityDot availability={availability} />{availability === 'offline' ? 'Offline' : 'Online'}
+            </span>
+          )}
           {pending ? (
             <span role="status" className="flex items-center gap-1 text-foreground" title="Waiting for a matching state update">
               <Loader2 aria-hidden="true" className="h-3 w-3 animate-spin motion-reduce:animate-none" /> Updating…
             </span>
           ) : <>
-            {message && message.updates > 1 && <span className="tabular-nums">{message.updates} updates</span>}
-            {message && <span className="tabular-nums">{new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>}
+            {message && message.updates > 0 && <span className="tabular-nums">{message.updates} {message.updates === 1 ? 'update' : 'updates'}</span>}
+            {message && <span>Last <span className="font-mono tabular-nums">{formatClock(message.timestamp)}</span></span>}
           </>}
-          <button onClick={onClose} title="Close (Esc)" className="-m-1 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </span>
-      </div>
-      {publishError && <p role="alert" className="px-3 py-2 text-xs text-destructive">{publishError}</p>}
-      {/* Controls/JSON tabs (sheet variant only) */}
-      {variant === 'sheet' && (
-        <div className="flex items-center gap-2 px-3 py-1.5 text-[10px]">
-          <button onClick={() => onRawModeChange(false)} className={!rawMode ? 'text-foreground font-medium' : 'text-muted-foreground hover:text-foreground'}>Controls</button>
-          <span className="text-muted-foreground/40">·</span>
-          <button onClick={() => onRawModeChange(true)} className={rawMode ? 'text-foreground font-medium' : 'text-muted-foreground hover:text-foreground'}>JSON</button>
+          {maker && <span className="truncate">{maker}</span>}
         </div>
-      )}
+      </div>
+      {publishError && <p role="alert" className="border-b px-4 py-2 text-xs text-destructive">{publishError}</p>}
       {/* The cloud route can be unknown, waiting, reconnecting or offline. */}
       {home && serving?.state !== 'served' && (
-        <div className={`px-3 py-1 text-[10px] ${relay.tone === 'bad' ? 'text-red-700 dark:text-red-400' : relay.tone === 'warn' ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}`}>
+        <div className={`border-b px-4 py-2 text-[12px] ${relay.tone === 'bad' ? 'text-red-700 dark:text-red-400' : relay.tone === 'warn' ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}`}>
           {relay.label}{unavailable ? ' — publishes cannot currently reach this home.' : ''}
           {relay.explanation && <p>{relay.explanation}</p>}
         </div>
       )}
-      <div className="space-y-3 p-3">
-        {showControls && (
-          <section aria-busy={pending} className="w-full min-w-0 rounded-md border border-border/70 bg-background/50 p-2">
-            {renderControls()}
-          </section>
-        )}
-        {showJson && (
-          <section className="w-full min-w-0 rounded-md border border-border/70 bg-background/50 p-2">
-            <div className="mb-1.5 flex items-center justify-end text-[10px] text-muted-foreground">
-              <span className="truncate font-mono" title={topic + '/set'}>{topic}/set</span>
+      {sheet && (
+        <div role="tablist" aria-label="Inspector sections" className="mx-4 mt-3 flex gap-0.5 rounded-lg border p-0.5">
+          {TABS.map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              onClick={() => onTabChange(id)}
+              className={cn('h-9 flex-1 rounded-md text-[13px]', tab === id ? 'bg-muted font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground')}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {show('control') && (
+        <section aria-busy={pending} className={cn('min-w-0 px-4 py-3.5', !sheet && 'border-b')}>
+          {!sheet && <SectionLabel className="mb-2.5">Control</SectionLabel>}
+          {renderControls()}
+        </section>
+      )}
+      {show('payload') && (
+        <section className={cn('min-w-0 px-4 py-3.5', !sheet && 'border-b')}>
+          <div className="mb-2.5 flex items-baseline justify-between gap-3">
+            <SectionLabel>Payload</SectionLabel>
+            <span className="text-[11px] text-muted-foreground">Live · editing pauses updates</span>
+          </div>
+          <textarea
+            aria-label="Payload to publish"
+            spellCheck={false}
+            ref={(el) => { if (el) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; } }}
+            value={publishValue}
+            onChange={(e) => { onPublishValueChange(e.target.value); const t = e.target; t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }}
+            className="block min-h-[40px] w-full resize-y rounded-t-md border bg-background px-3 py-2.5 font-mono text-[12px] leading-relaxed outline-none focus:border-primary"
+          />
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-b-md border border-t-0 py-1.5 pl-3 pr-1.5">
+            <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground" title={topic + '/set'}>to …/{name}/set</span>
+            <span className="flex shrink-0 items-center gap-1.5">
+              {publishValue !== liveValue && (
+                <button type="button" onClick={() => onPublishValueChange(liveValue)} className="rounded border px-2.5 py-1 text-[12px] hover:bg-muted">Reset</button>
+              )}
+              <button type="button" onClick={() => onPublishToSet(topic, publishValue)} className="flex items-center gap-1.5 rounded bg-primary px-2.5 py-1 text-[12px] font-medium text-primary-foreground hover:bg-primary/90">
+                <Send aria-hidden="true" className="h-3 w-3" /> Publish
+              </button>
+            </span>
+          </div>
+        </section>
+      )}
+      {show('published') && (sheet || history.length > 0) && (
+        <section className="min-w-0 px-4 py-3.5">
+          {!sheet && (
+            <div className="mb-1 flex items-baseline justify-between gap-3">
+              <SectionLabel>Published from here</SectionLabel>
+              {onShowSession && historyTotal > history.length && (
+                <button type="button" onClick={onShowSession} className="text-[11px] text-primary hover:underline">All {historyTotal}</button>
+              )}
             </div>
-            <div className="space-y-1.5">
-              <textarea
-                ref={(el) => { if (el) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; } }}
-                value={publishValue}
-                onChange={(e) => { onPublishValueChange(e.target.value); const t = e.target; t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }}
-                className="min-h-[40px] w-full resize-y rounded border bg-background p-1.5 font-mono text-[11px] outline-none focus:border-primary"
-              />
-              <div className="flex min-w-0 items-center justify-end gap-2">
-                <button onClick={() => onPublishToSet(topic, publishValue)} className="flex shrink-0 items-center gap-1 rounded bg-primary px-2 py-1 text-[11px] text-primary-foreground hover:bg-primary/90">
-                  <Send className="h-3 w-3" /> Publish
-                </button>
-              </div>
-            </div>
-          </section>
-        )}
-      </div>
+          )}
+          {history.length > 0
+            ? <PublishLog entries={history} onRepublish={(entry) => onPublishToSet(topic, entry.payload)} />
+            : <p className="py-2 text-[12px] text-muted-foreground">Nothing published to this topic from this browser yet.</p>}
+        </section>
+      )}
     </div>
   );
 }
