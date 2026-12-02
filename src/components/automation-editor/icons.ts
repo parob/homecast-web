@@ -9,13 +9,16 @@
 import {
   Zap, Clock, Globe, AlertCircle, Lightbulb, Play, Timer, Bell, Send,
   GitBranch, GitMerge, Pause, Code, Workflow, StickyNote,
-  Repeat, ListTree, Split, Variable, CircleStop, ToggleLeft, WifiOff, Blocks, Sparkles,
+  Repeat, ListTree, Split, Variable, CircleStop, ToggleLeft, WifiOff, Blocks, Sparkle, Sparkles,
 } from 'lucide-react';
 
 export const NODE_ICONS: Record<string, React.ElementType> = {
   Zap, Clock, Globe, AlertCircle, Lightbulb, Play, Timer, Bell, Send,
   GitBranch, GitMerge, Pause, Code, Workflow, StickyNote,
-  Repeat, ListTree, Split, Variable, CircleStop, ToggleLeft, WifiOff, Blocks, Sparkles,
+  Repeat, ListTree, Split, Variable, CircleStop, ToggleLeft, WifiOff, Blocks, Sparkle,
+  // What the Agent node was drawn with before its icon was simplified; a graph
+  // saved then still names it.
+  Sparkles,
 };
 
 /** Resolve a node definition's icon name, falling back to a neutral glyph. */
