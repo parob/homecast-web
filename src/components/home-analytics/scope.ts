@@ -47,6 +47,12 @@ export interface AnalyticsSettings {
    * cached; Refresh replaces it with an exact instant.
    */
   windowEnd: number;
+  /**
+   * The window is between two chosen instants rather than "the last so long":
+   * it came from a link, a chart or a pair of dates, and stays where it was
+   * put. Unset, the window ends now and moves when it is asked about again.
+   */
+  pinned?: boolean;
 }
 
 /**
@@ -302,6 +308,14 @@ export interface AnalyticsScopeState {
   settings: AnalyticsSettings;
   setScope: (next: AnalyticsScope) => void;
   setSettings: (next: Partial<AnalyticsSettings>) => void;
+  /**
+   * Arrive somewhere from outside (a menu, a chart, a link): that place is
+   * where Back stops, and the window is the one given, or else the last so
+   * long ending NOW. The window used to be minted once, when the dashboard
+   * mounted, so opening Analytics an hour later showed an hour-old window
+   * until something made it ask again.
+   */
+  open: (scope: AnalyticsScope, settings?: Partial<AnalyticsSettings>) => void;
   back: () => void;
   canGoBack: boolean;
 }
@@ -339,10 +353,16 @@ export function useAnalyticsScope(initial?: AnalyticsScope): AnalyticsScopeState
       // rather than about whenever the surface happened to open. Refresh
       // passes windowEnd explicitly and keeps it.
       ...(next.rangeMs !== undefined && next.windowEnd === undefined
-        ? { windowEnd: analyticsWindowEnd() }
+        ? { windowEnd: analyticsWindowEnd(), pinned: false }
         : null),
       ...next,
     }));
+  }, []);
+  const open = useCallback((scope: AnalyticsScope, given?: Partial<AnalyticsSettings>) => {
+    setHistory([scope]);
+    setSettingsState(s => (given?.pinned
+      ? { ...s, ...given }
+      : { ...s, pinned: false, ...given, windowEnd: given?.windowEnd ?? analyticsWindowEnd() }));
   }, []);
 
   return useMemo(() => ({
@@ -350,7 +370,8 @@ export function useAnalyticsScope(initial?: AnalyticsScope): AnalyticsScopeState
     settings,
     setScope,
     setSettings,
+    open,
     back,
     canGoBack: history.length > 1,
-  }), [history, settings, setScope, setSettings, back]);
+  }), [history, settings, setScope, setSettings, open, back]);
 }

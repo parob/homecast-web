@@ -48,4 +48,39 @@ describe('useAnalyticsScope settings', () => {
     act(() => result.current.setSettings({ rangeMs: 6 * 3_600_000, windowEnd: exact + 1 }));
     expect(result.current.settings.windowEnd).toBe(exact + 1);
   });
+  it('arriving from outside asks about now, not about when the page loaded', () => {
+    // The window was minted once, when the dashboard mounted, so Analytics
+    // opened an hour later showed an hour-old window until something made it
+    // ask again.
+    const { result } = renderHook(() => useAnalyticsScope());
+    act(() => result.current.setSettings({ windowEnd: 1_700_000_000_000 }));   // stale, as after a long sit
+    act(() => result.current.open({ level: 'room', room: 'Kitchen' }));
+    expect(result.current.scope).toEqual({ level: 'room', room: 'Kitchen' });
+    expect(result.current.settings.windowEnd).toBeGreaterThan(1_700_000_000_000);
+    expect(result.current.settings.windowEnd % ANALYTICS_TTL_MS).toBe(0);
+    expect(result.current.settings.pinned).toBe(false);
+    // Where you arrived is where Back stops.
+    expect(result.current.canGoBack).toBe(false);
+  });
+
+  it('arrives at a window between two instants and stays on it while moving around', () => {
+    // From one of Agent's charts, or a link: the same hours, not the last so long.
+    const { result } = renderHook(() => useAnalyticsScope());
+    const to = Date.parse('2026-12-02T20:16:00Z');
+    act(() => result.current.open({ level: 'accessory', accessoryId: 'A1' }, { rangeMs: 86_400_000, windowEnd: to, pinned: true }));
+    expect(result.current.settings).toEqual({ rangeMs: 86_400_000, windowEnd: to, pinned: true });
+    act(() => result.current.setScope({ level: 'home' }));
+    expect(result.current.settings.windowEnd).toBe(to);
+    // Choosing "the last 7 days" lets go of it.
+    act(() => result.current.setSettings({ rangeMs: 7 * 86_400_000 }));
+    expect(result.current.settings.pinned).toBe(false);
+    expect(result.current.settings.windowEnd).not.toBe(to);
+  });
+
+  it('carries a range over from wherever it was opened', () => {
+    const { result } = renderHook(() => useAnalyticsScope());
+    act(() => result.current.open({ level: 'home' }, { rangeMs: 7 * 86_400_000 }));
+    expect(result.current.settings.rangeMs).toBe(7 * 86_400_000);
+    expect(result.current.settings.pinned).toBe(false);
+  });
 });

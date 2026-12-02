@@ -27,6 +27,8 @@ export type AnalyticsScope = (
 ) & {
   /** The home this scope belongs to; defaults to the selected home. */
   homeId?: string;
+  /** How far back whoever is opening it was already looking, to carry on from there. */
+  rangeMs?: number;
 };
 
 /**
