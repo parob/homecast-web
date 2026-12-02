@@ -70,6 +70,16 @@ const SWITCH_IN_MS = 420;
  */
 const DESKTOP_WIDTH = 1280;
 const PHONE_WIDTH = 320;
+/**
+ * The phone's corners, cut into the app itself. The frame around it is rounded
+ * and hides what overflows, but the blur behind each of the app's frosted tiles
+ * is drawn on a layer of its own, and a browser lets those past a rounded
+ * overflow and past a clip path alike: the bottom row's frost stuck out square
+ * beyond the corners. A mask makes the browser draw everything inside as one
+ * picture first, and the clip path then cuts that. Both are needed; measured
+ * in Chrome, 2026-12. One pixel tighter than the frame's 36px, for its border.
+ */
+const PHONE_CLIP = '[clip-path:inset(0_round_35px)] [mask-image:linear-gradient(#000,#000)]';
 
 /**
  * The app, with Agent open: the whole pitch.
@@ -112,7 +122,7 @@ export function AppWithAgent() {
       <div className="flex flex-col items-center gap-6">
         <div className="relative h-[740px] w-full max-w-[390px] overflow-hidden rounded-[36px] border border-border/50 shadow-lg">
           <Wallpaper />
-          <RealApp minWidth={PHONE_WIDTH} className="h-full w-full" />
+          <RealApp minWidth={PHONE_WIDTH} className={`h-full w-full ${PHONE_CLIP}`} />
         </div>
         <Platforms form="mobile" all />
       </div>
@@ -126,7 +136,7 @@ export function AppWithAgent() {
         <Wallpaper />
         <div className="relative flex h-[700px] items-center justify-center">
           <div className={`relative transition-opacity ${switching ? 'opacity-0 duration-150' : 'opacity-100 duration-300'} ${phone ? 'h-[660px] w-[390px] flex-none overflow-hidden rounded-[36px] border border-white/20 shadow-2xl' : 'h-full min-w-0 flex-1'}`}>
-            <RealApp minWidth={phone ? PHONE_WIDTH : DESKTOP_WIDTH} className="h-full w-full" />
+            <RealApp minWidth={phone ? PHONE_WIDTH : DESKTOP_WIDTH} className={`h-full w-full ${phone ? PHONE_CLIP : ''}`} />
           </div>
         </div>
       </div>
