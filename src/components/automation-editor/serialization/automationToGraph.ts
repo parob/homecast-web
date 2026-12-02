@@ -16,10 +16,9 @@ import { isConditionBlock } from '@/automation/types/automation';
 import { flattenTriggerBranches } from '@/automation/trigger-branches';
 import { conditionBlockToIfConfig, summarizeIfConfig } from './if-condition';
 import { httpAuthToConfig, httpBodyToConfig } from './http-request';
-import { TRIGGER_NODES, ACTION_NODES, LOGIC_NODES, ANNOTATION_NODES, ALL_NODE_DEFINITIONS, NODE_WIDTH, isNodeConfigured, nodeOutputHandles } from '../constants';
+import { TRIGGER_NODES, ACTION_NODES, LOGIC_NODES, ANNOTATION_NODES, ALL_NODE_DEFINITIONS, NODE_WIDTH, STEP_SPACING, isNodeConfigured, nodeOutputHandles } from '../constants';
 
-// Room for a two-line node and a connector with its arrowhead between each pair.
-const VERTICAL_GAP = 120;
+const VERTICAL_GAP = STEP_SPACING;
 const HORIZONTAL_OFFSET = 300;
 const BRANCH_OFFSET = NODE_WIDTH / 2 + 24;
 

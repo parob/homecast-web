@@ -33,6 +33,15 @@ const ARROW_FILL_DEFAULT = 'hsl(var(--muted-foreground))';
 const ARROW_FILL_SELECTED = 'hsl(var(--primary))';
 const ARROW_FILL_ERROR = 'hsl(var(--destructive))';
 
+/**
+ * The shortest straight connector that can carry its controls and still show
+ * as a line on both sides of them: the button's height plus a visible stub and
+ * the arrowhead. Shorter than this, the controls move off the line.
+ */
+const ROOM_FOR_CONTROLS = 56;
+/** How far beside a short connector its controls stand. */
+const BESIDE_OFFSET = 24;
+
 /** Hit band around the line — see the note where it's applied. */
 const INTERACTION_WIDTH = 44;
 
@@ -100,6 +109,12 @@ export const ControlFlowEdge = memo(function ControlFlowEdge({
     borderRadius: 12,
   });
 
+  // The controls ride the connector's midpoint, which is fine while there is
+  // connector to spare. Between two steps placed close together there is not:
+  // the button is as tall as the gap and hides the line and its arrowhead. So
+  // on a short, straight connector they stand beside it instead.
+  const cramped = Math.abs(targetX - sourceX) < 8 && Math.abs(targetY - sourceY) < ROOM_FOR_CONTROLS;
+
   const isAnimated = (data as Record<string, unknown> | undefined)?.animated === true;
   const isError = (data as Record<string, unknown> | undefined)?.error === true;
 
@@ -145,7 +160,7 @@ export const ControlFlowEdge = memo(function ControlFlowEdge({
         <div
           className="nodrag nopan absolute"
           style={{
-            transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
+            transform: `translate(-50%, -50%) translate(${labelX + (cramped ? BESIDE_OFFSET : 0)}px, ${labelY}px)`,
             pointerEvents: 'all',
           }}
           onMouseEnter={() => setHovered(true)}

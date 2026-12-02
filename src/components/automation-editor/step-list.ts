@@ -13,7 +13,7 @@
  */
 
 import type { Edge, Node } from '@xyflow/react';
-import { NODE_WIDTH, nodeOutputHandles, type FlowNodeData } from './constants';
+import { NODE_WIDTH, STEP_SPACING, nodeOutputHandles, type FlowNodeData } from './constants';
 
 type FlowNode = Node<FlowNodeData>;
 
@@ -44,7 +44,7 @@ export interface Graph {
   edges: Edge[];
 }
 
-const VERTICAL_STEP = 120;
+const VERTICAL_STEP = STEP_SPACING;
 const BRANCH_OFFSET = NODE_WIDTH / 2 + 24;
 
 const isIf = (node: FlowNode) => node.data.nodeType === 'if';

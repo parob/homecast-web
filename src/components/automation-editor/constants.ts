@@ -304,6 +304,15 @@ export function nodeOutputHandles(nodeType: string): NodeHandle[] {
 }
 
 export const NODE_WIDTH = 240;
+/**
+ * How far apart, top to top, the automatic layout puts one step and the next.
+ *
+ * A step is about 65px tall and about 85 when its title wraps, and the
+ * connector between two of them carries a "+" for adding a step there. At 120
+ * the gap left was barely taller than that button, which sat on the connector
+ * and covered it, arrowhead and all. This leaves line showing above and below.
+ */
+export const STEP_SPACING = 160;
 export const NODE_HEIGHT = 52; // Minimum height — expands with a second line
 
 // ============================================================
