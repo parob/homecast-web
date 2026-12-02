@@ -1,11 +1,13 @@
 /**
- * Agent's window opens under the header's buttons, joined to the Agent button.
+ * Agent's window, docked: under the header's buttons, in the ⋯ menu's glass,
+ * growing out of the Agent button the way the menu grows out of its control.
  *
  * It used to be a column from the very top of the window, and the three
  * header buttons moved left by its width to clear it — so the button you had
- * just pressed was no longer under the cursor. Now the buttons stay put, the
- * window starts below them, and a tab runs from the Agent button down to the
- * window's top edge so the two read as one shape.
+ * just pressed was no longer under the cursor. The buttons stay put and the
+ * window starts below them. For a while a tab joined it to the button; asked
+ * for the menu's look and motion instead (2026-12-02), the tab went and the
+ * window took the menu's material and its open and close.
  *
  * Agent ships in the cloud package, so these need `src/cloud/` present; a
  * checkout without it has no Agent button and the tests skip themselves.
@@ -20,7 +22,6 @@ import { HOME_ID } from './fixtures';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import sharp from 'sharp';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.resolve(HERE, 'output', 'agent-flyout');
@@ -46,16 +47,23 @@ async function mockAgent(page: Page) {
   });
 }
 
-/**
- * Where the tab is on the page. The tab and the window are one element (one
- * piece of glass), so the tab has no box of its own to ask for: the element
- * says where it drew it, relative to Agent's column.
- */
-async function tabBox(page: Page) {
-  const column = (await page.locator('.agent-column').boundingBox())!;
-  const tab = JSON.parse((await page.locator('[data-agent-glass]').getAttribute('data-agent-tab'))!) as { left: number; top: number; width: number; height: number };
-  return { x: column.x + tab.left, y: column.y + tab.top, width: tab.width, height: tab.height };
+/** Every frame's outline of the window, from now until `ms` later. */
+async function traceWindow(page: Page, ms: number) {
+  await page.evaluate((ms) => {
+    const w = window as unknown as { __agentTrace: Array<number[] | null> };
+    w.__agentTrace = [];
+    const t0 = performance.now();
+    const tick = () => {
+      const el = document.querySelector('[data-agent-window]');
+      const r = el?.getBoundingClientRect();
+      w.__agentTrace.push(r ? [r.x, r.y, r.width, r.height] : null);
+      if (performance.now() - t0 < ms) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }, ms);
 }
+const traced = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __agentTrace: Array<number[] | null> }).__agentTrace);
 
 async function openDashboard(page: Page, { macApp = false, background }: { macApp?: boolean; background?: Record<string, unknown> } = {}) {
   overrideSettings({ theme: 'dark', homeOrder: [HOME_ID], lastView: { type: 'home', homeId: HOME_ID } });
@@ -74,7 +82,7 @@ test.describe('Agent window, docked', () => {
   test.skip(!HAS_CLOUD, 'Agent ships in the cloud package, which this checkout does not have');
   test.skip(({ isMobile }) => !!isMobile, 'a phone gets Agent as a sheet');
 
-  test('opens under the buttons, joined to the Agent button, and the buttons stay put', async ({ page }) => {
+  test('opens under the buttons in the menu\'s glass, and the buttons stay put', async ({ page }) => {
     fs.mkdirSync(OUT, { recursive: true });
     await openDashboard(page);
 
@@ -84,59 +92,78 @@ test.describe('Agent window, docked', () => {
     await page.screenshot({ path: path.join(OUT, 'desktop-1-closed.png') });
 
     await button.click();
-    const pane = page.locator('section[aria-label="Agent"]');
-    await expect(pane).toBeVisible();
-    await page.waitForTimeout(300);
+    const win = page.locator('[data-agent-window]');
+    await expect(page.locator('section[aria-label="Agent"]')).toBeVisible();
+    await page.waitForTimeout(600);
 
     const after = (await button.boundingBox())!;
     expect(Math.abs(after.x - before.x), 'the Agent button must not move when pressed').toBeLessThan(1);
     expect(Math.abs(after.y - before.y)).toBeLessThan(1);
+    const box = (await win.boundingBox())!;
+    expect(box.y, 'the window starts below the button').toBeGreaterThan(after.y + after.height);
 
-    const paneBox = (await pane.boundingBox())!;
-    expect(paneBox.y, 'the window starts below the button').toBeGreaterThan(after.y + after.height);
-
-    // The tab reaches the window's top edge, and lands on it, not beside it.
-    const tab = await tabBox(page);
-    // Tab and window are one element, which covers exactly the two of them.
-    const glass = (await page.locator('[data-agent-glass]').boundingBox())!;
-    expect(Math.abs(glass.y - after.y), 'the glass starts at the top of the button').toBeLessThanOrEqual(1);
-    expect(Math.abs(glass.x - paneBox.x)).toBeLessThanOrEqual(1);
-    expect(Math.abs(glass.width - paneBox.width)).toBeLessThanOrEqual(1);
-    expect(Math.abs(glass.y + glass.height - (paneBox.y + paneBox.height)), 'and ends with the window').toBeLessThanOrEqual(1);
-    // The window draws no glass of its own under it: two layers would be twice as dark as the tab.
-    expect(await pane.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
-    expect(Math.abs(tab.y + tab.height - paneBox.y), 'the tab meets the window').toBeLessThanOrEqual(1.5);
-    // ...and sits exactly over the button it belongs to.
-    expect(Math.abs(tab.x - after.x)).toBeLessThanOrEqual(1);
-    expect(Math.abs(tab.width - after.width)).toBeLessThanOrEqual(1);
-    expect(tab.x).toBeGreaterThan(paneBox.x);
-    expect(tab.x + tab.width).toBeLessThan(paneBox.x + paneBox.width);
-    await page.screenshot({ path: path.join(OUT, 'desktop-2-open.png') });
-    await page.screenshot({
-      path: path.join(OUT, 'desktop-3-join-closeup.png'),
-      clip: { x: Math.max(0, after.x - 150), y: 0, width: 330, height: 170 },
+    // The ⋯ menu's material: its glass, rim, shadow and corners, read off a
+    // menu opened beside it. The host draws no glass of its own underneath.
+    const material = (sel: string) => page.locator(sel).first().evaluate(el => {
+      const c = getComputedStyle(el);
+      return { fill: c.backgroundColor, glass: c.backdropFilter || c.getPropertyValue('-webkit-backdrop-filter'), rim: c.boxShadow, radius: c.borderTopLeftRadius };
     });
+    const agent = await material('[data-agent-window]');
+    expect(await page.locator('section[aria-label="Agent"]').evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+    await page.screenshot({ path: path.join(OUT, 'desktop-2-open.png') });
+    await page.locator('[data-tour="header-menu"]').click();
+    await expect(page.locator('.menu-native[role="menu"]')).toBeVisible();
+    await page.waitForTimeout(600);
+    expect(agent).toEqual(await material('.menu-native[role="menu"]'));
+    await page.screenshot({ path: path.join(OUT, 'desktop-3-beside-the-menu.png') });
   });
 
-  test('Mac app: the same join, under the title bar', async ({ page }) => {
+  test('grows out of the Agent button, and shrinks back into it', async ({ page }) => {
+    await openDashboard(page);
+    const button = page.getByRole('button', { name: 'Agent', exact: true });
+    const b = (await button.boundingBox())!;
+    const near = (r: number[] | null, label: string) => {
+      expect(r, label).not.toBeNull();
+      const [x, y, w, h] = r!;
+      expect(Math.abs(x - b.x), `${label}: x`).toBeLessThanOrEqual(2);
+      expect(Math.abs(y - b.y), `${label}: y`).toBeLessThanOrEqual(2);
+      expect(Math.abs(w - b.width), `${label}: width`).toBeLessThanOrEqual(2);
+      expect(Math.abs(h - b.height), `${label}: height`).toBeLessThanOrEqual(2);
+    };
+
+    await traceWindow(page, 700);
+    await button.click();
+    await page.waitForTimeout(800);
+    const opening = (await traced(page)).filter(Boolean);
+    near(opening[0], 'its first frame is the button');
+    const rest = (await page.locator('[data-agent-window]').boundingBox())!;
+    expect(opening.some(r => r![3] > rest.height + 4), 'it springs past its size, as the menu does').toBe(true);
+
+    await traceWindow(page, 500);
+    await button.click();
+    await page.waitForTimeout(600);
+    const closing = await traced(page);
+    const lastSeen = [...closing].reverse().find(Boolean) ?? null;
+    near(lastSeen, 'its last frame is the button');
+    await expect(page.locator('[data-agent-window]')).toHaveCount(0);
+  });
+
+  test('Mac app: under the title bar, growing from the same button', async ({ page }) => {
     fs.mkdirSync(OUT, { recursive: true });
     await openDashboard(page, { macApp: true });
     const button = page.getByRole('button', { name: 'Agent', exact: true });
     const before = (await button.boundingBox())!;
     await button.click();
-    const pane = page.locator('section[aria-label="Agent"]');
-    await expect(pane).toBeVisible();
+    await expect(page.locator('section[aria-label="Agent"]')).toBeVisible();
     await page.waitForTimeout(600);
 
     const after = (await button.boundingBox())!;
     expect(Math.abs(after.x - before.x)).toBeLessThan(1);
-    const paneBox = (await pane.boundingBox())!;
-    expect(paneBox.y).toBeGreaterThan(after.y + after.height);
-    const tab = await tabBox(page);
-    expect(Math.abs(tab.y + tab.height - paneBox.y)).toBeLessThanOrEqual(1.5);
+    const box = (await page.locator('[data-agent-window]').boundingBox())!;
+    expect(box.y).toBeGreaterThan(after.y + after.height);
     await page.screenshot({
-      path: path.join(OUT, 'desktop-5-mac-app-join.png'),
-      clip: { x: Math.max(0, after.x - 150), y: 0, width: 330, height: 190 },
+      path: path.join(OUT, 'desktop-5-mac-app.png'),
+      clip: { x: Math.max(0, after.x - 300), y: 0, width: 480, height: 260 },
     });
   });
 
@@ -174,60 +201,21 @@ test.describe('Agent window, docked', () => {
     }
   });
 
-  // The tab and the window were two elements with the same material, and over
-  // a plain page they matched. Over a photo they did not: a blurred backdrop is
-  // worked out per element, so the small tab took the colour of the sky behind
-  // it and the window the colour of what was lower down, and they met in a
-  // line. As one element there is nothing to meet.
-  for (const [name, background] of [
-    ['countryside', { type: 'preset', presetId: 'nature-countryside', blur: 0, brightness: 78 }],
-    ['mountains', { type: 'preset', presetId: 'nature-mountains', blur: 0, brightness: 60 }],
-  ] as Array<[string, Record<string, unknown>]>) {
-    test(`over a photo (${name}) the tab runs into the window with no step in colour`, async ({ page }) => {
-      fs.mkdirSync(OUT, { recursive: true });
-      await openDashboard(page, { background });
-      // The wallpaper decodes after the dashboard is up.
-      await page.waitForTimeout(3200);
-      await page.getByRole('button', { name: 'Agent', exact: true }).click();
-      const pane = page.locator('section[aria-label="Agent"]');
-      await expect(pane).toBeVisible();
-      await page.waitForTimeout(900);
-      const tab = await tabBox(page);
-      const paneBox = (await pane.boundingBox())!;
-      await page.screenshot({ path: path.join(OUT, `photo-${name}-join.png`), clip: { x: tab.x - 150, y: 0, width: 330, height: 190 } });
-
-      const { data, info } = await sharp(await page.screenshot()).raw().toBuffer({ resolveWithObject: true });
-      const scale = info.width / page.viewportSize()!.width;
-      const at = (x: number, y: number) => {
-        const i = (Math.round(y * scale) * info.width + Math.round(x * scale)) * info.channels;
-        return [data[i], data[i + 1], data[i + 2]];
-      };
-      // Down the tab, clear of the icon, and on into the window: the largest
-      // change between two samples 4px apart. Blurred glass changes slowly; a
-      // join between two backdrops showed as a jump of 14 or more.
-      const x = tab.x + 10;
-      let step = 0;
-      for (let y = tab.y + 14; y < paneBox.y + 30; y += 2) {
-        const a = at(x, y); const b = at(x, y + 4);
-        step = Math.max(step, Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
-      }
-      expect(step, 'no line where the tab meets the window').toBeLessThanOrEqual(5);
-    });
-  }
-
-  test('closes from the same button, and takes the tab and the slot with it', async ({ page }) => {
+  test('closes from the same button, and the page gets its width back once it has gone', async ({ page }) => {
     await openDashboard(page);
     const button = page.getByRole('button', { name: 'Agent', exact: true });
     await button.click();
-    const pane = page.locator('section[aria-label="Agent"]');
-    await expect(pane).toBeVisible();
-    await expect(page.locator('.agent-capsule-glass')).toHaveCount(1);
+    await expect(page.locator('section[aria-label="Agent"]')).toBeVisible();
+    await page.waitForTimeout(600);
+    const column = (await page.locator('.agent-column').boundingBox())!;
 
     await button.click();
     await expect(button).toHaveAttribute('aria-pressed', 'false');
-    await expect(pane).toHaveCount(0);
-    await expect(page.locator('[data-agent-glass]')).toHaveCount(0);
-    // The header's capsule is whole again: its glass is back on the capsule.
-    await expect(page.locator('.agent-capsule-glass')).toHaveCount(0);
+    // Mid-close the column keeps its width, so the window shrinks into the
+    // button rather than being squeezed by a page that has already widened.
+    const during = await page.locator('.agent-column').boundingBox();
+    expect(during && Math.abs(during.width - column.width), 'the column keeps its width while it closes').toBeLessThanOrEqual(1);
+    await expect(page.locator('[data-agent-window]')).toHaveCount(0);
+    await expect(page.locator('section[aria-label="Agent"]')).toHaveCount(0);
   });
 });

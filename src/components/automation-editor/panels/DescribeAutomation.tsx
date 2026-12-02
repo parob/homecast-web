@@ -14,6 +14,7 @@ import { AgentIcon } from '@/components/icons/AgentIcon';
 
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { InfoButton } from '@/components/settings/kit';
 import { launchAgent } from '@/lib/agent-launch';
 import { describeAutomationPrompt } from '../agent-prompts';
 
@@ -37,14 +38,14 @@ export function DescribeAutomation({
 
   return (
     <div className="pointer-events-auto w-[min(26rem,calc(100%-2rem))] rounded-2xl border bg-background p-4 shadow-lg space-y-3 text-left">
-      <div className="space-y-1">
+      <div className="flex items-center gap-1.5">
         <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
           <AgentIcon className="h-4 w-4 text-primary" aria-hidden />
           Describe what you want
         </h3>
-        <p className="text-xs text-muted-foreground">
-          Agent builds it and asks before saving. You can open it here afterwards to change anything.
-        </p>
+        <InfoButton label="About describing an automation">
+          <p>Agent builds it and asks before saving. You can open it here afterwards to change anything.</p>
+        </InfoButton>
       </div>
       <Textarea
         aria-label="Describe the automation"

@@ -287,7 +287,7 @@ import {
 import { AgentIcon } from '@/components/icons/AgentIcon';
 import { CreateDialog } from '@/components/create/CreateDialog';
 import { uniqueKey } from '@/lib/slug';
-import { AGENT_DOCK_MIN_WIDTH, AGENT_ROOMY_MIN_WIDTH, agentColumnWidth, agentColumnWidthFor, agentGlassPath, agentPaneIsRoomy, describeAgentView, onAgentLaunch, setAgentAvailable as publishAgentAvailable, type AgentLaunch } from '@/lib/agent-launch';
+import { AGENT_DOCK_MIN_WIDTH, AGENT_ROOMY_MIN_WIDTH, agentColumnWidth, agentColumnWidthFor, agentPaneIsRoomy, describeAgentView, onAgentLaunch, setAgentAvailable as publishAgentAvailable, type AgentLaunch } from '@/lib/agent-launch';
 import { visibleCreateOptions, type CreateOptionId } from '@/lib/create-options';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent, DropdownMenuLabel } from '@/components/ui/dropdown-menu';
 import {
@@ -1658,7 +1658,15 @@ const Dashboard = () => {
   }, []);
   const agentColumnRef = useRef<HTMLDivElement>(null);
   const agentButtonRef = useRef<HTMLButtonElement>(null);
-  const [agentTabBox, setAgentTabBox] = useState<{ left: number; top: number; width: number; height: number; slotLeft: number; slotTop: number; paneLeft: number; paneWidth: number; paneHeight: number; paneRadius: number } | null>(null);
+  // How Agent's window grows out of its button: the button's size, shape and
+  // place against the window, for the ⋯ menu's own keyframes (index.css,
+  // `.agent-window`). Measured, because the header and the page are laid out
+  // separately and nothing else ties the two together.
+  const [agentMorph, setAgentMorph] = useState<React.CSSProperties | null>(null);
+  // Agent's window shrinking back into its button: kept on screen for the
+  // close, then let go. The column keeps its width until then.
+  const [agentClosing, setAgentClosing] = useState(false);
+  const agentWasOpenRef = useRef(false);
   // Other parts of the app (an accessory's panel, the automation editor) can
   // open Agent with something to say; see lib/agent-launch.
   const [agentLaunch, setAgentLaunch] = useState<(AgentLaunch & { id: number }) | null>(null);
@@ -6622,9 +6630,27 @@ const Dashboard = () => {
   // Agent sits beside the page on a window with room for it, and over it otherwise.
   const agentDocked = agentFits && !isMobile;
   const agentColumnOpen = agentDocked && agentOpen && agentAvailable;
-  // Where the tab goes: over the Agent button, down to the window's top edge.
-  // Measured, because the header and the page are laid out separately and
-  // nothing else ties the two together.
+  // The close: when the window goes, keep it for the menu's 260ms shrink, in
+  // a layout effect so the column never draws a frame collapsed between.
+  useLayoutEffect(() => {
+    if (agentColumnOpen) {
+      agentWasOpenRef.current = true;
+      setAgentClosing(false);
+      return;
+    }
+    if (!agentWasOpenRef.current) return;
+    agentWasOpenRef.current = false;
+    setAgentClosing(true);
+    const timer = window.setTimeout(() => setAgentClosing(false), 260);
+    return () => window.clearTimeout(timer);
+  }, [agentColumnOpen]);
+  const agentWindowUp = agentColumnOpen || agentClosing;
+  // The button against the window. The window is the column's content box —
+  // the column itself is never transformed, so its box is the window's at
+  // rest even mid-animation. The origin is the one point the scale leaves
+  // where it is: chosen so that, at the first frame's scale, the window's
+  // outline is exactly the button's, as the menu's first frame is its
+  // control's.
   useLayoutEffect(() => {
     const column = agentColumnRef.current;
     const button = agentButtonRef.current;
@@ -6632,28 +6658,29 @@ const Dashboard = () => {
     const place = () => {
       const box = column.getBoundingClientRect();
       const padding = getComputedStyle(column);
-      const pane = { left: box.left + parseFloat(padding.paddingLeft), top: box.top + parseFloat(padding.paddingTop) };
-      const b = button.getBoundingClientRect();
-      // The tab: from the top of the Agent button, rounded there like the
-      // button it stands in for, on down to the window's top edge. Drawn in
-      // the column as part of the window's own glass (see `agentGlassPath`);
-      // `slotLeft` and `slotTop` are where the capsule's glass is cut away
-      // over it. The window is the column's content box, and its corners are
-      // the pane's `rounded-2xl`, which is one rem.
-      const capsule = button.parentElement?.getBoundingClientRect() ?? b;
-      const next = {
-        left: b.left - box.left,
-        top: b.top - box.top,
-        width: b.width,
-        height: Math.max(0, pane.top - b.top),
-        slotLeft: b.left - capsule.left,
-        slotTop: b.top - capsule.top,
-        paneLeft: pane.left - box.left,
-        paneWidth: Math.max(0, box.width - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight)),
-        paneHeight: Math.max(0, box.height - parseFloat(padding.paddingTop) - parseFloat(padding.paddingBottom)),
-        paneRadius: parseFloat(getComputedStyle(document.documentElement).fontSize) || 16,
+      const px = (v: string) => parseFloat(v) || 0;
+      const pane = {
+        left: box.left + px(padding.paddingLeft),
+        top: box.top + px(padding.paddingTop),
+        width: box.width - px(padding.paddingLeft) - px(padding.paddingRight),
+        height: box.height - px(padding.paddingTop) - px(padding.paddingBottom),
       };
-      setAgentTabBox(prev => (prev && (Object.keys(next) as Array<keyof typeof next>).every(key => prev[key] === next[key]) ? prev : next));
+      const b = button.getBoundingClientRect();
+      if (pane.width <= 0 || pane.height <= 0 || b.width <= 0 || b.height <= 0) return;
+      const sx = Math.min(1, b.width / pane.width);
+      const sy = Math.min(1, b.height / pane.height);
+      const radius = b.height / 2;
+      const ox = sx < 1 ? (b.left - pane.left) / (1 - sx) : 0;
+      const oy = sy < 1 ? (b.top - pane.top) / (1 - sy) : 0;
+      const next = {
+        '--mn-sx0': sx.toFixed(4),
+        '--mn-sy0': sy.toFixed(4),
+        '--mn-r0x': `${(radius / sx).toFixed(2)}px`,
+        '--mn-r0y': `${(radius / sy).toFixed(2)}px`,
+        '--agent-origin-x': `${ox.toFixed(2)}px`,
+        '--agent-origin-y': `${oy.toFixed(2)}px`,
+      } as React.CSSProperties;
+      setAgentMorph(prev => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
     };
     place();
     window.addEventListener('resize', place);
@@ -6666,13 +6693,11 @@ const Dashboard = () => {
       observer?.disconnect();
     };
   }, [agentColumnOpen, agentAvailable]);
-  // Attached: under the header's buttons and joined to the Agent one. Only
-  // where the web header is what is on screen — under the iOS native bar the
-  // button is not ours to join to, and the column keeps its old place.
-  const agentAttached = agentColumnOpen && !nativeHeaderActive;
-  // Joined: the tab has somewhere to go, so the page draws tab and window as
-  // one piece of glass and the window is told not to draw its own.
-  const agentJoined = agentAttached && !!agentTabBox && agentTabBox.height > 0 && agentTabBox.paneWidth > 0 && agentTabBox.paneHeight > 0;
+  // Attached: the window starts under the header's buttons, where the Agent
+  // one grows it from. Only where the web header is what is on screen — under
+  // the iOS native bar the button is not ours, and the column keeps its old
+  // place.
+  const agentAttached = agentWindowUp && !nativeHeaderActive;
   // Sized to the tiles while the layout is still the one they were measured
   // in; a resize, or the left menu coming or going, puts it back on the fixed
   // widths until Agent is next opened.
@@ -8076,32 +8101,16 @@ const Dashboard = () => {
   // On a share link the capsule says so instead: a link holder has no
   // account to search or to open settings for.
   const headerRightMenu = isShare ? <ShareHeaderLabel inkIsLight={headerInkLight} /> : (
-    <div data-menu-source="" className={`flex items-center p-[2px] transition-colors duration-300 ${agentAttached ? `relative isolate rounded-full ${headerInkLight ? 'text-white' : 'text-neutral-900'}` : headerGlassClass(headerInkLight)}`}>
-    {/* With Agent's window attached, the capsule's glass moves onto a layer of
-        its own behind the buttons, with a slot cut out of it over the Agent
-        button. The window's tab shows through the slot from underneath — so
-        the button is made of the window's glass and nothing else, not that
-        glass laid over the capsule's. Only the glass is cut; the buttons and
-        their marks are not on this layer. */}
-    {agentAttached && (
-      <span
-        aria-hidden
-        className={`agent-capsule-glass ${headerGlassClass(headerInkLight)}`}
-        style={agentTabBox ? ({ '--agent-slot-l': `${agentTabBox.slotLeft}px`, '--agent-slot-r': `${agentTabBox.slotLeft + agentTabBox.width}px`, '--agent-slot-t': `${agentTabBox.slotTop}px` } as React.CSSProperties) : undefined}
-      />
-    )}
+    <div data-menu-source="" className={`flex items-center p-[2px] transition-colors duration-300 ${headerGlassClass(headerInkLight)}`}>
     {hasContentAccess && (
     <Button data-native-header="search" variant="ghost" size="icon" className={`h-[max(2.25rem,36px)] w-[max(2.5rem,40px)] rounded-full focus-visible:ring-0 focus-visible:ring-offset-0 transition-colors duration-300 ${headerGlassControlClass(headerInkLight)}`} disabled={isConnectingOverlay} onClick={() => { searchInitialKeyRef.current = ''; setSearchOpen(true); }}>
       <Search className="h-5 w-5" />
     </Button>
     )}
     {agentAvailable && hasContentAccess && (
-    /* Its corners are the tab's, not the capsule's pill: hovered or pressed,
-       its highlight is the shape the tab's top will be, so the click that
-       opens Agent does not swap one rounding for another. And once it is the
-       tab it changes at once — the highlight used to fade out over 300ms as a
-       pill sitting inside the tab that had just been drawn round it. */
-    <Button ref={agentButtonRef} data-native-header="agent" variant="ghost" size="icon" aria-label="Agent" aria-pressed={agentOpen} className={`h-[max(2.25rem,36px)] w-[max(2.5rem,40px)] rounded-[var(--agent-tab-radius)] focus-visible:ring-0 focus-visible:ring-offset-0 ${agentAttached ? `transition-none !bg-transparent ${isDarkBackground ? 'text-[#8ab8ff]' : 'text-primary'}` : `transition-colors duration-300 ${agentOpen ? 'bg-primary text-primary-foreground hover:bg-primary/90' : headerGlassControlClass(headerInkLight)}`}`} disabled={isConnectingOverlay} onClick={() => (agentOpen ? setAgentOpen(false) : openAgent())}>
+    /* A pill like its neighbours, pressed while Agent is open. The window
+       grows out of it (see `agentMorph`) rather than joining it with a tab. */
+    <Button ref={agentButtonRef} data-native-header="agent" variant="ghost" size="icon" aria-label="Agent" aria-pressed={agentOpen} className={`h-[max(2.25rem,36px)] w-[max(2.5rem,40px)] rounded-full focus-visible:ring-0 focus-visible:ring-offset-0 transition-colors duration-300 ${agentOpen ? 'bg-primary text-primary-foreground hover:bg-primary/90' : headerGlassControlClass(headerInkLight)}`} disabled={isConnectingOverlay} onClick={() => (agentOpen ? setAgentOpen(false) : openAgent())}>
       <AgentIcon className="h-5 w-5" />
     </Button>
     )}
@@ -10534,14 +10543,14 @@ const Dashboard = () => {
             // sits under the buttons and the Agent one can reach down to it.
             // Unattached (the iOS native bar) it starts at the top, as before.
             data-agent-attached={agentAttached || undefined}
-            className={agentColumnOpen
+            className={agentWindowUp
               // z-[10000] while attached: level with the page's top scrim and
               // after it in the document, so over it. Under that scrim the
               // top of the window was blurred and washed a second time and the
               // tab, which reaches up through it, could never match.
               ? `agent-column flex flex-col flex-none min-h-0 ${agentAttached ? 'z-[10000]' : isInMacApp ? 'pt-[2rem]' : 'pt-[calc(0.75rem+5px)]'} pr-[calc(0.75rem+5px)] pl-1 pb-3 ${!(isInMobileApp || isInMacApp) ? 'sticky top-0 self-start h-screen' : agentAttached ? 'relative' : ''}`
               : 'contents'}
-            style={agentColumnOpen ? {
+            style={agentWindowUp ? {
               width: agentColumn,
               ...(agentAttached ? {
                 paddingTop: isInMacApp
@@ -10550,47 +10559,36 @@ const Dashboard = () => {
               } : {}),
             } : undefined}
           >
-            <AgentHost
-              open={agentOpen}
-              onOpenChange={setAgentOpen}
-              onAvailableChange={setAgentAvailable}
-              launch={agentLaunch}
-              onUpgrade={() => { setAgentOpen(false); openSettingsTo('plan'); }}
-              docked={agentDocked}
-              view={agentView}
-              onPoint={pointAt}
-              captureScreen={captureForAgent}
-              localServing={localServingForAgent}
-              onOpenChart={openAgentChart}
-              dark={isDarkBackground}
-              demo={demoAgent ?? undefined}
-              glass={!agentJoined}
-            />
-            {/* The window's glass, and the tab that joins it to the Agent
-                button, as ONE element: from the top of the button (seen
-                through the slot cut in the capsule) to the bottom of the
-                window, clipped to the outline of the two together. One
-                element has one blurred backdrop, so there is no join to
-                match. It was a tab, two corners and the window, four pieces
-                of the same material, and over a photo they met in different
-                colours: see `agentGlassPath`. Behind the window's contents
-                (z-index -1 in the column's own stacking context). */}
-            {agentJoined && agentTabBox && (() => {
-              const { left, top, width, height, paneLeft, paneWidth, paneHeight, paneRadius } = agentTabBox;
-              const outline = agentGlassPath({
-                width: paneWidth, height: height + paneHeight,
-                tabLeft: left - paneLeft, tabWidth: width, tabHeight: height, radius: paneRadius,
-              });
-              return (
-                <span
-                  aria-hidden
-                  data-agent-glass
-                  data-agent-tab={JSON.stringify({ left, top, width, height })}
-                  className={`agent-glass ${isDarkBackground ? 'material-agent-dark' : 'material-agent-light'}`}
-                  style={{ left: paneLeft, top, width: paneWidth, height: height + paneHeight, clipPath: `path('${outline}')` }}
-                />
-              );
-            })()}
+            {/* The window: the ⋯ menu's glass, growing out of the Agent button
+                as the menu grows out of its control (`.agent-window`). Always
+                in the tree — `contents` while closed or drawn as a sheet — so
+                the host is never remounted: it holds the conversation, and
+                asks the server whether Agent exists for this person. */}
+            <div
+              className={agentWindowUp ? 'agent-window' : 'contents'}
+              data-state={agentWindowUp ? (agentClosing ? 'closing' : 'open') : undefined}
+              data-appearance={agentWindowUp ? (isDarkBackground ? 'dark' : 'light') : undefined}
+              data-agent-window={agentWindowUp ? '' : undefined}
+              style={agentWindowUp ? agentMorph ?? undefined : undefined}
+            >
+              <AgentHost
+                open={agentOpen || agentClosing}
+                onOpenChange={setAgentOpen}
+                onAvailableChange={setAgentAvailable}
+                launch={agentLaunch}
+                onUpgrade={() => { setAgentOpen(false); openSettingsTo('plan'); }}
+                docked={agentDocked}
+                view={agentView}
+                onPoint={pointAt}
+                captureScreen={captureForAgent}
+                localServing={localServingForAgent}
+                onOpenChart={openAgentChart}
+                dark={isDarkBackground}
+                demo={demoAgent ?? undefined}
+                // The page draws the glass now, docked: the window above.
+                glass={!agentDocked}
+              />
+            </div>
           </div>
         )}
         {showAdsenseBanner && <AdBanner onUpgrade={handleUpgrade} />}

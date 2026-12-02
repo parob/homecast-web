@@ -60,7 +60,9 @@ describe('ShareDialog', () => {
     expect(box.getByText('Share "County Hall"')).toBeTruthy();
     expect(box.getByText('3 rooms and 14 accessories.')).toBeTruthy();
     expect(box.getByRole('radiogroup', { name: 'Anyone with the link' })).toBeTruthy();
-    expect(box.getByText('The link opens for nobody yet. Choose View or Control, or create a passcode below.')).toBeTruthy();
+    // The state in a few words; the sentence is behind ⓘ.
+    expect(box.getByTestId('share-link-summary').textContent).toBe('Opens for nobody yet');
+    expect(box.queryByText(/Choose View or Control/)).toBeNull();
   });
 
   it('still lists a home\'s members and offers the way to every shared item', () => {

@@ -346,7 +346,7 @@ export function AutomationsSection({
         <div className={compact ? 'mb-3' : 'mb-6'}>
           {relayNeedsUpdate && (
             <p className={`text-xs mb-2 ${isDarkBackground ? 'text-white/40' : 'text-muted-foreground/50'}`}>
-              HomeKit automations require a relay update. Homecast automations are unaffected.
+              HomeKit automations need a relay update
             </p>
           )}
           {/* No notice here: the HomeKit option below is already disabled and
@@ -365,10 +365,7 @@ export function AutomationsSection({
           >
             {isEmpty && (
               <p className={`px-4 pb-2 pt-3 text-xs ${isDarkBackground ? 'text-white/70' : 'text-muted-foreground'}`}>
-                {readOnly ? 'This home has no automations.' : <>
-                  No automations yet. Automations run your home for you — on a schedule, when an accessory
-                  changes, or on logic Apple Home can't express.
-                </>}
+                {readOnly ? 'This home has no automations.' : 'No automations yet.'}
               </p>
             )}
             <DraggableGrid
@@ -480,14 +477,11 @@ export function AutomationsSection({
               }`}
             >
               <img src="/homekit_logo.png" alt="HomeKit" className="h-10 w-10 mb-3" />
-              <div className="text-sm font-semibold mb-1">HomeKit</div>
-              <p className="text-[11px] text-muted-foreground mb-3">
-                Simple trigger and action rules that run natively on your Apple Home hub.
-              </p>
+              <div className="text-sm font-semibold mb-3">HomeKit</div>
               <ul className="text-[11px] text-muted-foreground space-y-1 text-left w-full">
                 <li className="flex items-start gap-1.5"><Check className="h-3 w-3 mt-0.5 shrink-0 text-muted-foreground/60" /> Runs on Apple Home hub</li>
                 <li className="flex items-start gap-1.5"><Check className="h-3 w-3 mt-0.5 shrink-0 text-muted-foreground/60" /> Single trigger and action</li>
-                <li className="flex items-start gap-1.5"><Check className="h-3 w-3 mt-0.5 shrink-0 text-muted-foreground/60" /> Time and device triggers</li>
+                <li className="flex items-start gap-1.5"><Check className="h-3 w-3 mt-0.5 shrink-0 text-muted-foreground/60" /> Time and accessory triggers</li>
                 <li className="flex items-start gap-1.5"><Check className="h-3 w-3 mt-0.5 shrink-0 text-muted-foreground/60" /> Works without relay</li>
               </ul>
               <Button variant="outline" size="sm" className="mt-4 w-full" disabled={relayNeedsUpdate || relayCannotEdit}>
@@ -503,10 +497,7 @@ export function AutomationsSection({
               className="flex flex-col items-center text-center rounded-xl border p-4 transition-all hover:border-primary/40 hover:shadow-sm"
             >
               <img src="/icon-192.png" alt="Homecast" className="h-10 w-10 rounded-lg mb-3" />
-              <div className="text-sm font-semibold mb-1">Homecast</div>
-              <p className="text-[11px] text-muted-foreground mb-3">
-                Visual flow editor with multiple triggers, conditions, logic, and actions.
-              </p>
+              <div className="text-sm font-semibold mb-3">Homecast</div>
               <ul className="text-[11px] text-muted-foreground space-y-1 text-left w-full">
                 <li className="flex items-start gap-1.5"><Check className="h-3 w-3 mt-0.5 shrink-0 text-muted-foreground/60" /> Runs on Homecast Relay</li>
                 <li className="flex items-start gap-1.5"><Check className="h-3 w-3 mt-0.5 shrink-0 text-muted-foreground/60" /> Multiple triggers and actions</li>

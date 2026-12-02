@@ -1542,8 +1542,8 @@ export function CollectionDetail({
           <ErrorWithTrace
             title={hasStaleHomes ? "Home not connected" : "Relay offline"}
             message={hasStaleHomes
-              ? "These items belong to a home no connected relay is serving right now — switching between a self-hosted and a cloud relay does this. They come back on their own when that relay reconnects."
-              : "The relay is not connected. Accessories will be available when it comes back online."}
+              ? "No relay is serving their home right now. They come back when it reconnects."
+              : "Back when the relay reconnects."}
             className={isDarkBackground ? "bg-black/30 border-white/20" : ""}
             isDarkBackground={isDarkBackground}
             actions={staleItemCount > 0 ? (
@@ -2078,12 +2078,9 @@ export function CollectionDetail({
               Remove {staleItemCount} unavailable {staleItemCount === 1 ? 'accessory' : 'accessories'}?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {staleItemCount === 1 ? 'This item belongs' : 'These items belong'} to a home that no connected relay
-              is serving, so {staleItemCount === 1 ? 'it' : 'they'} can't be shown or controlled right now. If you
-              switched relays, {staleItemCount === 1 ? 'it comes' : 'they come'} back by
-              {staleItemCount === 1 ? 'itself' : ' themselves'} once that relay reconnects — removing
-              {staleItemCount === 1 ? ' it' : ' them'} is permanent and you'd have to add
-              {staleItemCount === 1 ? ' it' : ' them'} back by hand.
+              {staleItemCount === 1
+                ? 'It comes back by itself when its relay reconnects. Removing it is permanent.'
+                : 'They come back by themselves when their relay reconnects. Removing them is permanent.'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

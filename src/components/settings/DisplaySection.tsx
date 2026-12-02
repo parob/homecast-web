@@ -21,7 +21,7 @@ import {
   TAB_BAR_MODES, TAB_BAR_MODE_LABELS, TAB_BAR_MODE_HINTS, type TabBarMode,
 } from '@/lib/tab-bar-mode';
 import {
-  SaveError, SettingsGroup, SettingsRow, SettingsSegmented, SettingsSwitchRow,
+  InfoButton, SaveError, SettingsGroup, SettingsRow, SettingsSegmented, SettingsSwitchRow,
 } from './kit';
 
 interface DisplaySectionProps {
@@ -152,10 +152,13 @@ function HomecastScenesSwitch({ home, solo }: { home: { id: string; name: string
       <Dialog open={choosing} onOpenChange={setChoosing}>
         <DialogContent className="sm:max-w-md max-h-[85vh] flex flex-col gap-0 p-0" style={{ zIndex: 10030 }}>
           <div className="shrink-0 px-5 pt-5 pb-3 pr-12">
-            <DialogTitle>Homecast scenes</DialogTitle>
-            <DialogDescription className="mt-1 text-xs">
-              Built from what {home.name} contains, and kept up to date as you add accessories.
-            </DialogDescription>
+            <div className="flex items-center gap-1">
+              <DialogTitle>Homecast scenes</DialogTitle>
+              <InfoButton label="About Homecast scenes">
+                Built from what {home.name} contains, and kept up to date as you add accessories.
+              </InfoButton>
+            </div>
+            <DialogDescription className="mt-1 text-xs">{home.name}</DialogDescription>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5">
             <HomecastSceneCatalogue
