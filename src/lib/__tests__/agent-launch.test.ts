@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  AGENT_DOCK_MIN_WIDTH, AGENT_PANE_NARROW_WIDTH, AGENT_PANE_WIDTH, AGENT_ROOMY_MIN_WIDTH, agentColumnWidth, describeAgentView,
-  isAgentAvailable, launchAgent, onAgentLaunch, setAgentAvailable,
+  AGENT_DOCK_MIN_WIDTH, AGENT_PAGE_MIN_WIDTH, AGENT_PANE_NARROW_WIDTH, AGENT_PANE_WIDTH, AGENT_ROOMY_MIN_WIDTH, agentColumnWidth,
+  AGENT_COLUMN_MAX_WIDTH, agentColumnWidthFor, agentPaneIsRoomy, describeAgentView, isAgentAvailable, launchAgent, onAgentLaunch, setAgentAvailable,
 } from '@/lib/agent-launch';
 
 afterEach(() => setAgentAvailable(false));
@@ -74,5 +74,68 @@ describe('what the person has open, as Agent is told it', () => {
   it('says nothing when there is nothing to say', () => {
     expect(describeAgentView({})).toBeUndefined();
     expect(describeAgentView({ homeName: null, roomName: 'Kitchen' })).toBeUndefined();
+  });
+});
+
+describe('how wide the panel is', () => {
+  it('is never the full width on a window too narrow for it', () => {
+    expect(agentPaneIsRoomy({ windowRoomy: false, rowWidth: 4000, menuWidth: 0 })).toBe(false);
+  });
+
+  // The browser's page is capped at 1280px. With the menu showing (248px) the
+  // full panel left 604px, twelve short of a third tile, and the grid fell from
+  // five across to two.
+  it('gives way in a 1280px layout with the menu showing', () => {
+    expect(agentPaneIsRoomy({ windowRoomy: true, rowWidth: 1280, menuWidth: 248 })).toBe(false);
+    // The narrow panel then leaves room for three.
+    expect(1280 - 248 - agentColumnWidth(false)).toBeGreaterThanOrEqual(AGENT_PAGE_MIN_WIDTH);
+  });
+
+  it('takes its full width in the same layout once the menu is hidden', () => {
+    expect(agentPaneIsRoomy({ windowRoomy: true, rowWidth: 1280, menuWidth: 0 })).toBe(true);
+  });
+
+  it('takes its full width on a wide layout, menu and all', () => {
+    expect(agentPaneIsRoomy({ windowRoomy: true, rowWidth: 1600, menuWidth: 260 })).toBe(true);
+  });
+
+  it('turns exactly where the page would drop under three tiles', () => {
+    const edge = 248 + agentColumnWidth(true) + AGENT_PAGE_MIN_WIDTH;
+    expect(agentPaneIsRoomy({ windowRoomy: true, rowWidth: edge, menuWidth: 248 })).toBe(true);
+    expect(agentPaneIsRoomy({ windowRoomy: true, rowWidth: edge - 1, menuWidth: 248 })).toBe(false);
+  });
+
+  it('assumes there is room until the layout has been measured', () => {
+    expect(agentPaneIsRoomy({ windowRoomy: true, rowWidth: null, menuWidth: 0 })).toBe(true);
+  });
+});
+
+describe('the column sized to the tiles', () => {
+  it('takes whole tile-columns, so the tiles that remain keep their width', () => {
+    // 186px tiles with a 10px gap, five across: two columns' worth holds the panel.
+    const width = agentColumnWidthFor({ roomy: true, tile: { unit: 196, columns: 5 } });
+    expect(width).toBe(392);
+    expect(width % 196).toBe(0);
+    expect(width).toBeGreaterThanOrEqual(agentColumnWidth(false));
+  });
+
+  it('takes one column when one is wide enough', () => {
+    expect(agentColumnWidthFor({ roomy: true, tile: { unit: 400, columns: 4 } })).toBe(400);
+  });
+
+  it('never goes wider than a panel should be', () => {
+    // Two 300px columns would be 600px.
+    expect(agentColumnWidthFor({ roomy: true, tile: { unit: 300, columns: 6 } })).toBe(agentColumnWidth(true));
+    expect(agentColumnWidthFor({ roomy: false, tile: { unit: 300, columns: 6 } })).toBe(agentColumnWidth(false));
+    expect(AGENT_COLUMN_MAX_WIDTH).toBeGreaterThanOrEqual(agentColumnWidth(true));
+  });
+
+  it('never leaves the page fewer than two columns', () => {
+    expect(agentColumnWidthFor({ roomy: false, tile: { unit: 196, columns: 3 } })).toBe(agentColumnWidth(false));
+  });
+
+  it('uses the fixed widths when there is no grid to measure', () => {
+    expect(agentColumnWidthFor({ roomy: true, tile: null })).toBe(agentColumnWidth(true));
+    expect(agentColumnWidthFor({ roomy: false, tile: { unit: 0, columns: 0 } })).toBe(agentColumnWidth(false));
   });
 });

@@ -69,7 +69,7 @@ interface AppHeaderProps {
 // traffic lights. It was 33; everything at the top of the Mac window (these
 // controls, the left menu and Agent's column) came up 5px together on
 // 2026-12-01, so the two side columns in Dashboard start at 2rem, not 2rem+5.
-const MAC_TITLE_BAR_INSET = 28;
+export const MAC_TITLE_BAR_INSET = 28;
 
 export function AppHeader({ children, isInMacApp, isInMobileApp, rightInset = 0, rightMenu, leftBadge, hasBackground, isDarkBackground, fullWidth, badgeLeads, nativeTitle, nativeHeading, nativeLargeTitle, nativeShowMenu, nativeStatusColor, nativeHomes, nativeCurrentHomeId, onNativeSelectHome, nativeMenu, onNativeMenuAction, nativeAppearance, nativeNavigation, onNativeNavigate, onNativeRefresh, centerTitle }: AppHeaderProps) {
   const { isAuthenticated, isLoading } = useAuth();

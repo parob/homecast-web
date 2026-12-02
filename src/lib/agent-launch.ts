@@ -85,6 +85,69 @@ export function agentColumnWidth(roomy: boolean): number {
   return (roomy ? AGENT_PANE_WIDTH : AGENT_PANE_NARROW_WIDTH) + AGENT_COLUMN_GUTTERS;
 }
 
+/** The widest the column gets when it is sized to the tiles, below. */
+export const AGENT_COLUMN_MAX_WIDTH = 500;
+
+/**
+ * The column's width, sized so that opening Agent does not resize a single tile.
+ *
+ * The page's tiles sit in a grid that fills whatever width it is given, so a
+ * column of any arbitrary width beside it changes how many fit and stretches
+ * the rest to fill: tiles grew or shrank by up to a fifth the moment Agent
+ * opened, by a different amount at every window size. But a grid that loses
+ * exactly a whole number of its own columns (tile plus gap, `unit`) keeps
+ * every remaining tile the width it was. So the column takes the fewest whole
+ * tile-columns that hold the narrow panel.
+ *
+ * It falls back to the fixed widths when there is nothing to measure, when
+ * that many tile-columns would be wider than a panel should be, or when it
+ * would leave the page fewer than two columns.
+ */
+export function agentColumnWidthFor({ roomy, tile }: {
+  roomy: boolean;
+  /** The page's tile grid as it is with Agent closed: one column plus its gap, and how many there are. */
+  tile: { unit: number; columns: number } | null;
+}): number {
+  const fixed = agentColumnWidth(roomy);
+  if (!tile || !(tile.unit > 0)) return fixed;
+  const taken = Math.ceil(agentColumnWidth(false) / tile.unit);
+  const width = taken * tile.unit;
+  if (width > AGENT_COLUMN_MAX_WIDTH) return fixed;
+  if (tile.columns - taken < 2) return fixed;
+  return width;
+}
+
+/**
+ * The narrowest the page may be left once the panel has taken its full width:
+ * three compact tiles across (3 × 180px, two 8px gaps) and the page's own
+ * padding.
+ */
+export const AGENT_PAGE_MIN_WIDTH = 620;
+
+/**
+ * Whether the panel takes its full width.
+ *
+ * The window being wide is not enough. In a browser the page is capped at
+ * 1280px however wide the window is, and with the left menu showing the full
+ * panel left the page 604px: twelve short of a third tile, so the grid fell
+ * from five across to two and every tile grew by nearly half the moment Agent
+ * opened. So the question is asked of the room actually there — the layout
+ * row, less the menu if it is showing — and where the full panel would leave
+ * less than three tiles' worth, the narrow one is used.
+ */
+export function agentPaneIsRoomy({ windowRoomy, rowWidth, menuWidth }: {
+  /** The window is at least AGENT_ROOMY_MIN_WIDTH. */
+  windowRoomy: boolean;
+  /** The layout row the menu, the page and the panel share. Null until measured. */
+  rowWidth: number | null;
+  /** The left menu's width in that row; 0 when it is hidden. */
+  menuWidth: number;
+}): boolean {
+  if (!windowRoomy) return false;
+  if (rowWidth == null) return true;
+  return rowWidth - menuWidth - agentColumnWidth(true) >= AGENT_PAGE_MIN_WIDTH;
+}
+
 /**
  * What the person has open, in the words Agent is given, so "here" and "this
  * room" mean something. Built from what the dashboard already knows; names
