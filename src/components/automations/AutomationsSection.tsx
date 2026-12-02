@@ -24,6 +24,7 @@ import {
 import { SAVE_HC_AUTOMATION, DELETE_HC_AUTOMATION } from '@/lib/graphql/mutations';
 import type { HomeKitAutomation, GetAutomationsResponse, HomeLayoutData } from '@/lib/graphql/types';
 import type { Automation } from '@/automation/types/automation';
+import type { EntityNameSource } from '@/components/automation-editor/entity-labels';
 
 /** StoredEntityInfo rows as the HC_AUTOMATIONS document selects them. */
 interface HcEntity {
@@ -60,6 +61,12 @@ interface AutomationsSectionProps {
    */
   startCreating?: boolean;
   onCreateStarted?: () => void;
+  /**
+   * The home's accessories and service groups, so a Homecast automation's row
+   * can name what its trigger watches. Optional: the list draws without it and
+   * says "an accessory" until it arrives.
+   */
+  entityNames?: EntityNameSource;
 }
 
 /**
@@ -124,7 +131,7 @@ const cardKey = (c: AutomationCard) => automationCardKey(c.kind, c.id);
 export function AutomationsSection({
   homeId, compact, isDarkBackground, open: expanded, demoAutomations,
   homeLayout, onReorderCards, onToggleAutomationHidden, showHidden,
-  startCreating, onCreateStarted,
+  startCreating, onCreateStarted, entityNames,
 }: AutomationsSectionProps) {
   const { editMode, touchMode } = useLayoutEdit();
   /**
@@ -242,10 +249,10 @@ export function AutomationsSection({
         onUpdated={() => refetch()}
         editMode={editMode}
         touchMode={touchMode}
-        compact={compact}
         isDarkBackground={isDarkBackground}
         isHidden={hidden}
         onToggleHidden={onToggleHidden}
+        demo={!!demoAutomations}
       />
     ) : (
       <AutomationCard
@@ -254,10 +261,10 @@ export function AutomationsSection({
         onToggle={() => handleToggleHcAutomation(card.hc)}
         editMode={editMode}
         touchMode={touchMode}
-        compact={compact}
         isDarkBackground={isDarkBackground}
         isHidden={hidden}
         onToggleHidden={onToggleHidden}
+        entityNames={entityNames}
       />
     );
   };
@@ -313,55 +320,67 @@ export function AutomationsSection({
           {/* No notice here: the HomeKit option below is already disabled and
               labelled "View-only", so a paragraph restating it is noise. The
               fix lives in Settings → the home, where you can act on it. */}
-          {isEmpty && (
-            <p className={`text-xs mb-2 ${isDarkBackground ? 'text-white/40' : 'text-muted-foreground/50'}`}>
-              No automations yet. Automations run your home for you — on a schedule, when a device
-              changes, or on logic Apple Home can't express.
-            </p>
-          )}
-          {/* Wider minimum track than the scenes grid: automation names are
-              descriptive sentences, and the card also carries a trigger summary,
-              a toggle and a delete button on the same row. */}
-          <DraggableGrid
-            itemIds={itemIds}
-            onReorder={(order) => { setOptimisticOrder(order); onReorderCards?.(order); }}
-            enabled={canReorder}
-            touchMode={touchMode}
-            renderDragOverlay={(activeId) => {
-              const card = cards.find(c => cardKey(c) === activeId);
-              return card ? <div className="w-full opacity-90">{renderCard(card)}</div> : null;
-            }}
+          {/* One plate, one backdrop blur. The rows on it paint nothing of
+              their own: a blur layer per row is what used to cover names and
+              switches in iOS WebKit after the opening animation. */}
+          <div
+            className={`automation-list rounded-[1.6rem] p-1 backdrop-blur-xl ring-1 ring-inset ${
+              isDarkBackground
+                ? 'bg-neutral-900/60 ring-white/10 [--automation-rule:rgb(255_255_255/0.09)]'
+                : 'bg-white/75 ring-black/5 [--automation-rule:rgb(0_0_0/0.08)]'
+            }`}
+            data-testid="automation-list"
           >
-          <div className={
-            compact
-              ? 'grid items-start gap-2 grid-cols-[repeat(auto-fill,minmax(210px,1fr))]'
-              : 'grid items-start gap-4 grid-cols-[repeat(auto-fill,minmax(360px,1fr))]'
-          }>
-            {cards.map(card => (
-              <SortableItem key={cardKey(card)} id={cardKey(card)} disabled={!canReorder}>
-                <DragHandleArea>{renderCard(card)}</DragHandleArea>
-              </SortableItem>
-            ))}
-
-            {/* New automation button — same height as cards. Creating is not
-                arranging: it would add a card to the grid you are rearranging.
-                Outside the SortableItems, and last in an auto-fill grid, so
-                removing it moves nothing that is being dragged. */}
-            {!editMode && <button
-              type="button"
-              data-testid="new-automation-button"
-              onClick={() => setNewTypeOpen(true)}
-              className={`w-full flex items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed transition-colors ${compact ? 'p-2.5' : 'p-4'} ${
-                isDarkBackground
-                  ? 'border-white/15 text-white/40 hover:border-white/30 hover:text-white/60'
-                  : 'border-muted-foreground/20 text-muted-foreground/50 hover:border-muted-foreground/40 hover:text-muted-foreground'
-              }`}
+            {isEmpty && (
+              <p className={`px-4 pb-2 pt-3 text-xs ${isDarkBackground ? 'text-white/70' : 'text-muted-foreground'}`}>
+                No automations yet. Automations run your home for you — on a schedule, when an accessory
+                changes, or on logic Apple Home can't express.
+              </p>
+            )}
+            <DraggableGrid
+              itemIds={itemIds}
+              onReorder={(order) => { setOptimisticOrder(order); onReorderCards?.(order); }}
+              enabled={canReorder}
+              touchMode={touchMode}
+              renderDragOverlay={(activeId) => {
+                const card = cards.find(c => cardKey(c) === activeId);
+                // Lifted out of the plate, a row has nothing behind it, so the
+                // copy under the finger carries a plate of its own.
+                return card ? (
+                  <div className={`automation-list w-full rounded-[1.3rem] opacity-95 shadow-lg backdrop-blur-xl ${isDarkBackground ? 'bg-neutral-900/80' : 'bg-white/90'}`}>
+                    {renderCard(card)}
+                  </div>
+                ) : null;
+              }}
             >
-              <Plus className={`${compact ? 'h-3.5 w-3.5' : 'h-4 w-4'}`} />
-              <span className={`${compact ? 'text-xs' : 'text-sm'}`}>Create</span>
-            </button>}
+              <div className="automation-list__items flex flex-col">
+                {cards.map(card => (
+                  <SortableItem key={cardKey(card)} id={cardKey(card)} disabled={!canReorder}>
+                    <DragHandleArea>{renderCard(card)}</DragHandleArea>
+                  </SortableItem>
+                ))}
+
+                {/* Creating is not arranging: it would add a row to the list you
+                    are rearranging. Outside the SortableItems, and last, so
+                    removing it moves nothing that is being dragged. */}
+                {!editMode && (
+                  <button
+                    type="button"
+                    data-testid="new-automation-button"
+                    onClick={() => setNewTypeOpen(true)}
+                    className={`automation-row automation-row--new relative w-full rounded-[1.3rem] px-4 py-3 text-left transition-colors ${
+                      isDarkBackground ? 'text-white [@media(hover:hover)]:hover:bg-white/[0.06]' : 'text-foreground [@media(hover:hover)]:hover:bg-black/[0.04]'
+                    }`}
+                  >
+                    <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                      <Plus className="h-4 w-4" strokeWidth={2.4} />
+                    </span>
+                    <span className="text-sm font-semibold">New Automation</span>
+                  </button>
+                )}
+              </div>
+            </DraggableGrid>
           </div>
-          </DraggableGrid>
         </div>
       </AnimatedCollapse>
 

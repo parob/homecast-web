@@ -136,7 +136,7 @@ export function AutomationDetailDialog({ open, onOpenChange, automation, onEdit,
               <div className="flex items-center gap-2">
                 {trigger && getTriggerIcon(trigger)}
                 <span className="text-sm font-medium">
-                  {trigger && <AutomationTriggerSummary trigger={trigger} compact automationName={automation.name} />}
+                  {trigger && <AutomationTriggerSummary trigger={trigger} />}
                 </span>
               </div>
               {trigger?.timeZone && (
