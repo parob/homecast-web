@@ -364,6 +364,35 @@ export function nativeHeaderDrawsAgent(): boolean {
 }
 
 /**
+ * The page's own appearance, as the page last said it, and the paint of the
+ * cover over it while there is one.
+ *
+ * ## Why `appearance` follows a cover too
+ *
+ * The status bar's ink should follow what is painted under it. A build with
+ * homecast#71 (every build after 79) reads `coverAppearance` for that while
+ * covered, and `appearance` only for the page. Build 79 — the App Store's iOS
+ * build as of 2026-12-02 — reads `appearance` alone: over a full-screen light
+ * sheet (Settings, Analytics) on a dark wallpaper it kept white glyphs, and
+ * the clock, signal and battery vanished.
+ *
+ * So while a cover is up, `appearance` carries the cover's paint as well, and
+ * the page's own value goes back the moment it closes — only once the page
+ * has said what that is, so there is always something to hand back. A build
+ * that reads `coverAppearance` uses that while covered and is told nothing
+ * different; the native bar itself is hidden behind a cover, so its own style
+ * is not affected either. Drop this once no supported build predates #71.
+ */
+let pageAppearance: 'dark' | 'light' | undefined;
+let coverPaint: 'dark' | 'light' | null = null;
+
+/** Test-only: forget what the page and its covers have said. */
+export function __resetNativeHeaderAppearance(): void {
+  pageAppearance = undefined;
+  coverPaint = null;
+}
+
+/**
  * Tell the native bar what to draw.
  *
  * Safe and cheap to call on every render: it is a no-op off iOS, and the native
@@ -374,6 +403,10 @@ export function nativeHeaderDrawsAgent(): boolean {
  */
 export function publishHeaderState(state: NativeHeaderState): boolean {
   if (!isNativeHeaderAvailable()) return false;
+  // The page's word on its own appearance is kept whatever is over it, so it
+  // can be handed back; while covered, the cover's paint goes out instead.
+  if (state.appearance !== undefined) pageAppearance = state.appearance;
+  const appearance = state.appearance !== undefined && coverPaint !== null ? coverPaint : state.appearance;
 
   // Only the keys the caller actually set. Sending `undefined` for the rest
   // would be indistinguishable from setting them, and the native side merges —
@@ -391,13 +424,28 @@ export function publishHeaderState(state: NativeHeaderState): boolean {
   if (state.homes !== undefined) message.homes = state.homes;
   if (state.currentHomeId !== undefined) message.currentHomeId = state.currentHomeId;
   if (state.menu !== undefined) message.menu = state.menu;
-  if (state.appearance !== undefined) message.appearance = state.appearance;
+  if (appearance !== undefined) message.appearance = appearance;
   if (state.covered !== undefined) message.covered = state.covered;
   if (state.coverAppearance !== undefined) message.coverAppearance = state.coverAppearance;
   if (state.dimmed !== undefined) message.dimmed = state.dimmed;
   if (state.navigation !== undefined) message.navigation = state.navigation;
 
   return post(message);
+}
+
+/**
+ * Publish on the cover's behalf: `appearance` here is the cover's paint, or
+ * the page's own handed back — never a new word from the page, so it must not
+ * replace `pageAppearance` the way `publishHeaderState` does.
+ */
+function sendHeaderState(state: NativeHeaderState, appearance: 'dark' | 'light' | undefined) {
+  if (!isNativeHeaderAvailable()) return;
+  const message: Record<string, unknown> = { action: 'header.setState' };
+  if (appearance !== undefined) message.appearance = appearance;
+  if (state.covered !== undefined) message.covered = state.covered;
+  if (state.coverAppearance !== undefined) message.coverAppearance = state.coverAppearance;
+  if (state.dimmed !== undefined) message.dimmed = state.dimmed;
+  post(message);
 }
 
 /**
@@ -679,10 +727,23 @@ export function watchNativeHeaderCover(root: HTMLElement = document.body): () =>
     // Re-read on every mutation while covered, not only when `covered` flips:
     // a second, taller dialog can open over the first.
     const paint = covered ? coverAppearance(root) : null;
-    if (paint !== null && paint !== lastCoverAppearance) { lastCoverAppearance = paint; state.coverAppearance = paint; }
-    if (!covered) lastCoverAppearance = null;
+    let appearance: 'dark' | 'light' | undefined;
+    if (paint !== null && paint !== lastCoverAppearance) {
+      lastCoverAppearance = paint;
+      state.coverAppearance = paint;
+      // For a build that reads only `appearance` (see `coverPaint`).
+      if (pageAppearance !== undefined) {
+        coverPaint = paint;
+        appearance = paint;
+      }
+    }
+    if (!covered) {
+      if (coverPaint !== null) appearance = pageAppearance;
+      lastCoverAppearance = null;
+      coverPaint = null;
+    }
     if (dimmed !== lastDimmed) { lastDimmed = dimmed; state.dimmed = dimmed; }
-    if (Object.keys(state).length > 0) publishHeaderState(state);
+    if (Object.keys(state).length > 0 || appearance !== undefined) sendHeaderState(state, appearance);
   };
   const observer = new MutationObserver(check);
   observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-state', NATIVE_HEADER_COVER_ATTR, 'data-expanded-overlay'] });

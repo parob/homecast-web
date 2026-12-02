@@ -51,6 +51,7 @@ import { pointAt } from '@/lib/agent-point';
 import { captureForAgent } from '@/lib/agent-screen';
 import { localServingForAgent } from '@/lib/agent-local';
 import { activateHeaderControl, nativeHeaderDrawsAgent, publishRefreshDone, type NativeHeaderRefreshKind, type NativeHeaderMenuSection, type NativeHeaderNavItem, type NativeHeaderNavSection, NATIVE_HEADER_COVER_ATTR } from '@/native/native-header';
+import { watchAndroidStatusBar } from '@/native/android-status-bar';
 import { getRoomSymbol } from '@/components/widgets/roomIcons';
 import { serverConnection, getDeviceId } from '@/server/connection';
 import { trackWrite, accessoryKey, groupKey } from '@/lib/pending-writes';
@@ -6800,11 +6801,9 @@ const Dashboard = () => {
   // Light background: has background but not dark enough for dark mode styling
   const isLightBackground = hasBackground && !isDarkBackground;
 
-  // Android Tauri app: sync status bar icon color with background darkness
-  useEffect(() => {
-    const w = window as Window & { HomecastAndroid?: { setStatusBarDarkIcons: (dark: boolean) => void } };
-    w.HomecastAndroid?.setStatusBarDarkIcons(!isDarkBackground);
-  }, [isDarkBackground]);
+  // Android app: the status bar's icons contrast with what is under them — the
+  // wallpaper, or whatever full-screen sheet covers it (see android-status-bar).
+  useEffect(() => watchAndroidStatusBar(isDarkBackground), [isDarkBackground]);
 
   // Paint the canvas to match the wallpaper. In a browser the wallpaper is a
   // fixed layer that cannot reach the rubber-band strip, and in the native

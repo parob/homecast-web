@@ -32,6 +32,7 @@ import {
   nativeHeaderInsets,
   watchNativeHeaderCover,
   coverAppearance,
+  __resetNativeHeaderAppearance,
   isLightPaint,
   NATIVE_HEADER_COVER_ATTR,
   publishRefreshDone,
@@ -77,6 +78,7 @@ beforeEach(() => {
   delete w().homecastNativeHeaderInsets;
   delete w().webkit;
   document.body.innerHTML = '';
+  __resetNativeHeaderAppearance();
 });
 
 afterEach(() => {
@@ -527,6 +529,41 @@ describe('stepping aside for web overlays', () => {
     cover(800, 'rgb(255, 255, 255)');
     await Promise.resolve();
     expect(sent.at(-1)).toEqual({ action: 'header.setState', coverAppearance: 'light' });
+    stop();
+  });
+
+  // Build 79 reads only `appearance`, so it has to carry the cover's paint
+  // too, and hand the page's own back after — Settings on a phone is white
+  // and full-screen, and over a dark wallpaper the clock was white on white.
+  it("carries a full-screen cover's paint in appearance, and hands the page's back when it closes", async () => {
+    Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
+    const sent = installNativeBuild();
+    publishHeaderState({ appearance: 'dark' });
+    const stop = watchNativeHeaderCover(document.body);
+    const settings = cover(800, 'rgb(255, 255, 255)');
+    await Promise.resolve();
+    expect(sent.at(-1)).toEqual({ action: 'header.setState', appearance: 'light', covered: true, coverAppearance: 'light' });
+
+    // The page re-renders under the sheet: its word is kept, the sheet's sent.
+    publishHeaderState({ title: 'Home', appearance: 'dark' });
+    expect(sent.at(-1)).toEqual({ action: 'header.setState', title: 'Home', appearance: 'light' });
+
+    settings.setAttribute('data-state', 'closed');
+    await Promise.resolve();
+    expect(sent.at(-1)).toEqual({ action: 'header.setState', appearance: 'dark', covered: false });
+    stop();
+  });
+
+  it('leaves appearance alone under a cover until the page has said what to hand back', async () => {
+    Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
+    const sent = installNativeBuild();
+    const stop = watchNativeHeaderCover(document.body);
+    const sheet = cover(800, 'rgb(255, 255, 255)');
+    await Promise.resolve();
+    expect(sent.at(-1)).toEqual({ action: 'header.setState', covered: true, coverAppearance: 'light' });
+    sheet.setAttribute('data-state', 'closed');
+    await Promise.resolve();
+    expect(sent.at(-1)).toEqual({ action: 'header.setState', covered: false });
     stop();
   });
 
