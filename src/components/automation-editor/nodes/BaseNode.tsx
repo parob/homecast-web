@@ -7,7 +7,7 @@ import { AlertTriangle, Check, X, Loader2, Trash2 } from 'lucide-react';
 import { getNodeIcon } from '../icons';
 import { getNotificationIcon } from '../notificationIcons';
 import { cn } from '@/lib/utils';
-import { CATEGORY_STYLES, NODE_WIDTH, NODE_HEIGHT, type FlowNodeData } from '../constants';
+import { CATEGORY_STYLES, NODE_WIDTH, NODE_HEIGHT, nodeInputHandles, nodeOutputHandles, type FlowNodeData } from '../constants';
 
 /**
  * A Notify node wears the icon it will send, so a canvas full of them reads as
@@ -22,30 +22,13 @@ function getDisplayIcon(data: FlowNodeData): React.ElementType {
   return getNodeIcon(data.icon);
 }
 
-function getInputs(data: FlowNodeData): { id: string; label?: string }[] {
-  if (data.nodeType === 'merge') {
-    return [{ id: 'input-a', label: 'A' }, { id: 'input-b', label: 'B' }];
-  }
-  return [{ id: 'input' }];
-}
-
-function getOutputs(data: FlowNodeData): { id: string; label?: string }[] {
-  if (data.nodeType === 'if') {
-    return [{ id: 'true', label: 'T' }, { id: 'false', label: 'F' }];
-  }
-  if (data.nodeType === 'wait') {
-    return [{ id: 'triggered', label: '✓' }, { id: 'timeout', label: '⏱' }];
-  }
-  return [{ id: 'output' }];
-}
-
 export const BaseNode = memo(function BaseNode({ id, data, selected }: NodeProps<Node<FlowNodeData>>) {
   const nodeData = data as FlowNodeData;
   const styles = CATEGORY_STYLES[nodeData.category] ?? CATEGORY_STYLES.action;
   const Icon = getDisplayIcon(nodeData);
   const isTrigger = nodeData.category === 'trigger';
-  const inputs = getInputs(nodeData);
-  const outputs = getOutputs(nodeData);
+  const inputs = nodeInputHandles(nodeData.nodeType);
+  const outputs = nodeOutputHandles(nodeData.nodeType);
   const { deleteElements } = useReactFlow();
 
   const handleDelete = (e: React.MouseEvent) => {
