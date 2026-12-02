@@ -696,8 +696,9 @@ export default function MQTTBrowser() {
         .animate-mqtt-flash { animation: mqttFlash 8s ease-out forwards; }
       `}</style>
       <>
-      {/* Header */}
-      <div className="border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 sticky top-0 z-10">
+      {/* Header. Padded by the status-bar inset so the title is not drawn
+          under the clock inside the apps; 0 in a browser. */}
+      <div className="border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 sticky top-0 z-10 safe-area-top safe-area-x" data-testid="mqtt-header">
         <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 shrink-0">
             <img src="/icon-192.png" alt="Homecast" className="h-6 w-6 rounded" />

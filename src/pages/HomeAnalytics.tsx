@@ -75,7 +75,13 @@ export default function HomeAnalytics() {
 
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <main className="mx-auto flex h-screen max-w-6xl flex-col p-4">
+      {/* Full height and edge to edge, with no AppHeader above it: the page
+          keeps clear of the status bar and the home indicator itself. */}
+      <main
+        className="mx-auto flex h-screen max-w-6xl flex-col p-4"
+        style={{ paddingTop: 'calc(var(--safe-area-top, 0px) + 1rem)', paddingBottom: 'calc(var(--safe-area-bottom, 0px) + 1rem)' }}
+        data-testid="analytics-page"
+      >
         <AnalyticsContent
           title="Analytics"
           homeId={effectiveHomeId}

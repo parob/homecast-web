@@ -57,9 +57,19 @@ export function AuthShell({ children, aside }: {
   // app (which checkIsInMacApp also counts), has a title bar of its own.
   const nativeMac = typeof window !== 'undefined'
     && !!(window as unknown as { isHomecastMacApp?: boolean }).isHomecastMacApp;
-  const macInset = nativeMac ? { paddingTop: MAC_APP_TITLEBAR_INSET_PX } : undefined;
+  // Everywhere else the page is laid out edge to edge (`viewport-fit=cover`),
+  // so on a phone it starts underneath the status bar and the logo was drawn
+  // through the clock. Start below it instead. The variable is 0 wherever
+  // nothing overlaps the page — a desktop browser, Safari in portrait — so
+  // this moves nothing there. The Mac keeps its own figure rather than adding
+  // the two: its title bar is the only thing in the way.
+  const topInset = nativeMac ? MAC_APP_TITLEBAR_INSET_PX : 'var(--safe-area-top, 0px)';
   return (
-    <div className="flex min-h-screen flex-col bg-background" style={macInset}>
+    <div
+      className="flex min-h-screen flex-col bg-background safe-area-bottom safe-area-x"
+      style={{ paddingTop: topInset }}
+      data-testid="auth-shell"
+    >
       <header className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between px-4 sm:px-6">
         <Logo linked={website} />
         {aside && <div className="text-sm text-muted-foreground">{aside}</div>}
