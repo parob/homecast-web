@@ -84,3 +84,42 @@ describe('useAnalyticsScope settings', () => {
     expect(result.current.settings.pinned).toBe(false);
   });
 });
+
+describe('one measure opened out', () => {
+  it('is a step in, and going back to the board is a step out', () => {
+    const { result } = renderHook(() => useAnalyticsScope());
+    act(() => result.current.setMeasure('temperature'));
+    expect(result.current.measure).toBe('temperature');
+    expect(result.current.canGoBack).toBe(true);
+    act(() => result.current.setMeasure(null));
+    expect(result.current.measure).toBeNull();
+    // Back where it started, not one step deeper.
+    expect(result.current.canGoBack).toBe(false);
+  });
+
+  it('is left when the place changes, and when its own place is picked again', () => {
+    const { result } = renderHook(() => useAnalyticsScope());
+    act(() => result.current.setMeasure('temperature'));
+    act(() => result.current.setScope({ level: 'home' }));
+    expect(result.current.measure).toBeNull();
+    act(() => result.current.setMeasure('humidity'));
+    act(() => result.current.setScope({ level: 'room', room: 'Kitchen' }));
+    expect(result.current.measure).toBeNull();
+    expect(result.current.scope).toEqual({ level: 'room', room: 'Kitchen' });
+  });
+
+  it('can be arrived at directly, with the board as the way out', () => {
+    const { result } = renderHook(() => useAnalyticsScope({ level: 'room', room: 'Kitchen' }, 'temperature'));
+    expect(result.current.measure).toBe('temperature');
+    act(() => result.current.setMeasure(null));
+    expect(result.current.scope).toEqual({ level: 'room', room: 'Kitchen' });
+    expect(result.current.measure).toBeNull();
+  });
+
+  it('keeps what is being compared when the place changes', () => {
+    const { result } = renderHook(() => useAnalyticsScope());
+    act(() => result.current.setSettings({ compare: { kind: 'previous' } }));
+    act(() => result.current.setScope({ level: 'room', room: 'Kitchen' }));
+    expect(result.current.settings.compare).toEqual({ kind: 'previous' });
+  });
+});

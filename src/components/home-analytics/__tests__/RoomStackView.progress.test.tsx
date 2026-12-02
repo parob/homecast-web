@@ -8,7 +8,7 @@
 // while ~194 series were still in flight and the view reported nothing at all.
 // Charts just filled themselves in silently.
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import { MockedProvider } from '@apollo/client/testing/react';
 import RoomStackView from '../RoomStackView';
@@ -21,11 +21,6 @@ import {
 } from '@/history/seriesCache';
 import type { AccessoryInfoEntry } from '@/history/categories';
 import type { HistorySeriesInfo, HistorySeriesData } from '@/lib/graphql/types';
-
-// ECharts wants a real canvas; this view only has to prove what it reports.
-vi.mock('../EChartsTimeChart', () => ({
-  default: () => <div data-testid="echarts" />,
-}));
 
 const HOME = 'HOME-1';
 const TYPE = 'current_temperature';

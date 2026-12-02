@@ -14,7 +14,7 @@
  *
  * Pure: no router, no clock but the one it is handed.
  */
-import { RANGES, type AnalyticsScope, type AnalyticsSettings } from './scope';
+import { RANGES, type AnalyticsCompare, type AnalyticsScope, type AnalyticsSettings } from './scope';
 
 export type AnalyticsWindow =
   /** The last so long, up to now. */
@@ -25,8 +25,12 @@ export type AnalyticsWindow =
 export interface AnalyticsAddress {
   homeId?: string;
   scope: AnalyticsScope;
+  /** One measure of that scope on its own ("temperature"). Left out, the scope's whole board. */
+  measure?: string;
   /** Left out, it is whatever the session is already looking at. */
   window?: AnalyticsWindow;
+  /** Another stretch being read against the window. */
+  compare?: AnalyticsCompare;
 }
 
 /** A window worth honouring: two real instants, in order, at least a minute apart. */
@@ -61,6 +65,14 @@ export function parseAddress(params: URLSearchParams): AnalyticsAddress {
     if (known) address.window = { rangeMs: known.ms };
   }
   if (!address.window) delete address.window;
+
+  // A measure is an identifier the app made up, never free text: anything
+  // that does not look like one is not passed on to be looked up.
+  const measure = params.get('measure');
+  if (measure && /^[a-z0-9_]{1,40}$/.test(measure)) address.measure = measure;
+  const compare = params.get('compare');
+  if (compare === 'previous') address.compare = { kind: 'previous' };
+  else if (compare && Number.isFinite(Date.parse(compare))) address.compare = { kind: 'from', from: Date.parse(compare) };
   return address;
 }
 
@@ -75,6 +87,7 @@ export function addressParams(address: AnalyticsAddress): Record<string, string>
   if (scope.level === 'accessory') params.accessory = scope.accessoryId;
   if (scope.level === 'group') params.group = scope.groupId;
   if (scope.level === 'roomGroup') params.roomGroup = scope.groupId;
+  if (address.measure) params.measure = address.measure;
   const window = address.window;
   if (window) {
     if ('from' in window) {
@@ -86,6 +99,7 @@ export function addressParams(address: AnalyticsAddress): Record<string, string>
       if (known && known.label !== '24h') params.range = known.label;
     }
   }
+  if (address.compare) params.compare = address.compare.kind === 'previous' ? 'previous' : iso(address.compare.from);
   return params;
 }
 

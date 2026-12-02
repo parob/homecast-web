@@ -3,7 +3,7 @@ import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 import { getRecordableCharacteristics, hvacModeOf, type WritableChar } from '@/components/automations/characteristics';
 import { resolveWidgetType } from '@/components/widgets/resolve-widget-type';
 import { getAccessoryDisplayName } from '@/components/widgets/types';
-import { isHiddenRoom, type AccessoryInfoEntry } from '@/history/categories';
+import { isHiddenRoom, measureOf, type AccessoryInfoEntry } from '@/history/categories';
 import { isMockHistoryEnabled, mockAccessories, mockRoomGroups, mockServiceGroups } from '@/history/mock';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -242,6 +242,11 @@ export default function AnalyticsContent({
   const crumbs = scopeCrumbs(
     nav.scope, homeName, accessoryInfo, groups, mock ? mockRoomGroups() : (roomGroups ?? []),
   );
+  // One measure opened out is a step further in: it ends the trail, and the
+  // place before it becomes the way back to the board.
+  if (nav.measure) {
+    crumbs.push({ label: nav.measure === 'lighting' ? 'Lights' : measureOf(nav.measure).title, scope: nav.scope });
+  }
 
   return (
     <div ref={rootRef} className="flex h-full min-h-0 flex-col gap-3">
@@ -274,7 +279,7 @@ export default function AnalyticsContent({
             only way to navigate on a phone behind the screen it navigates. */}
         <SheetContent
           side="left"
-          className="z-[10060] w-72 md:hidden"
+          className="z-[10060] w-72"
           overlayClassName="z-[10055]"
           // No ✕ here — SheetContent leaves it off every left sheet, because a
           // menu you leave by using it does not need a third way out.
@@ -315,18 +320,9 @@ export default function AnalyticsContent({
         </SheetContent>
       </Sheet>
 
-      <div className="flex min-h-0 flex-1 gap-4">
-        <div className="hidden w-52 shrink-0 md:block">
-          <ScopeTree
-            tree={tree}
-            scope={nav.scope}
-            homeName={homeName}
-            homes={homes}
-            homeId={homeId}
-            onSelectHome={onSelectHome}
-            onSelect={nav.setScope}
-          />
-        </div>
+      {/* No column of its own for the tree: the charts get the whole width,
+          and the places are one tap away behind the menu button at any size. */}
+      <div className="flex min-h-0 flex-1">
         <div className="min-w-0 flex-1 overflow-y-auto pr-1">
           <ScopeDashboard
             scope={nav.scope}
@@ -338,6 +334,11 @@ export default function AnalyticsContent({
             charByAccessory={charByAccessory}
             groups={groups}
             roomGroups={mock ? mockRoomGroups() : roomGroups}
+            measure={nav.measure}
+            onMeasure={nav.setMeasure}
+            onSettings={nav.setSettings}
+            homeName={homeName}
+            onLeave={onClose}
           />
         </div>
       </div>

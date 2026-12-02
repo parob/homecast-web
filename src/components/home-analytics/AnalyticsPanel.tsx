@@ -22,14 +22,14 @@ export default function AnalyticsPanel({
   children: React.ReactNode;
 }) {
   return (
-    <div className="border rounded-lg p-3 space-y-1.5">
+    <div className="space-y-2 rounded-2xl bg-muted/50 p-3.5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
-        <span className="text-xs font-medium">{title}</span>
+        <span className="text-sm font-semibold leading-5">{title}</span>
         <span className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
           {/* Provenance is the first thing to go on a narrow screen: the
               toggles beside it are controls, and "8 rooms · averaged from 25
               sensors" was pushing them off the right edge. */}
-          {source && <span className="hidden text-[0.625rem] text-muted-foreground sm:inline">{source}</span>}
+          {source && <span className="hidden text-xs text-muted-foreground sm:inline">{source}</span>}
           {actions}
         </span>
       </div>

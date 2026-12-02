@@ -44,13 +44,16 @@ export default function HomeAnalytics() {
   const { data: serviceGroups } = useServiceGroups(mock ? null : effectiveHomeId, { skip: mock });
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const nav = useAnalyticsScope(initialScopeFromParams(searchParams));
+  const nav = useAnalyticsScope(initialScopeFromParams(searchParams), parseAddress(searchParams).measure ?? null);
   // A link can say when as well as where: ?range=7d, or ?from=…&to=… for a
-  // window between two instants. Read once, on arrival.
-  const arrivedWith = useRef(parseAddress(searchParams).window);
+  // window between two instants, and what it is being read against. Read
+  // once, on arrival.
+  const arrivedWith = useRef(parseAddress(searchParams));
   const { setSettings } = nav;
   useEffect(() => {
-    if (arrivedWith.current) setSettings(settingsForWindow(arrivedWith.current, analyticsWindowEnd()));
+    const { window, compare } = arrivedWith.current;
+    if (window) setSettings(settingsForWindow(window, analyticsWindowEnd()));
+    if (compare) setSettings({ compare });
   }, [setSettings]);
 
   // Mirror the location to the URL so every view is linkable.
@@ -59,13 +62,16 @@ export default function HomeAnalytics() {
     const params = addressParams({
       homeId: effectiveHomeId && !mock ? effectiveHomeId : undefined,
       scope: current,
+      measure: nav.measure ?? undefined,
       window: windowOfSettings(nav.settings),
+      // Only where it is drawn: on a board nothing is being compared.
+      compare: nav.measure ? nav.settings.compare ?? undefined : undefined,
     });
     // Preserve the variant — rewriting ?mockHistory=big to =1 flipped the
     // catalogue to the small home mid-session and orphaned every lookup.
     if (mock) params.mockHistory = mockHistoryVariant() === 'big' ? 'big' : '1';
     setSearchParams(params, { replace: true });
-  }, [current, nav.settings, effectiveHomeId, mock, setSearchParams]);
+  }, [current, nav.measure, nav.settings, effectiveHomeId, mock, setSearchParams]);
 
   return (
     <div className="min-h-screen bg-background text-foreground">
