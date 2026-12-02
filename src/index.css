@@ -499,6 +499,74 @@ All colors MUST be HSL.
 .material-agent-dark { background-color: rgb(0 0 0 / calc(var(--menu-glass-dark) * 1.5)); }
 .material-agent-light { background-color: rgb(255 255 255 / calc(var(--menu-glass-light) * 1.5)); }
 
+/* ── Agent's window, docked ───────────────────────────────────────────────
+   It opens under the header's buttons, joined to the Agent button by a tab.
+   It appears and goes at once: it was tried growing out of the button, and
+   the motion added nothing the join does not already say. */
+
+/* The tab: what joins the Agent button to its window. One piece of the
+   window's glass, placed by the dashboard inside the window's column: from
+   the top of the Agent button, rounded there like the button it stands in
+   for, down to the window's top edge.
+
+   Everything about it is arranged so there is one layer of one material and
+   nothing to match by eye:
+   - it is in the column, so the page's top scrim treats it and the window
+     alike (the column is lifted over that scrim while attached);
+   - the capsule's own glass is cut away over it (`.agent-capsule-glass`), so
+     the button is this glass and not this glass on top of the capsule's;
+   - the two concave corners are elements of their own, because a
+     pseudo-element of a backdrop-filter element cannot blur what is behind it.
+   `--agent-tab-radius` is shared with the slot, which is cut to the same
+   curve. */
+:root { --agent-tab-radius: 16px; }
+.agent-tab,
+.agent-tab-fillet {
+  position: absolute;
+  pointer-events: none;
+}
+.agent-tab { border-radius: var(--agent-tab-radius) var(--agent-tab-radius) 0 0; }
+.agent-tab-fillet {
+  width: 12px;
+  height: 12px;
+  -webkit-mask: radial-gradient(circle at 0 0, transparent 11.5px, #000 12px);
+  mask: radial-gradient(circle at 0 0, transparent 11.5px, #000 12px);
+}
+.agent-tab-fillet-right {
+  -webkit-mask: radial-gradient(circle at 100% 0, transparent 11.5px, #000 12px);
+  mask: radial-gradient(circle at 100% 0, transparent 11.5px, #000 12px);
+}
+
+/* The header capsule's glass, on its own layer behind the buttons while the
+   window is attached, with a slot over the Agent button cut to the tab's
+   shape: square at the bottom, rounded at the top.
+
+   Mask layers add up, so the slot is built as "everything but a column"
+   (last layer) and then given back the pieces of that column the tab does not
+   cover: the strip of capsule above the button, and the two corners outside
+   the tab's curve. Hard stops throughout: the slot has edges, not a fade. */
+.agent-capsule-glass {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  --l: var(--agent-slot-l, 100%);
+  --r: var(--agent-slot-r, 100%);
+  --t: var(--agent-slot-t, 0px);
+  --c: var(--agent-tab-radius);
+  -webkit-mask:
+    radial-gradient(circle at 100% 100%, transparent calc(var(--c) - 0.5px), #000 var(--c)) var(--l) var(--t) / var(--c) var(--c) no-repeat,
+    radial-gradient(circle at 0 100%, transparent calc(var(--c) - 0.5px), #000 var(--c)) calc(var(--r) - var(--c)) var(--t) / var(--c) var(--c) no-repeat,
+    linear-gradient(#000, #000) var(--l) 0 / calc(var(--r) - var(--l)) var(--t) no-repeat,
+    linear-gradient(to right, #000 var(--l), transparent var(--l), transparent var(--r), #000 var(--r));
+  mask:
+    radial-gradient(circle at 100% 100%, transparent calc(var(--c) - 0.5px), #000 var(--c)) var(--l) var(--t) / var(--c) var(--c) no-repeat,
+    radial-gradient(circle at 0 100%, transparent calc(var(--c) - 0.5px), #000 var(--c)) calc(var(--r) - var(--c)) var(--t) / var(--c) var(--c) no-repeat,
+    linear-gradient(#000, #000) var(--l) 0 / calc(var(--r) - var(--l)) var(--t) no-repeat,
+    linear-gradient(to right, #000 var(--l), transparent var(--l), transparent var(--r), #000 var(--r));
+}
+
+
 /* Extends a fixed element behind safe areas (iOS Safari).
    On Safari, fixed inset-0 stops at safe area boundaries.
    Negative insets push past them to the true screen edge.
