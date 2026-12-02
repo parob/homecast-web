@@ -632,6 +632,8 @@ describe('REST endpoint routing (handleREST)', () => {
         const group = Object.values(on.george_street_bcab).flatMap((room: any) => Object.entries(room))
           .find(([key]) => key === 'mixed_aaaa')![1] as any;
         expect(Object.keys(group.accessories)).toEqual(['lamp_0001']);
+        // Its first member is off, but it is listed because one is on: it says on.
+        expect(group.on).toBe(true);
 
         // Off leaves out what is on and what cannot be on or off at all (the lock).
         const off = await handleREST({ method: 'GET', path: '/rest/state?on=false' }) as any;

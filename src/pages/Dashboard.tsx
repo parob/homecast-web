@@ -93,6 +93,21 @@ import { VirtualAccessoryEditProvider } from '@/components/widgets/VirtualAccess
  * stay in memory: see HOME_LEVEL_CONTEXT_ID for the form that gets stored, and
  * lib/room-container for how the shelf is marked in the DOM (never by this name).
  */
+/**
+ * The page's tile grid, read off the first one on screen: the width of one
+ * column plus its gap, and how many columns there are. Null where there is no
+ * such grid (the Automations page, a home still loading).
+ */
+function measureTileGrid(): { unit: number; columns: number } | null {
+  if (typeof document === 'undefined') return null;
+  const grid = document.querySelector<HTMLElement>('main .grid[class*="auto-fill"]');
+  if (!grid) return null;
+  const style = getComputedStyle(grid);
+  const tracks = style.gridTemplateColumns.split(' ').map(parseFloat).filter(width => width > 0);
+  if (tracks.length === 0) return null;
+  return { unit: tracks[0] + (parseFloat(style.columnGap) || 0), columns: tracks.length };
+}
+
 const HOME_LEVEL_ROOM = '\u0000home-level';
 
 /**
@@ -260,7 +275,7 @@ import {
   LayoutGrid, Grid3X3, List, Settings, LogOut, SquarePen, Maximize2, Minimize2, AlertTriangle, FolderPlus, Plus,
   Eye, EyeOff, Trash2, Share2, MoreHorizontal, Bug, ImageIcon, WifiOff, Search, ArrowDown, Pin, PinOff, FlaskConical, Cloud, LineChart, Zap, Sparkles} from 'lucide-react';
 import { CreateDialog } from '@/components/create/CreateDialog';
-import { AGENT_DOCK_MIN_WIDTH, AGENT_ROOMY_MIN_WIDTH, agentColumnWidth, describeAgentView, onAgentLaunch, setAgentAvailable as publishAgentAvailable, type AgentLaunch } from '@/lib/agent-launch';
+import { AGENT_DOCK_MIN_WIDTH, AGENT_ROOMY_MIN_WIDTH, agentColumnWidth, agentColumnWidthFor, agentPaneIsRoomy, describeAgentView, onAgentLaunch, setAgentAvailable as publishAgentAvailable, type AgentLaunch } from '@/lib/agent-launch';
 import { visibleCreateOptions, type CreateOptionId } from '@/lib/create-options';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent, DropdownMenuLabel } from '@/components/ui/dropdown-menu';
 import {
@@ -283,7 +298,7 @@ import { SettingsDialog, type SettingsTab } from '@/components/settings/Settings
 import { DeleteAccountSection } from '@/components/settings/DeleteAccountSection';
 import { CreateRoomGroupDialog } from '@/components/room-groups';
 import { EditRoomGroupDialog } from '@/components/room-groups/EditRoomGroupDialog';
-import { AppHeader } from '@/components/layout/AppHeader';
+import { AppHeader, MAC_TITLE_BAR_INSET } from '@/components/layout/AppHeader';
 import { StagingSyncLabel, CommunityBadge } from '@/components/layout/StagingBanner';
 import { StatusBadge } from '@/components/layout/StatusBadge';
 import { useHomeServing, useHomeServingVersion } from '@/hooks/useHomeServing';
@@ -301,6 +316,7 @@ import { getAutoPresetId } from '@/lib/colorUtils';
 // because initCloud() is async and hasn't completed when static imports run.
 import { OnboardingOverlay } from '@/components/OnboardingOverlay';
 import { DeveloperModeProvider } from '@/contexts/DeveloperModeContext';
+import { leftMenuIsHidden, readLeftMenuHidden, writeLeftMenuHidden } from '@/lib/left-menu-preference';
 import { TutorialDialog } from '@/components/TutorialDialog';
 import type { SetupPath } from '@/components/OnboardingOverlay';
 import { SetupState, EnrollmentTrackerCard } from '@/components/SetupState';
@@ -1308,7 +1324,35 @@ const Dashboard = () => {
   // Room for Agent's own column beside the page, and whether there is enough
   // of it for the panel's full width; see lib/agent-launch.
   const agentFits = useMinWidth(AGENT_DOCK_MIN_WIDTH);
-  const agentRoomy = useMinWidth(AGENT_ROOMY_MIN_WIDTH);
+  const agentWindowRoomy = useMinWidth(AGENT_ROOMY_MIN_WIDTH);
+  // The row the menu, the page and Agent share, and the menu in it: measured,
+  // so the panel's width is decided by the room there is, not by the window.
+  // Callback refs, not an effect on mount: the row is not on the page until
+  // sign-in and the first data have arrived, and the observer has to start
+  // when it is, whenever that turns out to be.
+  const layoutRowEl = useRef<HTMLDivElement | null>(null);
+  const leftMenuEl = useRef<HTMLElement | null>(null);
+  const layoutObserver = useRef<ResizeObserver | null>(null);
+  const [layoutRoom, setLayoutRoom] = useState<{ row: number; menu: number } | null>(null);
+  const observeLayout = useCallback(() => {
+    layoutObserver.current?.disconnect();
+    layoutObserver.current = null;
+    const row = layoutRowEl.current;
+    if (!row || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const next = { row: row.clientWidth, menu: leftMenuEl.current?.offsetWidth ?? 0 };
+      setLayoutRoom(prev => (prev && prev.row === next.row && prev.menu === next.menu ? prev : next));
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    if (leftMenuEl.current) observer.observe(leftMenuEl.current);
+    layoutObserver.current = observer;
+    measure();
+  }, []);
+  const layoutRowRef = useCallback((el: HTMLDivElement | null) => { layoutRowEl.current = el; observeLayout(); }, [observeLayout]);
+  const leftMenuRef = useCallback((el: HTMLElement | null) => { leftMenuEl.current = el; observeLayout(); }, [observeLayout]);
+  useEffect(() => () => layoutObserver.current?.disconnect(), []);
+  const agentRoomy = agentPaneIsRoomy({ windowRoomy: agentWindowRoomy, rowWidth: layoutRoom?.row ?? null, menuWidth: layoutRoom?.menu ?? 0 });
   // Turned sideways an iPhone is wider than the md: breakpoint — see useIsPhone.
   const isPhone = useIsPhone();
   // Router hooks for admin panel
@@ -1318,6 +1362,13 @@ const Dashboard = () => {
   const apolloClient = useApolloClient();
   // Mobile sidebar open state
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  // Desktop: whether this device keeps the left menu out of the way. Read once
+  // on mount; `leftMenuHidden`, further down, is what the layout obeys.
+  const [leftMenuHiddenPref, setLeftMenuHiddenPref] = useState(readLeftMenuHidden);
+  const setLeftMenuHidden = useCallback((hidden: boolean) => {
+    setLeftMenuHiddenPref(hidden);
+    writeLeftMenuHidden(hidden);
+  }, []);
 
   // Check if in Mac app - use state so it can update after mount
   const [isInMacApp, setIsInMacApp] = useState(false);
@@ -1534,6 +1585,20 @@ const Dashboard = () => {
   // Agent shows unless it will actually work.
   const [agentOpen, setAgentOpen] = useState(false);
   const [agentAvailable, setAgentAvailable] = useState(false);
+  // The page's tile grid as it was the moment Agent was opened, and the layout
+  // it was measured in. Agent's column is sized from it so that no tile
+  // changes width — see `agentColumnWidthFor`. It has to be read before the
+  // column exists, so every way of opening Agent goes through `openAgent`.
+  const [agentTile, setAgentTile] = useState<{ unit: number; columns: number; row: number; menu: number } | null>(null);
+  const openAgent = useCallback(() => {
+    const grid = measureTileGrid();
+    const row = layoutRowEl.current;
+    setAgentTile(grid && row ? { ...grid, row: row.clientWidth, menu: leftMenuEl.current?.offsetWidth ?? 0 } : null);
+    setAgentOpen(true);
+  }, []);
+  const agentColumnRef = useRef<HTMLDivElement>(null);
+  const agentButtonRef = useRef<HTMLButtonElement>(null);
+  const [agentTabBox, setAgentTabBox] = useState<{ left: number; top: number; width: number; height: number; slotLeft: number; slotTop: number } | null>(null);
   // Other parts of the app (an accessory's panel, the automation editor) can
   // open Agent with something to say; see lib/agent-launch.
   const [agentLaunch, setAgentLaunch] = useState<(AgentLaunch & { id: number }) | null>(null);
@@ -1548,8 +1613,8 @@ const Dashboard = () => {
   useEffect(() => { publishAgentAvailable(agentAvailable && !isDemo); }, [agentAvailable]);
   useEffect(() => onAgentLaunch((launch) => {
     setAgentLaunch({ ...launch, id: Date.now() });
-    setAgentOpen(true);
-  }), []);
+    openAgent();
+  }), [openAgent]);
   const searchInitialKeyRef = useRef('');
 
   // Delay showing the "Connecting..." overlay by 3s to avoid flashing during brief reconnects
@@ -6439,7 +6504,48 @@ const Dashboard = () => {
   // Agent sits beside the page on a window with room for it, and over it otherwise.
   const agentDocked = agentFits && !isMobile;
   const agentColumnOpen = agentDocked && agentOpen && agentAvailable;
-  const agentColumn = agentColumnWidth(agentRoomy);
+  // Where the tab goes: over the Agent button, down to the window's top edge.
+  // Measured, because the header and the page are laid out separately and
+  // nothing else ties the two together.
+  useLayoutEffect(() => {
+    const column = agentColumnRef.current;
+    const button = agentButtonRef.current;
+    if (!agentColumnOpen || !column || !button) return;
+    const place = () => {
+      const box = column.getBoundingClientRect();
+      const padding = getComputedStyle(column);
+      const pane = { left: box.left + parseFloat(padding.paddingLeft), top: box.top + parseFloat(padding.paddingTop) };
+      const b = button.getBoundingClientRect();
+      // The tab: from the top of the Agent button, rounded there like the
+      // button it stands in for, on down to the window's top edge. Placed
+      // inside the column, so it is in the window's own layer; `slotLeft` and
+      // `slotTop` are where the capsule's glass is cut away over it.
+      const capsule = button.parentElement?.getBoundingClientRect() ?? b;
+      const next = {
+        left: b.left - box.left,
+        top: b.top - box.top,
+        width: b.width,
+        height: Math.max(0, pane.top - b.top),
+        slotLeft: b.left - capsule.left,
+        slotTop: b.top - capsule.top,
+      };
+      setAgentTabBox(prev => (prev && prev.left === next.left && prev.top === next.top && prev.width === next.width
+        && prev.height === next.height && prev.slotLeft === next.slotLeft && prev.slotTop === next.slotTop ? prev : next));
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [agentColumnOpen, agentAvailable]);
+  // Attached: under the header's buttons and joined to the Agent one. Only
+  // where the web header is what is on screen — under the iOS native bar the
+  // button is not ours to join to, and the column keeps its old place.
+  const agentAttached = agentColumnOpen && !nativeHeaderActive;
+  // Sized to the tiles while the layout is still the one they were measured
+  // in; a resize, or the left menu coming or going, puts it back on the fixed
+  // widths until Agent is next opened.
+  const agentTileCurrent = agentTile && layoutRoom && agentTile.row === layoutRoom.row && agentTile.menu === layoutRoom.menu
+    ? agentTile : null;
+  const agentColumn = agentColumnWidthFor({ roomy: agentRoomy, tile: agentTileCurrent });
   // What is on screen, sent with each message so "here" and "this room" mean
   // something to Agent. Names only; see describeAgentView.
   const agentView = useMemo(() => describeAgentView({
@@ -7351,7 +7457,7 @@ const Dashboard = () => {
   // bar draws its own controls and has no such button, so there, and only
   // there, Agent is reached from this menu.
   if (agentAvailable && hasContentAccess && nativeHeaderActive) {
-    generalItems.push({ id: 'agent', label: 'Agent', icon: Sparkles, symbol: 'sparkles', onSelect: () => setAgentOpen(true) });
+    generalItems.push({ id: 'agent', label: 'Agent', icon: Sparkles, symbol: 'sparkles', onSelect: openAgent });
   }
   generalItems.push({ id: 'settings', label: 'Settings', icon: Settings, symbol: 'gearshape', onSelect: () => setSettingsOpen(true) });
   if (hasStagingAccess) {
@@ -7495,7 +7601,17 @@ const Dashboard = () => {
   // Mobile web has no native bar and, now, no ☰: the home name in the page
   // heading carries the same menu the native title does — homes first, then
   // this home's rooms and groups, then the collections.
-  const showWebHomeMenu = isMobile && !nativeHeaderActive && hasContentAccess;
+  // The left menu hidden on a desktop: the column is gone, the header grows a
+  // ☰ that brings it back, and the page's name becomes the switcher the way
+  // it is on a phone, so changing room does not mean opening the menu first.
+  const leftMenuHidden = leftMenuIsHidden({
+    preference: leftMenuHiddenPref,
+    isMobile,
+    nativeHeaderActive,
+    hasContentAccess,
+    tourRunning: tutorialDemoActive,
+  });
+  const showWebHomeMenu = (isMobile || leftMenuHidden) && !nativeHeaderActive && hasContentAccess;
   // The phone's web heading is drawn at the native bar's large-title size.
   // On a room or group page the path (home, group) goes small on the line
   // above and only the page's own name is large; the separator before that
@@ -7779,14 +7895,27 @@ const Dashboard = () => {
   ) : null;
 
   const headerRightMenu = (
-    <div className={`flex items-center p-[2px] transition-colors duration-300 ${headerGlassClass(headerInkLight)}`}>
+    <div className={`flex items-center p-[2px] transition-colors duration-300 ${agentAttached ? `relative isolate rounded-full ${headerInkLight ? 'text-white' : 'text-neutral-900'}` : headerGlassClass(headerInkLight)}`}>
+    {/* With Agent's window attached, the capsule's glass moves onto a layer of
+        its own behind the buttons, with a slot cut out of it over the Agent
+        button. The window's tab shows through the slot from underneath — so
+        the button is made of the window's glass and nothing else, not that
+        glass laid over the capsule's. Only the glass is cut; the buttons and
+        their marks are not on this layer. */}
+    {agentAttached && (
+      <span
+        aria-hidden
+        className={`agent-capsule-glass ${headerGlassClass(headerInkLight)}`}
+        style={agentTabBox ? ({ '--agent-slot-l': `${agentTabBox.slotLeft}px`, '--agent-slot-r': `${agentTabBox.slotLeft + agentTabBox.width}px`, '--agent-slot-t': `${agentTabBox.slotTop}px` } as React.CSSProperties) : undefined}
+      />
+    )}
     {hasContentAccess && (
     <Button data-native-header="search" variant="ghost" size="icon" className={`h-[max(2.25rem,36px)] w-[max(2.5rem,40px)] rounded-full focus-visible:ring-0 focus-visible:ring-offset-0 transition-colors duration-300 ${headerGlassControlClass(headerInkLight)}`} disabled={isConnectingOverlay} onClick={() => { searchInitialKeyRef.current = ''; setSearchOpen(true); }}>
       <Search className="h-5 w-5" />
     </Button>
     )}
     {agentAvailable && hasContentAccess && (
-    <Button variant="ghost" size="icon" aria-label="Agent" aria-pressed={agentOpen} className={`h-[max(2.25rem,36px)] w-[max(2.5rem,40px)] rounded-full focus-visible:ring-0 focus-visible:ring-offset-0 transition-colors duration-300 ${agentOpen ? 'bg-primary text-primary-foreground hover:bg-primary/90' : headerGlassControlClass(headerInkLight)}`} disabled={isConnectingOverlay} onClick={() => setAgentOpen(open => !open)}>
+    <Button ref={agentButtonRef} variant="ghost" size="icon" aria-label="Agent" aria-pressed={agentOpen} className={`h-[max(2.25rem,36px)] w-[max(2.5rem,40px)] rounded-full focus-visible:ring-0 focus-visible:ring-offset-0 transition-colors duration-300 ${agentAttached ? `!bg-transparent ${isDarkBackground ? 'text-[#8ab8ff]' : 'text-primary'}` : agentOpen ? 'bg-primary text-primary-foreground hover:bg-primary/90' : headerGlassControlClass(headerInkLight)}`} disabled={isConnectingOverlay} onClick={() => (agentOpen ? setAgentOpen(false) : openAgent())}>
       <Sparkles className="h-5 w-5" />
     </Button>
     )}
@@ -8043,9 +8172,24 @@ const Dashboard = () => {
           Local Mode has to survive the states where search does not, and
           leftBadge is passed unconditionally, outside the hasContentAccess
           guard that gates the search button. */}
-      <AppHeader nativeTitle={statusHomeName ?? undefined} nativeHeading={nativeHeading} nativeLargeTitle={isMobile} nativeShowMenu={isMobile && hasContentAccess} nativeHomes={nativeHomes} nativeCurrentHomeId={statusHomeId} onNativeSelectHome={handleSelectHome} nativeMenu={nativeMenu} onNativeMenuAction={handleNativeMenuAction} nativeAppearance={nativeAppearance} nativeNavigation={nativeNavigation} onNativeNavigate={handleNativeNavigate} onNativeRefresh={handleNativeRefresh} centerTitle={compactTitle} isInMacApp={isInMacApp} isInMobileApp={isInMobileApp} fullWidth={fullWidth} rightInset={agentColumnOpen ? agentColumn : 0} rightMenu={headerRightMenu} leftBadge={<><StagingSyncLabel isDarkBackground={headerInkLight} /></>} isDarkBackground={isDarkBackground}>
+      <AppHeader nativeTitle={statusHomeName ?? undefined} nativeHeading={nativeHeading} nativeLargeTitle={isMobile} nativeShowMenu={isMobile && hasContentAccess} nativeHomes={nativeHomes} nativeCurrentHomeId={statusHomeId} onNativeSelectHome={handleSelectHome} nativeMenu={nativeMenu} onNativeMenuAction={handleNativeMenuAction} nativeAppearance={nativeAppearance} nativeNavigation={nativeNavigation} onNativeNavigate={handleNativeNavigate} onNativeRefresh={handleNativeRefresh} centerTitle={compactTitle} isInMacApp={isInMacApp} isInMobileApp={isInMobileApp} fullWidth={fullWidth} rightInset={agentColumnOpen && !agentAttached ? agentColumn : 0} rightMenu={headerRightMenu} leftBadge={<><StagingSyncLabel isDarkBackground={headerInkLight} /></>} isDarkBackground={isDarkBackground}>
           <div className="flex items-center gap-[max(0.75rem,12px)]">
             {headerBackButton}
+            {/* Desktop, with the left menu hidden: the way back. A plain
+                toggle, not a drawer — it puts the column back where it was. */}
+            {leftMenuHidden && (
+              <Button
+                data-testid="left-menu-show"
+                variant="ghost"
+                size="icon"
+                aria-label="Show menu"
+                title="Show menu"
+                onClick={() => setLeftMenuHidden(false)}
+                className={`h-[max(2.5rem,40px)] w-[max(2.5rem,40px)] transition-colors duration-300 ${headerGlassClass(headerInkLight)} ${headerGlassControlClass(headerInkLight)}`}
+              >
+                <Menu className="h-5 w-5" />
+              </Button>
+            )}
             {/* Mobile menu button - hidden during onboarding (no content) */}
             {isMobile && hasContentAccess && (
               <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
@@ -8675,9 +8819,10 @@ const Dashboard = () => {
       />
 
       <div className={`${shellScrolls ? 'absolute inset-0' : isInMobileApp || isInMacApp ? 'relative' : 'relative min-h-[100dvh]'} flex justify-center`}>
-        <div className={`flex w-full ${isInMacApp || fullWidth ? '' : 'max-w-7xl'}`}>
+        <div ref={layoutRowRef} className={`flex w-full ${isInMacApp || fullWidth ? '' : 'max-w-7xl'}`}>
         {/* Sidebar - hidden on mobile, shown via Sheet. Hidden entirely during onboarding (no content). */}
         <aside
+          ref={leftMenuRef}
           // Nudged 5px in and down from the window edge — the panel reads as
           // floating rather than tucked into the corner. Written as calc so the
           // rem stays the rem the rest of the padding uses.
@@ -8689,7 +8834,7 @@ const Dashboard = () => {
           // itself with `max-height: 100%` of a wrapper that had no height of
           // its own; the percentage resolved to nothing and a window too short
           // for the menu simply cut it off, with nothing to scroll.
-          className={`hidden ${hasContentAccess ? 'md:flex' : ''} flex-col min-h-0 ${isInMacApp ? 'pt-[2rem]' : isInMobileApp ? '' : 'pt-[calc(0.75rem+5px)]'} pl-[calc(0.75rem+5px)] pr-1 pb-3 ${!(isInMobileApp || isInMacApp) ? 'sticky top-0 self-start h-screen' : ''}`}
+          className={`hidden ${hasContentAccess && !leftMenuHidden ? 'md:flex' : ''} flex-col min-h-0 ${isInMacApp ? 'pt-[2rem]' : isInMobileApp ? '' : 'pt-[calc(0.75rem+5px)]'} pl-[calc(0.75rem+5px)] pr-1 pb-3 ${!(isInMobileApp || isInMacApp) ? 'sticky top-0 self-start h-screen' : ''}`}
           style={{
             width: sidebarWidth,
             ...(isInMobileApp ? {
@@ -8717,6 +8862,22 @@ const Dashboard = () => {
                     <span className={`text-[10px] font-medium ${isDarkBackground ? 'text-white/50' : 'text-muted-foreground'}`}>Community Edition</span>
                   )}
                 </div>
+                {/* Hide the menu. The same ☰ the header shows to bring it
+                    back, so it reads as one control in two places. Not offered
+                    where there would be no way back — see `leftMenuIsHidden` —
+                    or while rows are being rearranged. */}
+                {!nativeHeaderActive && !tutorialDemoActive && !editMode && (
+                  <button
+                    type="button"
+                    data-testid="left-menu-hide"
+                    aria-label="Hide menu"
+                    title="Hide menu"
+                    onClick={() => setLeftMenuHidden(true)}
+                    className={`ml-auto flex h-[30px] w-[30px] items-center justify-center rounded-md transition-colors ${isDarkBackground ? 'text-white/60 hover:bg-white/10 hover:text-white' : 'text-muted-foreground hover:bg-black/5 hover:text-foreground'}`}
+                  >
+                    <Menu className="h-4 w-4" />
+                  </button>
+                )}
               </div>
               {/* Homes Section */}
               <div className="mb-6" data-tour="sidebar-homes">
@@ -10116,10 +10277,26 @@ const Dashboard = () => {
             server whether Agent exists for this person. */}
         {AgentHost && !isCommunity && hasContentAccess && (!isDemo || demoAgent) && (
           <div
+            ref={agentColumnRef}
+            // Attached, the window starts where the header row ends, so it
+            // sits under the buttons and the Agent one can reach down to it.
+            // Unattached (the iOS native bar) it starts at the top, as before.
+            data-agent-attached={agentAttached || undefined}
             className={agentColumnOpen
-              ? `flex flex-col flex-none min-h-0 ${isInMacApp ? 'pt-[2rem]' : 'pt-[calc(0.75rem+5px)]'} pr-[calc(0.75rem+5px)] pl-1 pb-3 ${!(isInMobileApp || isInMacApp) ? 'sticky top-0 self-start h-screen' : ''}`
+              // z-[10000] while attached: level with the page's top scrim and
+              // after it in the document, so over it. Under that scrim the
+              // top of the window was blurred and washed a second time and the
+              // tab, which reaches up through it, could never match.
+              ? `agent-column flex flex-col flex-none min-h-0 ${agentAttached ? 'z-[10000]' : isInMacApp ? 'pt-[2rem]' : 'pt-[calc(0.75rem+5px)]'} pr-[calc(0.75rem+5px)] pl-1 pb-3 ${!(isInMobileApp || isInMacApp) ? 'sticky top-0 self-start h-screen' : agentAttached ? 'relative' : ''}`
               : 'contents'}
-            style={agentColumnOpen ? { width: agentColumn } : undefined}
+            style={agentColumnOpen ? {
+              width: agentColumn,
+              ...(agentAttached ? {
+                paddingTop: isInMacApp
+                  ? `calc(${MAC_TITLE_BAR_INSET}px + max(3.5rem, 56px))`
+                  : isInMobileApp ? 'calc(80px + var(--safe-area-top, 0px))' : '80px',
+              } : {}),
+            } : undefined}
           >
             <AgentHost
               open={agentOpen}
@@ -10134,6 +10311,24 @@ const Dashboard = () => {
               dark={isDarkBackground}
               demo={demoAgent ?? undefined}
             />
+            {/* The tab: what joins the Agent button to the window. One piece
+                of the window's glass, from the top of the Agent button (seen
+                through the slot cut in the capsule) down to the window's top
+                edge, rounded at the top like the button and with the two
+                small concave corners where it lands on the window. In
+                here, after the window, so it is the same glass in the same
+                layer and there is no seam to find. */}
+            {agentAttached && agentTabBox && agentTabBox.height > 0 && (() => {
+              const glass = isDarkBackground ? 'material-agent-dark' : 'material-agent-light';
+              const { left, top, width, height } = agentTabBox;
+              return (
+                <>
+                  <span aria-hidden data-agent-tab className={`agent-tab ${glass}`} style={{ left, top, width, height }} />
+                  <span aria-hidden className={`agent-tab-fillet ${glass}`} style={{ left: left - 12, top: top + height - 12 }} />
+                  <span aria-hidden className={`agent-tab-fillet agent-tab-fillet-right ${glass}`} style={{ left: left + width, top: top + height - 12 }} />
+                </>
+              );
+            })()}
           </div>
         )}
         {showAdsenseBanner && <AdBanner onUpgrade={handleUpgrade} />}

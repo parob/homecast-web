@@ -483,7 +483,9 @@ async function getState(params: URLSearchParams, authorization?: string): Promis
       const roomKey = uniqueKey(firstMember.roomName || 'Unknown', firstMember.roomId || '');
       if (roomFilter && !nameMatches(roomFilter, roomKey, firstMember.roomName)) continue;
 
-      const groupState = simplifyAccessory(firstMember);
+      // A group's own state is its first member's — under the on/off filter,
+      // the first that matches: a group listed as on must not say it is off.
+      const groupState = simplifyAccessory(accessoryById[memberIds[0]] ?? firstMember);
       groupState.group = true;
       if (typeFilter && groupState.type !== typeFilter) continue;
       if (nameFilter && !nameMatches(nameFilter, groupKey, group.name)) continue;
