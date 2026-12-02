@@ -667,6 +667,28 @@ describe('REST endpoint routing (handleREST)', () => {
       } finally { restore(); }
     });
 
+    it('means one room when asked for it by its exact name, and leaves virtual accessories out of on and off', async () => {
+      const restore = await home();
+      try {
+        const { HomeKit } = await import('@/native/homekit-bridge');
+        (HomeKit.listAccessories as any).mockResolvedValue([
+          accessory('ACC-0001', 'Lamp', 'Bedroom 2', 'lightbulb', 'power_state', true),
+          accessory('ACC-0002', 'Mirror', 'Bedroom 2 Ensuite', 'lightbulb', 'power_state', true),
+          // A mode the home keeps, not a thing switched on in it.
+          { ...accessory('ACC-0003', 'Guest Mode', 'Bedroom 2', 'switch', 'power_state', true), isVirtual: true },
+        ]);
+        (HomeKit.listServiceGroups as any).mockResolvedValue([]);
+        const exact = await handleREST({ method: 'GET', path: '/rest/state?room=Bedroom%202' }) as any;
+        expect(names(exact)).toEqual(['guest_mode_0003', 'lamp_0001']);
+        const part = await handleREST({ method: 'GET', path: '/rest/state?room=bedroom' }) as any;
+        expect(names(part)).toEqual(['guest_mode_0003', 'lamp_0001', 'mirror_0002']);
+        const on = await handleREST({ method: 'GET', path: '/rest/state?on=true' }) as any;
+        expect(names(on)).toEqual(['lamp_0001', 'mirror_0002']);
+        const off = await handleREST({ method: 'GET', path: '/rest/state?on=false' }) as any;
+        expect(names(off)).toEqual([]);
+      } finally { restore(); }
+    });
+
     it('is offered by the MCP tool as a boolean', async () => {
       const restore = await home();
       try {
