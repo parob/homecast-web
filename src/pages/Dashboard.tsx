@@ -47,6 +47,8 @@ import { useNativeHeaderActive } from '@/hooks/useNativeHeader';
 import { useDebugDockHeight } from '@/lib/debug-dock';
 import { sidebarWidthCss } from '@/lib/sidebar-width';
 import { roomContainerAttributes, roomContainerSelector } from '@/lib/room-container';
+import { pointAt } from '@/lib/agent-point';
+import { captureForAgent } from '@/lib/agent-screen';
 import { activateHeaderControl, publishRefreshDone, type NativeHeaderRefreshKind, type NativeHeaderMenuSection, type NativeHeaderNavItem, type NativeHeaderNavSection, NATIVE_HEADER_COVER_ATTR } from '@/native/native-header';
 import { getRoomSymbol } from '@/components/widgets/roomIcons';
 import { serverConnection, getDeviceId } from '@/server/connection';
@@ -10126,8 +10128,9 @@ const Dashboard = () => {
               launch={agentLaunch}
               onUpgrade={() => { setAgentOpen(false); openSettingsTo('plan'); }}
               docked={agentDocked}
-              compact={!agentRoomy}
               view={agentView}
+              onPoint={pointAt}
+              captureScreen={captureForAgent}
               dark={isDarkBackground}
               demo={demoAgent ?? undefined}
             />
