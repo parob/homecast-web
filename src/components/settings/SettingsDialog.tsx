@@ -636,7 +636,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
       <div className="flex min-h-0 flex-1">
         {/* Fixed width: the dialog's width is fixed too, so a rail that grew
             would take it out of the page and make the page jump. */}
-        <nav aria-label="Settings" className="w-[15.25rem] shrink-0 overflow-y-auto border-r bg-muted/20 pb-3" data-testid="settings-rail">
+        {/* Narrower below a wide window: between the phone layout and a
+            full-size dialog the rail took a third of the width, and every
+            page beside it was cramped. */}
+        <nav aria-label="Settings" className="w-[12.5rem] shrink-0 overflow-y-auto border-r bg-muted/20 pb-3 lg:w-[15.25rem]" data-testid="settings-rail">
           {groups.map(group => (
             <div key={group.id}>
               <p className="px-[1.125rem] pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80">
@@ -702,7 +705,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
           ))}
         </nav>
         <div ref={contentRef} className="min-w-0 flex-1 overflow-y-auto" data-testid="settings-page">
-          <div className="p-6">{renderPage()}</div>
+          <div className="p-5 lg:p-6">{renderPage()}</div>
         </div>
       </div>
     </>

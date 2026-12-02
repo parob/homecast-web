@@ -176,8 +176,10 @@ export function HomeListRow({ entry, relayPending = false, developerMode, onOpen
     : relayPending
       ? null
       : (
-        <Meta icon={owned ? Laptop : Server}>
-          {owned ? 'Your Mac' : 'Self-hosted relay'}
+        <>
+          <Meta icon={owned ? Laptop : Server}>{owned ? 'Your Mac' : 'Self-hosted relay'}</Meta>
+          {/* Its own item in the line of facts, so on a narrow row it moves to
+              the next line whole instead of wrapping inside "Your Mac". */}
           {onMoveToCloud && (
             <button
               type="button"
@@ -185,14 +187,14 @@ export function HomeListRow({ entry, relayPending = false, developerMode, onOpen
               // Drawn as a button, not as link text: in a line of facts a
               // coloured phrase read as one more fact. Above the row's
               // stretched button, so it is its own target.
-              className="relative z-10 ml-2 inline-flex h-6 items-center gap-1 rounded-full border border-primary/30 bg-primary/5 px-2.5 align-middle text-[11px] font-medium text-primary transition-colors hover:bg-primary/10"
+              className="relative z-10 -ml-1.5 inline-flex h-6 items-center gap-1 rounded-full border border-primary/30 bg-primary/5 px-2.5 text-[11px] font-medium text-primary transition-colors hover:bg-primary/10"
               title="Put this home on the cloud relay, so it runs without your Mac"
             >
               <Cloud className="h-3 w-3" aria-hidden="true" />
               Move to cloud
             </button>
           )}
-        </Meta>
+        </>
       );
 
   return (
