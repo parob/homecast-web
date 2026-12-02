@@ -7859,7 +7859,7 @@ const Dashboard = () => {
   };
 
   const renderOverflowItem = (item: OverflowItem) => (
-    <DropdownMenuItem key={item.id} data-tour={item.tour} onClick={item.onSelect} disabled={item.disabled} className={item.destructive ? 'text-destructive focus:text-destructive' : undefined}>
+    <DropdownMenuItem key={item.id} data-tour={item.tour} data-menu-item={item.id} onClick={item.onSelect} disabled={item.disabled} className={item.destructive ? 'text-destructive focus:text-destructive' : undefined}>
       <item.icon className={`h-4 w-4 mr-2 ${item.spin ? 'animate-spin' : ''}`} />
       {item.label}
     </DropdownMenuItem>
