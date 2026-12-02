@@ -3,18 +3,20 @@
  * can be compared by reading across: where you can use it, whether a Mac has
  * to be left on at home, how many accessories, and what sets it apart.
  *
- * The first two are the two questions a visitor has, in their words. They were
- * "Runs on your own Mac or our cloud relay" and "Works at home and away",
- * which described where Homecast runs and read as the same thing twice.
+ * The first two lines were "Runs on your own Mac or our cloud relay" and "Works
+ * at home and away", which described where Homecast runs and read as the same
+ * thing twice. They now say what you can control it from, and what a Mac has
+ * to do with it.
  *
- * Community and Basic both involve a Mac left on at home, so the second line
- * says what that Mac is for, which is the difference between them. On
- * Community it is the server: everything runs on it. On Basic an iPhone, iPad
- * or Mac reaches Apple Home by itself (Local Mode), and the Mac left on is
- * what automations, sharing, the integrations and every device without Apple
- * Home access (Android, Windows, a browser) go through. Standard is the same
- * list with our cloud doing it. The word "relay" is not used: the lines say
- * what it does instead.
+ * On an account the Mac is an addition, not a requirement, and the cards say
+ * it that way. An iPhone or iPad reaches Apple Home by itself (Local Mode), so
+ * that is what Basic starts as. A Mac left on at home is what Agent (an MCP
+ * client of the server, like any integration), automations, sharing, the
+ * integrations and every device without Apple Home access of its own
+ * (Android, Windows, a browser) go through, so Basic offers it as the thing
+ * to add, and Standard includes all of it from our cloud. Community is the one
+ * place the Mac is the product: it is the server. The word "relay" is not
+ * used: the lines say what it does instead.
  *
  * A tile lists nothing the plans share (automations, sharing, the APIs and
  * the rest come with all three), and nothing the server does not actually hold
@@ -31,8 +33,8 @@ export interface Tier {
   name: string;
   price: string;
   per?: string;
-  /** Where you can use it, whether it needs a Mac, how many accessories, and what sets it apart. */
-  lines: [usedFrom: string, mac: string, accessories: string, apart: string];
+  /** What you control it from, what a Mac has to do with it, how many accessories, and what sets it apart. */
+  lines: [controlFrom: string, mac: string, accessories: string, apart: string];
   /** A condition on the plan, said small beneath its lines. */
   footnote?: string;
 }
@@ -40,12 +42,12 @@ export interface Tier {
 export function tiers(p: PricingShape): Tier[] {
   return [
     { id: 'community', name: 'Community', price: 'Free',
-      lines: ['Use it from any device on your home network', 'A Mac left on at home runs everything, with no account and no cloud', 'Unlimited accessories', 'Open source'] },
+      lines: ['Control your home from any device on your home network', 'Runs on a Mac left on at home, with no account and no cloud', 'Unlimited accessories', 'Open source'] },
     { id: 'basic', name: 'Basic', price: 'Free',
-      lines: ['Use it from anywhere, at home or away', 'Works by itself on iPhone and iPad. A Mac left on at home adds automations, sharing, integrations, and Android, Windows and web access.', '10 accessories', 'Ad-supported'] },
+      lines: ['Control your home from iPhone and iPad, at home or away', 'Add a Mac left on at home for Agent, automations, sharing, integrations, and Android, Windows and web access', '10 accessories', 'Ad-supported'] },
     { id: 'standard', name: 'Standard', price: p.standard.formatted, per: '/month',
-      lines: ['Use it from anywhere, at home or away', 'No Mac needed: our cloud adds all of that for you', 'Unlimited accessories', 'No ads'],
-      footnote: 'Connecting without a Mac needs an Apple TV or HomePod at home, and homes connected this way are subject to fair use. You can use your own Mac instead.' },
+      lines: ['Control your home from any device, at home or away', 'Agent, automations, sharing and integrations included, with no Mac needed', 'Unlimited accessories', 'No ads'],
+      footnote: 'Going without a Mac needs an Apple TV or HomePod at home, and homes connected this way are subject to fair use. You can use your own Mac instead.' },
   ];
 }
 
