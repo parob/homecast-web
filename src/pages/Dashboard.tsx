@@ -141,6 +141,7 @@ import { HistoryProvider, useHistory, type AnalyticsScope } from '@/contexts/His
 import { HistoryDialog, type HistoryTarget } from '@/components/widgets/HistoryDialog';
 const AnalyticsContent = React.lazy(() => import('@/components/home-analytics/AnalyticsContent'));
 import { useAnalyticsScope } from '@/components/home-analytics/scope';
+import { settingsForWindow } from '@/components/home-analytics/address';
 import type { SeriesSel as ExplorerSeriesSel } from '@/components/home-analytics/types';
 import { getRecordableCharacteristics, sortByHistoryImportance } from '@/components/automations/characteristics';
 import { charLabel } from '@/components/automations/format';
@@ -2671,7 +2672,7 @@ const Dashboard = () => {
   const isMacApp = typeof window !== 'undefined'
     && !!(window as unknown as { isHomecastMacApp?: boolean }).isHomecastMacApp;
   const analyticsNav = useAnalyticsScope();
-  const { setScope: analyticsGoTo } = analyticsNav;
+  const { setScope: analyticsGoTo, open: analyticsArriveAt } = analyticsNav;
 
   // Scope → initial navigation level. Every menu passes the scope it knows
   // (accessory menus their accessory, group menus their group, room menus
@@ -2682,17 +2683,20 @@ const Dashboard = () => {
     // accessory menu opens that accessory, a room menu that room. The old
     // model had no accessory level at all and had to fake one by assembling
     // a Custom view of its characteristics.
+    // Arriving, not stepping: this place is where Back stops, and the window
+    // is asked about as of now (or is the range the popup was showing).
+    const window = scope.rangeMs ? { rangeMs: scope.rangeMs } : undefined;
     if (scope.level === 'accessory') {
-      analyticsGoTo({ level: 'accessory', accessoryId: scope.accessory.id });
+      analyticsArriveAt({ level: 'accessory', accessoryId: scope.accessory.id }, window);
     } else if (scope.level === 'group') {
-      analyticsGoTo({ level: 'group', groupId: scope.groupId });
+      analyticsArriveAt({ level: 'group', groupId: scope.groupId }, window);
     } else if (scope.level === 'category') {
-      analyticsGoTo(scope.room ? { level: 'room', room: scope.room } : { level: 'home' });
+      analyticsArriveAt(scope.room ? { level: 'room', room: scope.room } : { level: 'home' }, window);
     } else {
-      analyticsGoTo({ level: 'home' });
+      analyticsArriveAt({ level: 'home' }, window);
     }
     setAnalyticsOpen(true);
-  }, [analyticsGoTo]);
+  }, [analyticsArriveAt]);
   const [debugHome, setDebugHome] = useState<{ type: 'home' | 'room' | 'collection'; data: any } | null>(null);
   const [debugCopied, setDebugCopied] = useState(false);
 
@@ -3815,14 +3819,19 @@ const Dashboard = () => {
   // hitting a let/const TDZ at render time.
   const homes = tutorialDemoActive ? DEMO_HOMES : (homesData?.homes || []);
   // One of Agent's charts, opened in Analytics: at the accessory when the
-  // chart is of one, at its home when it compares several. Agent names a home
-  // by its key (the name and the end of its id), as the server does.
-  const openAgentChart = useCallback((target: { home: string | null; accessories: string[] }) => {
+  // chart is of one, at its home when it compares several, over the same
+  // hours the chart covers. Agent names a home by its key (the name and the
+  // end of its id), as the server does.
+  const openAgentChart = useCallback((target: { home: string | null; accessories: string[]; from?: number; to?: number }) => {
     const home = homes.find((one: { id: string; name: string }) => uniqueKey(one.name, one.id) === target.home);
     setAnalyticsHomeId(home?.id ?? null);
-    analyticsGoTo(target.accessories.length === 1 ? { level: 'accessory', accessoryId: target.accessories[0] } : { level: 'home' });
+    const scope = target.accessories.length === 1
+      ? { level: 'accessory' as const, accessoryId: target.accessories[0] }
+      : { level: 'home' as const };
+    const fixed = typeof target.from === 'number' && typeof target.to === 'number' && target.to - target.from >= 60_000;
+    analyticsArriveAt(scope, fixed ? settingsForWindow({ from: target.from!, to: target.to! }, target.to!) : undefined);
     setAnalyticsOpen(true);
-  }, [homes, analyticsGoTo]);
+  }, [homes, analyticsArriveAt]);
   const hasHomeList = tutorialDemoActive || relayHomesData !== null;
   const hasSharedHomes = homes.some(h => h.role && h.role !== 'owner');
   const anyRelayConnected = homes.some(h => isHomeServed(h.id));

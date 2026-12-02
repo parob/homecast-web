@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { ChevronRight, Menu, RotateCw, X } from 'lucide-react';
 import { analyticsFetchCount, subscribeAnalyticsFetching } from '@/history/seriesCache';
 import { RANGES, type AnalyticsScope, type AnalyticsSettings } from './scope';
+import { windowLabel } from './address';
 
 /**
  * The one bar: what this screen is, where you are in it, and how far back you
@@ -105,14 +106,30 @@ export default function ScopeHeader({
         })}
       </nav>
 
-      <div className="order-3 flex basis-full items-center justify-end sm:order-2 sm:basis-auto">
+      <div className="order-3 flex basis-full flex-wrap items-center justify-end gap-x-2 gap-y-1 sm:order-2 sm:basis-auto">
+        {/* Looking between two fixed instants (arrived from a chart or a link):
+            said in words, since no button below describes it, with the way
+            back to a window that ends now. */}
+        {settings.pinned && (
+          <span className="inline-flex items-center gap-1 rounded-lg bg-primary/10 py-1 pl-2.5 pr-1 text-[0.6875rem] font-medium text-foreground" data-testid="analytics-fixed-window">
+            {windowLabel(settings.windowEnd - settings.rangeMs, settings.windowEnd)}
+            <button
+              className="rounded-md p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              onClick={() => onSettings({ rangeMs: 24 * 3_600_000 })}
+              aria-label="Back to the last 24 hours"
+              title="Back to the last 24 hours"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </span>
+        )}
         <div className="inline-flex items-center rounded-lg bg-muted p-0.5">
         {RANGES.map(r => (
           <button
             key={r.label}
             onClick={() => onSettings({ rangeMs: r.ms })}
             className={`rounded-md px-2.5 py-1 text-[0.6875rem] transition-colors ${
-              settings.rangeMs === r.ms
+              settings.rangeMs === r.ms && !settings.pinned
                 ? 'bg-background font-medium text-foreground shadow-sm'
                 : 'text-muted-foreground hover:text-foreground'
             }`}

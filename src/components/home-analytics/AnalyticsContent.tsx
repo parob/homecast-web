@@ -259,7 +259,9 @@ export default function AnalyticsContent({
           // windowEnd is also what re-runs every view's fetch — clearing the
           // cache alone leaves their effect deps untouched.
           clearSeriesCache();
-          nav.setSettings({ windowEnd: Date.now() });
+          // A window between two fixed instants stays where it was put: what
+          // was recorded then has not changed, and "now" is not part of it.
+          if (!nav.settings.pinned) nav.setSettings({ windowEnd: Date.now() });
           void refetch();
         }}
       />

@@ -10,6 +10,7 @@ import { analyticsWindowEnd } from '@/history/seriesCache';
 import { useHistory, type AnalyticsScope } from '@/contexts/HistoryContext';
 import type { StatusHistoryCategory } from '@/history/status-series';
 import { useMultiSeriesHistory } from '@/components/home-analytics/useMultiSeriesHistory';
+import { RANGES as ANALYTICS_RANGE_LIST } from '@/components/home-analytics/scope';
 import { AnimatedCollapse } from '@/components/ui/animated-collapse';
 import type {
   HomeKitAccessory,
@@ -33,6 +34,7 @@ const HistoryChart = lazy(() => import('./HistoryChart'));
 const GroupHistorySections = lazy(() => import('@/components/home-analytics/GroupHistorySections'));
 const StatusHistorySections = lazy(() => import('@/components/home-analytics/StatusHistorySections'));
 
+
 const RANGES = [
   { label: '6h', ms: 6 * 3_600_000 },
   { label: '24h', ms: 24 * 3_600_000 },
@@ -41,6 +43,9 @@ const RANGES = [
   { label: '1y', ms: 365 * 86_400_000 },
   { label: 'All', ms: 2 * 365 * 86_400_000 },
 ] as const;
+
+/** The ranges Analytics itself offers; this popup has one more ("All"). */
+const ANALYTICS_RANGES: ReadonlySet<number> = new Set(ANALYTICS_RANGE_LIST.map(r => r.ms));
 
 // Bool vocabulary is shared with the Analytics strips (history/labels);
 // enum labels enrich from the characteristic's own options here, where the
@@ -236,9 +241,13 @@ export function HistoryDialog({ target, onClose, onOpenSettings }: HistoryDialog
               const status = target?.status;
               const homeId = target?.homeId;
               onClose();
-              if (status) openAnalytics(status.analyticsScope ?? { level: 'home', homeId });
-              else if (group) openAnalytics({ level: 'group', groupId: group.id, homeId });
-              else openAnalytics(accessory ? { level: 'accessory', accessory, homeId } : undefined);
+              // Carried over: it used to open Analytics at its own default
+              // whatever range had just been chosen here. "All" has no
+              // counterpart there and is left to Analytics' own.
+              const carried = ANALYTICS_RANGES.has(rangeMs) ? { rangeMs } : {};
+              if (status) openAnalytics({ ...(status.analyticsScope ?? { level: 'home', homeId }), ...carried });
+              else if (group) openAnalytics({ level: 'group', groupId: group.id, homeId, ...carried });
+              else openAnalytics(accessory ? { level: 'accessory', accessory, homeId, ...carried } : undefined);
             }}
             className="ml-auto shrink-0 text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1 py-0.5"
             title="Open full-screen and compare with other accessories"

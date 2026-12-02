@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useHomes, useAccessoriesForHomes, useServiceGroups } from '@/hooks/useHomeKitData';
 import { isMockHistoryEnabled, mockHistoryVariant } from '@/history/mock';
 import AnalyticsContent from '@/components/home-analytics/AnalyticsContent';
 import { useAnalyticsScope, type AnalyticsScope } from '@/components/home-analytics/scope';
+import { addressParams, parseAddress, settingsForWindow, windowOfSettings } from '@/components/home-analytics/address';
+import { analyticsWindowEnd } from '@/history/seriesCache';
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
@@ -24,15 +26,8 @@ import {
  * approximately than 404'd.
  */
 function initialScopeFromParams(params: URLSearchParams): AnalyticsScope | undefined {
-  const accessory = params.get('accessory');
-  if (accessory) return { level: 'accessory', accessoryId: accessory };
-  const group = params.get('group');
-  if (group) return { level: 'group', groupId: group };
-  const room = params.get('room');
-  if (room) return { level: 'room', room };
-  const preset = params.get('preset');
-  if (preset?.startsWith('climate:')) return { level: 'room', room: preset.slice('climate:'.length) };
-  return undefined;
+  const { scope } = parseAddress(params);
+  return scope.level === 'home' ? undefined : scope;
 }
 
 export default function HomeAnalytics() {
@@ -50,20 +45,27 @@ export default function HomeAnalytics() {
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const nav = useAnalyticsScope(initialScopeFromParams(searchParams));
+  // A link can say when as well as where: ?range=7d, or ?from=…&to=… for a
+  // window between two instants. Read once, on arrival.
+  const arrivedWith = useRef(parseAddress(searchParams).window);
+  const { setSettings } = nav;
+  useEffect(() => {
+    if (arrivedWith.current) setSettings(settingsForWindow(arrivedWith.current, analyticsWindowEnd()));
+  }, [setSettings]);
 
   // Mirror the location to the URL so every view is linkable.
   const current = nav.scope;
   useEffect(() => {
-    const params: Record<string, string> = {};
-    if (effectiveHomeId && !mock) params.home = effectiveHomeId;
-    if (current.level === 'room' && current.room) params.room = current.room;
-    if (current.level === 'accessory') params.accessory = current.accessoryId;
-    if (current.level === 'group') params.group = current.groupId;
+    const params = addressParams({
+      homeId: effectiveHomeId && !mock ? effectiveHomeId : undefined,
+      scope: current,
+      window: windowOfSettings(nav.settings),
+    });
     // Preserve the variant — rewriting ?mockHistory=big to =1 flipped the
     // catalogue to the small home mid-session and orphaned every lookup.
     if (mock) params.mockHistory = mockHistoryVariant() === 'big' ? 'big' : '1';
     setSearchParams(params, { replace: true });
-  }, [current, effectiveHomeId, mock, setSearchParams]);
+  }, [current, nav.settings, effectiveHomeId, mock, setSearchParams]);
 
   return (
     <div className="min-h-screen bg-background text-foreground">
