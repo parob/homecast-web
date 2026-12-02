@@ -275,6 +275,7 @@ import {
   LayoutGrid, Grid3X3, List, Settings, LogOut, SquarePen, Maximize2, Minimize2, AlertTriangle, FolderPlus, Plus,
   Eye, EyeOff, Trash2, Share2, MoreHorizontal, Bug, ImageIcon, WifiOff, Search, ArrowDown, Pin, PinOff, FlaskConical, Cloud, LineChart, Zap, Sparkle} from 'lucide-react';
 import { CreateDialog } from '@/components/create/CreateDialog';
+import { uniqueKey } from '@/lib/slug';
 import { AGENT_DOCK_MIN_WIDTH, AGENT_ROOMY_MIN_WIDTH, agentColumnWidth, agentColumnWidthFor, agentGlassPath, agentPaneIsRoomy, describeAgentView, onAgentLaunch, setAgentAvailable as publishAgentAvailable, type AgentLaunch } from '@/lib/agent-launch';
 import { visibleCreateOptions, type CreateOptionId } from '@/lib/create-options';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent, DropdownMenuLabel } from '@/components/ui/dropdown-menu';
@@ -3813,6 +3814,15 @@ const Dashboard = () => {
   // Hoisted above the useEffects below so they can appear in deps arrays without
   // hitting a let/const TDZ at render time.
   const homes = tutorialDemoActive ? DEMO_HOMES : (homesData?.homes || []);
+  // One of Agent's charts, opened in Analytics: at the accessory when the
+  // chart is of one, at its home when it compares several. Agent names a home
+  // by its key (the name and the end of its id), as the server does.
+  const openAgentChart = useCallback((target: { home: string | null; accessories: string[] }) => {
+    const home = homes.find((one: { id: string; name: string }) => uniqueKey(one.name, one.id) === target.home);
+    setAnalyticsHomeId(home?.id ?? null);
+    analyticsGoTo(target.accessories.length === 1 ? { level: 'accessory', accessoryId: target.accessories[0] } : { level: 'home' });
+    setAnalyticsOpen(true);
+  }, [homes, analyticsGoTo]);
   const hasHomeList = tutorialDemoActive || relayHomesData !== null;
   const hasSharedHomes = homes.some(h => h.role && h.role !== 'owner');
   const anyRelayConnected = homes.some(h => isHomeServed(h.id));
@@ -10324,6 +10334,7 @@ const Dashboard = () => {
               view={agentView}
               onPoint={pointAt}
               captureScreen={captureForAgent}
+              onOpenChart={openAgentChart}
               dark={isDarkBackground}
               demo={demoAgent ?? undefined}
               glass={!agentJoined}
