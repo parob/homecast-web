@@ -8,6 +8,7 @@
 import { HomeKit, HomeKitEvent, isRelayCapable, isRelayEnabled, withCallReason } from '../native/homekit-bridge';
 import { parseHomeRoles, type RelayHomeRoles } from '@/lib/relay-roles';
 import { executeHomeKitAction, setAccessoryLimit as setLocalHandlerAccessoryLimit, isAccessoryAllowed } from '../relay/local-handler';
+import { answersServer } from './local-serving';
 import { invalidateHomeKitCache } from '../hooks/useHomeKitData';
 import { logEvent } from '../lib/request-log';
 import { preferredWsUrl, rememberAffinityTarget, forgetAffinityTarget } from './affinity-target';
@@ -2097,7 +2098,13 @@ export class ServerWebSocket {
     // During the brief window between WebSocket open and relay_status message,
     // the server may route requests to us before we know we're the active relay.
     // If we're relay-capable and still waiting for assignment, wait briefly.
-    if (!this.isActiveRelay) {
+    //
+    // One other device answers: one that is reaching this home from its own
+    // HomeKit, with no relay behind it, asked on its own behalf (Agent, for an
+    // iPhone on its own). It answers below exactly as a relay does, for the few
+    // actions and the homes `local-serving.ts` allows, and it is not a relay:
+    // no relay duties run, and nothing else is ever routed to it.
+    if (!this.isActiveRelay && !answersServer(message.action, message.payload)) {
       if (isRelayCapable() && this.relayAssignmentTimeout !== null) {
         const assigned = await this.waitForRelayAssignment(5000);
         if (!assigned) {
