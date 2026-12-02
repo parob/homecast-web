@@ -382,8 +382,24 @@ export function nameMatches(needle: string, key: string, name: string | undefine
   return false;
 }
 
+/**
+ * Whether an accessory is on, for the kinds that can be: a light, plug, switch
+ * or fan reports `on`, heating and valves report `active`. Null for what has no
+ * such state (a sensor, a lock, a blind).
+ */
+function switchedOn(state: Record<string, any>): boolean | null {
+  for (const key of ['on', 'active']) {
+    if (typeof state[key] === 'boolean') return state[key];
+  }
+  return null;
+}
+
 async function getState(params: URLSearchParams, authorization?: string): Promise<Record<string, any>> {
   const homeFilter = params.get('home')?.toLowerCase() || null;
+  // "What's on?" in one small read: only what is switched on (or off). A whole
+  // home is hundreds of accessories, more than an assistant can be handed.
+  const onParam = params.get('on');
+  const onFilter = onParam === 'true' ? true : onParam === 'false' ? false : null;
   const roomFilter = params.get('room')?.toLowerCase() || null;
   const typeFilter = params.get('type')?.toLowerCase() || null;
   const nameFilter = params.get('name')?.toLowerCase() || null;
@@ -413,7 +429,8 @@ async function getState(params: URLSearchParams, authorization?: string): Promis
 
   for (const home of homes) {
     const homeKey = uniqueKey(home.name, home.id);
-    if (homeFilter && !homeKey.includes(homeFilter)) continue;
+    // A home answers to its key (my_home_0bf8) or the name a person calls it.
+    if (homeFilter && !nameMatches(homeFilter, homeKey, home.name)) continue;
 
     // Get accessories for this home
     const accResult = await executeHomeKitAction('accessories.list', { homeId: home.id, includeValues: true }) as any;
@@ -441,6 +458,7 @@ async function getState(params: URLSearchParams, authorization?: string): Promis
       if (roomFilter && !nameMatches(roomFilter, roomKey, roomName)) continue;
       if (typeFilter && simplified.type !== typeFilter) continue;
       if (nameFilter && !nameMatches(nameFilter, accKey, acc.name)) continue;
+      if (onFilter !== null && switchedOn(simplified) !== onFilter) continue;
 
       if (!homeData[roomKey]) homeData[roomKey] = {};
       simplified.name = `${homeKey}.${roomKey}.${accKey}`;
@@ -450,10 +468,16 @@ async function getState(params: URLSearchParams, authorization?: string): Promis
     // Add service groups
     for (const group of groups) {
       const groupKey = uniqueKey(group.name || 'Unknown', group.id || '');
-      const memberIds: string[] = group.accessoryIds || [];
+      const allMemberIds: string[] = group.accessoryIds || [];
+      if (allMemberIds.length === 0) continue;
+      // A group is on if any of its members is; only the members that match
+      // are listed under it. Its room is still its first member's.
+      const memberIds = onFilter === null
+        ? allMemberIds
+        : allMemberIds.filter(id => accessoryById[id] && switchedOn(simplifyAccessory(accessoryById[id])) === onFilter);
       if (memberIds.length === 0) continue;
 
-      const firstMember = accessoryById[memberIds[0]];
+      const firstMember = accessoryById[allMemberIds[0]];
       if (!firstMember) continue;
 
       const roomKey = uniqueKey(firstMember.roomName || 'Unknown', firstMember.roomId || '');
@@ -500,10 +524,16 @@ async function getState(params: URLSearchParams, authorization?: string): Promis
       }
     }
   }
-  const hasFilters = !!(homeFilter || roomFilter || typeFilter || nameFilter);
+  const hasFilters = !!(homeFilter || roomFilter || typeFilter || nameFilter) || onFilter !== null;
   let message: string;
   if (homeKeys.length === 0 && homes.length === 0) {
     message = 'No homes available. Connect a device to get started.';
+  } else if (homeFilter && homeKeys.length === 0) {
+    // Not "no accessories": the home itself was not found.
+    message = `No home matches "${params.get('home')}". Homes: ${homes.map((h: any) => uniqueKey(h.name, h.id)).join(', ')}`;
+  } else if (totalAccessories === 0 && onFilter !== null && !(roomFilter || typeFilter || nameFilter)) {
+    // A complete answer, not a failed search.
+    message = `Nothing is switched ${onFilter ? 'on' : 'off'} in ${homeKeys.join(', ')}`;
   } else if (totalAccessories === 0 && hasFilters) {
     message = 'No accessories match filters';
   } else if (totalAccessories === 0) {
@@ -529,8 +559,10 @@ export async function handleGetState(filters: {
   room?: string;
   type?: string;
   name?: string;
+  on?: boolean;
 }): Promise<Record<string, any>> {
   const params = new URLSearchParams();
+  if (typeof filters.on === 'boolean') params.set('on', String(filters.on));
   if (filters.home) params.set('home', filters.home);
   if (filters.room) params.set('room', filters.room);
   if (filters.type) params.set('type', filters.type);
