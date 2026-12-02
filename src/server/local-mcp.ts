@@ -90,6 +90,7 @@ const TOOLS = [
         filter_by_room: { type: 'string', description: 'Filter by room name or slug substring (e.g. "Living Room", "living_room", "living")' },
         filter_by_type: { type: 'string', description: 'Filter by device type (light, switch, climate, lock, alarm, fan, blind, etc.)' },
         filter_by_name: { type: 'string', description: 'Filter by accessory name substring' },
+        filter_by_on: { type: 'boolean', description: 'true = only what is switched on right now (lights, plugs, switches, fans, heating); false = only what is switched off. Accessories that are neither (sensors, locks, blinds) are left out. Use this for "what is on?" instead of reading the whole home.' },
       },
     },
     annotations: { readOnlyHint: true, openWorldHint: true, destructiveHint: false },
@@ -832,6 +833,7 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<un
         room: args.filter_by_room as string | undefined,
         type: args.filter_by_type as string | undefined,
         name: args.filter_by_name as string | undefined,
+        on: typeof args.filter_by_on === 'boolean' ? args.filter_by_on : undefined,
       });
     }
 

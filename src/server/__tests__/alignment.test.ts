@@ -593,6 +593,81 @@ describe('REST endpoint routing (handleREST)', () => {
     expect(result._meta).toHaveProperty('fetched_at');
   });
 
+  describe('what is on, and a home by its name', () => {
+    // A real home is hundreds of accessories, more than an assistant can be
+    // handed at once: asked "what's on?", one read the whole home, was cut
+    // off, and read it again room by room. `on` returns only what is on.
+    const accessory = (id: string, name: string, room: string, service: string, type: string, value: unknown) => ({
+      id, name, roomName: room, roomId: `ROOM-${room.slice(0, 4).toUpperCase()}`,
+      services: [{ serviceType: service, characteristics: [{ characteristicType: type, value, isWritable: true }] }],
+    });
+    const home = async () => {
+      const { HomeKit } = await import('@/native/homekit-bridge');
+      setAccessoryLimit(null);  // an earlier block leaves a plan limit set
+      (HomeKit.listHomes as any).mockResolvedValue([{ id: 'HOME-BCAB', name: 'George Street' }]);
+      (HomeKit.listAccessories as any).mockResolvedValue([
+        accessory('ACC-0001', 'Lamp', 'Bedroom 2', 'lightbulb', 'power_state', true),
+        accessory('ACC-0002', 'Ceiling', 'Kitchen', 'lightbulb', 'power_state', false),
+        accessory('ACC-0003', 'Kettle', 'Kitchen', 'outlet', 'power_state', false),
+        accessory('ACC-0004', 'Front Door', 'Hallway', 'lock', 'lock_current_state', 1),
+      ]);
+      (HomeKit.listServiceGroups as any).mockResolvedValue([
+        { id: 'GRP-AAAA', name: 'Mixed', accessoryIds: ['ACC-0002', 'ACC-0001'] },
+      ]);
+      return () => {
+        (HomeKit.listHomes as any).mockResolvedValue([]);
+        (HomeKit.listAccessories as any).mockResolvedValue([]);
+        (HomeKit.listServiceGroups as any).mockResolvedValue([]);
+      };
+    };
+    const names = (result: any) => Object.entries(result.george_street_bcab ?? {})
+      .filter(([room]) => !room.startsWith('_'))
+      .flatMap(([, things]) => Object.keys(things as object)).sort();
+
+    it('returns only what is switched on, and only the matching members of a group', async () => {
+      const restore = await home();
+      try {
+        const on = await handleREST({ method: 'GET', path: '/rest/state?home=George%20Street&on=true' }) as any;
+        expect(names(on)).toEqual(['lamp_0001', 'mixed_aaaa']);
+        const group = Object.values(on.george_street_bcab).flatMap((room: any) => Object.entries(room))
+          .find(([key]) => key === 'mixed_aaaa')![1] as any;
+        expect(Object.keys(group.accessories)).toEqual(['lamp_0001']);
+
+        // Off leaves out what is on and what cannot be on or off at all (the lock).
+        const off = await handleREST({ method: 'GET', path: '/rest/state?on=false' }) as any;
+        expect(names(off)).toEqual(['ceiling_0002', 'kettle_0003', 'mixed_aaaa']);
+      } finally { restore(); }
+    });
+
+    it('is offered by the MCP tool as a boolean', async () => {
+      const restore = await home();
+      try {
+        const listed = JSON.parse(await handleMCP(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })));
+        const tool = listed.result.tools.find((t: any) => t.name === 'get_state');
+        expect(tool.inputSchema.properties.filter_by_on.type).toBe('boolean');
+
+        const called = JSON.parse(await handleMCP(JSON.stringify({
+          jsonrpc: '2.0', id: 2, method: 'tools/call',
+          params: { name: 'get_state', arguments: { filter_by_home: 'George Street', filter_by_on: true } },
+        })));
+        const state = JSON.parse(called.result.content[0].text);
+        expect(names(state)).toEqual(['lamp_0001', 'mixed_aaaa']);
+      } finally { restore(); }
+    });
+
+    it('knows a home by the name a person calls it, and says so when there is none', async () => {
+      const restore = await home();
+      try {
+        for (const said of ['George Street', 'george street', 'george_street', 'george_street_bcab']) {
+          const found = await handleREST({ method: 'GET', path: `/rest/state?home=${encodeURIComponent(said)}` }) as any;
+          expect(names(found), said).toHaveLength(5);
+        }
+        const none = await handleREST({ method: 'GET', path: '/rest/state?home=Clitheroe' }) as any;
+        expect(none._meta.message).toBe('No home matches "Clitheroe". Homes: george_street_bcab');
+      } finally { restore(); }
+    });
+  });
+
   it('routes GET /rest/accessories', async () => {
     const { HomeKit } = await import('@/native/homekit-bridge');
     (HomeKit.listAccessories as any).mockResolvedValueOnce([]);

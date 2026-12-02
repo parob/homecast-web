@@ -10165,7 +10165,6 @@ const Dashboard = () => {
               launch={agentLaunch}
               onUpgrade={() => { setAgentOpen(false); openSettingsTo('plan'); }}
               docked={agentDocked}
-              compact={!agentRoomy}
               view={agentView}
               onPoint={pointAt}
               captureScreen={captureForAgent}
