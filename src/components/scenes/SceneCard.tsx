@@ -1,133 +1,129 @@
-import { Eye, EyeOff, Loader2, Play, Zap } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { Eye, EyeOff, Info, Pencil, Play, Trash2 } from 'lucide-react';
 import {
   ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel,
-  ContextMenuSeparator, ContextMenuTrigger,
+  ContextMenuRadioGroup, ContextMenuRadioItem, ContextMenuSeparator, ContextMenuSub,
+  ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger,
 } from '@/components/ui/context-menu';
 import { PinTabMenuItem } from '@/components/shared/PinTabMenuItem';
 import { TileEditActions, HiddenLabel } from '@/components/shared/EditActions';
-import { getIconColor } from '@/components/widgets/iconColors';
-import { isBuiltInScene } from '@/lib/scenes';
+import type { IconStyle } from '@/components/widgets/iconColors';
+import { NEUTRAL_SCENE_STYLE, type SceneStyle } from '@/lib/scene-style';
+import { runningSubtitle } from '@/components/actions/running-subtitle';
 import type { HomeKitScene } from '@/lib/graphql/types';
+import { SCENE_ICONS, sceneColors } from './scene-icons';
+import { SceneTile } from './SceneTile';
 
-const sceneColors = getIconColor('scene');
-
-function subtitleOf(scene: HomeKitScene): string {
-  if (scene.automationName) return `Used by automation "${scene.automationName}"`;
-  const count = `${scene.actionCount} action${scene.actionCount === 1 ? '' : 's'}`;
-  return isBuiltInScene(scene) ? `Built-in · ${count}` : count;
+/** Where a scene is shown, and the choices for moving it. Presentation only. */
+export interface ScenePlacement {
+  /** 'automatic', 'home', or a room id. */
+  value: string;
+  rooms: { id: string; name: string }[];
+  onPlace: (value: string) => void;
 }
 
+/** What the last press of a scene came to. */
+export type SceneRunState = 'idle' | 'running' | 'failed';
+
 /**
- * One scene card in the Scenes section.
+ * One Apple Home scene.
  *
- * Tile spacing, icon sizing and control placement match WidgetCard's compact
- * header. The title wraps while SceneGridSizing keeps scene heights equal.
+ * **A press runs it.** It used to open the editor, with a 24px play arrow in
+ * the corner as the only way to do the thing a scene is for — the reverse of
+ * Apple Home, and the reverse of the Homecast scene sitting beside it in the
+ * same grid, whose whole body was the button. The corner now holds the dots,
+ * which open the details sheet; editing is one step further in, where the
+ * rarer thing belongs.
  *
- * The play button stays a real button, unlike the shortcut card's decorative
- * one. Pressing a scene card opens its editor, so running it needs a control of
- * its own — same look, different job.
+ * The tile is lit while the home matches the scene (`active`), which is the
+ * only notion of "on" a scene has — see scene-state.ts.
  */
 export function SceneCard({
-  scene, homeId, tile = false, isDarkBackground, editMode, touchMode, running, isHidden, onRun, onEdit, onToggleHidden,
+  scene, homeId, tile = false, iconStyle, editMode, touchMode, style = NEUTRAL_SCENE_STYLE,
+  summary, active = false, runState = 'idle', elapsed = null, isHidden,
+  onRun, onDetails, onEdit, onDelete, placement, onToggleHidden,
 }: {
   scene: HomeKitScene;
   tile?: boolean;
   homeId?: string | null;
+  iconStyle?: IconStyle;
+  /** Kept for callers that still pass it; the glass reads the wallpaper itself now. */
   isDarkBackground?: boolean;
   editMode: boolean;
   /** Touch device: no context menu, because long press means lift. */
   touchMode?: boolean;
-  running: boolean;
-  /** Turned off for this home. Only rendered at all while editing. */
+  style?: SceneStyle;
+  /** "3 lights, 1 blind". */
+  summary?: string;
+  /** The home is where this scene puts it. */
+  active?: boolean;
+  runState?: SceneRunState;
+  /** Whole seconds since the press, while running. */
+  elapsed?: number | null;
+  /** Turned off for this home. Only rendered at all while revealing. */
   isHidden?: boolean;
   onRun: (scene: HomeKitScene) => void;
-  onEdit: (scene: HomeKitScene) => void;
+  /** Absent ⇒ no dots: a pinned tab has nowhere to open a sheet from. */
+  onDetails?: (scene: HomeKitScene) => void;
+  /** Absent for a scene that cannot be changed, or where nothing can be. */
+  onEdit?: (scene: HomeKitScene) => void;
+  onDelete?: (scene: HomeKitScene) => void;
+  placement?: ScenePlacement;
   /** Absent where the layout cannot be written (a shared home, a view-only member). */
   onToggleHidden?: (scene: HomeKitScene, visible: boolean) => void;
 }) {
-  const card = (
-    <div
-      role="button"
-      tabIndex={0}
-      onClick={editMode ? undefined : () => onEdit(scene)}
-      onKeyDown={(e) => {
-        if (!editMode && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onEdit(scene); }
-      }}
-      className={cn(
-        'relative rounded-2xl h-fit transition-all duration-300 ring-1 ring-inset',
-        !editMode && 'cursor-pointer',
-        isHidden && 'opacity-40',
-        isDarkBackground ? 'ring-transparent' : 'ring-slate-200',
-      )}
-      // Marks it for the exit transition that plays when the reveal ends — the
-      // dimming above says it is hidden, this is what takes it away. index.css.
-      {...(isHidden ? { 'data-hidden-item': 'true' } : {})}
-      style={{ contain: 'layout style paint', minHeight: tile ? 'var(--scene-tile-height, 96px)' : undefined }}
-    >
-      {/* Blur layer — matches WidgetWrapper */}
-      <div className={cn(
-        'absolute inset-0 rounded-2xl backdrop-blur-xl shadow-sm transition-colors duration-300 transform-gpu',
-        isDarkBackground ? 'bg-black/20' : 'bg-slate-100/80',
-      )} />
-      <div data-scene-tile-content={tile ? '' : undefined} className={tile ? 'relative z-[1] grid grid-cols-[1fr_auto] items-start gap-x-2 gap-y-2 p-3' : 'relative z-[1] flex items-center gap-2 p-2.5'}>
-        <div className={cn('flex shrink-0 items-center justify-center rounded-full shadow-sm', tile ? 'h-8 w-8' : 'h-6 w-6', sceneColors.bg, sceneColors.text)}>
-          <Zap className={tile ? "h-4 w-4" : "h-3 w-3"} />
-        </div>
-        <div className={cn("min-w-0 flex-1", tile && "order-3 col-span-2")}>
-          <p
-            title={scene.name}
-            className={cn('font-medium break-words transition-colors duration-300', tile ? 'text-xs leading-tight tracking-tight' : 'text-[13px] leading-snug', isDarkBackground && 'text-white')}
-          >
-            {scene.name}
-          </p>
-          <p className={cn('text-xs break-words transition-colors duration-300', tile && 'sr-only', isDarkBackground ? 'text-white/60' : 'text-muted-foreground/60')}>
-            {tile ? `Scene · ${subtitleOf(scene)}` : subtitleOf(scene)}
-          </p>
-        </div>
-        {!editMode && (
-          <button
-            onClick={(e) => { e.stopPropagation(); onRun(scene); }}
-            onPointerDown={tile ? e => e.stopPropagation() : undefined}
-            disabled={running}
-            title="Run scene"
-            aria-label={`Run ${scene.name}`}
-            className={cn(
-              'shrink-0 rounded-lg transition-colors',
-              tile ? 'order-2 relative h-6 w-6 flex items-center justify-center scale-90 origin-top-right' : 'p-1.5',
-              isDarkBackground ? 'hover:bg-white/10 text-white/70' : 'hover:bg-muted text-muted-foreground',
-            )}
-          >
-            {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-          </button>
-        )}
-      </div>
-    </div>
+  const running = runState === 'running';
+  // While it runs the subtitle carries what is happening instead of the state,
+  // for the reason ActionCard's does: the state is mid-change and about to be
+  // wrong. A failure stays up until the next press — the toast that explains
+  // it is gone in seconds, and a tile that silently went back to "3 lights"
+  // would look like it had worked.
+  const subtitle = running
+    ? runningSubtitle('Running', elapsed)
+    : runState === 'failed'
+      ? 'Did not run'
+      : active ? 'On' : summary;
+
+  const tileNode = (
+    <SceneTile
+      tile={tile}
+      lit={active && !running}
+      iconStyle={iconStyle}
+      colors={sceneColors(style.color)}
+      Icon={SCENE_ICONS[style.icon]}
+      pending={running}
+      title={scene.name}
+      subtitle={subtitle}
+      subtitleLive={running}
+      emphasis={runState === 'failed'}
+      onPress={() => onRun(scene)}
+      pressLabel={`Run ${scene.name}`}
+      runs
+      // Editing bars the press for a reason about the gesture: a scene runs
+      // the moment you touch it, and a mis-grab on the way to a drag would set
+      // the whole room. Running bars it because a scene has no "stop".
+      inert={editMode || running}
+      isHidden={isHidden}
+      testId={`scene-${scene.id}`}
+      onDetails={!editMode && onDetails ? () => onDetails(scene) : undefined}
+      detailsLabel={`${scene.name} details`}
+    />
   );
 
   const tab = { type: 'scene' as const, id: scene.id, name: scene.name, homeId: homeId ?? undefined };
 
-  // The wrapper is unconditional, and only the badges are behind `editMode`.
-  // It used to be a bare fragment outside edit mode, which meant flipping the
-  // mode swapped one element tree for another and remounted the card — and the
-  // mode now flips *during* a drag, on the press that started it. A remount
-  // mid-drag takes the node dnd-kit is tracking out from under it.
-  // Whether this card is about to carry an "Unhide" badge — the same condition
-  // TileEditActions renders one under, kept in one place so the pill below and
-  // the badge cannot both appear. Not simply `editMode`: the badge also needs
-  // somewhere to write the change to.
+  // The same condition TileEditActions renders an "Unhide" badge under, kept in
+  // one place so the pill below and the badge cannot both appear.
   const unhideOffered = editMode && !!onToggleHidden;
 
+  // The wrapper is unconditional, and only the badges are behind `editMode`:
+  // the mode flips *during* a drag, on the press that started it, and swapping
+  // element trees at that moment would remount the node dnd-kit is tracking.
   const editable = (
-    <div className="relative">
-      {card}
-      {/* Outside the card, so dimming a hidden one does not also grey out
-          the button that brings it back. The fallback only: it says what the
-          Unhide badge would have said, for a card that has no badge — a shared
-          home or a view-only member, where a dimmed card with nothing saying
-          why is just a mysterious one. Where the badge IS offered the pill was
-          a third copy of the same fact, and being centred it sat across the
-          scene's own name. See homecast-cloud#160. */}
+    <div className="relative" data-scene-card>
+      {tileNode}
+      {/* The fallback only: it says what the Unhide badge would have said, for
+          a card that has no badge — a shared home or a view-only member. See
+          homecast-cloud#160. */}
       {isHidden && !unhideOffered && <HiddenLabel />}
       {/* Gated by `visible`, not by whether it renders: the badges stay put
           for the length of their exit animation. */}
@@ -153,16 +149,58 @@ export function SceneCard({
           {scene.name}
         </ContextMenuLabel>
         <ContextMenuSeparator />
+        {/* Everything the tile and the sheet can do, in one place. A desktop
+            had no route to a scene's editor, its placement or Delete except
+            through the tile, and the tile now runs. */}
+        <ContextMenuItem onClick={() => onRun(scene)} disabled={running}>
+          <Play className="mr-2 h-4 w-4" />
+          Run
+        </ContextMenuItem>
+        {onDetails && (
+          <ContextMenuItem onClick={() => onDetails(scene)}>
+            <Info className="mr-2 h-4 w-4" />
+            Show Details
+          </ContextMenuItem>
+        )}
+        {onEdit && (
+          <ContextMenuItem onClick={() => onEdit(scene)}>
+            <Pencil className="mr-2 h-4 w-4" />
+            Edit Scene…
+          </ContextMenuItem>
+        )}
+        {placement && (
+          <ContextMenuSub>
+            <ContextMenuSubTrigger inset>Show In</ContextMenuSubTrigger>
+            <ContextMenuSubContent className="max-h-80 w-52 overflow-y-auto">
+              <ContextMenuRadioGroup value={placement.value} onValueChange={placement.onPlace}>
+                <ContextMenuRadioItem value="automatic">Automatic</ContextMenuRadioItem>
+                <ContextMenuRadioItem value="home">Scenes (home)</ContextMenuRadioItem>
+                {placement.rooms.map(room => (
+                  <ContextMenuRadioItem key={room.id} value={room.id}>{room.name}</ContextMenuRadioItem>
+                ))}
+              </ContextMenuRadioGroup>
+            </ContextMenuSubContent>
+          </ContextMenuSub>
+        )}
+        <ContextMenuSeparator />
         <PinTabMenuItem tab={tab} />
-        {/* Desktop has no edit mode, so hiding lives where every other desktop
-            hide does. Both directions, because there is nowhere else: Unhide is
-            reachable because Show Hidden Items puts the card back on screen to
-            be right-clicked. */}
+        {/* Both directions, because a desktop has no Edit Layout to hide or
+            unhide from. Unhide is reachable because Show Hidden Items puts the
+            card back on screen to be right-clicked. */}
         {onToggleHidden && (
           <ContextMenuItem onClick={() => onToggleHidden(scene, !!isHidden)}>
             {isHidden ? <Eye className="mr-2 h-4 w-4" /> : <EyeOff className="mr-2 h-4 w-4" />}
             {isHidden ? 'Unhide Scene' : 'Hide Scene'}
           </ContextMenuItem>
+        )}
+        {onDelete && (
+          <>
+            <ContextMenuSeparator />
+            <ContextMenuItem onClick={() => onDelete(scene)} className="text-destructive focus:text-destructive">
+              <Trash2 className="mr-2 h-4 w-4" />
+              Delete Scene…
+            </ContextMenuItem>
+          </>
         )}
       </ContextMenuContent>
     </ContextMenu>

@@ -43,6 +43,7 @@ export default defineConfig({
     'widget-sizes.spec.ts',
     'status-bar-under-fullscreen-dialog.spec.ts',
     'scenes-dim-in-edit-layout.spec.ts',
+    'home-shelf-drop.spec.ts',
     'hidden-pill-vs-unhide-badge.spec.ts',
     'wallpaper-edge-colour.spec.ts',
     'sidebar-width.spec.ts',

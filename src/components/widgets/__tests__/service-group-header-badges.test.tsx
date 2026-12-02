@@ -129,9 +129,9 @@ describe.each([
     expect(statusLine('4 on·2 not responding').className).toContain('whitespace-nowrap');
   });
 
-  it('keeps the device count on one line', () => {
+  it('keeps the accessory count on one line', () => {
     renderGroup(expanded);
-    const count = screen.getByText('9 devices');
+    const count = screen.getByText('9 accessories');
     expect(count.className).toContain('whitespace-nowrap');
   });
 

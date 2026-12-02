@@ -320,11 +320,56 @@ export const SHARED_HOME_ROOMS = [
 
 // ── Scenes ───────────────────────────────────────────────────────────────────
 
+/**
+ * One write a demo scene makes. Named like the accessories above so the scene
+ * tiles have something real to describe: a scene with no actions can say only
+ * how many it has, and cannot tell whether the home matches it.
+ */
+const sets = (accessoryId: string, accessoryName: string, characteristicType: string, value: unknown) =>
+  ({ accessoryId, accessoryName, characteristicType, targetValue: JSON.stringify(value) });
+
 export const SCENES = [
-  { id: 'scene-morning', name: 'Good Morning', homeId: HOME_ID },
-  { id: 'scene-night', name: 'Good Night', homeId: HOME_ID },
-  { id: 'scene-away', name: 'Away', homeId: HOME_ID },
-];
+  {
+    // The three Apple Home gives every home: its own types, so they are drawn
+    // and explained as built in — which is what they are in a real home.
+    id: 'scene-morning', name: 'Good Morning', homeId: HOME_ID, actionSetType: 'HMActionSetTypeWakeUp',
+    actions: [
+      sets('acc-br-light', 'Bedside Lamp', 'power_state', true),
+      sets('acc-br-blinds', 'Bedroom Blinds', 'target_position', 100),
+      sets('acc-ki-outlet', 'Coffee Maker', 'power_state', true),
+    ],
+  },
+  {
+    id: 'scene-night', name: 'Good Night', homeId: HOME_ID, actionSetType: 'HMActionSetTypeSleep',
+    actions: [
+      sets('acc-lr-ceiling', 'Ceiling Light', 'power_state', false),
+      sets('acc-lr-lamp', 'Floor Lamp', 'power_state', false),
+      sets('acc-ki-light', 'Kitchen Light', 'power_state', false),
+      sets('acc-br-light', 'Bedside Lamp', 'power_state', false),
+      sets('acc-fd-lock', 'Front Door Lock', 'lock_target_state', 1),
+    ],
+  },
+  {
+    id: 'scene-away', name: 'Away', homeId: HOME_ID, actionSetType: 'HMActionSetTypeHomeDeparture',
+    actions: [
+      sets('acc-lr-ceiling', 'Ceiling Light', 'power_state', false),
+      sets('acc-lr-lamp', 'Floor Lamp', 'power_state', false),
+      sets('acc-ki-light', 'Kitchen Light', 'power_state', false),
+      sets('acc-gd-light', 'Garden Lights', 'power_state', false),
+      sets('acc-fd-lock', 'Front Door Lock', 'lock_target_state', 1),
+    ],
+  },
+  {
+    // One a person made, in one room — so it sits in that room, can be opened
+    // and edited, and is one press away from being on.
+    id: 'scene-movie', name: 'Movie Night', homeId: HOME_ID,
+    actions: [
+      sets('acc-lr-ceiling', 'Ceiling Light', 'power_state', false),
+      sets('acc-lr-lamp', 'Floor Lamp', 'power_state', true),
+      sets('acc-lr-lamp', 'Floor Lamp', 'brightness', 45),
+    ],
+  },
+].map(scene => ({ ...scene, actionCount: scene.actions.length }));
 
 // ── Service Groups ───────────────────────────────────────────────────────────
 

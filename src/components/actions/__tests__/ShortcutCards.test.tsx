@@ -108,10 +108,17 @@ const HIDDEN_LIGHTS: HomeLayoutData = { visibility: { hiddenActions: ['lights'] 
  * because its toggle is. So the card is found by id rather than by role.
  */
 const card = (id: string) => screen.getByTestId(`action-${id}`);
+/**
+ * The thing a press on the body lands on. A layer under the card's content
+ * rather than the card itself, so the corner control is its sibling and not a
+ * button inside a button. Absent where the body does nothing at all.
+ */
+const body = (id: string) => card(id).querySelector<HTMLElement>('[data-scene-press]');
+const press = (id: string) => fireEvent.click(body(id) ?? card(id));
 // Edit Layout's badges are rendered *beside* the card, never inside it — a
 // button within the drag handle would turn every tap into a long-press race
 // (see EditActions). So scoping to one card's badges means its wrapper.
-const tile = (id: string) => within(card(id).parentElement!);
+const tile = (id: string) => within(card(id).closest<HTMLElement>('[data-scene-card]')!);
 
 /** The single switch on a card whose action is all-on or all-off. */
 const switchOn = (id: string) => within(card(id)).getByRole('switch');
@@ -154,7 +161,7 @@ describe('shortcut cards', () => {
     expect(within(card('lights')).getByText('1 of 2 on')).toBeTruthy();
     expect(screen.getByText('All lights')).toBeTruthy();
     // A lone pair of lights also earns the everything-off card
-    expect(screen.getByText('Turn everything off')).toBeTruthy();
+    expect(screen.getByText('Everything off')).toBeTruthy();
   });
 
   it('gives a two-way action a toggle, and a one-way action a card that is the button', () => {
@@ -164,10 +171,16 @@ describe('shortcut cards', () => {
     // opening the panel, which is why it is labelled for that and not for the
     // action: see 'opens its panel when the body is pressed'.
     expect(within(card('lights')).getByRole('switch')).toBeTruthy();
-    expect(card('lights').getAttribute('aria-label')).toBe('Lights controls');
+    expect(body('lights')!.getAttribute('aria-label')).toBe('Lights controls');
     // Lock up is one-way on purpose: no toggle, and the card still presses.
     expect(within(card('locks')).queryByRole('switch')).toBeNull();
-    expect(card('locks').getAttribute('role')).toBe('button');
+    expect(body('locks')!.tagName).toBe('BUTTON');
+    // The play mark is how you can tell: the scene that runs on a press has
+    // one, the scene whose press opens a panel does not.
+    expect(card('locks').querySelector('[data-scene-play]')).toBeTruthy();
+    expect(card('lights').querySelector('[data-scene-play]')).toBeNull();
+    // …and the body is beside the card's content, never round it.
+    expect(body('locks')!.childElementCount).toBe(0);
   });
 
   it('parks the thumb in the middle when only some are on, and offers both ends', () => {
@@ -211,20 +224,19 @@ describe('shortcut cards', () => {
     // guess a direction, which is the guess the toggle exists to stop making.
     // The body opens the panel instead — it never writes anything by itself.
     const { onRunAction } = renderSection([lightOn]);
-    fireEvent.click(card('lights'));
-    fireEvent.keyDown(card('lights'), { key: 'Enter' });
+    press('lights');
     expect(onRunAction).not.toHaveBeenCalled();
   });
 
   it('opens its panel when the body is pressed', () => {
     renderSection([lightOn, lightOff]);
-    expect(card('lights').getAttribute('aria-expanded')).toBe('false');
+    expect(body('lights')!.getAttribute('aria-expanded')).toBe('false');
     // Nothing of the panel is built until it is asked for.
     expect(screen.queryByTestId('action-panel-lights')).toBeNull();
 
-    fireEvent.click(card('lights'));
+    press('lights');
 
-    expect(card('lights').getAttribute('aria-expanded')).toBe('true');
+    expect(body('lights')!.getAttribute('aria-expanded')).toBe('true');
     // The panel is the real group widget over the action's members — the same
     // component a HomeKit accessory group opens into.
     expect(screen.getByTestId('action-panel-lights')).toBeTruthy();
@@ -233,9 +245,9 @@ describe('shortcut cards', () => {
   it('does not open a one-way card into anything', () => {
     // Lock up has no set to adjust, so the body stays the button that runs it.
     const { onRunAction } = renderSection([lockOpen]);
-    expect(card('locks').getAttribute('aria-expanded')).toBeNull();
+    expect(body('locks')!.getAttribute('aria-expanded')).toBeNull();
 
-    fireEvent.click(card('locks'));
+    press('locks');
 
     expect(screen.queryByTestId('action-panel-locks')).toBeNull();
     expect(onRunAction).toHaveBeenCalledTimes(1);
@@ -245,7 +257,7 @@ describe('shortcut cards', () => {
     // A mis-grab on the way to a drag must not open anything — the same reason
     // the card cannot be pressed to run in edit mode.
     renderSection([lightOn, lightOff], {}, { touchMode: true, editMode: true });
-    fireEvent.click(card('lights'));
+    press('lights');
     expect(screen.queryByTestId('action-panel-lights')).toBeNull();
   });
 
@@ -300,8 +312,8 @@ describe('shortcut cards', () => {
       <Shortcuts accessories={[lockOpen]} homeLayout={null} open onRunAction={onRunAction} />
     );
 
-    fireEvent.click(card('locks'));
-    fireEvent.click(card('locks'));
+    press('locks');
+    press('locks');
     expect(onRunAction).toHaveBeenCalledTimes(1);
     // and it runs without a signal: there is nothing to call off
     expect(onRunAction.mock.calls[0][1]?.signal).toBeUndefined();
@@ -377,16 +389,20 @@ describe('shortcut cards', () => {
     }
   });
 
-  it('leaves a nothing-to-do action in place, dimmed and unpressable', () => {
+  it('leaves a nothing-to-do scene in place, unpressable, and no longer greyed out', () => {
     // Every lock already secured: the card stays so the grid doesn't reflow,
-    // but it no longer does anything.
+    // and it no longer does anything. It used to be drawn at half strength,
+    // which read as broken; "All locked" is the scene being on, so it is drawn
+    // lit instead, like an accessory that is on.
     const { onRunAction } = renderSection([lockShut]);
     const lockUp = card('locks');
     expect(within(lockUp).getByText('All locked')).toBeTruthy();
-    expect(lockUp.getAttribute('aria-disabled')).toBe('true');
-    expect(lockUp.className).toContain('opacity-50');
+    expect(body('locks')!.getAttribute('aria-disabled')).toBe('true');
+    expect(lockUp.className).not.toContain('opacity-50');
+    // Nothing to run, so nothing says "press me".
+    expect(lockUp.querySelector('[data-scene-play]')).toBeNull();
 
-    fireEvent.click(lockUp);
+    press('locks');
     expect(onRunAction).not.toHaveBeenCalled();
   });
 
@@ -422,13 +438,13 @@ describe('shortcut cards', () => {
   it('disables every card for a view-only member', () => {
     const { onRunAction } = renderSection([lightOn, lockOpen], { isViewOnly: true });
     fireEvent.click(switchOn('lights'));
-    fireEvent.click(card('locks'));
+    press('locks');
     expect(onRunAction).not.toHaveBeenCalled();
   });
 
   it('asks before arming, and only runs once confirmed', () => {
     const { onRunAction } = renderSection([alarm]);
-    fireEvent.click(card('security'));
+    press('security');
     expect(onRunAction).not.toHaveBeenCalled();
 
     const dialog = screen.getByRole('alertdialog');
@@ -440,7 +456,7 @@ describe('shortcut cards', () => {
 
   it('does not run when the confirmation is cancelled', () => {
     const { onRunAction } = renderSection([alarm]);
-    fireEvent.click(card('security'));
+    press('security');
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
     expect(onRunAction).not.toHaveBeenCalled();
   });
@@ -449,7 +465,7 @@ describe('shortcut cards', () => {
     renderSection([lightOn], { homeLayout: { visibility: { hiddenActions: ['lights'] } } });
     expect(screen.queryByText('All lights')).toBeNull();
     // everything-off is not hidden, so it survives
-    expect(screen.getByText('Turn everything off')).toBeTruthy();
+    expect(screen.getByText('Everything off')).toBeTruthy();
   });
 
   it('renders nothing for a home with no actionable accessories', () => {
@@ -457,7 +473,7 @@ describe('shortcut cards', () => {
     const { container } = render(
       <Shortcuts accessories={[sensor]} homeLayout={null} open onRunAction={vi.fn()} />
     );
-    expect(container.querySelectorAll('[role="button"]')).toHaveLength(0);
+    expect(container.querySelectorAll('[data-scene-press]')).toHaveLength(0);
   });
 });
 
