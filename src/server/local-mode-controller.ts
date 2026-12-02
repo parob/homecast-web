@@ -23,6 +23,7 @@ import {
 import { setRelayWritePublisher, getRelayWritePublisher } from '../relay/relay-write';
 import { HomeKitServiceGroupResolver } from '../automation/service-group-resolver';
 import { localIdentity } from './local-identity';
+import { setLocalServingSource, type LocalServingHome } from './local-serving';
 import { browserLogger } from '../lib/browser-logger';
 import { revalidateHomeKitCache } from '../hooks/useHomeKitData';
 
@@ -83,6 +84,8 @@ class LocalModeController implements LocalModeRouter {
   private keepAlive: ReturnType<typeof setInterval> | null = null;
   private bridgeReady = false;
   private liveHomeIds = new Set<string>();
+  /** The same homes with their names, for telling the server which this device serves (local-serving.ts). */
+  private liveHomes: Array<{ id: string; name: string }> = [];
   private started = false;
   private lastWarmAttempt = 0;
   private lastProbe = 0;
@@ -115,6 +118,9 @@ class LocalModeController implements LocalModeRouter {
     localIdentity.loadLast();
 
     setLocalModeRouter(this);
+    // And which homes it is serving, for a request the server sends this
+    // device on its own behalf (Agent, with no relay to go through).
+    setLocalServingSource(() => this.servedHomes());
     // This device's half of the serving fact: is it serving `homeId` from
     // its own HomeKit right now? The store composes it over the server's
     // fact, and every display surface reads the composition. Registered
@@ -185,9 +191,11 @@ class LocalModeController implements LocalModeRouter {
   private async refreshLiveHomes(): Promise<void> {
     try {
       const res = await withCallReason('local mode: which homes does this device have',
-        () => executeHomeKitAction('homes.list', {})) as { homes?: Array<{ id: string }> };
-      const ids = (res?.homes ?? []).map((h) => h.id?.toUpperCase()).filter(Boolean) as string[];
+        () => executeHomeKitAction('homes.list', {})) as { homes?: Array<{ id: string; name?: string }> };
+      const homes = (res?.homes ?? []).filter((h) => !!h.id).map((h) => ({ id: h.id.toUpperCase(), name: h.name ?? '' }));
+      const ids = homes.map((h) => h.id);
       this.liveHomeIds = new Set(ids);
+      this.liveHomes = homes;
       this.emit({ ...this.state }, true);
       notifyDeviceServingChanged(ids);
     } catch {
@@ -497,6 +505,24 @@ class LocalModeController implements LocalModeRouter {
   private observedIdentityRevision = localIdentity.revision;
 
   // ── routing ───────────────────────────────────────────────────────────────
+
+  /**
+   * The homes this device is serving from its own HomeKit right now, in its
+   * own ids, with the account's stable id where the identity map has one.
+   *
+   * Exactly the homes Local Mode is engaged for, by the same test every other
+   * surface uses (`canServe`), so the server is never told of a home whose
+   * relay is serving it: Local Mode has already stood down for that one.
+   */
+  servedHomes(): LocalServingHome[] {
+    if (!this.state.active) return [];
+    return this.liveHomes
+      .filter((home) => home.name && this.canServe('accessories.list', { homeId: home.id }))
+      .map((home) => {
+        const stable = localIdentity.toStable(home.id);
+        return stable.toUpperCase() === home.id ? { id: home.id, name: home.name } : { id: home.id, name: home.name, stableId: stable };
+      });
+  }
 
   canServe(action: string, payload: Record<string, unknown>): boolean {
     const homeId = payload.homeId as string | undefined;

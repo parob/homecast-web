@@ -49,6 +49,7 @@ import { sidebarWidthCss } from '@/lib/sidebar-width';
 import { roomContainerAttributes, roomContainerSelector } from '@/lib/room-container';
 import { pointAt } from '@/lib/agent-point';
 import { captureForAgent } from '@/lib/agent-screen';
+import { localServingForAgent } from '@/lib/agent-local';
 import { activateHeaderControl, nativeHeaderDrawsAgent, publishRefreshDone, type NativeHeaderRefreshKind, type NativeHeaderMenuSection, type NativeHeaderNavItem, type NativeHeaderNavSection, NATIVE_HEADER_COVER_ATTR } from '@/native/native-header';
 import { getRoomSymbol } from '@/components/widgets/roomIcons';
 import { serverConnection, getDeviceId } from '@/server/connection';
@@ -10344,6 +10345,7 @@ const Dashboard = () => {
               view={agentView}
               onPoint={pointAt}
               captureScreen={captureForAgent}
+              localServing={localServingForAgent}
               onOpenChart={openAgentChart}
               dark={isDarkBackground}
               demo={demoAgent ?? undefined}
