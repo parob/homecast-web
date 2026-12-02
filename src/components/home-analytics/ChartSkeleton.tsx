@@ -48,13 +48,15 @@ export default function ChartSkeleton({
   return (
     <div className="space-y-3">
       <SeriesProgress progress={progress} />
-      {Array.from({ length: panels }, (_, i) => (
-        <div key={i} className="space-y-2 rounded-lg border p-3">
-          <div className="h-3 w-28 animate-pulse rounded bg-muted" />
-          <div className="h-[200px] animate-pulse rounded bg-muted/50" />
-          <div className="h-3 w-48 animate-pulse rounded bg-muted" />
-        </div>
-      ))}
+      <div className={panels > 1 ? 'grid gap-3 lg:grid-cols-2' : undefined}>
+        {Array.from({ length: panels }, (_, i) => (
+          <div key={i} className="space-y-2.5 rounded-2xl bg-muted/50 p-3.5">
+            <div className="h-3.5 w-28 animate-pulse rounded bg-muted" />
+            <div className="h-[120px] animate-pulse rounded-lg bg-muted/60" />
+            <div className="h-3 w-48 animate-pulse rounded bg-muted" />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

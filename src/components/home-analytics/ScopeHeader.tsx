@@ -1,5 +1,8 @@
-import { useSyncExternalStore } from 'react';
-import { ChevronRight, Menu, RotateCw, X } from 'lucide-react';
+import { useState, useSyncExternalStore } from 'react';
+import { CalendarDays, ChevronRight, Menu, RotateCw, X } from 'lucide-react';
+import { Calendar } from '@/components/ui/calendar';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { windowOnDay } from './measureCharts';
 import { analyticsFetchCount, subscribeAnalyticsFetching } from '@/history/seriesCache';
 import { RANGES, type AnalyticsScope, type AnalyticsSettings } from './scope';
 import { windowLabel } from './address';
@@ -52,6 +55,7 @@ export default function ScopeHeader({
     () => analyticsFetchCount() > 0,
     () => false,
   );
+  const [pickingDay, setPickingDay] = useState(false);
   return (
     // 56px and centred: the text gets equal air above and below rather than
     // sitting tight against the rule, and everything in the row — burger,
@@ -69,7 +73,7 @@ export default function ScopeHeader({
           // The tree is the only way DOWN — the breadcrumb only walks up — so
           // hiding it on a phone left no way into a room at all.
           <button
-            className="mr-1 shrink-0 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:hidden"
+            className="mr-1 shrink-0 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             onClick={onOpenNav}
             aria-label="Open navigation"
           >
@@ -137,6 +141,37 @@ export default function ScopeHeader({
             {r.label}
           </button>
         ))}
+          {/* Any day, not only the ones that end now: the range chosen, starting
+              that morning. The app's own calendar, never the platform's date
+              field, which the Mac app draws as something else entirely. */}
+          <Popover open={pickingDay} onOpenChange={setPickingDay}>
+            <PopoverTrigger asChild>
+              <button
+                className={`rounded-md px-2 py-1 transition-colors ${
+                  settings.pinned ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                }`}
+                aria-label="Pick a day"
+                title="Pick a day"
+              >
+                <CalendarDays className="h-3.5 w-3.5" />
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="z-[10060] w-auto p-0">
+              <Calendar
+                mode="single"
+                selected={settings.pinned ? new Date(settings.windowEnd - settings.rangeMs) : undefined}
+                defaultMonth={new Date(settings.windowEnd - settings.rangeMs)}
+                disabled={{ after: new Date() }}
+                onSelect={(day) => {
+                  if (!day) return;
+                  const { from, to } = windowOnDay(day, settings.rangeMs, Date.now());
+                  onSettings({ rangeMs: to - from, windowEnd: to, pinned: true });
+                  setPickingDay(false);
+                }}
+                initialFocus
+              />
+            </PopoverContent>
+          </Popover>
         </div>
         {onRefresh && (
           <button

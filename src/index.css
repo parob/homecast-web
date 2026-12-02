@@ -189,6 +189,16 @@ All colors MUST be HSL.
 
 @layer base {
   :root {
+    /* Chart lines, in a fixed order: the first line of any chart is always the
+       first of these, and a thing keeps its colour when others come and go.
+       Checked for colour-blind separation and contrast on each theme's own
+       surface; the dark set is its own steps of the same hues, not a flip. */
+    --chart-ink-1: #257de0;
+    --chart-ink-2: #f47230;
+    --chart-ink-3: #00b894;
+    --chart-ink-4: #f2a600;
+    --chart-ink-5: #ee7fac;
+    --chart-ink-6: #008a17;
     --background: 0 0% 100%;
     --foreground: 222.2 84% 4.9%;
 
@@ -236,6 +246,12 @@ All colors MUST be HSL.
   }
 
   .dark {
+    --chart-ink-1: #338ced;
+    --chart-ink-2: #e76624;
+    --chart-ink-3: #00a888;
+    --chart-ink-4: #d28e05;
+    --chart-ink-5: #e24d8b;
+    --chart-ink-6: #0aac23;
     --background: 222 47% 6%;
     --foreground: 210 40% 98%;
 

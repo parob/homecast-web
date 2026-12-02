@@ -87,3 +87,28 @@ describe('a window as the session holds it', () => {
     expect(windowLabel(november, december)).toBe(`${day(november)} to ${day(december)}`);
   });
 });
+
+describe('one measure, and what it is read against', () => {
+  it('reads and writes the measure opened out', () => {
+    expect(read('room=Kitchen&measure=temperature').measure).toBe('temperature');
+    expect(addressParams({ scope: { level: 'home' }, measure: 'humidity' })).toEqual({ measure: 'humidity' });
+    // An identifier the app made up, never free text.
+    expect(read('measure=Temp%20%3Cb%3E').measure).toBeUndefined();
+  });
+
+  it('reads and writes a comparison: the stretch before, or one starting at an instant', () => {
+    expect(read('compare=previous').compare).toEqual({ kind: 'previous' });
+    expect(read('compare=2026-11-12T20:16:00Z').compare).toEqual({ kind: 'from', from: Date.parse('2026-11-12T20:16:00Z') });
+    expect(read('compare=nonsense').compare).toBeUndefined();
+    expect(addressParams({ scope: { level: 'home' }, compare: { kind: 'previous' } })).toEqual({ compare: 'previous' });
+    expect(addressParams({ scope: { level: 'home' }, compare: { kind: 'from', from: FROM } })).toEqual({ compare: '2026-12-01T20:16:00Z' });
+  });
+
+  it('round-trips a whole view', () => {
+    const address = {
+      homeId: 'H1', scope: { level: 'room' as const, room: 'Bedroom 2' }, measure: 'temperature',
+      window: { from: FROM, to: TO }, compare: { kind: 'previous' as const },
+    };
+    expect(parseAddress(new URLSearchParams(addressParams(address)))).toEqual(address);
+  });
+});

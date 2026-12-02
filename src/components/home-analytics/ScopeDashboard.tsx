@@ -27,9 +27,21 @@ export default function ScopeDashboard({
   charByAccessory,
   groups,
   roomGroups = [],
+  measure = null,
+  onMeasure,
+  onSettings,
+  homeName = 'Home',
+  onLeave,
 }: {
   scope: AnalyticsScope;
   settings: AnalyticsSettings;
+  /** The one measure opened out, for the scopes that are a board of them. */
+  measure?: string | null;
+  onMeasure?: (next: string | null) => void;
+  onSettings?: (next: Partial<AnalyticsSettings>) => void;
+  homeName?: string;
+  /** Something here took the person elsewhere in the app. */
+  onLeave?: () => void;
   homeId: string | null;
   mock: boolean;
   recorded: HistorySeriesInfo[];
@@ -68,6 +80,11 @@ export default function ScopeDashboard({
         accessoryInfo={accessoryInfo}
         groups={groups}
         settings={settings}
+        measure={measure}
+        onMeasure={onMeasure}
+        onSettings={onSettings}
+        onLeave={onLeave}
+        place={homeName}
       />
     );
   }
@@ -94,6 +111,11 @@ export default function ScopeDashboard({
         accessoryInfo={accessoryInfo}
         groups={groups}
         settings={settings}
+        measure={measure}
+        onMeasure={onMeasure}
+        onSettings={onSettings}
+        onLeave={onLeave}
+        place={group.name}
       />
     );
   }
@@ -155,6 +177,11 @@ export default function ScopeDashboard({
       accessoryInfo={accessoryInfo}
       groups={groups}
       settings={settings}
+      measure={measure}
+      onMeasure={onMeasure}
+      onSettings={onSettings}
+      onLeave={onLeave}
+      place={scope.room ?? 'Elsewhere'}
     />
   );
 }
