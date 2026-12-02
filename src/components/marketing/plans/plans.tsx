@@ -1,7 +1,18 @@
 /**
- * What the site sells: three plans, each said in the same four lines — what it
- * runs on, where it works, how many accessories, and the one thing that sets
- * it apart — so they can be compared by reading across.
+ * What the site sells: three plans, each said in the same four lines, so they
+ * can be compared by reading across: where you can use it, whether a Mac has
+ * to be left on at home, how many accessories, and what sets it apart.
+ *
+ * The first two are the two questions a visitor has, in their words. They were
+ * "Runs on your own Mac or our cloud relay" and "Works at home and away",
+ * which described where Homecast runs and read as the same thing twice.
+ *
+ * Community and Basic both need a Mac left on at home, so the second line says
+ * what that Mac does, which is the whole difference between them: on Community
+ * it is the server and nothing leaves the house; on Basic it connects Apple
+ * Home to our cloud, and that is why Basic works from anywhere. Standard is
+ * the same cloud with us doing the connecting. The word "relay" is not used:
+ * the lines say what it does instead.
  *
  * A tile lists nothing the plans share (automations, sharing, the APIs and
  * the rest come with all three), and nothing the server does not actually hold
@@ -18,8 +29,8 @@ export interface Tier {
   name: string;
   price: string;
   per?: string;
-  /** What it runs on, where it works, how many accessories, and what sets it apart. */
-  lines: [runsOn: string, worksWhere: string, accessories: string, apart: string];
+  /** Where you can use it, whether it needs a Mac, how many accessories, and what sets it apart. */
+  lines: [usedFrom: string, mac: string, accessories: string, apart: string];
   /** A condition on the plan, said small beneath its lines. */
   footnote?: string;
 }
@@ -27,12 +38,12 @@ export interface Tier {
 export function tiers(p: PricingShape): Tier[] {
   return [
     { id: 'community', name: 'Community', price: 'Free',
-      lines: ['Runs on your own Mac', 'Works at home, on your own network', 'Unlimited accessories', 'Open source'] },
+      lines: ['Use it from any device on your home network', 'A Mac left on at home runs everything, with no account and no cloud', 'Unlimited accessories', 'Open source'] },
     { id: 'basic', name: 'Basic', price: 'Free',
-      lines: ['Runs on your own Mac', 'Works at home and away', '10 accessories', 'Ad-supported'] },
+      lines: ['Use it from anywhere, at home or away', 'A Mac left on at home connects Apple Home to our cloud', '10 accessories', 'Ad-supported'] },
     { id: 'standard', name: 'Standard', price: p.standard.formatted, per: '/month',
-      lines: ['Runs on your own Mac or our cloud relay', 'Works at home and away', 'Unlimited accessories', 'No ads'],
-      footnote: 'The cloud relay needs an Apple TV or HomePod at home. Homes on it are subject to fair use.' },
+      lines: ['Use it from anywhere, at home or away', 'No Mac needed: we connect Apple Home to our cloud for you', 'Unlimited accessories', 'No ads'],
+      footnote: 'Connecting without a Mac needs an Apple TV or HomePod at home, and homes connected this way are subject to fair use. You can use your own Mac instead.' },
   ];
 }
 
