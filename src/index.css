@@ -504,37 +504,28 @@ All colors MUST be HSL.
    It appears and goes at once: it was tried growing out of the button, and
    the motion added nothing the join does not already say. */
 
-/* The tab: what joins the Agent button to its window. One piece of the
-   window's glass, placed by the dashboard inside the window's column: from
-   the top of the Agent button, rounded there like the button it stands in
-   for, down to the window's top edge.
+/* The window's glass and the tab that joins it to the Agent button: one
+   element, placed and clipped by the dashboard (`agentGlassPath`) to the
+   outline of the two together, from the top of the Agent button, rounded
+   there like the button it stands in for, down through two small concave
+   corners into the window.
 
-   Everything about it is arranged so there is one layer of one material and
-   nothing to match by eye:
-   - it is in the column, so the page's top scrim treats it and the window
-     alike (the column is lifted over that scrim while attached);
-   - the capsule's own glass is cut away over it (`.agent-capsule-glass`), so
-     the button is this glass and not this glass on top of the capsule's;
-   - the two concave corners are elements of their own, because a
-     pseudo-element of a backdrop-filter element cannot blur what is behind it.
-   `--agent-tab-radius` is shared with the slot, which is cut to the same
-   curve. */
+   One element, because that is the only way to get one material:
+   - a blurred backdrop is worked out per element, from what is behind that
+     element alone. A separate tab over a photo took the colour of the sky
+     behind it and the window the colour of what was lower down, and they met
+     in a hard line however alike their styles were;
+   - it is in the column, which is lifted over the page's top scrim while
+     attached, so nothing washes one part of it and not the rest;
+   - the capsule's own glass is cut away over the tab (`.agent-capsule-glass`),
+     so the button is this glass and not this glass on top of the capsule's.
+   `--agent-tab-radius` is shared with that slot, which is cut to the same
+   curve; AGENT_TAB_RADIUS in lib/agent-launch.ts is the same number. */
 :root { --agent-tab-radius: 16px; }
-.agent-tab,
-.agent-tab-fillet {
+.agent-glass {
   position: absolute;
+  z-index: -1;
   pointer-events: none;
-}
-.agent-tab { border-radius: var(--agent-tab-radius) var(--agent-tab-radius) 0 0; }
-.agent-tab-fillet {
-  width: 12px;
-  height: 12px;
-  -webkit-mask: radial-gradient(circle at 0 0, transparent 11.5px, #000 12px);
-  mask: radial-gradient(circle at 0 0, transparent 11.5px, #000 12px);
-}
-.agent-tab-fillet-right {
-  -webkit-mask: radial-gradient(circle at 100% 0, transparent 11.5px, #000 12px);
-  mask: radial-gradient(circle at 100% 0, transparent 11.5px, #000 12px);
 }
 
 /* The header capsule's glass, on its own layer behind the buttons while the

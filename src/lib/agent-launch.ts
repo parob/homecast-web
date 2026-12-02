@@ -181,3 +181,62 @@ export function describeAgentView(source: AgentViewSource): AgentViewDescription
   if (source.roomName) return { page: 'room', home, area: source.roomName, ...analytics };
   return { page: 'home', home, ...analytics };
 }
+
+/**
+ * The outline of Agent's docked window together with the tab that joins it to
+ * its button, as one shape.
+ *
+ * They are one piece of glass and so have to be one element. Drawn as two (a
+ * tab and a window, each with the same material) they matched over a plain
+ * page and nowhere else: a blurred backdrop is computed per element, from only
+ * what lies behind that element, so over a photo the small tab took the colour
+ * of the sky behind it and the window the colour of whatever was lower down,
+ * and the two met in a hard line. One element clipped to this outline has one
+ * backdrop, and the join is not a join at all.
+ *
+ * Coordinates are the element's own: it spans the window's width, from the top
+ * of the tab to the bottom of the window. The tab's top corners are rounded
+ * like the button it stands in for, and it lands on the window through two
+ * small concave corners.
+ */
+export interface AgentGlassShape {
+  /** The window's width, which is the element's. */
+  width: number;
+  /** The whole element: the tab's height plus the window's. */
+  height: number;
+  /** The tab, measured from the element's left edge. */
+  tabLeft: number;
+  tabWidth: number;
+  /** From the top of the tab down to the window's top edge. */
+  tabHeight: number;
+  /** The window's corner radius. */
+  radius: number;
+}
+
+export const AGENT_TAB_RADIUS = 16;
+export const AGENT_TAB_FILLET = 12;
+
+export function agentGlassPath(shape: AgentGlassShape): string {
+  const { width: W, height: H } = shape;
+  const y = Math.max(0, shape.tabHeight);
+  const R = Math.max(0, Math.min(shape.radius, W / 2, (H - y) / 2));
+  const n = (value: number) => Math.round(value * 100) / 100;
+  const windowOnly = `M${n(R)},${n(y)} L${n(W - R)},${n(y)} A${n(R)},${n(R)} 0 0 1 ${n(W)},${n(y + R)} `
+    + `L${n(W)},${n(H - R)} A${n(R)},${n(R)} 0 0 1 ${n(W - R)},${n(H)} L${n(R)},${n(H)} `
+    + `A${n(R)},${n(R)} 0 0 1 0,${n(H - R)} L0,${n(y + R)} A${n(R)},${n(R)} 0 0 1 ${n(R)},${n(y)} Z`;
+
+  const x1 = shape.tabLeft;
+  const x2 = shape.tabLeft + shape.tabWidth;
+  // A tab with no height, or one that would hang off the window's straight
+  // top edge, is no tab: the window alone.
+  if (y <= 0 || shape.tabWidth <= 0 || x1 < R || x2 > W - R) return windowOnly;
+  const r = Math.min(AGENT_TAB_RADIUS, shape.tabWidth / 2, y);
+  // The concave corners need room beside the tab and under its rounded top.
+  const f = Math.max(0, Math.min(AGENT_TAB_FILLET, y - r, x1 - R, W - R - x2));
+  return `M${n(R)},${n(y)} L${n(x1 - f)},${n(y)} A${n(f)},${n(f)} 0 0 0 ${n(x1)},${n(y - f)} `
+    + `L${n(x1)},${n(r)} A${n(r)},${n(r)} 0 0 1 ${n(x1 + r)},0 L${n(x2 - r)},0 A${n(r)},${n(r)} 0 0 1 ${n(x2)},${n(r)} `
+    + `L${n(x2)},${n(y - f)} A${n(f)},${n(f)} 0 0 0 ${n(x2 + f)},${n(y)} `
+    + `L${n(W - R)},${n(y)} A${n(R)},${n(R)} 0 0 1 ${n(W)},${n(y + R)} `
+    + `L${n(W)},${n(H - R)} A${n(R)},${n(R)} 0 0 1 ${n(W - R)},${n(H)} L${n(R)},${n(H)} `
+    + `A${n(R)},${n(R)} 0 0 1 0,${n(H - R)} L0,${n(y + R)} A${n(R)},${n(R)} 0 0 1 ${n(R)},${n(y)} Z`;
+}
