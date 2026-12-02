@@ -105,9 +105,9 @@ function GroupNode({ g, depth, known, ctx }: { g: GroupBucket; depth: number; kn
           >
             <TopicPath topic={g.topic} known={known} />
           </button>
-          {/* The name keeps its room; in a narrow column it is this note that gives way. */}
-          <span className="min-w-0 shrink-[999] truncate text-[11px] text-muted-foreground">
-            group · {members} {members === 1 ? 'member' : 'members'}
+          {/* Short, and never cut: half of it would be a fragment, not a note. */}
+          <span className="shrink-0 whitespace-nowrap text-[11px] text-muted-foreground">
+            {members} {members === 1 ? 'member' : 'members'}
           </span>
         </div>
         <div className={CELL_STATE}><StateSummary payload={ep} /></div>
