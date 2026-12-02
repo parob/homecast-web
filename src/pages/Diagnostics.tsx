@@ -81,7 +81,13 @@ export default function Diagnostics() {
   };
 
   return (
-    <div className="container mx-auto max-w-4xl p-4 space-y-6">
+    // No AppHeader here to carry the status-bar inset, so the page takes it
+    // itself — the title was drawn under the clock inside the apps.
+    <div
+      className="container mx-auto max-w-4xl p-4 space-y-6"
+      style={{ paddingTop: 'calc(var(--safe-area-top, 0px) + 1rem)', paddingBottom: 'calc(var(--safe-area-bottom, 0px) + 1rem)' }}
+      data-testid="diagnostics-page"
+    >
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold">Diagnostics</h1>
         <div className="flex gap-2">
