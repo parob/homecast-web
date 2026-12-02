@@ -1,3 +1,5 @@
+import { isShare } from '../share/mode';
+
 const isPrivateIP = (h: string) =>
   /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/.test(h);
 
@@ -36,7 +38,17 @@ function devCloudFlag(): boolean {
 const forceCloud =
   !!(window as any).__HOMECAST_FORCE_CLOUD__ || devCloudFlag();
 
-export const isCommunity: boolean =
+/**
+ * Served by a Community relay — whatever the page then runs as.
+ *
+ * A share link's page runs the app's cloud paths wherever it is served from
+ * (see src/share/mode.ts): everything the dashboard asks for is answered from
+ * the share, and a relay's local sign-in, local database and local server
+ * have no part in that. But the few requests it does make still have to go to
+ * the relay that served it, so where the page came from is kept apart from
+ * how it behaves.
+ */
+export const isCommunityHost: boolean =
   !forceCloud && (
     !!(window as any).__HOMECAST_COMMUNITY__ ||
     window.location.hostname === 'localhost' ||
@@ -44,6 +56,8 @@ export const isCommunity: boolean =
     window.location.hostname.endsWith('.local') ||
     isPrivateIP(window.location.hostname)
   );
+
+export const isCommunity: boolean = isCommunityHost && !isShare;
 
 /**
  * The relay origin handed down by the native shell, when there is one.
@@ -173,8 +187,9 @@ function resolveApiBase(): string {
     if (addr) return addr;
   }
 
-  // Community mode: API is on the same origin as the web app
-  if (isCommunity) return `${window.location.protocol}//${window.location.host}`;
+  // Community mode: API is on the same origin as the web app. A share link's
+  // page served by a relay asks that relay too.
+  if (isCommunityHost) return `${window.location.protocol}//${window.location.host}`;
 
   const host = window.location.hostname;
   if (host === 'staging.homecast.cloud' || host === 'staging.mqtt.homecast.cloud') return 'https://staging.api.homecast.cloud';
@@ -239,6 +254,8 @@ function resolveWsUrl(): string {
     // Served by the relay itself — its own origin is the relay's origin.
     return communityWsUrl(window.location.origin);
   }
+  // A share link's page served by a relay: the relay's socket, as above.
+  if (isCommunityHost) return communityWsUrl(window.location.origin);
   return `${WS_BASE}/ws`;
 }
 
@@ -279,6 +296,7 @@ export const config = {
   webUrl: WEB_BASE,
   isStaging: window.location.hostname.includes('staging'),
   isCommunity,
+  isCommunityHost,
   version: import.meta.env.VITE_COMMIT_SHA || 'dev',
   // When this bundle was built — the same stamp /version.json carries, and the
   // only token that changes on every web deploy. `version` above is

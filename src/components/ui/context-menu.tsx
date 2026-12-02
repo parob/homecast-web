@@ -3,10 +3,25 @@ import * as ContextMenuPrimitive from "@radix-ui/react-context-menu";
 import { Check, ChevronRight, Circle } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { isShare } from "@/share/mode";
 
 const ContextMenu = ContextMenuPrimitive.Root;
 
-const ContextMenuTrigger = ContextMenuPrimitive.Trigger;
+/**
+ * Every right-click menu in the app opens from here, and on a share link's
+ * page none of them does. What they hold — hide, edit, share, pin, resize —
+ * arranges or administers a home, and a link holder is looking at someone
+ * else's. Switched off in the one place they all pass through, so a menu added
+ * later is covered without knowing about shares; the browser's own menu comes
+ * back in its place.
+ */
+const ContextMenuTrigger = React.forwardRef<
+  React.ElementRef<typeof ContextMenuPrimitive.Trigger>,
+  React.ComponentPropsWithoutRef<typeof ContextMenuPrimitive.Trigger>
+>(({ disabled, ...props }, ref) => (
+  <ContextMenuPrimitive.Trigger ref={ref} disabled={disabled || isShare} {...props} />
+));
+ContextMenuTrigger.displayName = ContextMenuPrimitive.Trigger.displayName;
 
 const ContextMenuGroup = ContextMenuPrimitive.Group;
 

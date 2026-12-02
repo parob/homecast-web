@@ -23,6 +23,7 @@ import { browserLogger } from "./lib/browser-logger";
 import { config } from "./lib/config";
 import { isDemo } from "./demo/mode";
 import { installDemoFetch } from "./demo/fetch";
+import { isShare } from "./share/mode";
 
 // On the demo, what the app fetches from the API is answered in the page.
 // First, so nothing that follows can reach for the network before it is in place.
@@ -34,12 +35,16 @@ installDemoFetch();
 // shipping is disabled there; the local ring buffer still works.
 browserLogger.install(
   // The demo sends nothing anywhere, logs included.
-  config.isCommunity || isDemo
+  // Served by a relay, there is no endpoint to ship to — whichever mode the
+  // page then runs in.
+  config.isCommunityHost || isDemo
     ? undefined
     : {
         source: "web",
         url: () => `${config.apiUrl}/internal/logs`,
         token: () => {
+          // A share link's page has no session; its stored token is a placeholder.
+          if (isShare) return null;
           try {
             return localStorage.getItem("homecast-token");
           } catch {
@@ -52,7 +57,7 @@ browserLogger.install(
 // Web Vitals — LCP / INP / CLS reported once per metric per page to
 // /internal/logs with source=web-vitals. Skipped in Community mode (no
 // cloud endpoint). Imported lazily so it doesn't block initial paint.
-if (!config.isCommunity && !isDemo) {
+if (!config.isCommunityHost && !isDemo) {
   import("web-vitals")
     .then(({ onLCP, onINP, onCLS, onFCP, onTTFB }) => {
       const report = (name: string) =>
@@ -104,7 +109,9 @@ if (config.isCommunity) {
 // relay cannot serve it. Loaded lazily and only where it could ever apply —
 // the controller no-ops immediately on anything without a native HomeKit
 // bridge, which is every browser.
-if (!config.isCommunity && !isDemo) {
+// Not on a share link's page either: Local Mode serves the signed-in
+// account's own homes, and there is no account there.
+if (!config.isCommunity && !isDemo && !isShare) {
   void import("./server/local-mode-controller")
     .then(m => m.controller.start())
     .catch(err => console.error("[Homecast] Local Mode init failed:", err));

@@ -139,7 +139,7 @@ import { ExpandedOverlay } from '@/components/shared/ExpandedOverlay';
 import { EdgeSampleSlivers } from '@/components/shared/EdgeSampleSlivers';
 import { AdBanner } from '@/components/ads/AdBanner';
 import { DealsProvider, useDeals } from '@/contexts/DealsContext';
-import { HistoryProvider, useHistory, type AnalyticsScope } from '@/contexts/HistoryContext';
+import { HistoryProvider, SharedHistoryProvider, useHistory, type AnalyticsScope } from '@/contexts/HistoryContext';
 import { HistoryDialog, type HistoryTarget } from '@/components/widgets/HistoryDialog';
 const AnalyticsContent = React.lazy(() => import('@/components/home-analytics/AnalyticsContent'));
 import { useAnalyticsScope } from '@/components/home-analytics/scope';
@@ -336,6 +336,8 @@ import { purchasePlan, openManageSubscriptions } from '@/lib/purchase';
 import { isNativePurchaseAvailable } from '@/lib/platform';
 import { isPaidPlan } from '@/lib/plan';
 import { isDemo } from '@/demo/mode';
+import { isShare } from '@/share/mode';
+import { ShareHeaderLabel, ShareStatusDot, useShareSession } from '@/share/ShareSession';
 import { hasCloudRelayHome } from '@/lib/cloud-relay-homes';
 import { rememberCheckoutIntent, takeCheckoutIntent, clearCheckoutIntent, type CheckoutIntent } from '@/lib/checkout-intent';
 import { HomecastMark } from '@/components/HomecastMark';
@@ -1292,7 +1294,49 @@ function isDemoEntityId(id: string | null | undefined): boolean {
   return typeof id === 'string' && id.startsWith('__demo_');
 }
 
+/**
+ * The Analytics gate for whoever is looking at this dashboard.
+ *
+ * Signed in, that is the account's: `HistoryProvider`, which asks which homes
+ * record. On a share link it is the link's: `SharedHistoryProvider`, fed the
+ * one answer the server gave about this share. They are two components and
+ * not a flag for the reason given there — the first polls an authenticated
+ * query, and on a link's page that query must not be skipped, it must be
+ * absent.
+ */
+function DashboardHistory({ children, onRecordingHomesChange, ...account }: React.ComponentProps<typeof HistoryProvider>) {
+  const share = useShareSession();
+  const sharedHomeId = share?.homeId ?? null;
+  const sharedAnalytics = !!share?.analyticsEnabled;
+  // The Analytics screen lists the homes that record. A link has at most one.
+  useEffect(() => {
+    if (sharedHomeId) onRecordingHomesChange?.(sharedAnalytics ? [sharedHomeId] : []);
+  }, [sharedHomeId, sharedAnalytics, onRecordingHomesChange]);
+
+  if (share) {
+    return (
+      <SharedHistoryProvider
+        shareHash={share.hash}
+        passcode={share.passcode}
+        homeId={share.homeId}
+        enabled={share.analyticsEnabled}
+        onOpenHistory={account.onOpenHistory}
+        onOpenAnalytics={account.onOpenAnalytics}
+      >
+        {children}
+      </SharedHistoryProvider>
+    );
+  }
+  return <HistoryProvider onRecordingHomesChange={onRecordingHomesChange} {...account}>{children}</HistoryProvider>;
+}
+
 const Dashboard = () => {
+  // Null everywhere but on a share link's page, where this dashboard is drawing
+  // what the link grants (see share/mode.ts).
+  const share = useShareSession();
+  // A link to one place — a room, an accessory, a group — has nowhere else to
+  // go: no left menu, and no switcher on its name.
+  const shareIsOnePlace = !!share && share.roomCount <= 1;
   // Cloud admin components — resolved at render time so initCloud() has completed
   const _cloud = getCloud();
   const AdminDashboard = _cloud?.AdminDashboard ?? null;
@@ -1646,6 +1690,8 @@ const Dashboard = () => {
   isConnectingOverlayRef.current = isConnectingOverlay;
 
   useEffect(() => {
+    // A share link has no search: it would reach for an account's homes.
+    if (isShare) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (isConnectingOverlayRef.current) return;
       // Cmd/Ctrl+K to open search
@@ -2375,7 +2421,7 @@ const Dashboard = () => {
   // destination. It only counts while nothing more specific is selected, so
   // the many places that set a room directly do not each have to know about it.
   const [homeView, setHomeView] = useState<'automations' | null>(() =>
-    !urlCollectionId && searchParams.get('view') === 'automations' ? 'automations' : null);
+    !isShare && !urlCollectionId && searchParams.get('view') === 'automations' ? 'automations' : null);
   const automationsView = homeView === 'automations'
     && !!selectedHomeId && !selectedRoomId && !selectedRoomGroupId && !selectedCollectionId;
   // Going anywhere more specific leaves the page. Without this, picking a room
@@ -2661,7 +2707,12 @@ const Dashboard = () => {
   );
   // Drag is always live on touch now: the long press that starts one is also how
   // Edit Layout is entered, so there is nothing to gate it behind.
-  const activeSensors = isTouchDevice ? touchSensors : sensors;
+  //
+  // Except on a share link, where the arrangement is the owner's and nothing
+  // can be picked up at all. A set chosen once for the page, never swapped
+  // mid-drag — see above.
+  const noSensors = useSensors();
+  const activeSensors = isShare ? noSensors : isTouchDevice ? touchSensors : sensors;
 
   // Debug accessory state (triggered via right-click menu for admins)
   const [debugAccessory, setDebugAccessory] = useState<HomeKitAccessory | null>(null);
@@ -3319,7 +3370,8 @@ const Dashboard = () => {
 
   const pinnedTabsActions = useMemo<PinnedTabsActions>(() => ({
     // Pinning is a phone affordance; the desktop sidebar is its own navigation.
-    enabled: isPhone,
+    // And an account's: a share link has no tab bar to pin to.
+    enabled: isPhone && !isShare,
     isPinned: isTabPinned,
     isFull: pinnedTabs.length >= MAX_PINNED_TABS,
     toggle: togglePinTab,
@@ -5552,8 +5604,12 @@ const Dashboard = () => {
       // of it. HomeKit has no such thing, so this only happens for helper
       // accessories — but the bucket is about placement, not about what put
       // something in it, and it renders first and unlabelled.
+      //
+      // On a share link it also happens by design: what a link grants outside
+      // any room of its own — a collection's ungrouped accessories — is laid
+      // out on the home itself (share/household.ts).
       const roomName = accessory.roomName
-        || ((accessory as { isVirtual?: boolean }).isVirtual ? HOME_LEVEL_ROOM : 'Unknown Room');
+        || ((accessory as { isVirtual?: boolean }).isVirtual || isShare ? HOME_LEVEL_ROOM : 'Unknown Room');
       if (!grouped[roomName]) {
         grouped[roomName] = [];
       }
@@ -6391,7 +6447,7 @@ const Dashboard = () => {
   useBackgroundLongPress(
     dashboardBodyRef,
     useCallback(() => setEditModeAndTidy(true), [setEditModeAndTidy]),
-    isTouchDevice && !editMode,
+    isTouchDevice && !editMode && !isShare,
   );
 
 
@@ -7598,7 +7654,8 @@ const Dashboard = () => {
       { id: 'home', label: 'All Rooms', symbol: 'house', icon: House, selected: onWholeHome && !automationsView },
       // A page of the home, listed with its rooms — the same row the left
       // menu shows above them.
-      { id: 'automations', label: 'Automations', symbol: 'bolt.badge.clock', icon: Zap, selected: automationsView },
+      // Not on a share link: a link carries a home's accessories, not what runs it.
+      ...(isShare ? [] : [{ id: 'automations', label: 'Automations', symbol: 'bolt.badge.clock', icon: Zap, selected: automationsView }]),
     ];
     for (const group of roomGroups) {
       const members = group.roomIds
@@ -7660,7 +7717,7 @@ const Dashboard = () => {
     hasContentAccess,
     tourRunning: tutorialDemoActive,
   });
-  const showWebHomeMenu = (isMobile || leftMenuHidden) && !nativeHeaderActive && hasContentAccess;
+  const showWebHomeMenu = (isMobile || leftMenuHidden) && !nativeHeaderActive && hasContentAccess && !shareIsOnePlace;
   // The phone's web heading is drawn at the native bar's large-title size.
   // On a room or group page the path (home, group) goes small on the line
   // above and only the page's own name is large; the separator before that
@@ -7734,7 +7791,11 @@ const Dashboard = () => {
   // whole-home heading; a breadcrumb has enough in it already.
   const headingStatusDot = (
     <span className="ml-2 inline-flex items-center align-middle">
+      {/* A link holder has no connection to Homecast of their own: the dot
+          reports the share's socket instead. */}
+      {isShare ? <ShareStatusDot inkIsLight={headerInkLight} haloStrong={headerHaloStrong} /> : (
       <StatusBadge variant="inline" inkIsLight={headerInkLight} haloStrong={headerHaloStrong} hasCloudRelayHome={accountHasCloudRelayHome} homeName={statusHomeName} homeId={statusHomeId} onOpenReliability={statusHomeId ? () => { setSettingsInitialHome({ homeId: statusHomeId }); setSettingsInitialTab('homes'); setSettingsOpen(true); } : undefined} onOpenRelaySettings={!isCommunity && isRelayCapable() ? () => { setSettingsInitialTab('self-hosted-relay'); setSettingsOpen(true); } : undefined} />
+      )}
     </span>
   );
   // Between crumbs: a slash on the desktop line, a small chevron on the
@@ -7816,6 +7877,22 @@ const Dashboard = () => {
       </DropdownMenu>
     </div>
   ) : null;
+  // A room's or a room group's name on a share link: the switcher on a phone,
+  // plain words on a desktop. What a signed-in dashboard lists under it —
+  // share, hide, wallpaper — is the owner's to do.
+  const sharePageTitle = (name: string): React.ReactNode => largeHeading ? (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild plain>
+        <button type="button" className="group/title inline-flex items-center gap-2.5 max-w-full rounded-full px-3 -mx-3 py-1 -my-1">
+          <span className="truncate">{name}</span>
+          {discChevron}
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent native cover="text" className="[--mn-cover-inset:0.25rem]" align="start" alignOffset={15}>
+        {renderSwitcherItems()}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  ) : <span className={crumbNameClass}>{name}</span>;
   const renderHomeTitle = (name: string, className?: string, onPlainClick?: () => void): React.ReactNode => {
     const isHeading = !className && !onPlainClick && !(nativeHeaderActive && isMobile);
     // On a phone a crumb is a plain link back: the switcher lives on the
@@ -7959,7 +8036,9 @@ const Dashboard = () => {
     </div>
   ) : null;
 
-  const headerRightMenu = (
+  // On a share link the capsule says so instead: a link holder has no
+  // account to search or to open settings for.
+  const headerRightMenu = isShare ? <ShareHeaderLabel inkIsLight={headerInkLight} /> : (
     <div data-menu-source="" className={`flex items-center p-[2px] transition-colors duration-300 ${agentAttached ? `relative isolate rounded-full ${headerInkLight ? 'text-white' : 'text-neutral-900'}` : headerGlassClass(headerInkLight)}`}>
     {/* With Agent's window attached, the capsule's glass moves onto a layer of
         its own behind the buttons, with a slot cut out of it over the Agent
@@ -8062,7 +8141,7 @@ const Dashboard = () => {
       accessories={allAccessoriesData || []}
       onOpenPriceHistory={setPriceHistoryTarget}
     >
-    <HistoryProvider
+    <DashboardHistory
         onRecordingHomesChange={setRecordingHomeIds} homeId={selectedHomeId} homeIds={allHomeIds} onOpenHistory={setHistoryTarget} onOpenAnalytics={openAnalyticsScoped}>
     <BackgroundContext.Provider value={backgroundContextValue}>
         {/* Main container */}
@@ -8376,6 +8455,7 @@ const Dashboard = () => {
                                   >
                                   <AnimatedCollapse open={pendingHomeId === home.id && selectedHomeId === home.id && sidebarRoomsExpanded}>
                                     <div className="ml-2 pt-1 scroll-clip">
+                                      {!isShare && (
                                       <SidebarPageRow
                                         icon={Zap}
                                         label="Automations"
@@ -8384,6 +8464,7 @@ const Dashboard = () => {
                                         onSelect={() => { openAutomations(); setSidebarOpen(false); }}
                                         isDarkBackground={isDarkBackground}
                                       />
+                                      )}
                                       {roomsLoading ? (
                                         <SidebarRowsSkeleton rows={getCachedListLength(`rooms:${home.id}`) ?? 3} tone="dark" compact />
                                       ) : sidebarTree.length === 0 ? (
@@ -8901,7 +8982,7 @@ const Dashboard = () => {
           // itself with `max-height: 100%` of a wrapper that had no height of
           // its own; the percentage resolved to nothing and a window too short
           // for the menu simply cut it off, with nothing to scroll.
-          className={`hidden ${hasContentAccess && !leftMenuHidden ? 'md:flex' : ''} flex-col min-h-0 ${isInMacApp ? 'pt-[2rem]' : isInMobileApp ? '' : 'pt-[calc(0.75rem+5px)]'} pl-[calc(0.75rem+5px)] pr-1 pb-3 ${!(isInMobileApp || isInMacApp) ? 'sticky top-0 self-start h-screen' : ''}`}
+          className={`hidden ${hasContentAccess && !leftMenuHidden && !shareIsOnePlace ? 'md:flex' : ''} flex-col min-h-0 ${isInMacApp ? 'pt-[2rem]' : isInMobileApp ? '' : 'pt-[calc(0.75rem+5px)]'} pl-[calc(0.75rem+5px)] pr-1 pb-3 ${!(isInMobileApp || isInMacApp) ? 'sticky top-0 self-start h-screen' : ''}`}
           style={{
             width: sidebarWidth,
             ...(isInMobileApp ? {
@@ -9002,6 +9083,7 @@ const Dashboard = () => {
                             {/* Rooms nested under selected home */}
                             <AnimatedCollapse open={pendingHomeId === home.id && selectedHomeId === home.id && sidebarRoomsExpanded}>
                               <div className="ml-2 pt-1 scroll-clip">
+                                {!isShare && (
                                 <SidebarPageRow
                                   icon={Zap}
                                   label="Automations"
@@ -9010,6 +9092,7 @@ const Dashboard = () => {
                                   onSelect={openAutomations}
                                   isDarkBackground={isDarkBackground}
                                 />
+                                )}
                                 {roomsLoading ? (
                                   <SidebarRowsSkeleton rows={getCachedListLength(`rooms:${home.id}`) ?? 3} tone={isDarkBackground ? 'dark' : 'light'} compact />
                                 ) : sidebarTree.length === 0 ? (
@@ -9651,7 +9734,8 @@ const Dashboard = () => {
                             </>
                           )}
                           </span>
-                          <DropdownMenu>
+                          {isShare ? sharePageTitle(roomName) : (
+<DropdownMenu>
                             <DropdownMenuTrigger asChild plain>
                               {largeHeading ? (
                                 <button type="button" className="group/title inline-flex items-center gap-2.5 max-w-full rounded-full px-3 -mx-3 py-1 -my-1">
@@ -9707,6 +9791,7 @@ const Dashboard = () => {
                               </DropdownMenuItem>
                             </DropdownMenuContent>
                           </DropdownMenu>
+)}
                         </>
                       );
                     })()
@@ -9720,7 +9805,8 @@ const Dashboard = () => {
                       )}
                       {crumbSeparator(true)}
                       </span>
-                      <DropdownMenu>
+                      {isShare ? sharePageTitle(selectedRoomGroup.name) : (
+<DropdownMenu>
                         <DropdownMenuTrigger asChild plain>
                           {largeHeading ? (
                             <button type="button" className="group/title inline-flex items-center gap-2.5 max-w-full rounded-full px-3 -mx-3 py-1 -my-1">
@@ -9771,6 +9857,7 @@ const Dashboard = () => {
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
+)}
                     </>
                   ) : (
                     renderHomeTitle(homes.find(h => h.id === selectedHomeId)?.name || 'Home')
@@ -9849,7 +9936,9 @@ const Dashboard = () => {
                           accessories live on it too. With no scene card on it
                           the word names something that is not there
                           (homecast-cloud#259), so the helpers go unheaded. */}
-                      {groupByRoom && !selectedRoomId && !(roomName === HOME_LEVEL_ROOM && roomSceneCards.length === 0) && (() => {
+                      {/* Nor a heading that only repeats the page's name, as a link to one
+                          room would otherwise carry. */}
+                      {groupByRoom && !selectedRoomId && !(roomName === HOME_LEVEL_ROOM && roomSceneCards.length === 0) && !(shareIsOnePlace && roomName === share?.name) && (() => {
                         // A hidden room only reaches here while hidden things are
                         // being shown, and it comes last — see filteredRooms.
                         const roomHidden = !!(room && selectedHomeId && isRoomHiddenState(selectedHomeId, room.id, 'home'));
@@ -10342,7 +10431,7 @@ const Dashboard = () => {
             otherwise the host draws it as a sheet and this wrapper is not a
             box at all. The host stays mounted either way: it is what asks the
             server whether Agent exists for this person. */}
-        {AgentHost && !isCommunity && hasContentAccess && (!isDemo || demoAgent) && (
+        {AgentHost && !isCommunity && !isShare && hasContentAccess && (!isDemo || demoAgent) && (
           <div
             ref={agentColumnRef}
             // Attached, the window starts where the header row ends, so it
@@ -11389,7 +11478,7 @@ const Dashboard = () => {
       </div>
     )}
     </BackgroundContext.Provider>
-    </HistoryProvider>
+    </DashboardHistory>
     </DealsProvider>
     </VirtualAccessoryEditProvider>
     </PinnedTabsProvider>

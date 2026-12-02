@@ -90,6 +90,51 @@
         } catch (e) { /* left on the real storage: src/demo/mode.ts sees no marker and refuses */ }
       })();
     </script>
+    <!-- Share mode (see src/share/mode.ts). A share link shows the real app,
+         fed by the share. The app keeps the selected home and a copy of the
+         home itself in localStorage, so this document gets one of its own
+         before any of the app's code runs: a link opened in a browser that is
+         also signed in must not read that session, nor leave someone else's
+         home in it. A few keys that belong to the browser rather than to an
+         account pass through to the real storage. If the replacement cannot
+         be made the marker is absent and the page does not start. -->
+    <script>
+      (function () {
+        var match = /^\/s\/([^\/]+)\/?$/.exec(location.pathname);
+        if (!match || window.__HOMECAST_DEMO__) return;
+        var hash = match[1];
+        try { hash = decodeURIComponent(hash); } catch (e) { /* kept as written */ }
+        window.__HOMECAST_SHARE__ = { hash: hash };
+        var real = null;
+        try { real = window.localStorage; } catch (e) { /* blocked: nothing passes through */ }
+        var through = { 'cookie-consent': 1, 'homecast-relay-ws-port': 1, 'homecast-relay-ws-url': 1 };
+        var map = new Map([['homecast-token', 'share'], ['homecast-device-id', 'web_share']]);
+        var memory = {
+          __homecastShare: true,
+          getItem: function (k) {
+            k = String(k);
+            if (through[k]) { try { return real ? real.getItem(k) : null; } catch (e) { return null; } }
+            return map.has(k) ? map.get(k) : null;
+          },
+          setItem: function (k, v) {
+            k = String(k);
+            if (through[k]) { try { if (real) real.setItem(k, String(v)); } catch (e) { /* full or blocked */ } return; }
+            map.set(k, String(v));
+          },
+          removeItem: function (k) {
+            k = String(k);
+            if (through[k]) { try { if (real) real.removeItem(k); } catch (e) { /* blocked */ } return; }
+            map.delete(k);
+          },
+          clear: function () { map.clear(); },
+          key: function (i) { return Array.from(map.keys())[i] || null; },
+          get length() { return map.size; }
+        };
+        try {
+          Object.defineProperty(window, 'localStorage', { configurable: true, value: memory });
+        } catch (e) { /* left on the real storage: src/share/mode.ts sees no marker and refuses */ }
+      })();
+    </script>
     <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3529699450676628" crossorigin="anonymous"></script>
     <!-- Google Analytics (Consent Mode v2) -->
     <script>
