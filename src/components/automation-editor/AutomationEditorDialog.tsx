@@ -35,7 +35,7 @@ import { useQuery } from '@apollo/client/react';
 import { GET_ACCESSORIES, GET_HOMES, GET_SCENES, GET_SERVICE_GROUPS, HC_AUTOMATIONS, VIRTUAL_ACCESSORIES } from '@/lib/graphql/queries';
 import type { HomeKitAccessory, HomeKitHome, HomeKitScene, HomeKitServiceGroup } from '@/lib/graphql/types';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { X, Save, Undo2, Redo2, Loader2, Plus, Trash2, History, MoreHorizontal, Play } from 'lucide-react';
+import { X, Save, Undo2, Redo2, Loader2, Plus, Trash2, History, MoreHorizontal, Play, GitCommitVertical } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { cn } from '@/lib/utils';
 
@@ -68,9 +68,11 @@ import {
 } from './step-list';
 import { FlowActionsContext } from './flow-actions-context';
 import { requestTestRun } from './test-run';
-import { useDarkSurface } from '@/hooks/useDarkSurface';
+import { EngineLabel } from '@/components/automations/EngineLabel';
 import { Switch } from '@/components/ui/switch';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { useElementWidth } from '@/hooks/useElementWidth';
+import { toolbarLayout } from './toolbar-layout';
 import { lastRunFromTraces, runStatus } from '@/components/automations/summary';
 import { GET_EXECUTION_HISTORY } from '@/lib/graphql/queries';
 import type { SidebarTab } from './panels/NodePalette';
@@ -201,9 +203,14 @@ function AutomationEditorInner({
 
   const [saveHcAutomation] = useMutation(SAVE_HC_AUTOMATION);
 
-  // Flow state
-  const [nodes, setNodes, onNodesChange] = useNodesState<Node<FlowNodeData>>([]);
-  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
+  // Flow state. The graph is built before the first paint: built in an effect
+  // after mount, the editor opened on an empty automation for a frame and then
+  // filled in, a visible jump in the middle of the dialog's open.
+  const [initialGraph] = useState(() => (existingAutomation
+    ? automationToGraph(existingAutomation, { accessories, serviceGroups })
+    : { nodes: [] as Node<FlowNodeData>[], edges: [] as Edge[] }));
+  const [nodes, setNodes, onNodesChange] = useNodesState<Node<FlowNodeData>>(initialGraph.nodes);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(initialGraph.edges);
   const [automationName, setAutomationName] = useState(existingAutomation?.name ?? 'New automation');
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [configNodeId, setConfigNodeId] = useState<string | null>(null);
@@ -285,24 +292,10 @@ function AutomationEditorInner({
     }, 400);
   }, [commitHistory]);
 
-  // Load existing automation into graph
+  // Seed undo with the graph the editor opened on.
   useEffect(() => {
-    if (existingAutomation) {
-      const { nodes: loaded, edges: loadedEdges } = automationToGraph(
-        existingAutomation,
-        { accessories, serviceGroups },
-      );
-      setNodes(loaded);
-      setEdges(loadedEdges);
-      // Seed initial history entry once state is applied
-      setTimeout(() => {
-        latestRef.current = { nodes: loaded, edges: loadedEdges };
-        commitHistory();
-      }, 0);
-    } else {
-      // Seed empty initial entry for new automations
-      setTimeout(() => commitHistory(), 0);
-    }
+    const timer = setTimeout(() => commitHistory(), 0);
+    return () => clearTimeout(timer);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Node subtitles name the accessory/group a node targets, but that name is
@@ -814,15 +807,24 @@ function AutomationEditorInner({
 
 
 
+  // What the header has room for; see toolbar-layout.ts.
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const toolbar = toolbarLayout(useElementWidth(toolbarRef));
+  const foldedPanels = !!existingIdRef.current && !toolbar.panelsInline;
+
   return (
     // Unsaved work is never dropped to make room: with changes pending this
     // raises the same warning the close button does.
     <EditorCloseContext.Provider value={() => (isDirty ? setShowCloseWarning(true) : onClose())}>
     <StepNamesContext.Provider value={stepNames}>
     <FlowActionsContext.Provider value={flowActions}>
-    <div className="flex flex-col h-full safe-area-top safe-area-bottom safe-area-left safe-area-right" data-testid="automation-editor">
+    {/* Narrower than `sm` the editor fills the window, so its top has to
+        clear whatever is drawn there: the notch on an iPhone, the title bar
+        and its traffic lights in the Mac app. Wider, the dialog is inset from
+        the window's edges and only the safe area is left. */}
+    <div className="flex flex-col h-full pt-[calc(var(--safe-area-top)_+_var(--mac-app-inset,0px))] sm:pt-[var(--safe-area-top)] safe-area-bottom safe-area-left safe-area-right" data-testid="automation-editor">
       {/* Toolbar */}
-      <div className="h-12 border-b flex items-center gap-1 sm:gap-2 px-2 sm:px-3 shrink-0">
+      <div ref={toolbarRef} className={cn('h-12 border-b flex items-center gap-1 px-2 sm:px-3 shrink-0', toolbar.labels && 'sm:gap-2')} data-testid="automation-toolbar">
         {/* Mobile palette toggle */}
         {/* In the step list each section has its own way to add; this one is
             for the canvas, where a new node has no place until it is wired. */}
@@ -835,7 +837,7 @@ function AutomationEditorInner({
         {listMode && (
           <div className="min-w-0 pl-1.5 sm:hidden">
             <div className="text-sm font-semibold leading-tight">Automation</div>
-            <div className="truncate text-[10px] leading-tight text-muted-foreground">Homecast</div>
+            <EngineLabel kind="homecast" />
           </div>
         )}
         {existingIdRef.current && !listMode && (
@@ -843,15 +845,18 @@ function AutomationEditorInner({
             <History className="h-4 w-4" />
           </Button>
         )}
-        <img src="/icon-192.png" alt="Homecast" className="h-5 w-5 shrink-0 rounded-sm opacity-50 hidden sm:block" />
+        {toolbar.labels && <img src="/icon-192.png" alt="Homecast" className="h-5 w-5 shrink-0 rounded-sm opacity-50 hidden sm:block" />}
         <Input
           value={automationName}
           onChange={(e) => { setAutomationName(e.target.value); setIsDirty(true); }}
           placeholder="Automation name..."
-          className={cn('h-8 w-28 sm:w-48 text-sm font-medium', listMode && 'hidden')}
+          // Gives way first when the header is short of room.
+          className={cn('h-8 w-28 sm:w-60 sm:min-w-[5rem] shrink text-sm font-medium', listMode && 'hidden')}
           data-testid={listMode ? undefined : 'automation-name-input'}
         />
-        <span className="hidden lg:inline text-xs text-muted-foreground whitespace-nowrap" data-testid="automation-status">Homecast · {statusText}</span>
+        {toolbar.status && (
+          <span className="inline-flex min-w-0 max-w-[16rem] items-center gap-1.5 overflow-hidden text-xs text-muted-foreground whitespace-nowrap" data-testid="automation-status"><EngineLabel kind="homecast" /><span className="truncate">{statusText}</span></span>
+        )}
         <Switch
           checked={automationEnabled}
           onCheckedChange={(checked) => { setAutomationEnabled(checked); setIsDirty(true); }}
@@ -859,14 +864,14 @@ function AutomationEditorInner({
           className="hidden sm:inline-flex shrink-0"
           data-testid="automation-enabled"
         />
-        <div className="h-5 w-px bg-border mx-0.5 sm:mx-1 hidden sm:block" />
+        <div className="h-5 w-px shrink-0 bg-border mx-0.5 sm:mx-1 hidden sm:block" />
         <Tooltip><TooltipTrigger asChild>
-          <Button variant="ghost" size="icon" onClick={undo} disabled={history.index <= 0} className="h-8 w-8 hidden sm:flex">
+          <Button variant="ghost" size="icon" onClick={undo} disabled={history.index <= 0} className="h-8 w-8 shrink-0 hidden sm:flex" aria-label="Undo">
             <Undo2 className="h-3.5 w-3.5" />
           </Button>
         </TooltipTrigger><TooltipContent side="bottom">Undo (⌘Z)</TooltipContent></Tooltip>
         <Tooltip><TooltipTrigger asChild>
-          <Button variant="ghost" size="icon" onClick={redo} disabled={history.index >= history.entries.length - 1} className="h-8 w-8 hidden sm:flex">
+          <Button variant="ghost" size="icon" onClick={redo} disabled={history.index >= history.entries.length - 1} className="h-8 w-8 shrink-0 hidden sm:flex" aria-label="Redo">
             <Redo2 className="h-3.5 w-3.5" />
           </Button>
         </TooltipTrigger><TooltipContent side="bottom">Redo (⌘⇧Z)</TooltipContent></Tooltip>
@@ -874,19 +879,21 @@ function AutomationEditorInner({
         <Button
           variant={!sidebarCollapsed && sidebarTab === 'nodes' ? 'secondary' : 'ghost'}
           size="sm"
-          className="h-8 hidden sm:inline-flex"
+          className={cn('h-8 hidden sm:inline-flex shrink-0', !toolbar.labels && 'w-8 px-0')}
           onClick={() => (!sidebarCollapsed && sidebarTab === 'nodes' ? setSidebarCollapsed(true) : openSidebar('nodes'))}
+          aria-label="Add step"
+          title={toolbar.labels ? undefined : 'Add step'}
           data-testid="open-palette-button"
         >
-          <Plus className="h-3.5 w-3.5 mr-1.5" />
-          Add step
+          <Plus className={cn('h-3.5 w-3.5', toolbar.labels && 'mr-1.5')} />
+          {toolbar.labels && 'Add step'}
         </Button>
-        {existingIdRef.current && (
+        {existingIdRef.current && toolbar.panelsInline && (
           <>
             <Button
               variant={!sidebarCollapsed && sidebarTab === 'executions' ? 'secondary' : 'ghost'}
               size="sm"
-              className="h-8 hidden sm:inline-flex"
+              className="h-8 hidden sm:inline-flex shrink-0"
               onClick={() => (!sidebarCollapsed && sidebarTab === 'executions' ? setSidebarCollapsed(true) : openSidebar('executions'))}
               data-testid="open-runs-button"
             >
@@ -895,7 +902,7 @@ function AutomationEditorInner({
             <Button
               variant={!sidebarCollapsed && sidebarTab === 'versions' ? 'secondary' : 'ghost'}
               size="sm"
-              className="h-8 hidden sm:inline-flex"
+              className="h-8 hidden sm:inline-flex shrink-0"
               onClick={() => (!sidebarCollapsed && sidebarTab === 'versions' ? setSidebarCollapsed(true) : openSidebar('versions'))}
               data-testid="open-versions-button"
             >
@@ -903,50 +910,74 @@ function AutomationEditorInner({
             </Button>
           </>
         )}
+        {/* On a phone's canvas there is room for the bin and nothing else. */}
         {!isNew && onDelete && (
-          <>
-            {/* On a phone's canvas there is room for the bin and nothing else. */}
-            <Button
-              variant="ghost"
-              size="icon"
-              className={cn('h-8 w-8 sm:hidden text-muted-foreground hover:text-destructive', listMode && 'hidden')}
-              onClick={() => setShowDeleteConfirm(true)}
-              aria-label="Delete automation"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="h-8 w-8 hidden sm:inline-flex" aria-label="More" data-testid="automation-more">
-                  <MoreHorizontal className="h-4 w-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="z-[10070]">
+          <Button
+            variant="ghost"
+            size="icon"
+            className={cn('h-8 w-8 sm:hidden text-muted-foreground hover:text-destructive', listMode && 'hidden')}
+            onClick={() => setShowDeleteConfirm(true)}
+            aria-label="Delete automation"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </Button>
+        )}
+        {(foldedPanels || !toolbar.testInline || (!isNew && onDelete)) && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="h-8 w-8 hidden sm:inline-flex shrink-0" aria-label="More" data-testid="automation-more">
+                <MoreHorizontal className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="z-[10070]">
+              {!toolbar.testInline && (
+                <DropdownMenuItem onClick={runTest} disabled={isTesting || !!runView} data-testid="menu-test-automation">
+                  <Play className="mr-2 h-4 w-4" />
+                  Test
+                </DropdownMenuItem>
+              )}
+              {!toolbar.testInline && (foldedPanels || (!isNew && onDelete)) && <DropdownMenuSeparator />}
+              {foldedPanels && (
+                <>
+                  <DropdownMenuItem onClick={() => openSidebar('executions')} data-testid="menu-open-runs">
+                    <History className="mr-2 h-4 w-4" />
+                    Runs
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => openSidebar('versions')} data-testid="menu-open-versions">
+                    <GitCommitVertical className="mr-2 h-4 w-4" />
+                    Versions
+                  </DropdownMenuItem>
+                </>
+              )}
+              {foldedPanels && !isNew && onDelete && <DropdownMenuSeparator />}
+              {!isNew && onDelete && (
                 <DropdownMenuItem className="text-red-500 focus:text-red-500 dark:text-red-400" onClick={() => setShowDeleteConfirm(true)}>
                   <Trash2 className="mr-2 h-4 w-4" />
                   Delete Automation
                 </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
         <Button
           variant="secondary"
           size="sm"
-          className="h-8 hidden sm:inline-flex"
+          className={cn('h-8 hidden shrink-0', toolbar.testInline && 'sm:inline-flex', !toolbar.labels && 'w-8 px-0')}
           onClick={runTest}
           disabled={isTesting || !!runView}
+          aria-label="Test"
+          title={toolbar.labels ? undefined : 'Test'}
           data-testid="test-automation"
         >
-          {isTesting ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Play className="h-3.5 w-3.5 mr-1.5" />}
-          Test
+          {isTesting ? <Loader2 className={cn('h-3.5 w-3.5 animate-spin', toolbar.labels && 'mr-1.5')} /> : <Play className={cn('h-3.5 w-3.5', toolbar.labels && 'mr-1.5')} />}
+          {toolbar.labels && 'Test'}
         </Button>
         <Button
           size="sm"
           onClick={handleSave}
           disabled={isSaving || !isDirty || !automationName.trim()}
           data-testid="save-button"
-          className="h-8"
+          className="h-8 shrink-0"
         >
           {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className={cn('h-3.5 w-3.5 sm:mr-1.5', listMode && 'mr-1.5')} />}
           {/* The step list has room to say it; a phone's canvas header does not. */}
@@ -956,7 +987,8 @@ function AutomationEditorInner({
           variant="ghost"
           size="icon"
           onClick={() => isDirty ? setShowCloseWarning(true) : onClose()}
-          className="h-8 w-8"
+          className="h-8 w-8 shrink-0"
+          aria-label="Close"
           data-testid="close-editor-button"
         >
           <X className="h-3.5 w-3.5" />
@@ -1310,21 +1342,10 @@ function ErrorSafeReactFlow(props: {
   onDelete?: (id: string) => Promise<void>;
   onClose: () => void;
 }) {
-  const [ready, setReady] = useState(false);
-
-  useEffect(() => {
-    const timer = setTimeout(() => setReady(true), 100);
-    return () => clearTimeout(timer);
-  }, []);
-
-  if (!ready) {
-    return (
-      <div className="flex items-center justify-center h-full text-muted-foreground text-sm">
-        Loading editor...
-      </div>
-    );
-  }
-
+  // There was a 100ms "Loading editor..." here before the editor mounted. It
+  // landed mid-way through the dialog's open, so every open swapped one screen
+  // for another while it was still fading in. The canvas is sized from the
+  // first frame, so nothing needs the wait.
   return (
     <ReactFlowProvider>
       <AutomationEditorInner {...props} />
@@ -1364,22 +1385,14 @@ export function AutomationEditorDialog({
   onDelete,
 }: AutomationEditorDialogProps) {
   const isInMacApp = typeof window !== 'undefined' && !!(window as any).isHomecastMacApp;
-  // A workspace over the dashboard's dimmed photo: drawn dark, with everything
-  // it opens. See useDarkSurface.
-  useDarkSurface(open);
   // Mac app: equal 48px inset on all sides to clear titlebar area
   const sizeClass = isInMacApp
     ? "!max-w-[100vw] sm:!max-w-[calc(100vw-88px)] !w-[100vw] sm:!w-[calc(100vw-88px)] !rounded-none sm:!rounded-2xl p-0 gap-0 flex flex-col overflow-hidden !h-[100dvh] sm:!h-[calc(100dvh-88px)] !max-h-[100dvh] sm:!max-h-[calc(100dvh-88px)]"
     : "!max-w-[100vw] sm:!max-w-[calc(100vw-48px)] !w-[100vw] sm:!w-[calc(100vw-48px)] !rounded-none sm:!rounded-2xl p-0 gap-0 flex flex-col overflow-hidden !h-[100dvh] sm:!h-[calc(100dvh-48px)] !max-h-[100dvh] sm:!max-h-[calc(100dvh-48px)]";
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      {/* `dark` on the dialog itself, not only from useDarkSurface: that adds
-          the class to the portal after it mounts, and both the home-screen
-          theme-color and the native status bar read the cover's colour the
-          moment it opens. Read in that gap, it was white, and iOS drew black
-          glyphs over a dark header. */}
       <DialogContent
-        className={cn('dark text-foreground', sizeClass)}
+        className={sizeClass}
         ownsThemeColor
         onOpenAutoFocus={(e) => e.preventDefault()}
         onInteractOutside={(e) => e.preventDefault()}

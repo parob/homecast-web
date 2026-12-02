@@ -26,6 +26,7 @@ import type { Automation } from '@/automation/types/automation';
 import type { EntityNameSource } from '@/components/automation-editor/entity-labels';
 import { lastRunFromTraces, runStatus, whenHomeKit, whenHomecast, type LastRun } from './summary';
 import { AUTOMATION_GLYPHS } from './glyphs';
+import { EngineLabel } from './EngineLabel';
 
 interface AutomationCardProps {
   // Pass one or the other
@@ -98,7 +99,7 @@ export function AutomationCard({
     ? (automation.lastFireDate ? { at: automation.lastFireDate } : null)
     : lastRunFromTraces(runs?.hcExecutionTraces);
   const status = runStatus(isEnabled, lastRun, new Date());
-  const engine = isHomeKit ? 'Apple Home' : 'Homecast';
+  const engine = isHomeKit ? 'homekit' as const : 'homecast' as const;
 
   const handleToggle = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -128,8 +129,8 @@ export function AutomationCard({
   // A paused row keeps its words legible and just steps back; a hidden one is
   // the stronger statement and wins, so the two never stack into one opacity.
   const ink = isDarkBackground
-    ? { name: isEnabled ? 'text-white' : 'text-white/65', when: isEnabled ? 'text-white/80' : 'text-white/60', meta: 'text-white/60', glyph: isEnabled ? 'bg-white/[0.12] text-white' : 'bg-white/[0.07] text-white/60', hover: '[@media(hover:hover)]:hover:bg-white/[0.06]', warning: 'text-amber-300' }
-    : { name: isEnabled ? 'text-foreground' : 'text-muted-foreground', when: 'text-muted-foreground', meta: 'text-muted-foreground', glyph: isEnabled ? 'bg-black/[0.06] text-foreground' : 'bg-black/[0.04] text-muted-foreground', hover: '[@media(hover:hover)]:hover:bg-black/[0.04]', warning: 'text-amber-700' };
+    ? { name: isEnabled ? 'text-white' : 'text-white/65', when: isEnabled ? 'text-white/80' : 'text-white/60', meta: 'text-white/60', glyph: isEnabled ? 'bg-white/[0.12] text-white' : 'bg-white/[0.07] text-white/60', hover: '[@media(hover:hover)]:hover:bg-white/[0.06]', warning: 'text-red-300' }
+    : { name: isEnabled ? 'text-foreground' : 'text-muted-foreground', when: 'text-muted-foreground', meta: 'text-muted-foreground', glyph: isEnabled ? 'bg-black/[0.06] text-foreground' : 'bg-black/[0.04] text-muted-foreground', hover: '[@media(hover:hover)]:hover:bg-black/[0.04]', warning: 'text-red-600' };
   const Glyph = AUTOMATION_GLYPHS[when.glyph];
 
   // A revealed row is also marked `data-hidden-item` (below), which is what
@@ -161,13 +162,15 @@ export function AutomationCard({
           >
             {name}
           </div>
-          <div className={`automation-row__engine text-xs ${ink.meta}`}>{engine}</div>
+          <div className="automation-row__engine">
+            <EngineLabel kind={engine} onDark={isDarkBackground} />
+          </div>
         </div>
         <div className={`automation-row__when text-xs break-words transition-colors duration-300 ${ink.when}`}>
           {when.text}
         </div>
         <div className={`automation-row__meta ${status.tone === 'warning' ? ink.warning : ink.meta}`}>
-          <span className={`automation-row__engine-inline ${ink.meta}`}>{engine} · </span>
+          <EngineLabel kind={engine} onDark={isDarkBackground} className="automation-row__engine-inline mr-1.5 align-[1px]" />
           {status.tone === 'warning' && <AlertTriangle aria-hidden className="mr-1 inline h-[0.8rem] w-[0.8rem] -translate-y-px" />}
           <span data-testid="automation-run-status">{status.text}</span>
         </div>
