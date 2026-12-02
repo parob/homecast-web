@@ -68,7 +68,7 @@ test.describe('The Apple Home automation editor', () => {
     await expect(editor.getByTestId('home-when-row')).toContainText(/Every day at 0?7:00/);
     await expect(editor.getByTestId('home-action-row').first()).toContainText('Ceiling Light');
     await expect(editor.getByTestId('home-action-row').first()).toContainText('Turn on');
-    await expect(editor.getByTestId('home-automation-only-if')).toContainText('It runs every time');
+    await expect(editor.getByTestId('home-automation-only-if')).toContainText('None');
 
     // A row opens its own controls, and only one row is open at a time.
     await editor.getByTestId('home-when-row').click();
