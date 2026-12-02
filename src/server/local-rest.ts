@@ -387,16 +387,18 @@ export function nameMatches(needle: string, key: string, name: string | undefine
  * or fan reports `on`, heating and valves report `active`. Null for what has no
  * such state (a sensor, a lock, a blind).
  *
- * Heating and cooling are asked what they are doing first. An air conditioner
- * is several services in one accessory, each with an `active` of its own, and
- * the one read last wins: a unit that was heating a cold bedroom reported
- * `active: false` and was left out of "what's on?".
+ * The power flag is the answer wherever there is one, and what the accessory
+ * says it is doing is not. Real air conditioners report `hvac_state: heating`
+ * with `active: false`: the mode they would run in, while switched off.
+ * Reading "heating" as on listed three of them as on. Only an accessory with
+ * no power flag at all, a plain thermostat, is judged by whether it is heating
+ * or cooling.
  */
 function switchedOn(state: Record<string, any>): boolean | null {
-  if (state.hvac_state === 'heating' || state.hvac_state === 'cooling') return true;
   for (const key of ['on', 'active']) {
     if (typeof state[key] === 'boolean') return state[key];
   }
+  if (state.hvac_state === 'heating' || state.hvac_state === 'cooling') return true;
   return null;
 }
 
