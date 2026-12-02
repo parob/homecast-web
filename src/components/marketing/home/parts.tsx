@@ -74,12 +74,12 @@ const PHONE_WIDTH = 320;
  * The phone's corners, cut into the app itself. The frame around it is rounded
  * and hides what overflows, but the blur behind each of the app's frosted tiles
  * is drawn on a layer of its own, and a browser lets those past a rounded
- * overflow and past a clip path alike: the bottom row's frost stuck out square
- * beyond the corners. A mask makes the browser draw everything inside as one
- * picture first, and the clip path then cuts that. Both are needed; measured
- * in Chrome, 2026-12. One pixel tighter than the frame's 36px, for its border.
+ * overflow: the bottom row's frost stuck out square beyond the corners. A clip
+ * path cuts them, given that RealApp has the browser draw the app as one
+ * picture first (see ONE_PICTURE there); without that it lets them past too.
+ * One pixel tighter than the frame's 36px, for its border.
  */
-const PHONE_CLIP = '[clip-path:inset(0_round_35px)] [mask-image:linear-gradient(#000,#000)]';
+const PHONE_CLIP = '[clip-path:inset(0_round_35px)]';
 
 /**
  * The app, with Agent open: the whole pitch.
