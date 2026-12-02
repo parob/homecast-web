@@ -59,6 +59,8 @@ import { graphToAutomation } from './serialization/graphToAutomation';
 import { automationToGraph } from './serialization/automationToGraph';
 import type { Automation, VirtualAccessoryDefinition } from '@/automation/types/automation';
 import { randomUUID } from '@/lib/uuid';
+import { StepNamesContext } from './step-names-context';
+import type { StepNames } from './step-text';
 
 const nodeTypes: NodeTypes = {
   automationNode: BaseNode,
@@ -172,6 +174,17 @@ function AutomationEditorInner({
   }), [accessories, serviceGroups, scenes]);
 
   // GraphQL
+  // What each step's sentence is written with. `ready` is what lets a step say
+  // an accessory has gone rather than merely not arrived yet.
+  const stepNames = useMemo<StepNames>(() => ({
+    accessories: accessories.map((a) => ({ id: a.id, name: a.name, roomName: a.roomName })),
+    serviceGroups: serviceGroups.map((g) => ({ id: g.id, name: g.name })),
+    scenes: scenes.map((s) => ({ id: s.id, name: s.name })),
+    virtuals: availableHelpers.map((h) => ({ id: h.id, name: h.name })),
+    automations: availableAutomations,
+    ready: !!accessoriesData,
+  }), [accessories, serviceGroups, scenes, availableHelpers, availableAutomations, accessoriesData]);
+
   const [saveHcAutomation] = useMutation(SAVE_HC_AUTOMATION);
 
   // Flow state
@@ -655,6 +668,7 @@ function AutomationEditorInner({
     // Unsaved work is never dropped to make room: with changes pending this
     // raises the same warning the close button does.
     <EditorCloseContext.Provider value={() => (isDirty ? setShowCloseWarning(true) : onClose())}>
+    <StepNamesContext.Provider value={stepNames}>
     <div className="flex flex-col h-full safe-area-top safe-area-bottom safe-area-left safe-area-right" data-testid="automation-editor">
       {/* Toolbar */}
       <div className="h-12 border-b flex items-center gap-1 sm:gap-2 px-2 sm:px-3 shrink-0">
@@ -984,6 +998,7 @@ function AutomationEditorInner({
       </AlertDialog>
 
     </div>
+    </StepNamesContext.Provider>
     </EditorCloseContext.Provider>
   );
 }

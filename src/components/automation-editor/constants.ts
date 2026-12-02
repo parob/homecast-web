@@ -303,8 +303,8 @@ export function nodeOutputHandles(nodeType: string): NodeHandle[] {
   return [{ id: 'output' }];
 }
 
-export const NODE_WIDTH = 220;
-export const NODE_HEIGHT = 40; // Minimum height — expands with subtitle
+export const NODE_WIDTH = 240;
+export const NODE_HEIGHT = 52; // Minimum height — expands with a second line
 
 // ============================================================
 // Flow node data shape (stored in React Flow node.data)

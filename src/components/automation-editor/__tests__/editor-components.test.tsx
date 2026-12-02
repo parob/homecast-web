@@ -29,6 +29,8 @@ vi.mock('../help/useNodeHelp', () => ({
 import { BaseNode } from '../nodes/BaseNode';
 import { NodePalette } from '../panels/NodePalette';
 import { ALL_NODE_DEFINITIONS, createDefaultNodeData, type FlowNodeData } from '../constants';
+import { StepNamesContext } from '../step-names-context';
+import type { StepNames } from '../step-text';
 
 class ResizeObserverStub { observe() {} unobserve() {} disconnect() {} }
 (globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = ResizeObserverStub;
@@ -46,8 +48,9 @@ function nodeData(overrides: Partial<FlowNodeData> = {}): FlowNodeData {
   };
 }
 
-function renderNode(data: Partial<FlowNodeData> = {}, selected = false) {
+function renderNode(data: Partial<FlowNodeData> = {}, selected = false, names: StepNames = {}) {
   return render(
+    <StepNamesContext.Provider value={names}>
     <ReactFlowProvider>
       <BaseNode
         id="n1"
@@ -61,26 +64,53 @@ function renderNode(data: Partial<FlowNodeData> = {}, selected = false) {
         positionAbsoluteY={0}
         {...({} as never)}
       />
-    </ReactFlowProvider>,
+    </ReactFlowProvider>
+    </StepNamesContext.Provider>,
   );
 }
 
 afterEach(() => cleanup());
 
 describe('BaseNode', () => {
-  it('renders the node label', () => {
-    renderNode();
-    expect(screen.getByText('Set Device')).toBeTruthy();
+  // A node is titled by what it does, with its kind as the small label above.
+  // It used to be the other way round: "Set Device" in bold and the part that
+  // matters in grey underneath.
+  it('reads as a sentence, with its kind as the label', () => {
+    renderNode(
+      { config: { accessoryId: 'porch', characteristicType: 'on', value: true } },
+      false,
+      { accessories: [{ id: 'porch', name: 'Porch Light', roomName: 'Front Door' }], ready: true },
+    );
+    expect(screen.getByTestId('node-title').textContent).toBe('Turn on Porch Light');
+    expect(screen.getByTestId('node-kind').textContent).toBe('Set accessory');
+    expect(screen.getByTestId('node-detail').textContent).toBe('Front Door');
   });
 
-  it('renders a subtitle when present', () => {
-    renderNode({ subtitle: 'Turn on Porch Light' });
-    expect(screen.getByText('Turn on Porch Light')).toBeTruthy();
-  });
-
-  it('prompts to configure when unconfigured and there is no subtitle', () => {
+  it('invites a choice when nothing has been chosen', () => {
     renderNode({ isConfigured: false });
-    expect(screen.getByText(/click to configure/i)).toBeTruthy();
+    expect(screen.getByTestId('node-title').textContent).toBe('Choose an accessory');
+  });
+
+  // The fault this replaces: the accessory's id, cut short, where its name
+  // belongs. A step whose accessory has gone says so, and never shows the id.
+  it('says an accessory has gone instead of showing its id', () => {
+    const { container } = renderNode(
+      { config: { accessoryId: '84541D39-03A7-5F29-B324-308D33B3BCC5', characteristicType: 'on', value: true } },
+      false,
+      { accessories: [], ready: true },
+    );
+    expect(screen.getByTestId('node-problem').textContent).toBe('This accessory is no longer in the home');
+    expect(container.textContent).not.toMatch(/84541D39/);
+  });
+
+  it('does not call an accessory gone before the home has loaded', () => {
+    const { container } = renderNode(
+      { config: { accessoryId: '84541D39-03A7-5F29-B324-308D33B3BCC5', characteristicType: 'on', value: true } },
+      false,
+      { ready: false },
+    );
+    expect(screen.queryByTestId('node-problem')).toBeNull();
+    expect(container.textContent).not.toMatch(/84541D39/);
   });
 
   it('exposes a labelled delete control', () => {

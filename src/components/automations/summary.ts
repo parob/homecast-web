@@ -128,8 +128,11 @@ function changeSentence(
   const on = truthiness(value);
   if (sensor && on !== null) return `When ${entity} ${on ? sensor.on : sensor.off}`;
   if (POWER_TYPES.has(type) && on !== null) return `When ${entity} turns ${on ? 'on' : 'off'}`;
-  if (valueText) return `When ${entity} ${label} is ${valueText}`.replace(/\s+/g, ' ');
-  return `When ${entity} ${label} changes`.replace(/\s+/g, ' ');
+  // A virtual accessory holds exactly one value, so naming the value's kind
+  // ("Home Mode Mode is Away") only repeats the accessory's own name.
+  const named = type.startsWith('virtual_') ? '' : label;
+  if (valueText) return `When ${entity} ${named} is ${valueText}`.replace(/\s+/g, ' ');
+  return `When ${entity} ${named} changes`.replace(/\s+/g, ' ');
 }
 
 // ── Apple Home automations ──────────────────────────────────────────────────

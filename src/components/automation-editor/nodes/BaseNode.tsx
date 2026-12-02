@@ -8,6 +8,8 @@ import { getNodeIcon } from '../icons';
 import { getNotificationIcon } from '../notificationIcons';
 import { cn } from '@/lib/utils';
 import { CATEGORY_STYLES, NODE_WIDTH, NODE_HEIGHT, nodeInputHandles, nodeOutputHandles, type FlowNodeData } from '../constants';
+import { stepText } from '../step-text';
+import { useStepNames } from '../step-names-context';
 
 /**
  * A Notify node wears the icon it will send, so a canvas full of them reads as
@@ -30,6 +32,7 @@ export const BaseNode = memo(function BaseNode({ id, data, selected }: NodeProps
   const inputs = nodeInputHandles(nodeData.nodeType);
   const outputs = nodeOutputHandles(nodeData.nodeType);
   const { deleteElements } = useReactFlow();
+  const text = stepText(nodeData, useStepNames());
 
   const handleDelete = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -87,35 +90,49 @@ export const BaseNode = memo(function BaseNode({ id, data, selected }: NodeProps
         );
       })}
 
-      {/* Node body — clean card with colored icon */}
+      {/* Node body. The sentence is the title; the kind of step is the small
+          label above it. A step that cannot run says why, in amber, where the
+          second line would be. */}
       <div
         className={cn(
-          'flex items-center gap-2.5 px-3 rounded-xl border bg-background shadow-sm transition-shadow',
-          selected && 'ring-2 ring-primary/40 shadow-md',
+          'flex items-center gap-2.5 px-3 rounded-2xl border bg-card text-card-foreground shadow-sm transition-shadow',
+          selected && 'ring-2 ring-primary/60 shadow-md',
+          text.problem && !selected && 'ring-1 ring-amber-500/70 border-amber-500/60',
           execRing,
           !nodeData.enabled && 'opacity-40 grayscale',
-          !nodeData.isConfigured && 'border-dashed border-muted-foreground/30',
+          !nodeData.isConfigured && !text.problem && 'border-dashed border-muted-foreground/30',
         )}
         style={{ width: NODE_WIDTH, minHeight: NODE_HEIGHT }}
       >
-        {/* Colored icon circle */}
-        <div className={cn('w-7 h-7 rounded-lg flex items-center justify-center shrink-0', styles.iconBg)}>
-          <Icon className={cn('w-3.5 h-3.5', styles.iconColor)} />
+        <div
+          className={cn(
+            'w-8 h-8 rounded-xl flex items-center justify-center shrink-0',
+            text.problem ? 'bg-amber-500/15' : styles.iconBg,
+          )}
+        >
+          {text.problem
+            ? <AlertTriangle className="w-4 h-4 text-amber-500" />
+            : <Icon className={cn('w-4 h-4', styles.iconColor)} />}
         </div>
 
         <div className="min-w-0 flex-1 py-2">
-          <div className="text-xs font-medium truncate leading-tight">{nodeData.label}</div>
-          {nodeData.subtitle ? (
-            <div className="text-[10px] text-muted-foreground line-clamp-2 leading-tight mt-0.5">{nodeData.subtitle}</div>
-          ) : !nodeData.isConfigured ? (
-            <div className="text-[10px] text-muted-foreground/50 leading-tight mt-0.5">Click to configure</div>
+          {text.kind && (
+            <div className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground leading-tight" data-testid="node-kind">
+              {text.kind}
+            </div>
+          )}
+          <div
+            className={cn('text-xs font-semibold leading-tight break-words', text.empty && 'text-muted-foreground font-medium')}
+            data-testid="node-title"
+          >
+            {text.title}
+          </div>
+          {text.problem ? (
+            <div className="text-[10px] text-amber-600 dark:text-amber-400 leading-tight mt-0.5" data-testid="node-problem">{text.problem}</div>
+          ) : text.detail ? (
+            <div className="text-[10px] text-muted-foreground line-clamp-2 leading-tight mt-0.5" data-testid="node-detail">{text.detail}</div>
           ) : null}
         </div>
-
-        {/* Unconfigured indicator */}
-        {!nodeData.isConfigured && (
-          <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-        )}
       </div>
 
       {/* Execution duration chip (run view / live view) */}
