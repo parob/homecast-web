@@ -16,8 +16,9 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import {
   Check, X, Clock, ChevronDown, ChevronRight, BellOff, SkipForward, Loader2,
-  RefreshCw, FlaskConical, Ban, Info, Sparkle,
+  RefreshCw, FlaskConical, Ban, Info,
 } from 'lucide-react';
+import { AgentIcon } from '@/components/icons/AgentIcon';
 import { formatDistanceToNow } from 'date-fns';
 import { cn } from '@/lib/utils';
 import { resolveEntityName, characteristicLabel, characteristicValueLabel } from '../entity-labels';
@@ -609,7 +610,7 @@ function ExplainFailureButton({ parsed }: { parsed: any }) {
         if (launchAgent({ text: explainFailurePrompt(parsed), send: true })) closeEditor?.();
       }}
     >
-      <Sparkle className="w-4 h-4 mr-2" aria-hidden />
+      <AgentIcon className="w-4 h-4 mr-2" aria-hidden />
       Explain this failure
     </Button>
   );

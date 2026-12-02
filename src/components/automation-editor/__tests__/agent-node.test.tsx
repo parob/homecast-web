@@ -25,6 +25,7 @@ import { TraceDetailInline, StepRow } from '../panels/ExecutionHistoryPanel';
 import { describeAutomationPrompt, explainFailurePrompt } from '../agent-prompts';
 import { EditorCloseContext } from '../editor-close';
 import type { AgentAction, Automation } from '@/automation/types/automation';
+import { AgentIcon } from '@/components/icons/AgentIcon';
 
 beforeEach(() => { agent.available = false; agent.launch.mockClear(); agent.launch.mockReturnValue(true); });
 afterEach(cleanup);
@@ -71,7 +72,7 @@ describe('the Agent node survives the editor', () => {
   it('shows on the canvas as an Agent node with its prompt for a subtitle', () => {
     const { nodes } = automationToGraph(automationWithAgent());
     const node = nodes.find((n) => n.id === 'agent-1')!;
-    expect(node.data).toMatchObject({ nodeType: 'agent', category: 'action', label: 'Agent', icon: 'Sparkle', isConfigured: true });
+    expect(node.data).toMatchObject({ nodeType: 'agent', category: 'action', label: 'Agent', icon: 'Agent', isConfigured: true });
     // Cut to the same 30 characters a Notify's message is.
     expect(node.data.subtitle).toBe('Is anything left on downstairs');
   });
@@ -83,8 +84,11 @@ describe('the Agent node survives the editor', () => {
 
   it('declares the output later nodes can pick from, and has its own icon', () => {
     expect(NODE_OUTPUT_SCHEMAS.agent.map((f) => f.field)).toEqual(['text', 'ok', 'skipped', 'changed']);
-    expect(getNodeIcon('Sparkle')).toBe(NODE_ICONS.Sparkle);
-    expect(ACTION_NODES.find((d) => d.type === 'agent')?.icon).toBe('Sparkle');
+    expect(ACTION_NODES.find((d) => d.type === 'agent')?.icon).toBe('Agent');
+    expect(getNodeIcon('Agent')).toBe(AgentIcon);
+    // A graph saved when the node was drawn with a sparkle from the icon set still gets today's mark.
+    expect(getNodeIcon('Sparkle')).toBe(AgentIcon);
+    expect(getNodeIcon('Sparkles')).toBe(AgentIcon);
   });
 });
 

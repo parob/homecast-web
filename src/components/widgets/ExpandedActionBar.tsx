@@ -1,4 +1,5 @@
-import { LineChart, Pencil, Share2, Sparkle, Tag, Trash2 } from 'lucide-react';
+import { LineChart, Pencil, Share2, Tag, Trash2 } from 'lucide-react';
+import { AgentIcon } from '@/components/icons/AgentIcon';
 
 /**
  * The action row in an expanded widget panel: small labelled pills in the
@@ -71,7 +72,7 @@ const ICONS = {
   edit: Pencil,
   share: Share2,
   // The same mark as Agent's own header button and panel.
-  agent: Sparkle,
+  agent: AgentIcon,
   delete: Trash2,
 } as const;
 
