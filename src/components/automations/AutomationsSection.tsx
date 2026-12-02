@@ -11,7 +11,7 @@ import { AutomationFormDialog } from './AutomationFormDialog';
 import { AutomationDetailDialog } from './AutomationDetailDialog';
 // Lazy: pulls in the whole flow editor (@xyflow/react) — only load once the user opens it
 const AutomationEditorDialog = lazy(() => import('@/components/automation-editor/AutomationEditorDialog'));
-import { GET_AUTOMATIONS, HC_AUTOMATIONS } from '@/lib/graphql/queries';
+import { GET_ACCESSORIES, GET_AUTOMATIONS, GET_SCENES, GET_SERVICE_GROUPS, HC_AUTOMATIONS } from '@/lib/graphql/queries';
 import { useRelayCannotEdit } from '@/hooks/useRelayCannotEdit';
 import { DraggableGrid } from '@/components/shared/DraggableGrid';
 import { SortableItem } from '@/components/shared/SortableItem';
@@ -186,6 +186,30 @@ export function AutomationsSection({
     fetchPolicy: 'cache-first',
     errorPolicy: 'all',
   });
+
+  // Ready before the first tap. Opening either editor used to start two waits
+  // at the tap: the Homecast editor's code (lazy, and React Flow is big) and
+  // the home's accessories, groups and scenes, which both editors write every
+  // row with. So a row opened on a blank, then a generic "An accessory…", then
+  // the real names a relay round trip later. The lists are fetched while the
+  // page is being read — the same documents and variables the editors ask
+  // for, so they answer from the cache — and the editor is mounted, closed,
+  // once the browser is idle.
+  const warm = expanded && !!homeId && !demoAutomations && !readOnly;
+  useQuery(GET_ACCESSORIES, { variables: { homeId }, skip: !warm, fetchPolicy: 'cache-first', errorPolicy: 'ignore' });
+  useQuery(GET_SERVICE_GROUPS, { variables: { homeId }, skip: !warm, fetchPolicy: 'cache-first', errorPolicy: 'ignore' });
+  useQuery(GET_SCENES, { variables: { homeId }, skip: !warm, fetchPolicy: 'cache-first', errorPolicy: 'ignore' });
+  useEffect(() => {
+    if (!warm || editorMounted) return;
+    // Safari has no requestIdleCallback; a short timeout keeps it off the
+    // page's own first paint all the same.
+    if (typeof window.requestIdleCallback === 'function') {
+      const handle = window.requestIdleCallback(() => setEditorMounted(true), { timeout: 2000 });
+      return () => window.cancelIdleCallback(handle);
+    }
+    const timer = window.setTimeout(() => setEditorMounted(true), 300);
+    return () => window.clearTimeout(timer);
+  }, [warm, editorMounted]);
 
   const rawAutomations = demoAutomations ?? (data?.automations || []);
   const relayNeedsUpdate = rawAutomations.some(a => a.id === '__relay_update_required__');

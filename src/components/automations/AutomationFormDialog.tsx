@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useMutation, useQuery } from '@apollo/client/react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -17,7 +17,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { useDarkSurface } from '@/hooks/useDarkSurface';
+import { EngineLabel } from './EngineLabel';
 import { accessoryEvent, actionPhrase, conditionSentence, type AutomationGlyph } from './summary';
 import { AUTOMATION_GLYPHS } from './glyphs';
 import { AccessoryPicker } from '@/components/AccessoryPicker';
@@ -91,6 +91,21 @@ function getReadableChars(accessory: HomeKitAccessory | undefined) {
 function glyphForAction(characteristicType: string | undefined): AutomationGlyph {
   if (!characteristicType) return 'accessory';
   return conditionSentence('', characteristicType, null).glyph;
+}
+
+/**
+ * In place of a row's controls when its accessory isn't in the home's list.
+ * They are built from the accessory, so without it they could only be an
+ * empty menu — which is what this row used to show.
+ */
+function AccessoryNotHere({ ready }: { ready: boolean }) {
+  return (
+    <p className="text-xs text-muted-foreground" data-testid="accessory-not-here">
+      {ready
+        ? 'This accessory is no longer in the home. Remove it, or add the accessory again.'
+        : 'Loading this accessory…'}
+    </p>
+  );
 }
 
 function Plate({ children }: { children: React.ReactNode }) {
@@ -208,6 +223,9 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
   const { data: accessoriesData } = useQuery<{ accessories: HomeKitAccessory[] }>(GET_ACCESSORIES, { variables: { homeId }, skip: !open || !homeId, fetchPolicy: 'cache-first' });
   const { data: homesData } = useQuery<{ homes: HomeKitHome[] }>(GET_HOMES, { skip: !open, fetchPolicy: 'cache-first' });
   const accessories = accessoriesData?.accessories || [];
+  // Until the list has arrived, an accessory that isn't in it is still on its
+  // way; after, it has gone from the home.
+  const accessoriesReady = !!accessoriesData;
   const homes = homesData?.homes || [];
 
   const [createAutomation] = useMutation<CreateAutomationResponse>(CREATE_AUTOMATION);
@@ -215,12 +233,18 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
   const [setAutomationEnabled] = useMutation<SetAutomationEnabledResponse>(SET_AUTOMATION_ENABLED);
   const [deleteAutomation] = useMutation<DeleteAutomationResponse>(DELETE_AUTOMATION);
 
-  // Drawn dark, with everything it opens. See useDarkSurface.
-  useDarkSurface(open);
 
-  // Edit pre-population
-  useEffect(() => {
+  // Whether an accessory trigger is a sensor is read from the accessory, and on
+  // a cold cache the list arrives after the form has filled in. Holds the
+  // trigger's accessory id until that is settled.
+  const unsettledTriggerRef = useRef<string | null>(null);
+
+  // Edit pre-population. A layout effect, so the dialog's first paint is the
+  // automation: as an effect, it painted one frame of the last form opened (or
+  // an empty one) and then jumped.
+  useLayoutEffect(() => {
     if (!open) return;
+    unsettledTriggerRef.current = null;
     setTriggerCategory(null); setTimeSubType('specific'); setHour(7); setMinute(0); setExtraTimes([]); setRecurrenceType('daily');
     setTriggerDate(new Date().toISOString().split('T')[0]); setSigEvent('sunset'); setOffsetMinutes(0);
     setAccessoryTrigger({ id: '', name: '', charType: '', value: true, operator: 'equal' });
@@ -268,6 +292,7 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
         // Determine if this is a sensor or accessory and write to the correct state
         const acc = findAccessoryById(accessories, firstEvent.accessoryId);
         const isSensor = acc ? isSensorAccessory(acc) : false;
+        if (!acc) unsettledTriggerRef.current = firstEvent.accessoryId ?? null;
         setTriggerCategory(isSensor ? 'sensor' : 'accessory');
         let tv: unknown = true;
         if (firstEvent.triggerValue != null) { try { tv = typeof firstEvent.triggerValue === 'string' ? JSON.parse(firstEvent.triggerValue) : firstEvent.triggerValue; } catch { tv = firstEvent.triggerValue; } }
@@ -319,6 +344,26 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
   }, [open, initialSnapshot, currentSnapshot, isEditing]);
 
   const isDirty = isEditing ? (initialSnapshot !== null && currentSnapshot !== initialSnapshot) : true;
+
+  // The list has arrived: a trigger read as an accessory may be a sensor, whose
+  // "what does it detect" choices are its readings, not its controls. Move it,
+  // and take the snapshot again if nothing has been touched, so the move is
+  // not mistaken for an edit.
+  useEffect(() => {
+    const id = unsettledTriggerRef.current;
+    if (!open || !id) return;
+    const acc = findAccessoryById(accessories, id);
+    if (!acc) return;
+    unsettledTriggerRef.current = null;
+    if (!isSensorAccessory(acc)) return;
+    const untouched = initialSnapshot === null || initialSnapshot === currentSnapshot;
+    setTriggerCategory('sensor');
+    setSensorTrigger(accessoryTrigger);
+    setAccessoryTrigger({ id: '', name: '', charType: '', value: true, operator: 'equal' });
+    if (untouched) { setInitialSnapshot(null); initialPartsRef.current = null; }
+  // Runs when the list arrives; the rest is read at that moment.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, accessories]);
 
   const buildTrigger = () => {
     if (triggerCategory === 'time' && timeSubType === 'specific') {
@@ -484,7 +529,14 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
   return (
     <>
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="dark sm:max-w-lg max-h-[90vh] flex flex-col p-0 gap-0 bg-background text-foreground" data-testid="home-automation-editor">
+      {/* No focus on open. Radix focused the first field — the name — and
+          selected it, so on a phone the tap that opened an automation also
+          raised the keyboard over it. The flow editor already opens this way. */}
+      <DialogContent
+        className="sm:max-w-lg max-h-[90vh] flex flex-col p-0 gap-0 bg-background text-foreground"
+        data-testid="home-automation-editor"
+        onOpenAutoFocus={(e) => e.preventDefault()}
+      >
         <DialogTitle className="sr-only">{isEditing ? 'Edit Automation' : 'Create Automation'}</DialogTitle>
 
         {/* Whose automation this is. The ✕ is DialogContent's own, top right,
@@ -492,7 +544,7 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
             clear it. */}
         <div className="shrink-0 px-5 pt-4 pb-2 pr-14">
           <div className="text-base font-semibold">{isEditing ? 'Automation' : 'New automation'}</div>
-          <div className="text-xs text-muted-foreground">Apple Home</div>
+          <EngineLabel kind="homekit" className="mt-0.5" />
         </div>
 
         <div className="flex-1 overflow-y-auto px-4 pb-5 pt-2 space-y-5">
@@ -742,21 +794,27 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
                     />
                     {openPart === part && (
                       <div className="space-y-3 border-t border-border/60 p-3">
-                    <Select value={cond.characteristicType} onValueChange={(type) => {
+                    {!acc && <AccessoryNotHere ready={accessoriesReady} />}
+                    {acc && <Select value={cond.characteristicType} onValueChange={(type) => {
                       const isBool = BOOL_COND_TYPES.includes(type);
                       const currentVal = getCurrentCharValue(acc, type);
                       updateCond({ characteristicType: type, value: isBool ? (currentVal ?? true) : (currentVal ?? null) });
                     }}>
                       <SelectTrigger className="h-10"><SelectValue placeholder="Property" /></SelectTrigger>
-                      <SelectContent>{chars.map(c => (<SelectItem key={c.type} value={c.type}>{c.label}</SelectItem>))}</SelectContent>
-                    </Select>
-                    {cond.characteristicType && isBoolCond && (
+                      <SelectContent>
+                        {chars.map(c => (<SelectItem key={c.type} value={c.type}>{c.label}</SelectItem>))}
+                        {cond.characteristicType && !selectedChar && (
+                          <SelectItem value={cond.characteristicType}>{charLabel(cond.characteristicType)}</SelectItem>
+                        )}
+                      </SelectContent>
+                    </Select>}
+                    {acc && cond.characteristicType && isBoolCond && (
                       <div className="flex gap-2">
                         <Button variant={cond.value === true || cond.value === 1 ? 'default' : 'outline'} size="sm" className="flex-1 h-9" onClick={() => updateCond({ value: true })}>On</Button>
                         <Button variant={cond.value === false || cond.value === 0 ? 'default' : 'outline'} size="sm" className="flex-1 h-9" onClick={() => updateCond({ value: false })}>Off</Button>
                       </div>
                     )}
-                    {cond.characteristicType && !isBoolCond && (
+                    {acc && cond.characteristicType && !isBoolCond && (
                       <div className="space-y-2">
                         <div className="flex gap-1.5">
                           {([
@@ -821,7 +879,8 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
                     />
                     {openPart === part && (
                       <div className="space-y-2 border-t border-border/60 p-3">
-                      {deviceActions.map((action, j) => {
+                      {!acc && <AccessoryNotHere ready={accessoriesReady} />}
+                      {acc && deviceActions.map((action, j) => {
                         const idx = actions.indexOf(action);
                         const selectedChar = chars.find(c => c.type === action.characteristicType);
                         const updateAction = (updates: Partial<ActionData>) => { const next = [...actions]; next[idx] = { ...next[idx], ...updates }; setActions(next); setErrors({}); };
@@ -830,7 +889,13 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
                           <div key={j} className="flex items-center gap-2 flex-wrap">
                             <Select value={action.characteristicType} onValueChange={(type) => { const c = chars.find(x => x.type === type); updateAction({ characteristicType: type, targetValue: defaultValueFor(c) }); }}>
                               <SelectTrigger className="h-7 text-xs w-auto min-w-[120px]"><SelectValue placeholder="Property" /></SelectTrigger>
-                              <SelectContent>{chars.map(c => (<SelectItem key={c.type} value={c.type} className="text-xs">{c.label}</SelectItem>))}</SelectContent>
+                              <SelectContent>
+                                {chars.map(c => (<SelectItem key={c.type} value={c.type} className="text-xs">{c.label}</SelectItem>))}
+                                {/* What it sets now, even if the accessory no longer offers it — never a blank menu. */}
+                                {action.characteristicType && !selectedChar && (
+                                  <SelectItem value={action.characteristicType} className="text-xs">{charLabel(action.characteristicType)}</SelectItem>
+                                )}
+                              </SelectContent>
                             </Select>
                             {selectedChar && (
                               <div className="ml-auto min-w-[140px] flex-1">
@@ -844,7 +909,7 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
                         );
                       })}
 
-                      {availableChars.length > 0 && (
+                      {acc && availableChars.length > 0 && (
                         <button onClick={() => setActions([...actions, { accessoryId: deviceId, accessoryName: deviceActions[0]?.accessoryName || '', characteristicType: availableChars[0].type, targetValue: defaultValueFor(availableChars[0]) }])}
                           className="text-xs text-muted-foreground hover:text-foreground transition-colors">+ Add property</button>
                       )}

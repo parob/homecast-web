@@ -68,7 +68,7 @@ import {
 } from './step-list';
 import { FlowActionsContext } from './flow-actions-context';
 import { requestTestRun } from './test-run';
-import { useDarkSurface } from '@/hooks/useDarkSurface';
+import { EngineLabel } from '@/components/automations/EngineLabel';
 import { Switch } from '@/components/ui/switch';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { lastRunFromTraces, runStatus } from '@/components/automations/summary';
@@ -201,9 +201,14 @@ function AutomationEditorInner({
 
   const [saveHcAutomation] = useMutation(SAVE_HC_AUTOMATION);
 
-  // Flow state
-  const [nodes, setNodes, onNodesChange] = useNodesState<Node<FlowNodeData>>([]);
-  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
+  // Flow state. The graph is built before the first paint: built in an effect
+  // after mount, the editor opened on an empty automation for a frame and then
+  // filled in, a visible jump in the middle of the dialog's open.
+  const [initialGraph] = useState(() => (existingAutomation
+    ? automationToGraph(existingAutomation, { accessories, serviceGroups })
+    : { nodes: [] as Node<FlowNodeData>[], edges: [] as Edge[] }));
+  const [nodes, setNodes, onNodesChange] = useNodesState<Node<FlowNodeData>>(initialGraph.nodes);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(initialGraph.edges);
   const [automationName, setAutomationName] = useState(existingAutomation?.name ?? 'New automation');
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [configNodeId, setConfigNodeId] = useState<string | null>(null);
@@ -285,24 +290,10 @@ function AutomationEditorInner({
     }, 400);
   }, [commitHistory]);
 
-  // Load existing automation into graph
+  // Seed undo with the graph the editor opened on.
   useEffect(() => {
-    if (existingAutomation) {
-      const { nodes: loaded, edges: loadedEdges } = automationToGraph(
-        existingAutomation,
-        { accessories, serviceGroups },
-      );
-      setNodes(loaded);
-      setEdges(loadedEdges);
-      // Seed initial history entry once state is applied
-      setTimeout(() => {
-        latestRef.current = { nodes: loaded, edges: loadedEdges };
-        commitHistory();
-      }, 0);
-    } else {
-      // Seed empty initial entry for new automations
-      setTimeout(() => commitHistory(), 0);
-    }
+    const timer = setTimeout(() => commitHistory(), 0);
+    return () => clearTimeout(timer);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Node subtitles name the accessory/group a node targets, but that name is
@@ -835,7 +826,7 @@ function AutomationEditorInner({
         {listMode && (
           <div className="min-w-0 pl-1.5 sm:hidden">
             <div className="text-sm font-semibold leading-tight">Automation</div>
-            <div className="truncate text-[10px] leading-tight text-muted-foreground">Homecast</div>
+            <EngineLabel kind="homecast" />
           </div>
         )}
         {existingIdRef.current && !listMode && (
@@ -851,7 +842,7 @@ function AutomationEditorInner({
           className={cn('h-8 w-28 sm:w-48 text-sm font-medium', listMode && 'hidden')}
           data-testid={listMode ? undefined : 'automation-name-input'}
         />
-        <span className="hidden lg:inline text-xs text-muted-foreground whitespace-nowrap" data-testid="automation-status">Homecast · {statusText}</span>
+        <span className="hidden lg:inline-flex items-center gap-1.5 text-xs text-muted-foreground whitespace-nowrap" data-testid="automation-status"><EngineLabel kind="homecast" />{statusText}</span>
         <Switch
           checked={automationEnabled}
           onCheckedChange={(checked) => { setAutomationEnabled(checked); setIsDirty(true); }}
@@ -1310,21 +1301,10 @@ function ErrorSafeReactFlow(props: {
   onDelete?: (id: string) => Promise<void>;
   onClose: () => void;
 }) {
-  const [ready, setReady] = useState(false);
-
-  useEffect(() => {
-    const timer = setTimeout(() => setReady(true), 100);
-    return () => clearTimeout(timer);
-  }, []);
-
-  if (!ready) {
-    return (
-      <div className="flex items-center justify-center h-full text-muted-foreground text-sm">
-        Loading editor...
-      </div>
-    );
-  }
-
+  // There was a 100ms "Loading editor..." here before the editor mounted. It
+  // landed mid-way through the dialog's open, so every open swapped one screen
+  // for another while it was still fading in. The canvas is sized from the
+  // first frame, so nothing needs the wait.
   return (
     <ReactFlowProvider>
       <AutomationEditorInner {...props} />
@@ -1364,22 +1344,14 @@ export function AutomationEditorDialog({
   onDelete,
 }: AutomationEditorDialogProps) {
   const isInMacApp = typeof window !== 'undefined' && !!(window as any).isHomecastMacApp;
-  // A workspace over the dashboard's dimmed photo: drawn dark, with everything
-  // it opens. See useDarkSurface.
-  useDarkSurface(open);
   // Mac app: equal 48px inset on all sides to clear titlebar area
   const sizeClass = isInMacApp
     ? "!max-w-[100vw] sm:!max-w-[calc(100vw-88px)] !w-[100vw] sm:!w-[calc(100vw-88px)] !rounded-none sm:!rounded-2xl p-0 gap-0 flex flex-col overflow-hidden !h-[100dvh] sm:!h-[calc(100dvh-88px)] !max-h-[100dvh] sm:!max-h-[calc(100dvh-88px)]"
     : "!max-w-[100vw] sm:!max-w-[calc(100vw-48px)] !w-[100vw] sm:!w-[calc(100vw-48px)] !rounded-none sm:!rounded-2xl p-0 gap-0 flex flex-col overflow-hidden !h-[100dvh] sm:!h-[calc(100dvh-48px)] !max-h-[100dvh] sm:!max-h-[calc(100dvh-48px)]";
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      {/* `dark` on the dialog itself, not only from useDarkSurface: that adds
-          the class to the portal after it mounts, and both the home-screen
-          theme-color and the native status bar read the cover's colour the
-          moment it opens. Read in that gap, it was white, and iOS drew black
-          glyphs over a dark header. */}
       <DialogContent
-        className={cn('dark text-foreground', sizeClass)}
+        className={sizeClass}
         ownsThemeColor
         onOpenAutoFocus={(e) => e.preventDefault()}
         onInteractOutside={(e) => e.preventDefault()}
