@@ -204,7 +204,7 @@ export function NodeConfigPanel({ node, allNodes = [], allEdges = [], onUpdateDa
           <span className="text-sm font-medium flex-1 truncate">{data.label}</span>
           <NodeInfoPopover nodeType={data.nodeType} />
           {onClose && (
-            <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0" onClick={onClose}>
+            <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0" onClick={onClose} aria-label="Close step settings" data-testid="config-close">
               <X className="h-3.5 w-3.5" />
             </Button>
           )}

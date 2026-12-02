@@ -14,6 +14,16 @@ async function openEditor(page: Page) {
   await page.getByTestId('new-automation-button').click();
   await page.getByTestId('new-advanced-automation').click();
   await expect(page.getByTestId('automation-editor')).toBeVisible();
+  await showFlow(page);
+}
+
+/**
+ * These checks are about the canvas. A phone opens on the step list instead
+ * (see automation-step-list.spec.ts), with the canvas one tap away.
+ */
+async function showFlow(page: Page) {
+  const viewFlow = page.getByTestId('view-as-flow');
+  if (await viewFlow.isVisible().catch(() => false)) await viewFlow.click();
 }
 
 async function openPalette(page: Page) {
@@ -145,7 +155,7 @@ test.describe('Automation Editor', () => {
     await addNode(page, 'action-delay');
     await configureNode(page);
     await config(page).locator('input[type="number"]').first().fill('5');
-    await expect(nodes(page).first()).toContainText('5m');
+    await expect(nodes(page).first()).toContainText('Wait 5 minutes');
   });
 
   test('warns before discarding unsaved changes', async ({ page }) => {

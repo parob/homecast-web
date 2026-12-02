@@ -16,7 +16,7 @@ import { useStepNames } from '../step-names-context';
  * "leak", "door", "battery" rather than as five identical bells. Falls back to
  * the palette glyph when no icon is chosen or it's a custom URL.
  */
-function getDisplayIcon(data: FlowNodeData): React.ElementType {
+export function getDisplayIcon(data: FlowNodeData): React.ElementType {
   if (data.nodeType === 'notify') {
     const chosen = getNotificationIcon(data.config?.icon as string | undefined);
     if (chosen) return chosen.Icon;

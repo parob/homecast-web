@@ -60,6 +60,11 @@ import { automationToGraph } from './serialization/automationToGraph';
 import type { Automation, VirtualAccessoryDefinition } from '@/automation/types/automation';
 import { randomUUID } from '@/lib/uuid';
 import { StepNamesContext } from './step-names-context';
+import { StepList, type AddStepTarget } from './panels/StepList';
+import { StepPicker } from './panels/StepPicker';
+import {
+  addTrigger, appendStep, buildStepTree, findItem, isListable, removeStep, removeTrigger,
+} from './step-list';
 import type { StepNames } from './step-text';
 
 const nodeTypes: NodeTypes = {
@@ -198,6 +203,11 @@ function AutomationEditorInner({
   // palette, the History button opens executions/versions. Mutually exclusive.
   const [showMobilePalette, setShowMobilePalette] = useState(false);
   const [showMobileHistory, setShowMobileHistory] = useState(false);
+  // A phone shows the automation as a list of steps; the canvas is one tap
+  // away. `sm` is the width the rest of this dialog already switches on.
+  const isPhone = useIsPhoneWidth();
+  const [phoneFlow, setPhoneFlow] = useState(false);
+  const [addTarget, setAddTarget] = useState<({ kind: 'trigger' } | ({ kind: 'step' } & AddStepTarget)) | null>(null);
   const [contextMenu, setContextMenu] = useState<{ nodeId: string; x: number; y: number } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [showCloseWarning, setShowCloseWarning] = useState(false);
@@ -488,7 +498,7 @@ function AutomationEditorInner({
 
 
   // Drag and drop from palette
-  const { screenToFlowPosition } = useReactFlow();
+  const { screenToFlowPosition, fitView } = useReactFlow();
 
   const onDragOver = useCallback((event: React.DragEvent) => {
     event.preventDefault();
@@ -556,6 +566,50 @@ function AutomationEditorInner({
     },
     [setNodes, setEdges, selectedNodeId, configNodeId, commitHistory],
   );
+
+  // ── The step list (phone) ────────────────────────────────────────────────
+  // It edits the same nodes and edges the canvas does, so there is one thing
+  // to save and one undo history.
+  const stepTree = useMemo(() => buildStepTree({ nodes, edges }), [nodes, edges]);
+  const listable = useMemo(() => isListable({ nodes, edges }), [nodes, edges]);
+  const listMode = isPhone && !phoneFlow && listable && !runView;
+
+  const pickStep = useCallback((def: NodeDefinition) => {
+    if (!addTarget) return;
+    const id = randomUUID();
+    const node: Node<FlowNodeData> = {
+      id, type: 'automationNode', position: { x: 0, y: 0 }, data: createDefaultNodeData(def),
+    };
+    const next = addTarget.kind === 'trigger'
+      ? addTrigger({ nodes, edges }, node)
+      : appendStep({ nodes, edges }, addTarget.items, addTarget.owners, node);
+    setNodes(next.nodes);
+    setEdges(next.edges);
+    setAddTarget(null);
+    // Straight into its settings: a step that says "Choose an accessory" is
+    // not yet a step.
+    setSelectedNodeId(id);
+    setConfigNodeId(id);
+    setIsDirty(true);
+    setTimeout(() => commitHistory(), 0);
+  }, [addTarget, nodes, edges, setNodes, setEdges, commitHistory]);
+
+  /** Removing from the list closes the list up; see `removeStep`. */
+  const removeFromList = useCallback((nodeId: string) => {
+    const graph = { nodes, edges };
+    const item = findItem(stepTree.steps, nodeId);
+    const next = item
+      ? removeStep(graph, item)
+      : stepTree.triggers.some((t) => t.id === nodeId)
+        ? removeTrigger(graph, nodeId)
+        : { nodes: nodes.filter((n) => n.id !== nodeId), edges: edges.filter((e) => e.source !== nodeId && e.target !== nodeId) };
+    setNodes(next.nodes);
+    setEdges(next.edges);
+    setSelectedNodeId(null);
+    setConfigNodeId(null);
+    setIsDirty(true);
+    setTimeout(() => commitHistory(), 0);
+  }, [nodes, edges, stepTree, setNodes, setEdges, commitHistory]);
 
   const undo = useCallback(() => {
     if (history.index <= 0) return;
@@ -673,9 +727,13 @@ function AutomationEditorInner({
       {/* Toolbar */}
       <div className="h-12 border-b flex items-center gap-1 sm:gap-2 px-2 sm:px-3 shrink-0">
         {/* Mobile palette toggle */}
-        <Button variant="ghost" size="icon" className="h-8 w-8 sm:hidden" onClick={() => { setShowMobileHistory(false); setShowMobilePalette((v) => !v); }} data-testid="mobile-palette-button">
-          <Plus className="h-4 w-4" />
-        </Button>
+        {/* In the step list each section has its own way to add; this one is
+            for the canvas, where a new node has no place until it is wired. */}
+        {!listMode && (
+          <Button variant="ghost" size="icon" className="h-8 w-8 sm:hidden" onClick={() => { setShowMobileHistory(false); setShowMobilePalette((v) => !v); }} data-testid="mobile-palette-button">
+            <Plus className="h-4 w-4" />
+          </Button>
+        )}
         {/* Mobile history entry (executions + versions) — saved automations only */}
         {existingIdRef.current && (
           <Button variant="ghost" size="icon" className="h-8 w-8 sm:hidden" onClick={() => { setShowMobilePalette(false); setShowMobileHistory((v) => !v); }} data-testid="mobile-history-button">
@@ -779,8 +837,46 @@ function AutomationEditorInner({
           />
         )}
 
-        {/* Center: React Flow canvas */}
-        <div className="flex-1 relative min-h-0" onDragOver={onDragOver} onDrop={onDrop}>
+        {listMode && (
+          <StepList
+            tree={stepTree}
+            onOpenStep={(id) => { setSelectedNodeId(id); setConfigNodeId(id); }}
+            onAddTrigger={() => setAddTarget({ kind: 'trigger' })}
+            onAddStep={(target) => setAddTarget({ kind: 'step', ...target })}
+            onViewFlow={() => { setPhoneFlow(true); setTimeout(() => fitView(), 60); }}
+          >
+            {nodes.length === 0 && isNew && agentAvailable && !describeDismissed && (
+              <DescribeAutomation
+                homeName={homes.find((home) => home.id === homeId)?.name}
+                onHandedOver={onClose}
+                onStartEmpty={() => setDescribeDismissed(true)}
+              />
+            )}
+          </StepList>
+        )}
+        {addTarget && (
+          <StepPicker
+            kind={addTarget.kind}
+            where={addTarget.kind === 'step' ? addTarget.where : undefined}
+            onPick={pickStep}
+            onClose={() => setAddTarget(null)}
+          />
+        )}
+
+        {/* Center: React Flow canvas. Kept mounted under the step list so the
+            two share one set of nodes; only hidden. */}
+        <div className={cn('flex-1 relative min-h-0', listMode && 'hidden')} onDragOver={onDragOver} onDrop={onDrop}>
+          {isPhone && phoneFlow && listable && !runView && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="absolute left-2 top-2 z-10 h-8 bg-background shadow-sm"
+              onClick={() => setPhoneFlow(false)}
+              data-testid="view-as-steps"
+            >
+              Steps
+            </Button>
+          )}
           <ReactFlow
             nodes={displayNodes}
             edges={edges}
@@ -918,7 +1014,7 @@ function AutomationEditorInner({
             allNodes={nodes}
             allEdges={edges}
             onUpdateData={(updates) => updateNodeData(configNode.id, updates)}
-            onDelete={() => deleteNode(configNode.id)}
+            onDelete={() => (listMode ? removeFromList(configNode.id) : deleteNode(configNode.id))}
             onClose={() => { setConfigNodeId(null); setSelectedNodeId(null); }}
             accessories={accessories}
             homes={homes}
@@ -1001,6 +1097,21 @@ function AutomationEditorInner({
     </StepNamesContext.Provider>
     </EditorCloseContext.Provider>
   );
+}
+
+/** True below Tailwind's `sm`, the width this dialog's layout already turns on. */
+function useIsPhoneWidth(): boolean {
+  const query = '(max-width: 639px)';
+  const [matches, setMatches] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(query).matches);
+  useEffect(() => {
+    const mql = window.matchMedia?.(query);
+    if (!mql) return;
+    const update = () => setMatches(mql.matches);
+    update();
+    mql.addEventListener('change', update);
+    return () => mql.removeEventListener('change', update);
+  }, []);
+  return matches;
 }
 
 function ErrorSafeReactFlow(props: {
