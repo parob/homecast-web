@@ -6,19 +6,18 @@ import {
   SET_HOME_HISTORY_ENABLED, SET_HOME_SHARED_ANALYTICS_ENABLED, PURGE_HISTORY,
 } from '@/lib/graphql/mutations';
 import { isCommunity } from '@/lib/config';
-import { Switch } from '@/components/ui/switch';
-import { Button } from '@/components/ui/button';
+import { SettingsRow, SettingsSwitchRow, useSettingsLayout } from './kit';
 import { saveTextFile } from '@/lib/saveFile';
 import { toast } from 'sonner';
 import type { HistoryStorageStatsData } from '@/lib/graphql/types';
 
 /**
  * Per-home Analytics settings — ONE toggle, storage figures, export and the
- * delete-everything button the privacy story requires. Lives on the home's
- * own settings page (Settings → Homes → home), where a per-home switch
- * belongs. "History" survives only in the API and storage layer (get_history,
- * historyStorageStats, history_sample) — everything a person reads says
- * Analytics.
+ * delete-everything button the privacy story requires. These are rows in the
+ * home's "Features for this home" card (Settings → Homes → home), where a
+ * per-home switch belongs. "History" survives only in the API and storage
+ * layer (get_history, historyStorageStats, history_sample) — everything a
+ * person reads says Analytics.
  */
 
 function formatBytes(bytes: number): string {
@@ -38,6 +37,7 @@ export function HomeHistorySettings({
    */
   isAdmin?: boolean;
 }) {
+  const { phone } = useSettingsLayout();
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -89,117 +89,108 @@ export function HomeHistorySettings({
     }
   };
 
-  return (
-    <div className="space-y-2">
-      <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Analytics</p>
+  // Every row is this one home's, so the block carries the feature's id and
+  // the page's Features card draws the rules between rows.
+  const block = 'divide-y divide-border/70';
 
-      {!stats ? (
-        <div className="py-2 flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading…
-        </div>
+  if (!stats) {
+    return (
+      <div className={block} data-home-section="analytics">
+        <SettingsRow
+          title="Record history"
+          info="Record how accessories change over time, to chart and analyse."
+          control={<Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Loading" />}
+        />
+      </div>
+    );
+  }
+
+  // Two quiet text actions, not two filled buttons: they are the occasional
+  // thing to do with the data, not the point of the row.
+  const action = 'whitespace-nowrap text-xs font-medium hover:underline disabled:opacity-50';
+  const recordedDataActions = (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      {confirmDelete ? (
+        <>
+          <button
+            type="button"
+            className={`${action} text-destructive`}
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                await purge({ variables: { homeId: home.id } });
+                setConfirmDelete(false);
+              })
+            }
+          >
+            Delete all data
+          </button>
+          <button type="button" className={`${action} text-muted-foreground`} disabled={busy} onClick={() => setConfirmDelete(false)}>
+            Cancel
+          </button>
+        </>
       ) : (
         <>
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-sm">Analytics</p>
-              <p className="text-xs text-muted-foreground">
-                Record how accessories change over time to chart and analyse.{' '}
-                {stats.enabled
-                  ? `${stats.seriesCount} characteristics · ${stats.sampleRows.toLocaleString()} readings · ~${formatBytes(stats.estBytes)}`
-                  : isCommunity
-                    ? 'Recordings stay on this Mac and never leave your home.'
-                    : 'Recordings are stored in your Homecast Cloud account.'}
-              </p>
-            </div>
-            <Switch
-              checked={stats.enabled}
-              disabled={busy || !isAdmin}
-              onCheckedChange={(checked) =>
-                run(() => setEnabled({ variables: { homeId: home.id, enabled: checked } }))
-              }
-            />
-          </div>
-
-          {/*
-            Shown only while recording is on, and nested under it, because
-            there is nothing to share when nothing is being recorded — the
-            same reason Export and Delete live inside this branch. Turning
-            recording off does NOT clear this flag server-side: the two are
-            ANDed at read time, so switching recording back on cannot silently
-            re-publish, and a deliberate choice is not destroyed by an
-            unrelated one.
-          */}
-          {stats.enabled && (
-            <div className="flex items-center justify-between gap-3 pt-1">
-              <div className="min-w-0">
-                <p className="text-sm">Analytics on shared links</p>
-                <p className="text-xs text-muted-foreground">
-                  Anyone with a share link for this home can open Analytics for
-                  what that link shows — nothing else. Off by default.
-                </p>
-              </div>
-              <Switch
-                checked={stats.sharedAnalyticsEnabled ?? false}
-                disabled={busy || !isAdmin}
-                onCheckedChange={(checked) =>
-                  run(() => setSharedAnalytics({ variables: { homeId: home.id, enabled: checked } }))
-                }
-              />
-            </div>
-          )}
-
-          {stats.enabled && (
-            <div className="flex items-center gap-2 pt-1">
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-7 text-xs"
-                disabled={busy || exporting}
-                onClick={handleExport}
-              >
-                <Download className="h-3 w-3 mr-1.5" />
-                {exporting ? 'Exporting…' : 'Export CSV'}
-              </Button>
-              {confirmDelete ? (
-                <>
-                  <Button
-                    variant="destructive"
-                    size="sm"
-                    className="h-7 text-xs"
-                    disabled={busy}
-                    onClick={() =>
-                      run(async () => {
-                        await purge({ variables: { homeId: home.id } });
-                        setConfirmDelete(false);
-                      })
-                    }
-                  >
-                    Delete all data
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-7 text-xs"
-                    disabled={busy}
-                    onClick={() => setConfirmDelete(false)}
-                  >
-                    Cancel
-                  </Button>
-                </>
-              ) : (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-7 text-xs"
-                  disabled={busy}
-                  onClick={() => setConfirmDelete(true)}
-                >
-                  Delete data…
-                </Button>
-              )}
-            </div>
-          )}
+          <button type="button" className={`${action} inline-flex items-center gap-1 text-primary`} disabled={busy || exporting} onClick={handleExport}>
+            <Download className="h-3 w-3" aria-hidden="true" />
+            {exporting ? 'Exporting…' : 'Export CSV'}
+          </button>
+          <button type="button" className={`${action} text-destructive`} disabled={busy} onClick={() => setConfirmDelete(true)}>
+            Delete…
+          </button>
         </>
+      )}
+    </span>
+  );
+
+  return (
+    <div className={block} data-home-section="analytics">
+      <SettingsSwitchRow
+        title="Record history"
+        ariaLabel="Analytics"
+        info={<>
+          <p>Record how accessories change over time, to chart and analyse.</p>
+          <p>{isCommunity ? 'Recordings stay on this Mac and never leave your home.' : 'Recordings are stored in your Homecast Cloud account.'}</p>
+        </>}
+        checked={stats.enabled}
+        disabled={busy || !isAdmin}
+        onChange={(checked) => run(() => setEnabled({ variables: { homeId: home.id, enabled: checked } }))}
+      />
+
+      {/*
+        Shown only while recording is on, and nested under it, because
+        there is nothing to share when nothing is being recorded — the
+        same reason Export and Delete live inside this branch. Turning
+        recording off does NOT clear this flag server-side: the two are
+        ANDed at read time, so switching recording back on cannot silently
+        re-publish, and a deliberate choice is not destroyed by an
+        unrelated one.
+      */}
+      {stats.enabled && (
+        <SettingsSwitchRow
+          title="Show on shared links"
+          ariaLabel="Analytics on shared links"
+          info="Anyone with a share link for this home can open Analytics for what that link shows — nothing else. Off by default."
+          checked={stats.sharedAnalyticsEnabled ?? false}
+          disabled={busy || !isAdmin}
+          onChange={(checked) => run(() => setSharedAnalytics({ variables: { homeId: home.id, enabled: checked } }))}
+        />
+      )}
+
+      {stats.enabled && (
+        <SettingsRow
+          title="Recorded data"
+          // What is recorded so far is a value, and stays in view.
+          description={`${stats.seriesCount} characteristics · ${stats.sampleRows.toLocaleString()} readings · ~${formatBytes(stats.estBytes)}`}
+          info={isCommunity
+            ? 'Stays on this Mac and never leaves your home.'
+            : 'Stored in your Homecast Cloud account.'}
+          // Beside the words where there is room; under them on a phone, where
+          // two buttons beside a sentence leave the sentence a word wide.
+          control={phone ? undefined : recordedDataActions}
+        >
+          {phone && <div className="mt-1.5">{recordedDataActions}</div>}
+        </SettingsRow>
       )}
     </div>
   );

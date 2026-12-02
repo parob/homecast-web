@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { PasswordRequirements, validatePassword } from '@/components/ui/password-requirements';
 import { useAuth } from '@/contexts/AuthContext';
 import { CHANGE_MY_PASSWORD, UPDATE_MY_NAME } from '@/lib/graphql/mutations';
+import { SettingsGroup, SettingsRow } from './kit';
 
 /**
  * Who you are signed in as, and the two things about it you can change: your
@@ -45,14 +46,26 @@ function failure(e: unknown): AccountChangeResult {
 
 export function AccountDetailsView({ email, name, onSaveName, onChangePassword }: AccountDetailsViewProps) {
   return (
-    <div className="space-y-4">
-      <div className="space-y-1">
-        <p className="text-xs text-muted-foreground">Signed in as</p>
-        <p className="text-sm font-medium">{email}</p>
-      </div>
+    <SettingsGroup title="Profile" id="profile">
+      <SettingsRow
+        leading={<AccountInitials name={name} email={email} />}
+        title={<span className="text-xs font-normal text-muted-foreground">Signed in as</span>}
+        description={<span className="text-sm font-medium text-foreground">{email}</span>}
+      />
       <NameRow name={name} onSave={onSaveName} />
       <PasswordRow onChange={onChangePassword} />
-    </div>
+    </SettingsGroup>
+  );
+}
+
+/** The account's initials — from the name once there is one, the address until then. */
+function AccountInitials({ name, email }: { name: string | null; email: string }) {
+  const parts = (name?.trim() || email).split(/\s+/).filter(Boolean);
+  const initials = (parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : parts[0]?.slice(0, 2) ?? '').toUpperCase();
+  return (
+    <span aria-hidden="true" className="flex h-9 w-9 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground">
+      {initials}
+    </span>
   );
 }
 
@@ -88,18 +101,16 @@ function NameRow({ name, onSave }: { name: string | null; onSave: AccountDetails
 
   if (!editing) {
     return (
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm font-medium">Name</p>
-          <p className="text-xs text-muted-foreground truncate" data-testid="account-name">{name || 'Not set'}</p>
-        </div>
-        <Button variant="outline" size="sm" onClick={startEditing}>Edit</Button>
-      </div>
+      <SettingsRow
+        title="Name"
+        description={<span className="block truncate" data-testid="account-name">{name || 'Not set'}</span>}
+        control={<Button variant="outline" size="sm" onClick={startEditing}>Edit</Button>}
+      />
     );
   }
 
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-1.5 px-4 py-3">
       <Label htmlFor="account-name-input" className="text-sm font-medium">Name</Label>
       <div className="flex gap-2">
         <Input
@@ -164,12 +175,11 @@ function PasswordRow({ onChange }: { onChange: AccountDetailsViewProps['onChange
   };
 
   return (
-    <div className="flex items-center justify-between gap-3">
-      <div>
-        <p className="text-sm font-medium">Password</p>
-        <p className="text-xs text-muted-foreground">Change the password you sign in with</p>
-      </div>
-      <Button variant="outline" size="sm" onClick={() => reset(true)}>Change</Button>
+    <>
+      <SettingsRow
+        title="Password"
+        control={<Button variant="outline" size="sm" onClick={() => reset(true)}>Change</Button>}
+      />
 
       <Dialog open={open} onOpenChange={reset}>
         <DialogContent className="sm:max-w-sm">
@@ -226,7 +236,7 @@ function PasswordRow({ onChange }: { onChange: AccountDetailsViewProps['onChange
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   );
 }
 

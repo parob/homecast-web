@@ -1,37 +1,65 @@
 /**
- * Notification settings for the device this screen is open on (like iOS
- * notification settings): the master toggle, a test send, and the delivery
- * history. Muting writes a NotificationMute row keyed by this device's
+ * Settings → Notifications: what Homecast may send to the device this screen
+ * is open on.
+ *
+ * One page, top to bottom in the order the server decides a delivery: this
+ * device at all, then the home, then the automation — and under that, what was
+ * actually sent. Muting writes a NotificationMute row keyed by this device's
  * fingerprint; the server drops the device from the fan-out. There are no
  * account-wide preferences — other devices configure themselves.
  *
- * Silencing one home, or one automation, is a per-home setting and lives on
- * the home's own page (Settings → Homes → a home → Notifications). This screen
- * used to list every home inline, which put half of a home's settings here and
- * half over there, and ran an automations query per home to do it.
+ * The home and automation switches lived on each home's own page for a while,
+ * which left this page a single switch and a sentence pointing somewhere else.
+ * They are back here as one tree. What sent them away was the cost — the list
+ * ran an automations query for every home on open — and that is answered by
+ * reading a home's automations only when its row is opened.
  */
-import { useCallback, useEffect, useState } from 'react';
-import { Switch } from '@/components/ui/switch';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Bell, BellOff, Loader2, Clock, ChevronDown, Apple, AppWindow, Laptop, Smartphone, Tablet } from 'lucide-react';
+import {
+  Bell, BellOff, Loader2, Clock, ChevronDown, ChevronRight, Apple, AppWindow, Laptop, Smartphone, Tablet,
+} from 'lucide-react';
 import { isCommunity } from '@/lib/config';
+import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
-import { useQuery, useMutation } from '@apollo/client/react';
-import { GET_NOTIFICATION_HISTORY } from '@/lib/graphql/queries';
+import { useApolloClient, useQuery, useMutation } from '@apollo/client/react';
+import { GET_NOTIFICATION_HISTORY, HC_AUTOMATIONS } from '@/lib/graphql/queries';
 import { SEND_TEST_NOTIFICATION, CLEAR_NOTIFICATION_HISTORY } from '@/lib/graphql/mutations';
 import type {
   GetNotificationHistoryResponse,
+  HomeKitHome,
   NotificationLogInfo,
   SendTestNotificationResponse,
 } from '@/lib/graphql/types';
-import { useNotificationMutes } from '@/hooks/useNotificationMutes';
+import { useNotificationMutes, type NotificationMutesState } from '@/hooks/useNotificationMutes';
+import { SETTINGS_PAGE_META } from '@/lib/settings-nav';
+import {
+  deliveryBadges, formatNotificationTime, homeNotificationSummary, notifyAutomations,
+  type DeliveryBadge, type DeliveryTone,
+} from '@/lib/notification-settings';
+import {
+  SettingsGroup, SettingsNotice, SettingsPageHeader, SettingsRow, SettingsSwitchRow, useSettingsLayout,
+} from './kit';
 
-export function NotificationsSection() {
+type NotificationHome = Pick<HomeKitHome, 'id' | 'name' | 'role'>;
+
+/** The square an icon sits in at the head of a row. */
+function IconTile({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted text-muted-foreground" aria-hidden="true">
+      {children}
+    </span>
+  );
+}
+
+export function NotificationsSection({ homes = [] }: { homes?: NotificationHome[] }) {
   const [isSendingTest, setIsSendingTest] = useState(false);
   const [historyRefresh, setHistoryRefresh] = useState(0);
+  const { phone } = useSettingsLayout();
 
-  const { platform, fingerprint, deviceMuted, isSaving: isSavingMute, setMute } = useNotificationMutes();
+  const mutes = useNotificationMutes();
+  const { platform, fingerprint, deviceMuted, isSaving: isSavingMute, setMute } = mutes;
 
   const [sendTestMutation] = useMutation<SendTestNotificationResponse>(SEND_TEST_NOTIFICATION);
 
@@ -83,114 +111,242 @@ export function NotificationsSection() {
     : platform === 'ios' ? (isIpad ? Tablet : Smartphone)
     : Laptop;
 
+  const installLinks = (
+    <>
+      <Button size="sm" variant="outline" asChild>
+        <a href="https://apps.apple.com/us/app/homecast-app/id6759559232" target="_blank" rel="noreferrer">
+          <Apple className="h-3.5 w-3.5 mr-1.5" />
+          Mac and iOS
+        </a>
+      </Button>
+      <Button size="sm" variant="outline" asChild>
+        <a href="https://play.google.com/store/apps/details?id=cloud.homecast.app" target="_blank" rel="noreferrer">
+          <AppWindow className="h-3.5 w-3.5 mr-1.5" />
+          Android
+        </a>
+      </Button>
+    </>
+  );
+
   return (
-    <div className="space-y-6">
-      {/* Install-app prompt — shown in a regular browser (or a desktop Tauri shell without push). */}
+    <div className="space-y-6" data-testid="notifications-settings">
+      <SettingsPageHeader
+        title={SETTINGS_PAGE_META.notifications.label}
+        description={SETTINGS_PAGE_META.notifications.description}
+      />
+
+      {/* A regular browser: push has nowhere to land, so the page says where it does. */}
       {!isNativeApp && !fingerprint && (
-        <div className="rounded-lg border border-blue-200 bg-blue-50 dark:border-blue-900 dark:bg-blue-950/30 p-4">
-          <div className="flex items-start gap-3">
-            <Bell className="h-5 w-5 text-blue-600 dark:text-blue-400 mt-0.5 shrink-0" />
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium">Get push notifications</p>
-              <p className="text-xs text-muted-foreground mt-1">
-                Install the Homecast app on your Mac, iPhone, or Android phone to receive push notifications. Push isn&apos;t supported in the browser.
-              </p>
-              <div className="flex flex-wrap gap-2 mt-3">
-                <Button size="sm" variant="outline" asChild>
-                  <a
-                    href="https://apps.apple.com/us/app/homecast-app/id6759559232"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    <Apple className="h-3.5 w-3.5 mr-1.5" />
-                    Mac &amp; iOS
-                  </a>
-                </Button>
-                <Button size="sm" variant="outline" asChild>
-                  <a
-                    href="https://play.google.com/store/apps/details?id=cloud.homecast.app"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    <AppWindow className="h-3.5 w-3.5 mr-1.5" />
-                    Android
-                  </a>
-                </Button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <SettingsGroup title="This browser" id="this-device">
+          <SettingsRow
+            leading={<IconTile><Bell className="h-4 w-4" /></IconTile>}
+            title="Get push notifications"
+            description="Needs the Homecast app"
+            info="Push isn't supported in the browser. Install the Homecast app on your Mac, iPhone or Android phone to receive it."
+            control={phone ? undefined : installLinks}
+          >
+            {phone && <div className="mt-2.5 flex flex-wrap gap-2">{installLinks}</div>}
+          </SettingsRow>
+        </SettingsGroup>
       )}
 
-      {/* Native app without a push path: an iOS build older than the push
+      {/* A native app without a push path: an iOS build older than the push
           release, or a Tauri desktop shell which has none at all. */}
       {isNativeApp && !fingerprint && (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground py-2">
-          <BellOff className="h-4 w-4" />
-          <span>
-            {w.isHomecastIOSApp
+        <SettingsGroup title={w.isHomecastIOSApp ? `This ${isIpad ? 'iPad' : 'iPhone'}` : 'This app'} id="this-device">
+          <SettingsRow
+            leading={<IconTile><BellOff className="h-4 w-4" /></IconTile>}
+            title={w.isHomecastIOSApp
               ? `Update the Homecast app to receive push notifications on this ${isIpad ? 'iPad' : 'iPhone'}.`
-              : 'Push isn’t available on this device. Notifications go to your other Homecast apps.'}
-          </span>
+              : 'Push isn’t available here. Notifications go to your other Homecast apps.'}
+          />
+        </SettingsGroup>
+      )}
+
+      {fingerprint && (
+        <SettingsGroup title={`This ${deviceLabel}`} id="this-device">
+          <SettingsSwitchRow
+            leading={<IconTile><DeviceIcon className="h-4 w-4" /></IconTile>}
+            title={`Allow notifications on this ${deviceLabel}`}
+            info="Push from automations that have a Notify action."
+            checked={!deviceMuted}
+            onChange={(on) => { void setMute('device', null, !on); }}
+            disabled={isSavingMute}
+            testId="notifications-device-switch"
+          />
+          <SettingsRow
+            leading={<span className="w-8" aria-hidden="true" />}
+            title="Send a test notification"
+            info="Always delivered, even while notifications are off."
+            control={(
+              <Button variant="outline" size="sm" onClick={handleTestNotification} disabled={isSendingTest}>
+                {isSendingTest ? <><Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> Sending…</> : 'Send test'}
+              </Button>
+            )}
+          />
+        </SettingsGroup>
+      )}
+
+      {/* Without a fingerprint there is no device to mute for, so there is
+          nothing these switches could write. */}
+      {fingerprint && homes.length > 0 && (
+        <div className="space-y-2">
+          <SettingsGroup
+            title="Homes and automations"
+            id="homes"
+            description={`Turning one off silences it on this ${deviceLabel}. The automation keeps running.`}
+          >
+            {homes.map(home => (
+              <HomeNotificationRows
+                key={home.id}
+                home={home}
+                mutes={mutes}
+                deviceLabel={deviceLabel}
+                startOpen={homes.length === 1}
+              />
+            ))}
+          </SettingsGroup>
+          {/* Every switch above is inert while the device itself is off — say
+              so, rather than leave a card of greyed switches unexplained. */}
+          {deviceMuted && (
+            <SettingsNotice icon={<BellOff className="h-3.5 w-3.5" />}>
+              Notifications are off for this {deviceLabel}, so nothing above is delivered. Turn them back on at the top
+              of this page.
+            </SettingsNotice>
+          )}
         </div>
       )}
 
-      {/* This device */}
-      {fingerprint && (
-        <div>
-          <div className="flex items-center justify-between mb-2">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">This Device</p>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-6 text-[10px] px-2"
-              onClick={handleTestNotification}
-              disabled={isSendingTest}
-            >
-              {isSendingTest ? (
-                <><Loader2 className="h-3 w-3 animate-spin mr-1" /> Sending...</>
-              ) : (
-                'Send Test'
-              )}
-            </Button>
-          </div>
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start gap-2">
-              <DeviceIcon className="h-4 w-4 text-muted-foreground mt-0.5 shrink-0" />
-              <div>
-                <p className="text-sm">Notifications on this {deviceLabel}</p>
-                <p className="text-xs text-muted-foreground">
-                  Push from automation Notify actions. Test notifications are always delivered.
-                </p>
-              </div>
-            </div>
-            <Switch
-              checked={!deviceMuted}
-              onCheckedChange={(on) => setMute('device', null, !on)}
-              disabled={isSavingMute}
-              className="shrink-0"
-            />
-          </div>
-        </div>
-      )}
-
-      {/* Where the narrower switches went. The per-home and per-automation
-          mutes belong with the home, not in a list of every home. */}
-      {fingerprint && (
-        <p className="text-xs text-muted-foreground">
-          To silence one home or automation, open that home in Settings &rarr; Homes &rarr; Notifications.
-        </p>
-      )}
-
-      {/* Notification History */}
       <NotificationHistory refreshTrigger={historyRefresh} />
-
     </div>
+  );
+}
+
+/**
+ * One home's switch, and under it a switch for each of its automations that
+ * can notify.
+ *
+ * A component per home because each reads that home's automations — and reads
+ * them only once the row is opened. Closed, it asks the cache and nothing
+ * else, so a home whose automations are already loaded (the Automations dialog
+ * was open, or the row was opened earlier) still says how many can notify.
+ */
+function HomeNotificationRows({ home, mutes, deviceLabel, startOpen }: {
+  home: NotificationHome;
+  mutes: NotificationMutesState;
+  deviceLabel: string;
+  startOpen: boolean;
+}) {
+  const [open, setOpen] = useState(startOpen);
+  const { deviceMuted, isSaving, setMute, isMuted } = mutes;
+
+  type Stored = { hcAutomations?: { entityId: string; dataJson: string }[] };
+  const { data, loading, error } = useQuery<Stored>(HC_AUTOMATIONS, {
+    variables: { homeId: home.id },
+    skip: !open,
+    fetchPolicy: 'cache-first',
+    errorPolicy: 'all',
+  });
+  // Closed, the row asks the cache and never the network. (Swapping the
+  // query's fetch policy on open would be one hook instead of two reads, but
+  // Apollo does not start a fetch when only the policy changes.)
+  const client = useApolloClient();
+  const cached = useMemo(() => {
+    if (open) return undefined;
+    try {
+      return client.readQuery<Stored>({ query: HC_AUTOMATIONS, variables: { homeId: home.id } })?.hcAutomations;
+    } catch {
+      return undefined;
+    }
+  }, [client, home.id, open]);
+
+  const entities = data?.hcAutomations ?? cached;
+  const known = !!entities;
+  const automations = useMemo(() => notifyAutomations(entities), [entities]);
+  const homeMuted = isMuted('home', home.id);
+  const silenced = automations.filter(a => isMuted('automation', a.id)).length;
+  const summary = homeMuted
+    ? `Silenced on this ${deviceLabel}.`
+    : homeNotificationSummary(known ? automations.length : null, silenced);
+  // Nothing to open once a home is known to have no automations that notify;
+  // the line under its name already says so.
+  const expandable = !known || automations.length > 0;
+  const shared = !!home.role && home.role !== 'owner';
+  const Chevron = open ? ChevronDown : ChevronRight;
+
+  return (
+    <>
+      <SettingsSwitchRow
+        testId="notifications-home-row"
+        leading={expandable ? (
+          <button
+            type="button"
+            onClick={() => setOpen(o => !o)}
+            aria-expanded={open}
+            aria-label={`${open ? 'Hide' : 'Show'} automations in ${home.name}`}
+            className="-m-2 flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <Chevron className="h-4 w-4" />
+          </button>
+        ) : <span className="w-5" aria-hidden="true" />}
+        title={(
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span className="min-w-0 break-words">{home.name}</span>
+            {shared && <Badge variant="secondary" className="px-1.5 py-0 text-[10px] font-medium">Shared</Badge>}
+          </span>
+        )}
+        description={summary ?? undefined}
+        checked={!homeMuted}
+        onChange={(on) => { void setMute('home', home.id, !on); }}
+        disabled={isSaving || deviceMuted}
+        ariaLabel={`Notifications from ${home.name}`}
+      />
+      {open && expandable && !known && (
+        <SettingsRow
+          indent
+          description={loading
+            ? <span className="flex items-center gap-2"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading automations…</span>
+            : error ? 'Couldn’t load this home’s automations. Close and open it to try again.' : null}
+        />
+      )}
+      {open && automations.map(automation => (
+        <SettingsSwitchRow
+          key={automation.id}
+          indent
+          testId="notifications-automation-row"
+          title={<span className="break-words">{automation.name}</span>}
+          ariaLabel={`Notifications from ${automation.name}`}
+          checked={!isMuted('automation', automation.id)}
+          onChange={(on) => { void setMute('automation', automation.id, !on); }}
+          disabled={isSaving || deviceMuted || homeMuted}
+        />
+      ))}
+    </>
+  );
+}
+
+const TONE_CLASS: Record<DeliveryTone, string> = {
+  sent: 'border-transparent bg-green-500/15 text-green-700 dark:text-green-400',
+  limited: 'border-transparent bg-amber-500/15 text-amber-700 dark:text-amber-400',
+  failed: 'border-transparent bg-destructive/15 text-destructive dark:text-red-400',
+  none: 'border-transparent bg-muted text-muted-foreground',
+};
+
+function DeliveryBadges({ badges }: { badges: DeliveryBadge[] }) {
+  return (
+    <span className="flex flex-wrap items-center gap-1">
+      {badges.map(badge => (
+        <Badge key={badge.key} variant="outline" className={cn('px-1.5 py-0 text-[10px] font-medium', TONE_CLASS[badge.tone])}>
+          {badge.label}
+        </Badge>
+      ))}
+    </span>
   );
 }
 
 function NotificationHistory({ refreshTrigger }: { refreshTrigger: number }) {
   const [limit, setLimit] = useState(10);
+  const { phone } = useSettingsLayout();
   const { data, loading, refetch } = useQuery<GetNotificationHistoryResponse>(GET_NOTIFICATION_HISTORY, {
     variables: { limit },
     fetchPolicy: 'cache-and-network',
@@ -213,88 +369,70 @@ function NotificationHistory({ refreshTrigger }: { refreshTrigger: number }) {
   };
 
   return (
-    <div>
-      <div className="flex items-center justify-between mb-3">
-        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Recent Notifications</p>
-        {logs.length > 0 && (
-          <button onClick={handleClear} className="text-[10px] text-muted-foreground hover:text-foreground transition-colors">
-            Clear
-          </button>
-        )}
-      </div>
-
+    <SettingsGroup
+      title="Recent notifications"
+      id="recent"
+      description="Sent to any of your devices."
+      action={logs.length > 0 ? (
+        <button type="button" onClick={handleClear} className="font-medium text-primary hover:underline">Clear</button>
+      ) : undefined}
+    >
       {loading && logs.length === 0 ? (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground py-3">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          <span>Loading history...</span>
-        </div>
+        <SettingsRow description={<span className="flex items-center gap-2"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading history…</span>} />
       ) : logs.length === 0 ? (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground py-3">
-          <Clock className="h-4 w-4" />
-          <span>No notifications sent yet.</span>
-        </div>
+        <SettingsRow description={<span className="flex items-center gap-2"><Clock className="h-4 w-4" /> No notifications sent yet.</span>} />
+      ) : phone ? (
+        logs.map(log => <NotificationLogRow key={log.id} log={log} />)
       ) : (
-        <div className="space-y-1.5">
-          {logs.map((log) => (
-            <NotificationLogEntry key={log.id} log={log} />
-          ))}
-          {logs.length >= limit && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="w-full h-7 text-xs text-muted-foreground"
-              onClick={() => setLimit((l) => l + 20)}
-            >
-              <ChevronDown className="h-3 w-3 mr-1" />
-              Load more
-            </Button>
-          )}
+        <table className="w-full table-fixed text-left text-xs" data-testid="notification-history-table">
+          <thead>
+            <tr className="border-b bg-muted/40 text-muted-foreground">
+              <th scope="col" className="w-36 px-4 py-2 font-medium">When</th>
+              <th scope="col" className="px-4 py-2 font-medium">Notification</th>
+              <th scope="col" className="w-44 px-4 py-2 font-medium">Delivery</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border/70">
+            {logs.map(log => (
+              <tr key={log.id} data-testid="notification-log">
+                <td className="px-4 py-2.5 align-top text-muted-foreground">{formatNotificationTime(log.createdAt)}</td>
+                <td className="break-words px-4 py-2.5 align-top"><LogText log={log} /></td>
+                <td className="px-4 py-2.5 align-top"><DeliveryBadges badges={deliveryBadges(log)} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {logs.length > 0 && logs.length >= limit && (
+        <div className="flex justify-center px-4 py-1.5">
+          <Button variant="ghost" size="sm" className="h-8 text-xs text-primary" onClick={() => setLimit((l) => l + 20)}>
+            Load more
+          </Button>
         </div>
       )}
-    </div>
+    </SettingsGroup>
   );
 }
 
-function NotificationLogEntry({ log }: { log: NotificationLogInfo }) {
-  const channels = log.channelsSent.split(',').filter(Boolean);
-  const failed = log.channelsFailed?.split(',').filter(Boolean) ?? [];
-  const time = new Date(log.createdAt);
-  const timeStr = time.toLocaleString(undefined, {
-    month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
-  });
-
+/** A notification's title and message — or the message alone, when it has no title. */
+function LogText({ log }: { log: NotificationLogInfo }) {
+  if (!log.title) return <span className="font-medium">{log.message}</span>;
   return (
-    <div className="rounded-md border bg-muted/20 p-2.5">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          {log.title && (
-            <p className="text-xs font-medium truncate">{log.title}</p>
-          )}
-          <p className="text-xs text-muted-foreground truncate">{log.message}</p>
-        </div>
-        <span className="text-[10px] text-muted-foreground shrink-0">{timeStr}</span>
-      </div>
-      <div className="flex items-center gap-1.5 mt-1.5">
-        {channels.filter((ch) => ch !== 'none').map((ch) => (
-          <Badge key={ch} variant="secondary" className="text-[10px] px-1.5 py-0">
-            {ch}
-          </Badge>
-        ))}
-        {log.rateLimited && (
-          <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-yellow-600 dark:text-yellow-400">
-            rate limited
-          </Badge>
-        )}
-        {failed.map((f) => (
-          <Badge key={f} variant="outline" className="text-[10px] px-1.5 py-0 text-destructive">
-            {f}
-          </Badge>
-        ))}
-        {channels.filter((ch) => ch !== 'none').length === 0 && !log.rateLimited && (
-          <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-muted-foreground">
-            none sent
-          </Badge>
-        )}
+    <>
+      <span className="font-medium">{log.title}</span>
+      {log.message && <span className="text-muted-foreground"> · {log.message}</span>}
+    </>
+  );
+}
+
+/** One notification as a stacked row, where a three-column table has no room. */
+function NotificationLogRow({ log }: { log: NotificationLogInfo }) {
+  return (
+    <div className="space-y-1 px-4 py-2.5 text-xs" data-testid="notification-log">
+      <p className="break-words"><LogText log={log} /></p>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <DeliveryBadges badges={deliveryBadges(log)} />
+        <span className="text-muted-foreground">{formatNotificationTime(log.createdAt)}</span>
       </div>
     </div>
   );

@@ -1,7 +1,7 @@
 /**
  * Four places that asked a casual user to read more than they needed to.
  *
- *  - Settings → Display leads with three settings; the rest are in a fold.
+ *  - Settings → Display is three headed groups, with every setting in view.
  *  - A tile's right-click menu names the tile and lists what you can do. The
  *    readout of raw values is a Developer Mode thing.
  *  - "Collections" is not in the left menu until you have one. The first is
@@ -46,7 +46,7 @@ test.describe('simpler settings and menus', () => {
     overrideNoCollections(false);
   });
 
-  test('Display opens on three settings and folds the rest', async ({ page }, testInfo) => {
+  test('Display shows every setting, under three headings', async ({ page }, testInfo) => {
     const label = labelFor(testInfo.project.name);
     const mobile = label === 'phone';
     fs.mkdirSync(OUT, { recursive: true });
@@ -56,27 +56,27 @@ test.describe('simpler settings and menus', () => {
     await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
     const dialog = page.locator('[role="dialog"]').first();
     await expect(dialog).toBeVisible();
+    // The phone's row carries a summary after the name ("Display — Medium text").
     const displayRow = mobile
-      ? dialog.getByRole('button', { name: 'Display', exact: true })
+      ? dialog.getByTestId('settings-index').getByRole('button', { name: /^Display/ })
       : dialog.locator('nav button', { hasText: 'Display' }).first();
     await displayRow.click();
 
+    // It used to lead with three settings and fold the rest away. Nothing is
+    // folded now: each setting sits under the heading it belongs to.
     const display = dialog.getByTestId('display-settings');
     await expect(display).toBeVisible();
-    await expect(display.getByText('Text size', { exact: true })).toBeVisible();
-    await expect(display.getByText('Compact view', { exact: true })).toBeVisible();
-    await expect(display.getByText('Tab bar', { exact: true })).toBeVisible();
-    await expect(display.getByText('Group by room', { exact: true })).toHaveCount(0);
-    await expect(display.getByRole('switch')).toHaveCount(1);
-    await page.waitForTimeout(300);
-    await page.screenshot({ path: path.join(OUT, `${label}-1-display-closed.png`) });
-
-    await display.getByTestId('display-more-toggle').click();
-    for (const title of ['Show counts', 'Group by room', 'Home status', 'Auto backgrounds', 'Hide info-only accessories']) {
-      await expect(display.getByText(title, { exact: true })).toBeVisible();
+    await expect(display.getByTestId('display-more-toggle')).toHaveCount(0);
+    const text = display.locator('[data-settings-group="text"]');
+    for (const title of ['Text size', 'Compact view', 'Tab bar']) {
+      await expect(text.getByText(title, { exact: true })).toBeVisible();
+    }
+    const homeScreen = display.locator('[data-settings-group="home-screen"]');
+    for (const title of ['Group by room', 'Show counts', 'Home status', 'Hide info-only accessories', 'Auto backgrounds']) {
+      await expect(homeScreen.getByText(title, { exact: true })).toBeVisible();
     }
     await page.waitForTimeout(300);
-    await page.screenshot({ path: path.join(OUT, `${label}-2-display-open.png`) });
+    await page.screenshot({ path: path.join(OUT, `${label}-1-display.png`) });
   });
 
   test('a tile menu names the tile and lists actions, with no readout', async ({ page }, testInfo) => {

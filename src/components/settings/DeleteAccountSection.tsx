@@ -11,6 +11,7 @@ import type { MyCloudManagedEnrollmentsResponse } from '@/lib/graphql/types';
 import { isPaidPlan } from '@/lib/plan';
 import { DELETE_MY_ACCOUNT } from '@/lib/graphql/mutations';
 import { openManageSubscriptions } from '@/lib/purchase';
+import { SettingsGroup, SettingsRow } from './kit';
 
 /**
  * Deleting your account from inside the app — App Store guideline 5.1.1(v),
@@ -34,6 +35,8 @@ export interface DeleteAccountResult {
  */
 const RELAY_INVITED = new Set(['invite_sent', 'needs_home_id', 'active']);
 
+export type DeleteAccountVariant = 'row' | 'group' | 'button';
+
 export interface DeleteAccountViewProps {
   subscriptionSource: string | null | undefined;
   /**
@@ -44,9 +47,10 @@ export interface DeleteAccountViewProps {
   onDelete: (password: string) => Promise<DeleteAccountResult>;
   onDeleted: () => void;
   onManageAppleSubscription: () => void;
-  /** 'row' sits in Settings → Account; 'button' is a bare button, for the
-   *  waitlist screen, which has no Settings to put a row in. */
-  variant?: 'row' | 'button';
+  /** 'row' is one settings row; 'group' is that row under its own "Delete"
+   *  heading, as Settings → Account shows it; 'button' is a bare button, for
+   *  the waitlist screen, which has no Settings to put a row in. */
+  variant?: DeleteAccountVariant;
 }
 
 export function DeleteAccountView({
@@ -101,16 +105,27 @@ export function DeleteAccountView({
     </Button>
   );
 
-  return (
-    <div className={variant === 'row' ? 'flex items-center justify-between' : 'contents'}>
-      {variant === 'row' && (
-        <div>
-          <p className="text-sm font-medium">Delete Account</p>
-          <p className="text-xs text-muted-foreground">Permanently delete your account and all its data</p>
-        </div>
-      )}
-      {trigger}
+  const dialog = renderDialog();
+  if (variant === 'button') return <div className="contents">{trigger}{dialog}</div>;
+  const row = (
+    <SettingsRow
+      title="Delete Account"
+      description="Permanently delete your account and all its data"
+      control={trigger}
+    />
+  );
+  if (variant === 'group') {
+    return (
+      <>
+        <SettingsGroup title="Delete" id="delete">{row}</SettingsGroup>
+        {dialog}
+      </>
+    );
+  }
+  return <>{row}{dialog}</>;
 
+  function renderDialog() {
+    return (
       <Dialog open={open} onOpenChange={reset}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -173,11 +188,11 @@ export function DeleteAccountView({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
-  );
+    );
+  }
 }
 
-export function DeleteAccountSection({ logout, variant }: { logout: () => void; variant?: 'row' | 'button' }) {
+export function DeleteAccountSection({ logout, variant }: { logout: () => void; variant?: DeleteAccountVariant }) {
   const { user } = useAuth();
   const { data } = useQuery<{ account?: { accountType?: string; subscriptionSource?: string | null } }>(GET_ACCOUNT);
   const [deleteMyAccount] = useMutation<{ deleteMyAccount: DeleteAccountResult }>(DELETE_MY_ACCOUNT);

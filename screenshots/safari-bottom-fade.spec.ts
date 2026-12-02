@@ -128,8 +128,11 @@ test('a dialog over the dashboard still dims the fade and canvas together', asyn
   test.skip(testInfo.project.name !== 'iphone-screenshots', 'Phone-browser surface');
   await openDashboard(page);
   const original = await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+  // Share, because it is a centred dialog with the dashboard still showing
+  // round it. Settings used to be one; on a phone it is a full-screen sheet
+  // now, which owns the bars outright (status-bar-under-fullscreen-dialog).
   await page.locator('[data-tour="header-menu"]').first().click({ force: true });
-  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Share', exact: true }).click();
   await expect(page.getByRole('dialog').first()).toBeVisible();
   await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)).not.toBe(original);
   // The overlay's sliver must paint above the dashboard's fade.

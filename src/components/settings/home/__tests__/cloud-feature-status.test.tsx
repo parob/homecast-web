@@ -66,12 +66,10 @@ it('is one Cameras switch on a cloud-managed home', () => {
   expect(state.request).not.toHaveBeenCalled();
 });
 
-it('explains Cameras is a Cloud Managed feature on any other home, with the switch off', () => {
+it('says Cameras works on the cloud relay on any other home, with no switch that cannot be turned on', () => {
   const screen = page('cameras', false);
-  const toggle = screen.getByRole('switch', { name: 'Cameras' }) as HTMLButtonElement;
-  expect(toggle.getAttribute('aria-checked')).toBe('false');
-  expect(toggle.disabled).toBe(true);
-  expect(screen.getByText('Cameras are available with Cloud Managed.')).toBeTruthy();
+  expect(screen.queryByRole('switch', { name: 'Cameras' })).toBeNull();
+  expect(screen.getByText('Cloud relay only')).toBeTruthy();
 });
 
 it('stacks every section on the home page, in the order given', () => {

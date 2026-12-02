@@ -1,18 +1,15 @@
 /**
- * The long version of "give the relay Full access".
+ * How to let Homecast edit a home's scenes and automations.
  *
- * The overview used to carry all of this inline, four lines of amber above the
- * home's own details, on a home that works perfectly well without it. The
- * notice is now one line and this is what it opens: what the permission buys,
- * what already works without it, and the exact path through Apple Home.
- *
- * It is also reachable from the "Apple Home access" row, so the instructions
- * outlive a permanently dismissed notice.
+ * Opened from the "Apple Home access" fact on a home's page. Short on purpose:
+ * one sentence on what it gives, then the four taps. It used to open on a
+ * sparkle icon, a title naming the mechanism ("Give the relay Full access"),
+ * two paragraphs and a boxed, upper-case "In the Apple Home app" — for a
+ * setting the home works perfectly well without.
  */
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { Sparkles } from 'lucide-react';
 import {
   homeEditPermissionSteps,
   HOMEKIT_EDIT_PERMISSION_ALIAS,
@@ -30,43 +27,28 @@ export function RelayFullAccessDialog({ open, onOpenChange, relayKind, relayEmai
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <div className="flex items-start gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-500/10 text-amber-600">
-            <Sparkles className="h-4 w-4" />
-          </div>
-          <div className="min-w-0 space-y-1">
-            <DialogTitle className="text-base font-semibold">Give the relay Full access</DialogTitle>
-            <DialogDescription>Optional — this home works without it.</DialogDescription>
-          </div>
+      <DialogContent className="sm:max-w-sm">
+        <div className="space-y-1 pr-6">
+          <DialogTitle className="text-base font-semibold">Allow editing</DialogTitle>
+          <DialogDescription>
+            {HOMEKIT_EDIT_PERMISSION_GAIN} {HOMEKIT_EDIT_PERMISSION_WITHOUT}
+          </DialogDescription>
         </div>
 
-        <div className="space-y-3 text-sm">
-          <p>{HOMEKIT_EDIT_PERMISSION_GAIN}</p>
-          <p className="text-muted-foreground">{HOMEKIT_EDIT_PERMISSION_WITHOUT}</p>
+        <ol className="space-y-2.5 text-sm">
+          {homeEditPermissionSteps(relayKind, relayEmail).map((step, i) => (
+            <li key={step} className="flex gap-3">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-semibold text-muted-foreground">
+                {i + 1}
+              </span>
+              <span className="min-w-0 break-words">{step}</span>
+            </li>
+          ))}
+        </ol>
 
-          <div className="rounded-lg border bg-muted/30 p-3">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              In the Apple Home app
-            </p>
-            <ol className="mt-2 space-y-1.5 text-xs">
-              {homeEditPermissionSteps(relayKind, relayEmail).map((step, i) => (
-                <li key={step} className="flex gap-2">
-                  <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-medium text-muted-foreground">
-                    {i + 1}
-                  </span>
-                  <span className="min-w-0 break-words">{step}</span>
-                </li>
-              ))}
-            </ol>
-            <p className="mt-2 text-[11px] text-muted-foreground/70">
-              {HOMEKIT_EDIT_PERMISSION_ALIAS} Only the home's owner can change it.
-            </p>
-          </div>
-        </div>
-
-        <div className="flex justify-end">
-          <Button size="sm" variant="outline" onClick={() => onOpenChange(false)}>Close</Button>
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-[11px] text-muted-foreground">{HOMEKIT_EDIT_PERMISSION_ALIAS}</p>
+          <Button size="sm" onClick={() => onOpenChange(false)}>Done</Button>
         </div>
       </DialogContent>
     </Dialog>

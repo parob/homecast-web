@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useQuery, useMutation } from '@apollo/client/react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -38,6 +38,7 @@ import {
   Clock,
   AlertCircle,
 } from 'lucide-react';
+import { DevBadge, SettingsGroup, SettingsRow } from '@/components/settings/kit';
 import { WebhookDialog } from './WebhookDialog';
 import { WebhookSecretDisplay } from './WebhookSecretDisplay';
 import { WebhookDeliveryRow } from './WebhookDeliveryRow';
@@ -65,9 +66,15 @@ import type {
 
 interface WebhookListViewProps {
   onClose?: () => void;
+  /**
+   * Told when one webhook's detail opens or closes. The detail replaces the
+   * list, so a page that shows the list among other groups can step those
+   * aside rather than leave them stacked above a screen about something else.
+   */
+  onDetailOpenChange?: (open: boolean) => void;
 }
 
-export function WebhookListView({ onClose }: WebhookListViewProps) {
+export function WebhookListView({ onDetailOpenChange }: WebhookListViewProps) {
   const [selectedWebhookId, setSelectedWebhookId] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingWebhook, setEditingWebhook] = useState<WebhookInfo | null>(null);
@@ -106,6 +113,13 @@ export function WebhookListView({ onClose }: WebhookListViewProps) {
 
   const webhooks = webhooksData?.webhooks || [];
   const selectedWebhook = webhookDetailData?.webhook;
+
+  const detailOpen = !!(selectedWebhookId && selectedWebhook);
+  useEffect(() => {
+    onDetailOpenChange?.(detailOpen);
+    // The callback's identity is the caller's business; only the state matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detailOpen]);
   const deliveries = deliveriesData?.webhookDeliveryHistory?.deliveries || [];
 
   const formatRelativeTime = (isoString: string | null) => {
@@ -433,131 +447,128 @@ export function WebhookListView({ onClose }: WebhookListViewProps) {
 
   // List view
   return (
-    <div className="space-y-4">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h3 className="text-sm font-medium">Webhooks</h3>
-          <p className="text-xs text-muted-foreground mt-1">
-            Receive real-time notifications when events occur.
-          </p>
-        </div>
-        <Button variant="outline" size="sm" onClick={() => setDialogOpen(true)}>
-          <Plus className="h-4 w-4 mr-1" />
-          Create
-        </Button>
-      </div>
-
-      {/* Webhook List */}
-      {webhooksLoading && webhooks.length === 0 ? (
-        <div className="flex items-center justify-center py-8">
-          <Loader2 className="h-5 w-5 animate-spin" />
-        </div>
-      ) : webhooks.length === 0 ? (
-        <div className="text-center py-8 space-y-3">
-          <Link2 className="h-10 w-10 mx-auto text-muted-foreground" />
-          <div>
-            <p className="font-medium">No webhooks configured</p>
-            <p className="text-sm text-muted-foreground mt-1">
-              Create a webhook to receive real-time notifications.
-            </p>
-          </div>
-          <Button variant="outline" size="sm" onClick={() => setDialogOpen(true)}>
-            <Plus className="h-4 w-4 mr-2" />
-            Create Webhook
-          </Button>
-        </div>
-      ) : (
-        <div className="rounded-lg border divide-y">
-          {webhooks.map((webhook) => (
+    <>
+      <SettingsGroup
+        id="webhooks"
+        title="Webhooks"
+        badge={<DevBadge />}
+        description="Receive real-time notifications when events occur."
+        action={(
+          <button type="button" className="font-medium text-primary hover:underline" onClick={() => setDialogOpen(true)}>
+            Create
+          </button>
+        )}
+      >
+        {webhooksLoading && webhooks.length === 0 ? (
+          <SettingsRow description={<span className="inline-flex items-center gap-2"><Loader2 className="h-3 w-3 animate-spin" /> Loading webhooks…</span>} />
+        ) : webhooks.length === 0 ? (
+          <SettingsRow
+            leading={<Link2 className="h-4 w-4 text-muted-foreground" />}
+            title="No webhooks configured"
+            description="Create a webhook to receive real-time notifications."
+            control={(
+              <Button variant="outline" size="sm" onClick={() => setDialogOpen(true)}>
+                <Plus className="h-4 w-4 mr-1.5" />
+                Create Webhook
+              </Button>
+            )}
+          />
+        ) : webhooks.map((webhook) => {
+          const events = webhook.eventTypes?.length || 0;
+          return (
+            // A div, not a button: the row opens the webhook, and it also
+            // holds the menu's own button.
             <div
               key={webhook.id}
-              className="p-3 hover:bg-muted/50 transition-colors cursor-pointer"
+              role="button"
+              tabIndex={0}
+              className="flex min-h-[3.25rem] cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 transition-colors hover:bg-muted/40"
               onClick={() => setSelectedWebhookId(webhook.id)}
+              onKeyDown={(e) => {
+                if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                  e.preventDefault();
+                  setSelectedWebhookId(webhook.id);
+                }
+              }}
             >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className={`h-2 w-2 rounded-full shrink-0 ${getStatusColor(webhook)}`} />
-                  <span className="font-medium truncate">{webhook.name}</span>
+              <span className={`h-2 w-2 shrink-0 rounded-full ${getStatusColor(webhook)}`} title={getStatusLabel(webhook)} />
+              <div className="min-w-[10rem] flex-1">
+                <div className="truncate text-sm font-medium">{webhook.name}</div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+                  <span className="max-w-full truncate">{webhook.url}</span>
+                  <span>· {events} {events === 1 ? 'event' : 'events'}</span>
+                  <span>· {formatRelativeTime(webhook.lastTriggeredAt)}</span>
                 </div>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
-                    <Button variant="ghost" size="sm" className="h-7 w-7 p-0 shrink-0">
-                      <MoreVertical className="h-4 w-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent scrim align="end">
-                    <DropdownMenuItem
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setEditingWebhook(webhook);
-                      }}
-                    >
-                      <Pencil className="h-4 w-4 mr-2" />
-                      Edit
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleTogglePause(webhook);
-                      }}
-                    >
-                      {webhook.status === 'active' ? (
-                        <>
-                          <Pause className="h-4 w-4 mr-2" />
-                          Pause
-                        </>
-                      ) : (
-                        <>
-                          <Play className="h-4 w-4 mr-2" />
-                          Resume
-                        </>
-                      )}
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      className="text-destructive focus:text-destructive"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setDeleteWebhookId(webhook.id);
-                      }}
-                    >
-                      <Trash2 className="h-4 w-4 mr-2" />
-                      Delete
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                {webhook.consecutiveFailures >= 5 && webhook.status === 'active' && (
+                  <div className="mt-1 flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400">
+                    <AlertCircle className="h-3 w-3" />
+                    <span>Deliveries paused — endpoint unreachable</span>
+                  </div>
+                )}
+                {webhook.status === 'disabled' && (
+                  <div className="mt-1 flex items-center gap-1.5 text-xs text-red-600 dark:text-red-400">
+                    <AlertCircle className="h-3 w-3" />
+                    <span>Disabled after {webhook.consecutiveFailures} consecutive failures</span>
+                  </div>
+                )}
               </div>
-
-              {webhook.consecutiveFailures >= 5 && webhook.status === 'active' && (
-                <div className="mt-1.5 flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400">
-                  <AlertCircle className="h-3 w-3" />
-                  <span>Deliveries paused — endpoint unreachable</span>
-                </div>
-              )}
-              {webhook.status === 'disabled' && (
-                <div className="mt-1.5 flex items-center gap-1.5 text-xs text-red-600 dark:text-red-400">
-                  <AlertCircle className="h-3 w-3" />
-                  <span>Disabled after {webhook.consecutiveFailures} consecutive failures</span>
-                </div>
-              )}
-
-              <div className="mt-1 flex items-center gap-3 text-xs text-muted-foreground">
-                <span className="truncate max-w-[150px]">{webhook.url}</span>
-                <span className="shrink-0">{webhook.eventTypes?.length || 0} {webhook.eventTypes?.length === 1 ? 'event' : 'events'}</span>
-                <span className="shrink-0">{formatRelativeTime(webhook.lastTriggeredAt)}</span>
-              </div>
-
-              <div className="mt-2 flex items-center gap-2">
+              <div className="flex w-36 shrink-0 items-center gap-2">
                 <Progress value={getSuccessRate(webhook)} className="h-1.5 flex-1" />
-                <span className="text-xs text-muted-foreground shrink-0">
+                <span className="w-9 shrink-0 text-right text-xs text-muted-foreground">
                   {Math.round(getSuccessRate(webhook))}%
                 </span>
               </div>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
+                  <Button variant="ghost" size="sm" className="h-7 w-7 p-0 shrink-0" aria-label={`Actions for ${webhook.name}`}>
+                    <MoreVertical className="h-4 w-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent scrim align="end">
+                  <DropdownMenuItem
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setEditingWebhook(webhook);
+                    }}
+                  >
+                    <Pencil className="h-4 w-4 mr-2" />
+                    Edit
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleTogglePause(webhook);
+                    }}
+                  >
+                    {webhook.status === 'active' ? (
+                      <>
+                        <Pause className="h-4 w-4 mr-2" />
+                        Pause
+                      </>
+                    ) : (
+                      <>
+                        <Play className="h-4 w-4 mr-2" />
+                        Resume
+                      </>
+                    )}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="text-destructive focus:text-destructive"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDeleteWebhookId(webhook.id);
+                    }}
+                  >
+                    <Trash2 className="h-4 w-4 mr-2" />
+                    Delete
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
-          ))}
-        </div>
-      )}
+          );
+        })}
+      </SettingsGroup>
 
       {/* Create/Edit Dialog */}
       <WebhookDialog
@@ -594,6 +605,6 @@ export function WebhookListView({ onClose }: WebhookListViewProps) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </>
   );
 }

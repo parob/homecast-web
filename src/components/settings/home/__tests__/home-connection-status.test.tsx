@@ -3,7 +3,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { MockedProvider } from '@apollo/client/testing/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { HomeOverviewSection } from '../HomeOverviewSection';
-import { SelfHostedHomeCard } from '../../HomesSection';
+import { HomeListRow } from '../../HomesSection';
 import { ingestHomeServingPush, resetHomeServing, setDeviceServing, setThisDevice } from '@/server/home-serving';
 import type { HomeKitHome } from '@/lib/graphql/types';
 
@@ -22,9 +22,13 @@ function fact(state: string, by: string | null = null, kind: string | null = nul
   ingestHomeServingPush({ homeId: home.id, serving: { state, by, kind, since: null,
     graceEndsAt: state === 'waiting' ? new Date(Date.now() + 180_000).toISOString() : null } });
 }
+// The list row and the home's page are two sizes of the same fact: the row has
+// a word (and the sentence on why, when something is wrong), the page has the
+// whole answer.
+const entry = (h: HomeKitHome) => ({ key: h.id, home: h, enrollment: null, name: h.name });
 function renderBoth() {
   return render(<MockedProvider mocks={[]}><>
-    <SelfHostedHomeCard home={home} />
+    <HomeListRow entry={entry(home)} />
     <HomeOverviewSection home={home} />
   </></MockedProvider>);
 }
@@ -34,7 +38,10 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 it('shows checking in both settings surfaces when no routing fact is known', () => {
   renderBoth();
-  expect(screen.getAllByText('Checking the route to Test Home…')).toHaveLength(2);
+  const row = screen.getByTestId('home-list-status');
+  expect(row.textContent).toBe('Checking…');
+  expect(row.getAttribute('title')).toBe('Checking the route to Test Home…');
+  expect(screen.getAllByText('Checking the route to Test Home…')).toHaveLength(1);
   expect(screen.queryByText('Offline')).toBeNull();
   expect(screen.queryByText(/^Online/)).toBeNull();
 });
@@ -62,14 +69,15 @@ it('describes direct Local Mode without claiming the cloud relay supplies it', (
   setDeviceServing(() => ({ active: true }));
   renderBoth();
   expect(screen.getAllByText('Local Mode')).toHaveLength(2);
-  expect(screen.getAllByText(/Local Mode is switched on in Settings/)).toHaveLength(2);
+  // Switched on by hand is not a fault: the row names it, the page explains it.
+  expect(screen.getAllByText(/Local Mode is switched on in Settings/)).toHaveLength(1);
 });
 
 it('keeps another home’s working route when one home goes offline', () => {
   fact('offline');
   ingestHomeServingPush({ homeId: 'HOME-B', serving: { state: 'served', by: 'mini', kind: 'cloud', since: null, graceEndsAt: null } });
   render(<MockedProvider mocks={[]}><>
-    <SelfHostedHomeCard home={home} />
+    <HomeListRow entry={entry(home)} />
     <HomeOverviewSection home={{ ...home, id: 'HOME-B', name: 'Other Home' }} />
   </></MockedProvider>);
   expect(screen.getByText('Other Home is working')).toBeTruthy();

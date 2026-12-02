@@ -110,7 +110,7 @@ const STEPS: TourStep[] = [
   {
     target: 'header-menu',
     title: 'Settings & More',
-    description: 'Open this menu any time for Settings, to switch homes or sign out, or to replay this tutorial from Settings → Account.',
+    description: 'Open this menu any time for Settings, to switch homes or sign out, or to replay this tutorial from Settings → App.',
     docPath: '/getting-started/account',
     position: 'bottom',
   },
