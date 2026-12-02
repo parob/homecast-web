@@ -136,6 +136,7 @@ export default function ScopeDashboard({
         recorded={recorded}
         fromTs={toTs - settings.rangeMs}
         toTs={toTs}
+        cards
       />
     );
   }

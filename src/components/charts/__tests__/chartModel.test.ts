@@ -59,6 +59,26 @@ describe('the scale', () => {
     expect([pinned.low, pinned.high]).toEqual([0, 100]);
   });
 
+  it('numbers no half-way mark on a scale that counts whole things', () => {
+    const counting = { from: 0, to: HOUR, series: [line([[0, 1]], { held: true })] };
+    expect(plotTimeChart({ ...counting, scale: { min: 0, max: 1 } }, 400, 200, 0).ticks.map(t => t.label)).toEqual(['1', '0']);
+    expect(plotTimeChart({ ...counting, scale: { min: 0, max: 4 } }, 400, 200, 0).ticks.map(t => t.label)).toEqual(['4', '2', '0']);
+    // A measure with a unit is not a count: 0 to 100% has a middle.
+    expect(plotTimeChart({ ...counting, unit: '%', scale: { min: 0, max: 100 } }, 400, 200, 0).ticks).toHaveLength(3);
+  });
+
+  it('shades the spread behind an average, and makes room for it on the scale', () => {
+    const plot = plotTimeChart({
+      from: 0, to: 2 * HOUR,
+      series: [line([[0, 20], [HOUR, 21]], { held: true })],
+      spread: [[0, 18, 22], [HOUR, 19, 26]],
+    }, 400, 100, 0);
+    expect([plot.low, plot.high]).toEqual([18, 26]);
+    expect(plot.band.startsWith('M0,')).toBe(true);
+    expect(plot.band.endsWith('Z')).toBe(true);
+    expect(plotTimeChart({ from: 0, to: HOUR, series: [line([[0, 5]])] }, 400, 100, 0).band).toBe('');
+  });
+
   it('says Now at the end only when the chart runs up to now', () => {
     const model = { from: 0, to: 24 * HOUR, series: [line([[0, 5]])] };
     expect(plotTimeChart(model, 600, 100, 24 * HOUR).marks.at(-1)?.label).toBe('Now');

@@ -99,7 +99,6 @@ export default function StatusHistorySections({
               : undefined}
             fromTs={fromTs}
             toTs={toTs}
-            gradientId={`status-${category.key}`}
           />
         );
       })}

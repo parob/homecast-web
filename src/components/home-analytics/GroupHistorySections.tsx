@@ -41,7 +41,10 @@ export default function GroupHistorySections({
   recorded,
   fromTs,
   toTs,
+  cards = false,
 }: {
+  /** Draw each section as a card, as Analytics does; the popup draws them bare. */
+  cards?: boolean;
   homeId: string | null;
   mock: boolean;
   group: GroupRef;
@@ -108,8 +111,9 @@ export default function GroupHistorySections({
   }
   if (loading && data.size === 0) return <ChartSkeleton progress={progress} />;
 
+  const card = cards ? 'rounded-2xl bg-muted/50 p-3.5' : undefined;
   return (
-    <div className="space-y-5">
+    <div className={cards ? 'space-y-3' : 'space-y-5'}>
       {loading && <SeriesProgress progress={progress} />}
       {sections.map(section => {
         const label = charLabel(section.type);
@@ -129,19 +133,19 @@ export default function GroupHistorySections({
         if (entries.length === 0) return null;
         const numeric = section.kind === 'numeric';
         return (
-          <AggregateSeriesSection
-            key={section.type}
-            title={label}
-            source={numeric
-              ? `average of ${entries.length} member${entries.length === 1 ? '' : 's'} · shaded = spread`
-              : `how many of ${entries.length} are on`}
-            entries={entries}
-            kind={numeric ? 'numeric' : 'state'}
-            unit={section.unit}
-            fromTs={fromTs}
-            toTs={toTs}
-            gradientId={`group-${group.id}-${section.type}`}
-          />
+          <div key={section.type} className={card}>
+            <AggregateSeriesSection
+              title={label}
+              source={numeric
+                ? `average of ${entries.length} member${entries.length === 1 ? '' : 's'} · shaded = spread`
+                : `how many of ${entries.length} are on`}
+              entries={entries}
+              kind={numeric ? 'numeric' : 'state'}
+              unit={section.unit}
+              fromTs={fromTs}
+              toTs={toTs}
+            />
+          </div>
         );
       })}
 
@@ -149,11 +153,11 @@ export default function GroupHistorySections({
         const ownData = entryOf(own);
         if (!ownData) return null;
         return (
-          <div key={`own-${own.characteristicType}`} className="space-y-1.5">
+          <div key={`own-${own.characteristicType}`} className={`space-y-1.5 ${card ?? ''}`}>
             <div className="flex items-baseline justify-between">
               {/* Separator rather than "Group {label lowercased}": labels that
                   read as a verb phrase ("Heat to") turn that into nonsense. */}
-              <span className="text-xs font-medium">Group · {charLabel(own.characteristicType)}</span>
+              <span className="text-sm font-semibold leading-5">Group · {charLabel(own.characteristicType)}</span>
               <span className="text-[0.625rem] text-muted-foreground">commands sent to the group as a whole</span>
             </div>
             <StateTimeline

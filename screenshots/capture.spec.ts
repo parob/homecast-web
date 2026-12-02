@@ -437,10 +437,10 @@ test.describe('Home Analytics screenshots', () => {
     fs.copyFileSync(img('analytics-category.png'), featureImg('history.png'));
   });
 
-  test('home analytics — insights overview', async ({ page }) => {
+  test('home analytics — the home, a card per measure', async ({ page }) => {
     await page.goto('/analytics?mockHistory=big');
-    await page.getByText('Rooms').first().waitFor({ timeout: 15000 });
-    await page.waitForTimeout(2000); // sparklines + insights settle
+    await page.getByText('Temperature').first().waitFor({ timeout: 15000 });
+    await page.waitForTimeout(2000); // the cards settle
     await page.screenshot({ path: img('analytics-overview.png') });
   });
 });

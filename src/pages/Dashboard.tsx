@@ -143,6 +143,8 @@ import { HistoryProvider, useHistory, type AnalyticsScope } from '@/contexts/His
 import { HistoryDialog, type HistoryTarget } from '@/components/widgets/HistoryDialog';
 const AnalyticsContent = React.lazy(() => import('@/components/home-analytics/AnalyticsContent'));
 import { useAnalyticsScope } from '@/components/home-analytics/scope';
+import { MEASURES } from '@/history/categories';
+import { canonicalHistoryType } from '@/history/keys';
 import { settingsForWindow } from '@/components/home-analytics/address';
 import type { SeriesSel as ExplorerSeriesSel } from '@/components/home-analytics/types';
 import { getRecordableCharacteristics, sortByHistoryImportance } from '@/components/automations/characteristics';
@@ -3829,14 +3831,19 @@ const Dashboard = () => {
   // chart is of one, at its home when it compares several, over the same
   // hours the chart covers. Agent names a home by its key (the name and the
   // end of its id), as the server does.
-  const openAgentChart = useCallback((target: { home: string | null; accessories: string[]; from?: number; to?: number }) => {
+  const openAgentChart = useCallback((target: { home: string | null; accessories: string[]; characteristic?: string | null; from?: number; to?: number }) => {
     const home = homes.find((one: { id: string; name: string }) => uniqueKey(one.name, one.id) === target.home);
     setAnalyticsHomeId(home?.id ?? null);
     const scope = target.accessories.length === 1
       ? { level: 'accessory' as const, accessoryId: target.accessories[0] }
       : { level: 'home' as const };
     const fixed = typeof target.from === 'number' && typeof target.to === 'number' && target.to - target.from >= 60_000;
-    analyticsArriveAt(scope, fixed ? settingsForWindow({ from: target.from!, to: target.to! }, target.to!) : undefined);
+    // Several things compared are one measure of the home: land on that
+    // measure opened out, so it is the same lines, not a board to find them on.
+    const measure = scope.level === 'home' && target.characteristic
+      ? MEASURES.find(one => one.types.includes(canonicalHistoryType(target.characteristic!)))?.id ?? null
+      : null;
+    analyticsArriveAt(scope, fixed ? settingsForWindow({ from: target.from!, to: target.to! }, target.to!) : undefined, measure);
     setAnalyticsOpen(true);
   }, [homes, analyticsArriveAt]);
   const hasHomeList = tutorialDemoActive || relayHomesData !== null;

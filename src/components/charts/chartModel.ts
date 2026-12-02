@@ -46,6 +46,12 @@ export interface TimeChartModel {
   compare?: { from: number; series: TimeSeries[] };
   /** Pin the scale (a blind's travel is always 0 to 100) rather than fit it to the readings. */
   scale?: { min: number; max: number };
+  /**
+   * How far apart the things behind a line were: [moment, lowest, highest].
+   * Shaded behind the line, for one that is an average of several. Whether a
+   * home is 22° everywhere or 18° and 26° is the same average.
+   */
+  spread?: Array<[at: number, low: number, high: number]>;
 }
 
 /** How many colours a chart has to give out (`--chart-ink-1` … in index.css). */
@@ -95,8 +101,10 @@ export interface TimeChartPlot {
   lines: PlottedLine[];
   /** The compared stretch, laid over this one. Drawn faint, behind. */
   ghosts: PlottedLine[];
+  /** The spread, as a closed shape to fill. Empty when there is none. */
+  band: string;
   /** Numbered lines across the chart, top first: the scale's two ends, and its middle when there is the height. */
-  ticks: Array<{ y: number; label: string }>;
+  ticks: Array<{ y: number; value: number; label: string }>;
   /** Moments named under the chart, left to right, with where each sits across it (0 to 1). */
   marks: Array<{ at: number; across: number; label: string }>;
   /** Where a moment falls across the box, and the moment at a place across it. */
@@ -164,7 +172,8 @@ function path(series: TimeSeries, x: (at: number) => number, y: (value: number) 
  */
 export function plotTimeChart(model: TimeChartModel, width: number, height: number, now: number, inset = 6): TimeChartPlot {
   const everything = [...model.series, ...(model.compare?.series ?? [])];
-  const values = everything.flatMap((s) => s.points.map((p) => p[1]));
+  const spread = (model.spread ?? []).filter(([at]) => at >= model.from && at <= model.to);
+  const values = [...everything.flatMap((s) => s.points.map((p) => p[1])), ...spread.flatMap(([, lowest, highest]) => [lowest, highest])];
   let low = model.scale ? model.scale.min : Math.min(...values);
   let high = model.scale ? model.scale.max : Math.max(...values);
   if (!Number.isFinite(low) || !Number.isFinite(high)) { low = 0; high = 1; }
@@ -185,9 +194,20 @@ export function plotTimeChart(model: TimeChartModel, width: number, height: numb
     return { key: s.key, d: path(moved, x, y, model.from, model.to), ink: s.ink, dashed: !!s.dashed };
   });
 
-  const ticks = [{ y: y(high), label: withUnit(high, model.unit) }];
-  if (height >= 150) ticks.push({ y: y((low + high) / 2), label: withUnit((low + high) / 2, model.unit) });
-  ticks.push({ y: y(low), label: withUnit(low, model.unit) });
+  const tick = (value: number) => ({ y: y(value), value, label: withUnit(value, model.unit) });
+  const ticks = [tick(high)];
+  // A scale that counts whole things (how many lights, how many unlocked)
+  // has no half-way mark worth numbering: "0.5 lights" is not a reading.
+  const counts = !!model.scale && Number.isInteger(low) && Number.isInteger(high) && !model.unit;
+  if (height >= 150 && !(counts && !Number.isInteger((low + high) / 2))) ticks.push(tick((low + high) / 2));
+  ticks.push(tick(low));
+
+  // Along the top of the spread and back along the bottom.
+  const band = spread.length < 2 ? '' : [
+    ...spread.map(([at, , highest], i) => `${i === 0 ? 'M' : 'L'}${x(at)},${y(highest)}`),
+    ...[...spread].reverse().map(([at, lowest]) => `L${x(at)},${y(lowest)}`),
+    'Z',
+  ].join(' ');
 
   const endsNow = Math.abs(now - model.to) <= 10 * 60_000;
   const count = width >= 520 ? 5 : width >= 300 ? 3 : 2;
@@ -198,7 +218,7 @@ export function plotTimeChart(model: TimeChartModel, width: number, height: numb
   });
 
   return {
-    lines, ghosts, ticks, marks, x, low, high,
+    lines, ghosts, band, ticks, marks, x, low, high,
     at: (across: number) => model.from + (Math.min(Math.max(across, 0), width) / width) * span,
   };
 }
