@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
-import { deriveHomeActions, isOn, HOME_ACTION_ORDER } from '../catalog';
+import { deriveHomeActions, homeActionMembers, isOn, HOME_ACTION_ORDER } from '../catalog';
 
 type Char = { characteristicType: string; value: unknown; isWritable?: boolean };
 
@@ -509,5 +509,57 @@ describe('George Street, as production actually reports it', () => {
     ] as never).find(a => a.id === 'lights')!;
 
     expect(action.toggle!.state).toBe('mixed');
+  });
+});
+
+describe('leaving accessories out of a Homecast scene', () => {
+  const home = [light('tank', true), light('desk', true), light('hall', false)];
+
+  it('drops an excluded accessory from the press and from the count', () => {
+    const list = deriveHomeActions(home, { lights: ['tank'] });
+    expect(find(list, 'lights')?.subtitle).toBe('1 of 2 on');
+    expect(find(list, 'lights')?.memberIds).toEqual(['desk', 'hall']);
+  });
+
+  it('narrows one scene at a time: All lights says nothing about Everything off', () => {
+    const list = deriveHomeActions(home, { lights: ['tank'] });
+    expect(writesOf(list, 'everything-off').map(w => w.accessoryId)).toEqual(['tank', 'desk']);
+  });
+
+  it('matches the id whatever its case', () => {
+    expect(find(deriveHomeActions(home, { lights: ['TANK'] }), 'lights')?.memberIds).toEqual(['desk', 'hall']);
+  });
+
+  it('takes the scene away entirely once everything it covers is left out', () => {
+    expect(find(deriveHomeActions(home, { lights: ['tank', 'desk', 'hall'] }), 'lights')).toBeUndefined();
+  });
+
+  it('ignores an excluded id that no longer resolves', () => {
+    expect(find(deriveHomeActions(home, { lights: ['long-gone'] }), 'lights')?.memberIds).toEqual(['tank', 'desk', 'hall']);
+  });
+});
+
+describe('homeActionMembers', () => {
+  it('lists everything a scene could cover, including what was left out', () => {
+    const members = homeActionMembers('lights', [light('tank', true), light('desk', false)], { lights: ['tank'] });
+    expect(members.map(m => [m.accessoryId, m.state, m.included])).toEqual([
+      ['tank', 'On', false],
+      ['desk', 'Off', true],
+    ]);
+  });
+
+  it('speaks each scene\'s own words, and knows when a lock is already done', () => {
+    const members = homeActionMembers('locks', [lock('front', 0), lock('back', 1)]);
+    expect(members.map(m => [m.state, m.settled])).toEqual([['Unlocked', false], ['Locked', true]]);
+  });
+
+  it('counts an accessory that is off as done for Everything off', () => {
+    const members = homeActionMembers('everything-off', [light('a', true), light('b', false)]);
+    expect(members.map(m => m.settled)).toEqual([false, true]);
+  });
+
+  it('uses the builders\' own eligibility: a blind is not a light', () => {
+    expect(homeActionMembers('lights', [blind('b', 100, 'Acme')])).toEqual([]);
+    expect(homeActionMembers('blinds', [blind('b', 100, 'Acme')])).toHaveLength(1);
   });
 });

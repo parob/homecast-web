@@ -78,7 +78,9 @@ test.describe('Create, from the top-right menu', () => {
   });
 
   for (const [id, title] of [
-    ['scene', /Create Scene/],
+    // Scene lands on the Add a scene sheet: make your own, or pick from the
+    // ones Homecast built — the same sheet the Scenes heading's plus opens.
+    ['scene', /Add a scene/],
     ['room-group', /Room Group/],
     ['collection', /Collection/],
     ['virtual-accessory', /virtual accessory/i],

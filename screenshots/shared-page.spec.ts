@@ -5,14 +5,42 @@
 // each test checks is that nothing else was.
 import { test, expect, Page } from '@playwright/test';
 import path from 'node:path';
-import { HOME_ID, MY_HOME_ACCESSORIES, SERVICE_GROUPS } from './fixtures';
+import { HOME_ID, MY_HOME_ACCESSORIES, SERVICE_GROUPS, MOCK_HOMEKIT_AUTOMATIONS, MOCK_HC_AUTOMATIONS } from './fixtures';
 
 const OUT = process.env.SHOT_DIR || path.resolve('evidence/shared');
 const shot = (name: string) => path.join(OUT, name);
 const PUBLIC = new Set([
   'GetPublicEntity', 'GetPublicEntityAccessories', 'PublicEntitySetCharacteristic', 'PublicEntitySetServiceGroup',
   'GetPublicEntityHistorySeries', 'GetPublicEntityHistory',
+  'GetPublicEntityAutomations', 'GetPublicEntityHcAutomations',
 ]);
+
+/** An Apple Home automation as the server answers it: every field present, the home's coordinates null. */
+function asServed(a: (typeof MOCK_HOMEKIT_AUTOMATIONS)[number]) {
+  const t = a.trigger as Record<string, unknown>;
+  return {
+    __typename: 'HomeKitAutomation', id: a.id, name: a.name, isEnabled: a.isEnabled, lastFireDate: null, homeId: HOME_ID,
+    trigger: {
+      __typename: 'AutomationTrigger', type: t.type, fireDate: t.fireDate ?? null, recurrence: t.recurrence ?? null,
+      timeZone: t.timeZone ?? null, events: [], endEvents: [], conditions: [], recurrences: null, executeOnce: null, activationState: null,
+    },
+    actions: a.actions.map((x) => ({ __typename: 'AutomationAction', ...x })),
+  };
+}
+
+/** A Homecast automation as the server answers a link: the card, and nothing else. */
+const HC_SERVED = MOCK_HC_AUTOMATIONS.map((row) => {
+  const data = JSON.parse(row.dataJson) as { id: string; name: string; enabled: boolean; triggers: { id: string; type: string }[]; actions: { id: string; type: string }[] };
+  return {
+    __typename: 'StoredEntityInfo', id: row.entityId, entityType: row.entityType, entityId: row.entityId, parentId: null, updatedAt: '2026-12-01T00:00:00Z',
+    dataJson: JSON.stringify({
+      id: data.id, name: data.name, enabled: data.enabled,
+      triggers: data.triggers.map((x) => ({ id: x.id, type: x.type })),
+      conditions: { operator: 'and', conditions: [] },
+      actions: data.actions.map((x) => ({ id: x.id, type: x.type })),
+    }),
+  };
+});
 
 interface Share {
   entity: Record<string, unknown>;
@@ -21,10 +49,10 @@ interface Share {
   controlPasscode?: string;
 }
 
-interface Seen { strays: string[]; writes: Array<Record<string, unknown>>; history: string[]; problems: string[] }
+interface Seen { strays: string[]; writes: Array<Record<string, unknown>>; history: string[]; automations: string[]; problems: string[] }
 
 async function openShare(page: Page, share: Share): Promise<Seen> {
-  const seen: Seen = { strays: [], writes: [], history: [], problems: [] };
+  const seen: Seen = { strays: [], writes: [], history: [], automations: [], problems: [] };
   const base = test.info().project.use.baseURL ?? 'http://localhost:8080';
   page.on('console', (message) => {
     const text = message.text();
@@ -82,6 +110,12 @@ async function openShare(page: Page, share: Share): Promise<Seen> {
       case 'GetPublicEntityHistory':
         seen.history.push(op);
         return answer({ publicEntityHistory: [] });
+      case 'GetPublicEntityAutomations':
+        seen.automations.push(op);
+        return answer({ publicEntityAutomations: MOCK_HOMEKIT_AUTOMATIONS.map(asServed) });
+      case 'GetPublicEntityHcAutomations':
+        seen.automations.push(op);
+        return answer({ publicEntityHcAutomations: HC_SERVED });
       default:
         return answer({});
     }
@@ -131,7 +165,6 @@ test('home, can control', async ({ page }, info) => {
   // What an account has and a link does not.
   await expect(page.locator('[data-tour="header-menu"]')).toHaveCount(0);
   await expect(page.locator('[data-native-header="search"]')).toHaveCount(0);
-  await expect(page.getByTestId('sidebar-automations')).toHaveCount(0);
   await expect(page.getByText('Close all blinds')).toHaveCount(0);
   // Still the share's address, and the other session's token is where it was.
   expect(new URL(page.url()).pathname).toBe('/s/demo-share');
@@ -252,7 +285,8 @@ test('the page name is the way around on a phone', async ({ page }, info) => {
   const seen = await openShare(page, HOME);
   await page.locator('[data-tour="home-selector"]').filter({ visible: true }).first().click();
   await expect(page.getByRole('menuitem', { name: 'Kitchen' })).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: 'Automations' })).toHaveCount(0);
+  // A whole home's automations are a page of it, on a link as in the app.
+  await expect(page.getByRole('menuitem', { name: 'Automations' })).toBeVisible();
   await page.waitForTimeout(400);
   await page.screenshot({ path: shot(`share-menu-${info.project.name}.png`) });
   await page.getByRole('menuitem', { name: 'Kitchen' }).click();
@@ -290,5 +324,67 @@ test('no analytics unless the owner has opened it', async ({ page }) => {
   await page.waitForTimeout(800);
   await expect(page.getByRole('button', { name: 'Analytics' })).toHaveCount(0);
   expect(seen.history).toEqual([]);
+  expectOnlyTheShare(seen);
+});
+
+/** The Automations page: the row in the left menu, or the page's name on a phone. */
+async function openAutomations(page: Page) {
+  const row = page.getByTestId('sidebar-automations').filter({ visible: true }).first();
+  if (await row.count()) {
+    await row.click();
+  } else {
+    await page.locator('[data-tour="home-selector"]').filter({ visible: true }).first().click();
+    await page.getByRole('menuitem', { name: 'Automations', exact: true }).click();
+  }
+  await page.getByTestId('automations-page').waitFor({ state: 'visible' });
+}
+
+test("a home link shows the home's automations, to look at", async ({ page }, info) => {
+  const seen = await openShare(page, HOME);
+  await openAutomations(page);
+
+  // Both kinds, as the owner's page lays them out.
+  await expect(page.getByTestId('automation-hk-auto-1')).toBeVisible();
+  await expect(page.getByTestId('automation-hk-auto-2')).toBeVisible();
+  await expect(page.locator('[data-testid^="hc-automation-"]')).toHaveCount(1);
+  await expect(page.getByText('Motion Light - Living Room')).toBeVisible();
+  // Nothing here makes, changes or switches one.
+  await expect(page.getByTestId('new-automation-button')).toHaveCount(0);
+  for (const toggle of await page.getByTestId('automations-page').getByRole('switch').all()) {
+    await expect(toggle).toBeDisabled();
+  }
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: shot(`share-automations-${info.project.name}.png`) });
+
+  // An Apple Home automation opens its details, without Edit or Delete.
+  await page.getByTestId('automation-hk-auto-1').click();
+  const details = page.getByRole('dialog');
+  await expect(details.getByText('Good Morning')).toBeVisible();
+  await expect(details.getByRole('button', { name: 'Edit' })).toHaveCount(0);
+  await expect(details.getByRole('button', { name: 'Delete' })).toHaveCount(0);
+  await expect(details.getByRole('switch')).toBeDisabled();
+  await expect(details.getByText(/may appear in your Apple Home app/)).toHaveCount(0);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: shot(`share-automation-details-${info.project.name}.png`) });
+  await page.keyboard.press('Escape');
+
+  // A Homecast one does not open: the link was only sent its card.
+  await page.locator('[data-testid^="hc-automation-"]').click();
+  await page.waitForTimeout(600);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  expect(seen.automations.sort()).toEqual(['GetPublicEntityAutomations', 'GetPublicEntityHcAutomations']);
+  expect(seen.writes).toEqual([]);
+  expectOnlyTheShare(seen);
+});
+
+test('a link to less than a whole home has no automations, and never asks', async ({ page }) => {
+  const seen = await openShare(page, {
+    entity: entity({ entityType: 'room_group', entityId: 'rg-1', entityName: 'Downstairs' }),
+    payload: { accessories: [...inRoom('Kitchen'), ...inRoom('Living Room')], serviceGroups: [], entityName: 'Downstairs', layout: {} },
+  });
+  await expect(page.getByTestId('sidebar-automations')).toHaveCount(0);
+  await page.waitForTimeout(800);
+  expect(seen.automations).toEqual([]);
   expectOnlyTheShare(seen);
 });

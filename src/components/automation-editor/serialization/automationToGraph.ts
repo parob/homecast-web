@@ -16,10 +16,11 @@ import { isConditionBlock } from '@/automation/types/automation';
 import { flattenTriggerBranches } from '@/automation/trigger-branches';
 import { conditionBlockToIfConfig, summarizeIfConfig } from './if-condition';
 import { httpAuthToConfig, httpBodyToConfig } from './http-request';
-import { TRIGGER_NODES, ACTION_NODES, LOGIC_NODES, ANNOTATION_NODES, ALL_NODE_DEFINITIONS, isNodeConfigured } from '../constants';
+import { TRIGGER_NODES, ACTION_NODES, LOGIC_NODES, ANNOTATION_NODES, ALL_NODE_DEFINITIONS, NODE_WIDTH, STEP_SPACING, isNodeConfigured, nodeOutputHandles } from '../constants';
 
-const VERTICAL_GAP = 80;
+const VERTICAL_GAP = STEP_SPACING;
 const HORIZONTAL_OFFSET = 300;
+const BRANCH_OFFSET = NODE_WIDTH / 2 + 24;
 
 // ============================================================
 // Engine type → Simplified editor type mapping
@@ -106,7 +107,7 @@ export function automationToGraph(
     nodes.push(...extra);
     y += extra.length * VERTICAL_GAP;
   }
-  let lastLinks: { id: string; handle?: string }[] = lastNodeIds.map((id) => ({ id, handle: 'pass' as string | undefined }));
+  let lastLinks: { id: string; handle?: string }[] = lastNodeIds.map((id) => ({ id }));
   for (const action of topLevelActions) {
     const node = actionToNode(action, HORIZONTAL_OFFSET, y, names);
     nodes.push(node);
@@ -126,7 +127,7 @@ export function automationToGraph(
       y = branches.y;
       lastLinks = branches.tails;
     } else {
-      lastLinks = [{ id: node.id, handle: 'pass' }];
+      lastLinks = [{ id: node.id }];
     }
   }
 
@@ -151,7 +152,22 @@ export function automationToGraph(
     ? savedEdges.map((e) => createEdge(e.source, e.target, e.sourceHandle ?? undefined, e.id))
     : autoEdges;
 
-  return { nodes, edges };
+  return { nodes, edges: edges.map((edge) => attachToRealHandle(edge, nodes)) };
+}
+
+/**
+ * Point an edge at a handle its source node actually draws.
+ *
+ * Saved edges go through here as well as generated ones: an automation that
+ * was opened and saved while the generated edges named a handle no node has
+ * carries that name in its stored layout, and would stay unconnected for good.
+ */
+function attachToRealHandle(edge: Edge, nodes: Node<FlowNodeData>[]): Edge {
+  const source = nodes.find((n) => n.id === edge.source);
+  if (!source) return edge;
+  const handles = nodeOutputHandles(source.data.nodeType).map((h) => h.id);
+  if (edge.sourceHandle && handles.includes(edge.sourceHandle)) return edge;
+  return { ...edge, sourceHandle: handles[0] };
 }
 
 function stickyNoteToNode(note: {
@@ -402,8 +418,9 @@ function emitIfBranches(
     if (branchY > maxY) maxY = branchY;
   };
 
-  emitBranch(action.then ?? [], 'true', x - 180);
-  emitBranch(action.else ?? [], 'false', x + 180);
+  // Half a node each way, plus a gap: the two paths sit side by side.
+  emitBranch(action.then ?? [], 'true', x - BRANCH_OFFSET);
+  emitBranch(action.else ?? [], 'false', x + BRANCH_OFFSET);
 
   return { y: maxY, tails };
 }

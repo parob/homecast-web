@@ -47,8 +47,8 @@ function open(topic: string, payload: string, home?: { id: string; name: string 
       effectivePayload={payload}
       rowType="accessory"
       home={home}
-      rawMode={false}
-      onRawModeChange={() => {}}
+      tab="control"
+      onTabChange={() => {}}
       publishValue=""
       onPublishValueChange={() => {}}
       onPublishToSet={() => {}}

@@ -320,11 +320,56 @@ export const SHARED_HOME_ROOMS = [
 
 // ── Scenes ───────────────────────────────────────────────────────────────────
 
+/**
+ * One write a demo scene makes. Named like the accessories above so the scene
+ * tiles have something real to describe: a scene with no actions can say only
+ * how many it has, and cannot tell whether the home matches it.
+ */
+const sets = (accessoryId: string, accessoryName: string, characteristicType: string, value: unknown) =>
+  ({ accessoryId, accessoryName, characteristicType, targetValue: JSON.stringify(value) });
+
 export const SCENES = [
-  { id: 'scene-morning', name: 'Good Morning', homeId: HOME_ID },
-  { id: 'scene-night', name: 'Good Night', homeId: HOME_ID },
-  { id: 'scene-away', name: 'Away', homeId: HOME_ID },
-];
+  {
+    // The three Apple Home gives every home: its own types, so they are drawn
+    // and explained as built in — which is what they are in a real home.
+    id: 'scene-morning', name: 'Good Morning', homeId: HOME_ID, actionSetType: 'HMActionSetTypeWakeUp',
+    actions: [
+      sets('acc-br-light', 'Bedside Lamp', 'power_state', true),
+      sets('acc-br-blinds', 'Bedroom Blinds', 'target_position', 100),
+      sets('acc-ki-outlet', 'Coffee Maker', 'power_state', true),
+    ],
+  },
+  {
+    id: 'scene-night', name: 'Good Night', homeId: HOME_ID, actionSetType: 'HMActionSetTypeSleep',
+    actions: [
+      sets('acc-lr-ceiling', 'Ceiling Light', 'power_state', false),
+      sets('acc-lr-lamp', 'Floor Lamp', 'power_state', false),
+      sets('acc-ki-light', 'Kitchen Light', 'power_state', false),
+      sets('acc-br-light', 'Bedside Lamp', 'power_state', false),
+      sets('acc-fd-lock', 'Front Door Lock', 'lock_target_state', 1),
+    ],
+  },
+  {
+    id: 'scene-away', name: 'Away', homeId: HOME_ID, actionSetType: 'HMActionSetTypeHomeDeparture',
+    actions: [
+      sets('acc-lr-ceiling', 'Ceiling Light', 'power_state', false),
+      sets('acc-lr-lamp', 'Floor Lamp', 'power_state', false),
+      sets('acc-ki-light', 'Kitchen Light', 'power_state', false),
+      sets('acc-gd-light', 'Garden Lights', 'power_state', false),
+      sets('acc-fd-lock', 'Front Door Lock', 'lock_target_state', 1),
+    ],
+  },
+  {
+    // One a person made, in one room — so it sits in that room, can be opened
+    // and edited, and is one press away from being on.
+    id: 'scene-movie', name: 'Movie Night', homeId: HOME_ID,
+    actions: [
+      sets('acc-lr-ceiling', 'Ceiling Light', 'power_state', false),
+      sets('acc-lr-lamp', 'Floor Lamp', 'power_state', true),
+      sets('acc-lr-lamp', 'Floor Lamp', 'brightness', 45),
+    ],
+  },
+].map(scene => ({ ...scene, actionCount: scene.actions.length }));
 
 // ── Service Groups ───────────────────────────────────────────────────────────
 
@@ -631,12 +676,30 @@ export const MOCK_DEAL_PRICE_HISTORY: Record<string, { date: string; price: numb
 
 // ── HomeKit Native Automations ────────────────────────────────────────────────
 
+/**
+ * A daily automation's clock time and the last time it ran, both in the
+ * viewer's own time zone. Pinning either to one zone made the demo read
+ * "Every day at 7:00" beside "Ran yesterday at 23:00" for everyone outside it.
+ */
+function dailyAt(hour: number): string {
+  return new Date(2026, 0, 1, hour, 0, 0, 0).toISOString();
+}
+
+/** Today's run if that hour has passed, otherwise yesterday's. */
+function lastDailyRun(hour: number): string {
+  const at = new Date();
+  if (at.getHours() < hour) at.setDate(at.getDate() - 1);
+  at.setHours(hour, 0, 0, 0);
+  return at.toISOString();
+}
+
 export const MOCK_HOMEKIT_AUTOMATIONS = [
   {
     id: 'hk-auto-1',
     name: 'Good Morning',
     isEnabled: true,
-    trigger: { type: 'time', fireDate: '2026-01-01T07:00:00Z', recurrence: 'daily', timeZone: 'Europe/London', events: [] },
+    lastFireDate: lastDailyRun(7),
+    trigger: { type: 'timer', fireDate: dailyAt(7), recurrence: '{"day":1}', events: [] },
     actions: [
       { accessoryId: 'acc-lr-ceiling', accessoryName: 'Ceiling Light', characteristicType: 'power_state', targetValue: '1' },
       { accessoryId: 'acc-br-blinds', accessoryName: 'Bedroom Blinds', characteristicType: 'target_position', targetValue: '100' },
@@ -646,7 +709,8 @@ export const MOCK_HOMEKIT_AUTOMATIONS = [
     id: 'hk-auto-2',
     name: 'Good Night',
     isEnabled: true,
-    trigger: { type: 'time', fireDate: '2026-01-01T23:00:00Z', recurrence: 'daily', timeZone: 'Europe/London', events: [] },
+    lastFireDate: lastDailyRun(23),
+    trigger: { type: 'timer', fireDate: dailyAt(23), recurrence: '{"day":1}', events: [] },
     actions: [
       { accessoryId: 'acc-fd-lock', accessoryName: 'Front Door Lock', characteristicType: 'lock_target_state', targetValue: '1' },
     ],
@@ -827,7 +891,7 @@ export const MOCK_HC_AUTOMATIONS = [
         {
           type: 'state',
           id: 'trigger-1',
-          accessoryId: 'acc-motion',
+          accessoryId: 'acc-fd-motion',
           characteristicType: 'motion_detected',
           to: true,
         },
@@ -837,7 +901,7 @@ export const MOCK_HC_AUTOMATIONS = [
         {
           type: 'set_characteristic',
           id: 'action-1',
-          accessoryId: 'acc-ceiling-light',
+          accessoryId: 'acc-lr-ceiling',
           characteristicType: 'on',
           value: true,
         },
@@ -849,7 +913,7 @@ export const MOCK_HC_AUTOMATIONS = [
         {
           type: 'set_characteristic',
           id: 'action-3',
-          accessoryId: 'acc-ceiling-light',
+          accessoryId: 'acc-lr-ceiling',
           characteristicType: 'on',
           value: false,
         },

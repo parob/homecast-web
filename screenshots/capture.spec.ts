@@ -598,22 +598,26 @@ test.describe('MQTT screenshots', () => {
   });
 
   test('mqtt browser — topic tree with live state', async ({ page }) => {
-    // Override GetCachedHomes to return mqttEnabled+relayConnected so the
-    // home chip renders green and topic counts show. Also satisfy the
+    // Answer the page's homes query with two MQTT-enabled homes the cloud is
+    // serving, so each home's header reads Online. Also satisfy the
     // CreateMqttToken mutation so the browser thinks it has credentials.
-    await page.route(/^https?:\/\/(api\.homecast\.cloud|localhost:8080)\/?$/, async (route) => {
+    await page.route(/^https?:\/\/(api\.homecast\.cloud|localhost:\d+)\/?$/, async (route) => {
       const req = route.request();
       if (req.method() !== 'POST') return route.fallback();
       const body = req.postDataJSON() as { query?: string; operationName?: string };
       const opName = body.operationName ?? body.query?.match(/(?:query|mutation)\s+(\w+)/)?.[1];
-      if (opName === 'GetCachedHomes') {
+      if (opName === 'GetMqttHomes') {
+        const serving = { state: 'served', by: 'relay', kind: 'self_hosted', since: null, graceEndsAt: null, __typename: 'HomeServing' };
         return route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify({ data: { cachedHomes: [
-            { id: '11111111-1111-1111-1111-111111111111', name: 'My Home', updatedAt: new Date().toISOString(), role: 'owner', ownerEmail: 'rob@homecast.cloud', mqttEnabled: true, relayConnected: true, relayLastSeenAt: new Date().toISOString(), __typename: 'CachedHome' },
-            { id: '22222222-2222-2222-2222-222222222222', name: 'Beach House', updatedAt: new Date().toISOString(), role: 'control', ownerEmail: 'sam@example.com', mqttEnabled: true, relayConnected: true, relayLastSeenAt: new Date().toISOString(), __typename: 'CachedHome' },
-          ] } }),
+          body: JSON.stringify({ data: {
+            me: { id: 'user-1', email: 'alex@example.com', name: 'Alex', accountType: 'standard', __typename: 'User' },
+            cachedHomes: [
+              { id: '11111111-1111-1111-1111-111111111111', hcId: null, name: 'My Home', role: 'owner', ownerEmail: null, mqttEnabled: true, serving, __typename: 'CachedHome' },
+              { id: '22222222-2222-2222-2222-222222222222', hcId: null, name: 'Beach House', role: 'control', ownerEmail: 'sam@example.com', mqttEnabled: true, serving, __typename: 'CachedHome' },
+            ],
+          } }),
         });
       }
       if (opName === 'createMqttToken' || (body.query ?? '').includes('createMqttToken')) {
@@ -684,9 +688,8 @@ test.describe('MQTT screenshots', () => {
     await page.goto('/mqtt');
     // Wait for mqtt.js to load, connect, and topics to flush in
     await page.waitForTimeout(3500);
-    // Expand "my-home-1111" so the room tree is visible. Home headers are
-    // buttons whose accessible text includes the slug, chevron and count —
-    // hasText with a substring match handles that.
+    // Expand "my-home-1111" so the room tree is visible. A home's header
+    // folds from the button holding its name and slug.
     const myHomeRow = page.locator('button:has-text("my-home-1111")').first();
     if (await myHomeRow.isVisible()) {
       await myHomeRow.click({ force: true });
@@ -700,13 +703,13 @@ test.describe('MQTT screenshots', () => {
         await page.waitForTimeout(150);
       }
     }
+    // Select a topic so the inspector shows its controls and payload rather
+    // than the session.
+    const lamp = page.locator('[data-mqtt-topic-name]', { hasText: 'floor-lamp-e5f6' });
+    if (await lamp.isVisible()) await lamp.click();
     await page.waitForTimeout(500);
-    // Crop to the centered content area so the screenshot isn't mostly whitespace.
-    // Page uses max-w-4xl (~896px) centered in a 1280-wide viewport at 2x DPR.
-    await page.screenshot({
-      path: img('mqtt-browser.png'),
-      clip: { x: 160, y: 0, width: 960, height: 600 },
-    });
+    // The page is one full-window frame now: topics, inspector, status bar.
+    await page.screenshot({ path: img('mqtt-browser.png') });
   });
 
   test('mqtt setup — Home Detail with broker toggle', async ({ page }) => {

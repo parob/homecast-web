@@ -116,13 +116,13 @@ const CARDS = [
     withUnhide: () => render(
       <SceneCard
         scene={SCENE} homeId={HOME_ID} tile editMode isHidden
-        running={false} onRun={vi.fn()} onEdit={vi.fn()} onToggleHidden={vi.fn()}
+        onRun={vi.fn()} onToggleHidden={vi.fn()}
       />,
     ),
     withoutUnhide: () => render(
       <SceneCard
         scene={SCENE} homeId={HOME_ID} tile editMode isHidden
-        running={false} onRun={vi.fn()} onEdit={vi.fn()}
+        onRun={vi.fn()}
       />,
     ),
   },

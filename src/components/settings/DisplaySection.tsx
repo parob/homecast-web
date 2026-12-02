@@ -1,10 +1,21 @@
+import { useMemo, useState } from 'react';
+import { useQuery } from '@apollo/client/react';
 import { toast } from 'sonner';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Switch } from '@/components/ui/switch';
 import { useHomeLayout } from '@/hooks/useEntityLayout';
 import {
   SUMMARY_SECTION_META,
+  isHomeActionVisible,
   isSummarySectionVisible,
+  withHomeActionVisibility,
   withSummarySectionVisibility,
+  type HomeActionId,
 } from '@/lib/summary-sections';
+import { GET_ACCESSORIES } from '@/lib/graphql/queries';
+import { HOME_ACTION_ORDER, homeActionMembers } from '@/components/actions/catalog';
+import { HomecastSceneCatalogue } from '@/components/scenes/AddSceneDialog';
+import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import { describeError } from '@/lib/describe-error';
 import {
   TAB_BAR_MODES, TAB_BAR_MODE_LABELS, TAB_BAR_MODE_HINTS, type TabBarMode,
@@ -56,7 +67,10 @@ const TEXT_SIZES = [
 const TAB_BAR_OPTIONS = TAB_BAR_MODES.map(mode => ({ value: mode, label: TAB_BAR_MODE_LABELS[mode] }));
 
 /**
- * One home's Homecast scenes switch.
+ * One home's Homecast scenes: the switch for the whole kind, and Choose — the
+ * same catalogue the home screen's Add a scene sheet shows, with a switch per
+ * scene — so "which ones" is answered here too, and the two places cannot
+ * list different scenes.
  *
  * A component of its own because the value lives in that home's layout, read
  * through a hook — and a hook per home cannot be called in a loop.
@@ -64,27 +78,97 @@ const TAB_BAR_OPTIONS = TAB_BAR_MODES.map(mode => ({ value: mode, label: TAB_BAR
 function HomecastScenesSwitch({ home, solo }: { home: { id: string; name: string }; solo: boolean }) {
   const { layout, updateLayout, loading } = useHomeLayout(home.id);
   const meta = SUMMARY_SECTION_META.actions;
+  const [choosing, setChoosing] = useState(false);
+  const enabled = isSummarySectionVisible(layout, 'actions');
 
-  const setVisible = (visible: boolean) =>
-    updateLayout(prev => ({
-      ...prev,
-      visibility: {
-        ...prev?.visibility,
-        hiddenSummarySections: withSummarySectionVisibility(prev?.visibility?.hiddenSummarySections, 'actions', visible),
-      },
-    })).catch(e => toast.error('Could not save', { description: describeError(e) }));
+  // The whole home's accessories, from cache: the dashboard has already
+  // fetched them, and the catalogue is a function of nothing else.
+  const { data } = useQuery<{ accessories: HomeKitAccessory[] }>(GET_ACCESSORIES, {
+    variables: { homeId: home.id },
+    fetchPolicy: 'cache-first',
+    errorPolicy: 'ignore',
+  });
+  const rows = useMemo(() => {
+    const accessories = data?.accessories ?? [];
+    return HOME_ACTION_ORDER.map(id => ({
+      id,
+      members: homeActionMembers(id, accessories).length,
+      shown: isHomeActionVisible(layout, id),
+    }));
+  }, [data?.accessories, layout]);
+  const available = rows.filter(row => row.members > 0);
+  const shown = available.filter(row => row.shown).length;
+
+  const save = (updater: Parameters<typeof updateLayout>[0]) =>
+    updateLayout(updater).catch(e => toast.error('Could not save', { description: describeError(e) }));
+
+  const setVisible = (visible: boolean) => save(prev => ({
+    ...prev,
+    visibility: {
+      ...prev?.visibility,
+      hiddenSummarySections: withSummarySectionVisibility(prev?.visibility?.hiddenSummarySections, 'actions', visible),
+    },
+  }));
+
+  const setSceneVisible = (id: HomeActionId, visible: boolean) => save(prev => ({
+    ...prev,
+    visibility: {
+      ...prev?.visibility,
+      hiddenActions: withHomeActionVisibility(HOME_ACTION_ORDER, prev?.visibility?.hiddenActions, id, visible),
+    },
+  }));
 
   return (
-    <SettingsSwitchRow
-      title={solo ? meta.label : home.name}
-      info={solo ? meta.description : undefined}
-      indent={!solo}
-      checked={isSummarySectionVisible(layout, 'actions')}
-      disabled={loading}
-      onChange={setVisible}
-      ariaLabel={`${meta.label} in ${home.name}`}
-      testId="homecast-scenes-switch"
-    />
+    <>
+      <SettingsRow
+        title={solo ? meta.label : home.name}
+        info={solo ? `${meta.description}. They change as the home does.` : undefined}
+        indent={!solo}
+        // How many are showing is a value, so it stays in view.
+        description={available.length > 0 ? (enabled ? `${shown} of ${available.length} shown` : 'Off') : undefined}
+        testId="homecast-scenes-switch"
+        control={(
+          <>
+            {available.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setChoosing(true)}
+                className="text-xs font-medium text-primary hover:underline"
+                aria-label={`Choose Homecast scenes for ${home.name}`}
+              >
+                Choose
+              </button>
+            )}
+            <Switch
+              checked={enabled}
+              disabled={loading}
+              onCheckedChange={setVisible}
+              aria-label={`${meta.label} in ${home.name}`}
+            />
+          </>
+        )}
+      />
+
+      <Dialog open={choosing} onOpenChange={setChoosing}>
+        <DialogContent className="sm:max-w-md max-h-[85vh] flex flex-col gap-0 p-0" style={{ zIndex: 10030 }}>
+          <div className="shrink-0 px-5 pt-5 pb-3 pr-12">
+            <DialogTitle>Homecast scenes</DialogTitle>
+            <DialogDescription className="mt-1 text-xs">
+              Built from what {home.name} contains, and kept up to date as you add accessories.
+            </DialogDescription>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5">
+            <HomecastSceneCatalogue
+              rows={rows}
+              enabled={enabled}
+              canWrite={!loading}
+              onToggle={setSceneVisible}
+              onEnable={() => setVisible(true)}
+            />
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
@@ -185,7 +269,7 @@ export function DisplaySection({
         />
         {homes.length === 1 && <HomecastScenesSwitch home={homes[0]} solo />}
         {homes.length > 1 && (
-          <SettingsRow title={scenesMeta.label} description="Chosen per home" info={`${scenesMeta.description}.`} />
+          <SettingsRow title={scenesMeta.label} description="Chosen per home" info={`${scenesMeta.description}. They change as the home does.`} />
         )}
         {homes.length > 1 && homes.map(home => <HomecastScenesSwitch key={home.id} home={home} solo={false} />)}
         <SettingsSwitchRow

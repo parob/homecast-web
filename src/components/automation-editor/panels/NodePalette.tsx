@@ -4,7 +4,7 @@
 
 import { useState } from 'react';
 import {
-  ChevronRight, PanelLeftClose, PanelLeftOpen, Blocks, History, GitCommitVertical,
+  ChevronRight, PanelLeftClose, Blocks, History, GitCommitVertical,
 } from 'lucide-react';
 import { getNodeIcon } from '../icons';
 import { Button } from '@/components/ui/button';
@@ -21,7 +21,7 @@ import {
   type NodeDefinition,
 } from '../constants';
 
-type SidebarTab = 'nodes' | 'executions' | 'versions';
+export type SidebarTab = 'nodes' | 'executions' | 'versions';
 
 interface NodePaletteProps {
   onAddNode: (def: NodeDefinition) => void;
@@ -41,10 +41,18 @@ interface NodePaletteProps {
   /** Live-follow toggle for the Executions tab */
   followLive?: boolean;
   onToggleFollowLive?: () => void;
+  /** Which tab is showing, when the editor's header chooses it. */
+  tab?: SidebarTab;
+  onTabChange?: (tab: SidebarTab) => void;
+  /** Said above the list while a "+" on the canvas is waiting for a choice. */
+  placing?: string | null;
+  onCancelPlacing?: () => void;
 }
 
-export function NodePalette({ onAddNode, forceVisible, automationId, homeId, onVersionRestored, collapsed, onToggleCollapse, entitySource, onSelectTrace, followLive, onToggleFollowLive }: NodePaletteProps) {
-  const [activeTab, setActiveTab] = useState<SidebarTab>('nodes');
+export function NodePalette({ onAddNode, forceVisible, automationId, homeId, onVersionRestored, collapsed, onToggleCollapse, entitySource, onSelectTrace, followLive, onToggleFollowLive, tab, onTabChange, placing, onCancelPlacing }: NodePaletteProps) {
+  const [ownTab, setOwnTab] = useState<SidebarTab>('nodes');
+  const activeTab = tab ?? ownTab;
+  const setActiveTab = (next: SidebarTab) => { setOwnTab(next); onTabChange?.(next); };
   // Offered only where there is an Agent to ask. An automation that already
   // has an Agent step still shows and edits it; this is just the way to add one.
   const agentAvailable = useAgentAvailable();
@@ -55,20 +63,13 @@ export function NodePalette({ onAddNode, forceVisible, automationId, homeId, onV
     e.dataTransfer.effectAllowed = 'move';
   };
 
-  // Collapsed state — small floating button at top-left of canvas
-  if (collapsed && !forceVisible) {
-    return (
-      <div className="absolute top-2 left-2 z-10 hidden sm:block">
-        <Button variant="outline" size="icon" className="h-8 w-8 bg-background shadow-sm" onClick={onToggleCollapse}>
-          <PanelLeftOpen className="h-4 w-4" />
-        </Button>
-      </div>
-    );
-  }
+  // Closed, it is not there at all: the canvas has the room, and the editor's
+  // header is what opens it. It used to leave a button floating on the canvas.
+  if (collapsed && !forceVisible) return null;
 
   const tabs: { id: SidebarTab; icon: React.ElementType; label: string; show: boolean }[] = [
-    { id: 'nodes', icon: Blocks, label: 'Nodes', show: true },
-    { id: 'executions', icon: History, label: 'Executions', show: !!automationId },
+    { id: 'nodes', icon: Blocks, label: 'Steps', show: true },
+    { id: 'executions', icon: History, label: 'Runs', show: !!automationId },
     { id: 'versions', icon: GitCommitVertical, label: 'Versions', show: !!automationId && !!homeId },
   ];
 
@@ -117,7 +118,15 @@ export function NodePalette({ onAddNode, forceVisible, automationId, homeId, onV
         {/* Nodes tab */}
         {activeTab === 'nodes' && (
           <>
-            {PALETTE_CATEGORIES.map((category) => {
+            {placing && (
+              <div className="flex items-center justify-between gap-2 border-b bg-primary/10 px-3 py-2 text-xs" data-testid="palette-placing">
+                <span className="font-medium">{placing}</span>
+                <button type="button" className="shrink-0 text-muted-foreground hover:text-foreground" onClick={onCancelPlacing}>Cancel</button>
+              </div>
+            )}
+            {/* A step being placed on the canvas can only be a step: a trigger
+                or a note has no place in the middle of a flow. */}
+            {PALETTE_CATEGORIES.filter((category) => !placing || category === 'action' || category === 'logic').map((category) => {
               const defs = (NODE_DEFINITIONS_BY_CATEGORY[category] ?? [])
                 .filter((def) => def.type !== 'agent' || agentAvailable);
               if (defs.length === 0) return null;

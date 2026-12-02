@@ -19,7 +19,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Pencil, Trash2, Clock, Zap, Sunrise, MapPin, User } from 'lucide-react';
-import { AutomationTriggerSummary } from './AutomationTriggerSummary';
+import { whenHomeKit } from './summary';
 import { charLabel, formatValue } from './format';
 import { DELETE_AUTOMATION, SET_AUTOMATION_ENABLED } from '@/lib/graphql/mutations';
 import { toast } from 'sonner';
@@ -35,6 +35,8 @@ interface AutomationDetailDialogProps {
   onEdit: () => void;
   onDeleted: () => void;
   onUpdated: () => void;
+  /** To read, not to change: no Edit, no Delete, and the switch only shows the state. */
+  readOnly?: boolean;
 }
 
 function getTriggerIcon(trigger: HomeKitAutomation['trigger']) {
@@ -55,7 +57,7 @@ function isReadOnlyTrigger(trigger: HomeKitAutomation['trigger']): boolean {
   return event?.type === 'location' || event?.type === 'presence';
 }
 
-export function AutomationDetailDialog({ open, onOpenChange, automation, onEdit, onDeleted, onUpdated }: AutomationDetailDialogProps) {
+export function AutomationDetailDialog({ open, onOpenChange, automation, onEdit, onDeleted, onUpdated, readOnly }: AutomationDetailDialogProps) {
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [optimisticEnabled, setOptimisticEnabled] = useState<boolean | null>(null);
 
@@ -123,7 +125,7 @@ export function AutomationDetailDialog({ open, onOpenChange, automation, onEdit,
                 {automation.name}
               </DialogTitle>
               <div className="shrink-0 flex">
-                <Switch checked={isEnabled} onCheckedChange={handleToggleEnabled} />
+                <Switch checked={isEnabled} onCheckedChange={handleToggleEnabled} disabled={readOnly} />
               </div>
             </div>
           </div>
@@ -136,7 +138,7 @@ export function AutomationDetailDialog({ open, onOpenChange, automation, onEdit,
               <div className="flex items-center gap-2">
                 {trigger && getTriggerIcon(trigger)}
                 <span className="text-sm font-medium">
-                  {trigger && <AutomationTriggerSummary trigger={trigger} compact automationName={automation.name} />}
+                  {trigger && whenHomeKit(trigger).text}
                 </span>
               </div>
               {trigger?.timeZone && (
@@ -186,8 +188,8 @@ export function AutomationDetailDialog({ open, onOpenChange, automation, onEdit,
               )}
             </div>
 
-            {/* Scene note */}
-            {actions.length > 0 && (
+            {/* Scene note — the owner's to know about, not a link holder's. */}
+            {actions.length > 0 && !readOnly && (
               <p className="text-[10px] text-muted-foreground">
                 These actions run via a HomeKit scene. This scene may appear in your Apple Home app — this is a platform requirement for third-party automations.
               </p>
@@ -213,7 +215,7 @@ export function AutomationDetailDialog({ open, onOpenChange, automation, onEdit,
           {/* Footer — Edit + Delete only. Dismiss is the ✕ in the corner, the
               same place as every other dialog; a second Close down here put it
               in the one spot the app never puts it. */}
-          <DialogFooter className="shrink-0 px-6 pb-6 pt-2 flex-row justify-end">
+          {!readOnly && <DialogFooter className="shrink-0 px-6 pb-6 pt-2 flex-row justify-end">
             <div className="flex gap-2">
               {!isReadOnlyTrigger(trigger) && (
                 <Button variant="outline" size="sm" onClick={onEdit}>
@@ -231,7 +233,7 @@ export function AutomationDetailDialog({ open, onOpenChange, automation, onEdit,
                 Delete
               </Button>
             </div>
-          </DialogFooter>
+          </DialogFooter>}
         </DialogContent>
       </Dialog>
 

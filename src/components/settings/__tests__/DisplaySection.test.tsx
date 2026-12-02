@@ -8,6 +8,14 @@ const updateLayout = vi.fn(() => Promise.resolve());
 vi.mock('@/hooks/useEntityLayout', () => ({
   useHomeLayout: () => ({ layout: null, updateLayout, loading: false }),
 }));
+// Choose lists the Homecast scenes a home's accessories make possible; two
+// lights are enough for "All lights" to be one of them.
+vi.mock('@apollo/client/react', () => ({
+  useQuery: () => ({ data: { accessories: [
+    { id: 'l1', name: 'Lamp', category: 'Lightbulb', services: [{ serviceType: 'lightbulb', characteristics: [{ characteristicType: 'on', value: true, isWritable: true }] }] },
+    { id: 'l2', name: 'Ceiling', category: 'Lightbulb', services: [{ serviceType: 'lightbulb', characteristics: [{ characteristicType: 'on', value: false, isWritable: true }] }] },
+  ] } }),
+}));
 
 import { DisplaySection } from '../DisplaySection';
 
@@ -122,6 +130,14 @@ describe('DisplaySection', () => {
     expect(within(rows[1]).getByText('Beach House')).toBeTruthy();
     fireEvent.click(within(rows[1]).getByRole('switch'));
     expect(updateLayout).toHaveBeenCalledTimes(1);
+  });
+
+  it('chooses which Homecast scenes a home shows, from the same catalogue as the home screen', () => {
+    renderDisplay({ homes: [{ id: 'h1', name: 'County Hall' }] });
+    const row = screen.getByTestId('homecast-scenes-switch');
+    expect(row.textContent).toMatch(/\d+ of \d+ shown/);
+    fireEvent.click(within(row).getByRole('button', { name: 'Choose Homecast scenes for County Hall' }));
+    expect(screen.getByRole('dialog', { name: 'Homecast scenes' })).toBeTruthy();
   });
 
   it('says nothing about Homecast scenes before any home is known', () => {

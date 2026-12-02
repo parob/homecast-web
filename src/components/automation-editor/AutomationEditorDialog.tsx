@@ -35,7 +35,7 @@ import { useQuery } from '@apollo/client/react';
 import { GET_ACCESSORIES, GET_HOMES, GET_SCENES, GET_SERVICE_GROUPS, HC_AUTOMATIONS, VIRTUAL_ACCESSORIES } from '@/lib/graphql/queries';
 import type { HomeKitAccessory, HomeKitHome, HomeKitScene, HomeKitServiceGroup } from '@/lib/graphql/types';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { X, Save, Undo2, Redo2, Loader2, Plus, Trash2, History } from 'lucide-react';
+import { X, Save, Undo2, Redo2, Loader2, Plus, Trash2, History, MoreHorizontal, Play } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { cn } from '@/lib/utils';
 
@@ -59,6 +59,22 @@ import { graphToAutomation } from './serialization/graphToAutomation';
 import { automationToGraph } from './serialization/automationToGraph';
 import type { Automation, VirtualAccessoryDefinition } from '@/automation/types/automation';
 import { randomUUID } from '@/lib/uuid';
+import { StepNamesContext } from './step-names-context';
+import { StepList, type AddStepTarget } from './panels/StepList';
+import { StepPicker } from './panels/StepPicker';
+import {
+  addTrigger, appendStep, buildStepTree, findItem, insertOnEdge, isListable, removeStep, removeTrigger,
+  type Endpoint,
+} from './step-list';
+import { FlowActionsContext } from './flow-actions-context';
+import { requestTestRun } from './test-run';
+import { useDarkSurface } from '@/hooks/useDarkSurface';
+import { Switch } from '@/components/ui/switch';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { lastRunFromTraces, runStatus } from '@/components/automations/summary';
+import { GET_EXECUTION_HISTORY } from '@/lib/graphql/queries';
+import type { SidebarTab } from './panels/NodePalette';
+import type { StepNames } from './step-text';
 
 const nodeTypes: NodeTypes = {
   automationNode: BaseNode,
@@ -172,6 +188,17 @@ function AutomationEditorInner({
   }), [accessories, serviceGroups, scenes]);
 
   // GraphQL
+  // What each step's sentence is written with. `ready` is what lets a step say
+  // an accessory has gone rather than merely not arrived yet.
+  const stepNames = useMemo<StepNames>(() => ({
+    accessories: accessories.map((a) => ({ id: a.id, name: a.name, roomName: a.roomName })),
+    serviceGroups: serviceGroups.map((g) => ({ id: g.id, name: g.name })),
+    scenes: scenes.map((s) => ({ id: s.id, name: s.name })),
+    virtuals: availableHelpers.map((h) => ({ id: h.id, name: h.name })),
+    automations: availableAutomations,
+    ready: !!accessoriesData,
+  }), [accessories, serviceGroups, scenes, availableHelpers, availableAutomations, accessoriesData]);
+
   const [saveHcAutomation] = useMutation(SAVE_HC_AUTOMATION);
 
   // Flow state
@@ -185,15 +212,29 @@ function AutomationEditorInner({
   // palette, the History button opens executions/versions. Mutually exclusive.
   const [showMobilePalette, setShowMobilePalette] = useState(false);
   const [showMobileHistory, setShowMobileHistory] = useState(false);
+  // A phone shows the automation as a list of steps; the canvas is one tap
+  // away. `sm` is the width the rest of this dialog already switches on.
+  const isPhone = useIsPhoneWidth();
+  const [phoneFlow, setPhoneFlow] = useState(false);
+  const [addTarget, setAddTarget] = useState<({ kind: 'trigger' } | ({ kind: 'step' } & AddStepTarget)) | null>(null);
   const [contextMenu, setContextMenu] = useState<{ nodeId: string; x: number; y: number } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  // Whether the automation runs at all. Saving used to switch a paused
+  // automation back on: the serializer wrote `enabled: true` every time.
+  const [automationEnabled, setAutomationEnabled] = useState(existingAutomation?.enabled ?? true);
+  const [isTesting, setIsTesting] = useState(false);
   const [showCloseWarning, setShowCloseWarning] = useState(false);
   // The "describe what you want" box on a new automation's empty canvas,
   // until the person chooses to build by hand instead.
   const agentAvailable = useAgentAvailable();
   const [describeDismissed, setDescribeDismissed] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // The canvas comes first: the side panel is closed until the header, or a
+  // "+" on the canvas, asks for it.
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>('nodes');
+  /** Where the next step chosen from the panel goes: on a connector, or after a step. */
+  const [placing, setPlacing] = useState<{ edgeId: string } | { after: Endpoint } | null>(null);
 
   // Run view: a selected execution overlaid on the canvas, read-only.
   const [viewedTrace, setViewedTrace] = useState<any>(null);
@@ -475,7 +516,7 @@ function AutomationEditorInner({
 
 
   // Drag and drop from palette
-  const { screenToFlowPosition } = useReactFlow();
+  const { screenToFlowPosition, fitView } = useReactFlow();
 
   const onDragOver = useCallback((event: React.DragEvent) => {
     event.preventDefault();
@@ -511,13 +552,43 @@ function AutomationEditorInner({
         data: createDefaultNodeData(def),
       };
 
-      setNodes((nds) => [...nds, newNode]);
+      // A "+" on the canvas already said where this goes, so it arrives wired
+      // in. A trigger or a note has no place in the middle of a flow.
+      const placeable = def.category === 'action' || def.category === 'logic';
+      if (placing && placeable && !position) {
+        const graph = { nodes, edges };
+        const next = 'edgeId' in placing
+          ? insertOnEdge(graph, placing.edgeId, newNode)
+          : appendStep(graph, [], [placing.after], newNode);
+        setNodes(next.nodes);
+        setEdges(next.edges);
+        setPlacing(null);
+        setConfigNodeId(id);
+      } else {
+        setNodes((nds) => [...nds, newNode]);
+      }
       setSelectedNodeId(id);
       setIsDirty(true);
       setTimeout(() => commitHistory(), 0);
     },
-    [nodes, setNodes, commitHistory, runView],
+    [nodes, edges, placing, setNodes, setEdges, commitHistory, runView],
   );
+
+  const openSidebar = useCallback((tab: SidebarTab) => {
+    setSidebarTab(tab);
+    setSidebarCollapsed(false);
+  }, []);
+
+  const flowActions = useMemo(() => (runView ? {} : {
+    insertOnEdge: (edgeId: string) => {
+      setPlacing({ edgeId });
+      if (isPhone) setShowMobilePalette(true); else openSidebar('nodes');
+    },
+    appendAfter: (nodeId: string, handle: string) => {
+      setPlacing({ after: { id: nodeId, handle } });
+      if (isPhone) setShowMobilePalette(true); else openSidebar('nodes');
+    },
+  }), [runView, isPhone, openSidebar]);
 
   // Update node config — debounced history commit so typing collapses into one entry
   const updateNodeData = useCallback(
@@ -543,6 +614,50 @@ function AutomationEditorInner({
     },
     [setNodes, setEdges, selectedNodeId, configNodeId, commitHistory],
   );
+
+  // ── The step list (phone) ────────────────────────────────────────────────
+  // It edits the same nodes and edges the canvas does, so there is one thing
+  // to save and one undo history.
+  const stepTree = useMemo(() => buildStepTree({ nodes, edges }), [nodes, edges]);
+  const listable = useMemo(() => isListable({ nodes, edges }), [nodes, edges]);
+  const listMode = isPhone && !phoneFlow && listable && !runView;
+
+  const pickStep = useCallback((def: NodeDefinition) => {
+    if (!addTarget) return;
+    const id = randomUUID();
+    const node: Node<FlowNodeData> = {
+      id, type: 'automationNode', position: { x: 0, y: 0 }, data: createDefaultNodeData(def),
+    };
+    const next = addTarget.kind === 'trigger'
+      ? addTrigger({ nodes, edges }, node)
+      : appendStep({ nodes, edges }, addTarget.items, addTarget.owners, node);
+    setNodes(next.nodes);
+    setEdges(next.edges);
+    setAddTarget(null);
+    // Straight into its settings: a step that says "Choose an accessory" is
+    // not yet a step.
+    setSelectedNodeId(id);
+    setConfigNodeId(id);
+    setIsDirty(true);
+    setTimeout(() => commitHistory(), 0);
+  }, [addTarget, nodes, edges, setNodes, setEdges, commitHistory]);
+
+  /** Removing from the list closes the list up; see `removeStep`. */
+  const removeFromList = useCallback((nodeId: string) => {
+    const graph = { nodes, edges };
+    const item = findItem(stepTree.steps, nodeId);
+    const next = item
+      ? removeStep(graph, item)
+      : stepTree.triggers.some((t) => t.id === nodeId)
+        ? removeTrigger(graph, nodeId)
+        : { nodes: nodes.filter((n) => n.id !== nodeId), edges: edges.filter((e) => e.source !== nodeId && e.target !== nodeId) };
+    setNodes(next.nodes);
+    setEdges(next.edges);
+    setSelectedNodeId(null);
+    setConfigNodeId(null);
+    setIsDirty(true);
+    setTimeout(() => commitHistory(), 0);
+  }, [nodes, edges, stepTree, setNodes, setEdges, commitHistory]);
 
   const undo = useCallback(() => {
     if (history.index <= 0) return;
@@ -611,7 +726,7 @@ function AutomationEditorInner({
 
     setIsSaving(true);
     try {
-      const automation = graphToAutomation(nodes, edges, automationName, homeId, existingIdRef.current);
+      const automation = { ...graphToAutomation(nodes, edges, automationName, homeId, existingIdRef.current), enabled: automationEnabled };
       await saveHcAutomation({
         variables: { homeId, automationId: automation.id, data: JSON.stringify(automation) },
       });
@@ -625,14 +740,14 @@ function AutomationEditorInner({
     } finally {
       setIsSaving(false);
     }
-  }, [automationName, homeId, nodes, edges, saveHcAutomation, onSaved]);
+  }, [automationName, homeId, nodes, edges, saveHcAutomation, onSaved, automationEnabled]);
 
   // Save without closing the editor (for test-before-run)
   const saveOnly = useCallback(async () => {
     if (!automationName.trim() || !homeId) return;
     setIsSaving(true);
     try {
-      const automation = graphToAutomation(nodes, edges, automationName, homeId, existingIdRef.current);
+      const automation = { ...graphToAutomation(nodes, edges, automationName, homeId, existingIdRef.current), enabled: automationEnabled };
       await saveHcAutomation({
         variables: { homeId, automationId: automation.id, data: JSON.stringify(automation) },
       });
@@ -644,7 +759,55 @@ function AutomationEditorInner({
     } finally {
       setIsSaving(false);
     }
-  }, [automationName, homeId, nodes, edges, saveHcAutomation]);
+  }, [automationName, homeId, nodes, edges, saveHcAutomation, automationEnabled]);
+
+  // When it last ran, for the line under the name. The same newest stored run
+  // the Automations list reads.
+  const { data: lastRunData, refetch: refetchLastRun } = useQuery<{ hcExecutionTraces: { dataJson?: string | null; updatedAt?: string | null }[] }>(GET_EXECUTION_HISTORY, {
+    variables: { automationId: existingAutomation?.id, limit: 1 },
+    skip: !existingAutomation?.id,
+    fetchPolicy: 'cache-and-network',
+    errorPolicy: 'ignore',
+  });
+  const statusText = existingIdRef.current
+    ? runStatus(automationEnabled, lastRunFromTraces(lastRunData?.hcExecutionTraces), new Date()).text
+    : 'Not saved yet';
+
+  /**
+   * Run it once, now, from its first trigger. Saved first, because the relay
+   * runs what is stored, not what is on screen. The run is then shown on the
+   * canvas, step by step.
+   */
+  const runTest = useCallback(async () => {
+    const trigger = nodes.find((n) => (n.data as FlowNodeData).category === 'trigger');
+    if (!trigger) { toast.error('Add a trigger first', { description: 'A test runs the automation as if its trigger had happened.' }); return; }
+    setIsTesting(true);
+    try {
+      if (isDirty || !existingIdRef.current) await saveOnly();
+      const automationId = existingIdRef.current;
+      if (!automationId) return;
+      const data = trigger.data as FlowNodeData;
+      const trace = await requestTestRun({
+        automationId,
+        homeId,
+        triggerData: {
+          triggerId: trigger.id,
+          triggerType: data.nodeType,
+          accessoryId: data.config.accessoryId,
+          serviceGroupId: data.config.serviceGroupId,
+          characteristicType: data.config.characteristicType,
+          eventType: 'manual_trigger',
+          timestamp: Date.now(),
+        },
+      });
+      if (trace) { enterRunView(trace); void refetchLastRun(); }
+      else toast.error('Automation not found on relay');
+    } catch (e) {
+      toast.error('Test failed', { description: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setIsTesting(false);
+    }
+  }, [nodes, isDirty, saveOnly, homeId, enterRunView, refetchLastRun]);
 
   // Keep ref in sync for keyboard shortcut
   handleSaveRef.current = handleSave;
@@ -655,15 +818,27 @@ function AutomationEditorInner({
     // Unsaved work is never dropped to make room: with changes pending this
     // raises the same warning the close button does.
     <EditorCloseContext.Provider value={() => (isDirty ? setShowCloseWarning(true) : onClose())}>
+    <StepNamesContext.Provider value={stepNames}>
+    <FlowActionsContext.Provider value={flowActions}>
     <div className="flex flex-col h-full safe-area-top safe-area-bottom safe-area-left safe-area-right" data-testid="automation-editor">
       {/* Toolbar */}
       <div className="h-12 border-b flex items-center gap-1 sm:gap-2 px-2 sm:px-3 shrink-0">
         {/* Mobile palette toggle */}
-        <Button variant="ghost" size="icon" className="h-8 w-8 sm:hidden" onClick={() => { setShowMobileHistory(false); setShowMobilePalette((v) => !v); }} data-testid="mobile-palette-button">
-          <Plus className="h-4 w-4" />
-        </Button>
+        {/* In the step list each section has its own way to add; this one is
+            for the canvas, where a new node has no place until it is wired. */}
+        {!listMode && (
+          <Button variant="ghost" size="icon" className="h-8 w-8 sm:hidden" onClick={() => { setShowMobileHistory(false); setShowMobilePalette((v) => !v); }} data-testid="mobile-palette-button">
+            <Plus className="h-4 w-4" />
+          </Button>
+        )}
         {/* Mobile history entry (executions + versions) — saved automations only */}
-        {existingIdRef.current && (
+        {listMode && (
+          <div className="min-w-0 pl-1.5 sm:hidden">
+            <div className="text-sm font-semibold leading-tight">Automation</div>
+            <div className="truncate text-[10px] leading-tight text-muted-foreground">Homecast</div>
+          </div>
+        )}
+        {existingIdRef.current && !listMode && (
           <Button variant="ghost" size="icon" className="h-8 w-8 sm:hidden" onClick={() => { setShowMobilePalette(false); setShowMobileHistory((v) => !v); }} data-testid="mobile-history-button">
             <History className="h-4 w-4" />
           </Button>
@@ -673,8 +848,16 @@ function AutomationEditorInner({
           value={automationName}
           onChange={(e) => { setAutomationName(e.target.value); setIsDirty(true); }}
           placeholder="Automation name..."
-          className="h-8 w-28 sm:w-48 text-sm font-medium"
-          data-testid="automation-name-input"
+          className={cn('h-8 w-28 sm:w-48 text-sm font-medium', listMode && 'hidden')}
+          data-testid={listMode ? undefined : 'automation-name-input'}
+        />
+        <span className="hidden lg:inline text-xs text-muted-foreground whitespace-nowrap" data-testid="automation-status">Homecast · {statusText}</span>
+        <Switch
+          checked={automationEnabled}
+          onCheckedChange={(checked) => { setAutomationEnabled(checked); setIsDirty(true); }}
+          aria-label="Automation on"
+          className="hidden sm:inline-flex shrink-0"
+          data-testid="automation-enabled"
         />
         <div className="h-5 w-px bg-border mx-0.5 sm:mx-1 hidden sm:block" />
         <Tooltip><TooltipTrigger asChild>
@@ -688,17 +871,76 @@ function AutomationEditorInner({
           </Button>
         </TooltipTrigger><TooltipContent side="bottom">Redo (⌘⇧Z)</TooltipContent></Tooltip>
         <div className="flex-1" />
-        {!isNew && onDelete && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8 sm:w-auto sm:px-3 text-muted-foreground hover:text-destructive"
-            onClick={() => setShowDeleteConfirm(true)}
-          >
-            <Trash2 className="h-3.5 w-3.5 sm:mr-1.5" />
-            <span className="hidden sm:inline">Delete</span>
-          </Button>
+        <Button
+          variant={!sidebarCollapsed && sidebarTab === 'nodes' ? 'secondary' : 'ghost'}
+          size="sm"
+          className="h-8 hidden sm:inline-flex"
+          onClick={() => (!sidebarCollapsed && sidebarTab === 'nodes' ? setSidebarCollapsed(true) : openSidebar('nodes'))}
+          data-testid="open-palette-button"
+        >
+          <Plus className="h-3.5 w-3.5 mr-1.5" />
+          Add step
+        </Button>
+        {existingIdRef.current && (
+          <>
+            <Button
+              variant={!sidebarCollapsed && sidebarTab === 'executions' ? 'secondary' : 'ghost'}
+              size="sm"
+              className="h-8 hidden sm:inline-flex"
+              onClick={() => (!sidebarCollapsed && sidebarTab === 'executions' ? setSidebarCollapsed(true) : openSidebar('executions'))}
+              data-testid="open-runs-button"
+            >
+              Runs
+            </Button>
+            <Button
+              variant={!sidebarCollapsed && sidebarTab === 'versions' ? 'secondary' : 'ghost'}
+              size="sm"
+              className="h-8 hidden sm:inline-flex"
+              onClick={() => (!sidebarCollapsed && sidebarTab === 'versions' ? setSidebarCollapsed(true) : openSidebar('versions'))}
+              data-testid="open-versions-button"
+            >
+              Versions
+            </Button>
+          </>
         )}
+        {!isNew && onDelete && (
+          <>
+            {/* On a phone's canvas there is room for the bin and nothing else. */}
+            <Button
+              variant="ghost"
+              size="icon"
+              className={cn('h-8 w-8 sm:hidden text-muted-foreground hover:text-destructive', listMode && 'hidden')}
+              onClick={() => setShowDeleteConfirm(true)}
+              aria-label="Delete automation"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" className="h-8 w-8 hidden sm:inline-flex" aria-label="More" data-testid="automation-more">
+                  <MoreHorizontal className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="z-[10070]">
+                <DropdownMenuItem className="text-red-500 focus:text-red-500 dark:text-red-400" onClick={() => setShowDeleteConfirm(true)}>
+                  <Trash2 className="mr-2 h-4 w-4" />
+                  Delete Automation
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        )}
+        <Button
+          variant="secondary"
+          size="sm"
+          className="h-8 hidden sm:inline-flex"
+          onClick={runTest}
+          disabled={isTesting || !!runView}
+          data-testid="test-automation"
+        >
+          {isTesting ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Play className="h-3.5 w-3.5 mr-1.5" />}
+          Test
+        </Button>
         <Button
           size="sm"
           onClick={handleSave}
@@ -706,8 +948,9 @@ function AutomationEditorInner({
           data-testid="save-button"
           className="h-8"
         >
-          {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5 sm:mr-1.5" />}
-          <span className="hidden sm:inline">Save</span>
+          {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className={cn('h-3.5 w-3.5 sm:mr-1.5', listMode && 'mr-1.5')} />}
+          {/* The step list has room to say it; a phone's canvas header does not. */}
+          <span className={listMode ? undefined : 'hidden sm:inline'}>Save</span>
         </Button>
         <Button
           variant="ghost"
@@ -730,6 +973,10 @@ function AutomationEditorInner({
           onVersionRestored={() => onClose()}
           collapsed={sidebarCollapsed}
           onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
+          tab={sidebarTab}
+          onTabChange={setSidebarTab}
+          placing={placing ? ('edgeId' in placing ? 'Choose the step to put here' : 'Choose the step that comes next') : null}
+          onCancelPlacing={() => setPlacing(null)}
           entitySource={entitySource}
           onSelectTrace={enterRunView}
           followLive={followLive}
@@ -741,7 +988,7 @@ function AutomationEditorInner({
           <div className="absolute inset-0 z-20 bg-background/95 backdrop-blur-sm sm:hidden flex flex-col">
             <div className="p-3 border-b flex items-center justify-between shrink-0">
               <span className="text-sm font-medium">Add Node</span>
-              <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setShowMobilePalette(false)}>
+              <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => { setShowMobilePalette(false); setPlacing(null); }}>
                 <X className="h-4 w-4" />
               </Button>
             </div>
@@ -765,8 +1012,55 @@ function AutomationEditorInner({
           />
         )}
 
-        {/* Center: React Flow canvas */}
-        <div className="flex-1 relative min-h-0" onDragOver={onDragOver} onDrop={onDrop}>
+        {listMode && (
+          <StepList
+            tree={stepTree}
+            onOpenStep={(id) => { setSelectedNodeId(id); setConfigNodeId(id); }}
+            onAddTrigger={() => setAddTarget({ kind: 'trigger' })}
+            onAddStep={(target) => setAddTarget({ kind: 'step', ...target })}
+            onViewFlow={() => { setPhoneFlow(true); setTimeout(() => fitView(), 60); }}
+            name={automationName}
+            onNameChange={(value) => { setAutomationName(value); setIsDirty(true); }}
+            enabled={automationEnabled}
+            onEnabledChange={(checked) => { setAutomationEnabled(checked); setIsDirty(true); }}
+            status={statusText}
+            onRunHistory={existingIdRef.current ? () => setShowMobileHistory(true) : undefined}
+            onDelete={!isNew && onDelete ? () => setShowDeleteConfirm(true) : undefined}
+            onTest={runTest}
+            testing={isTesting}
+          >
+            {nodes.length === 0 && isNew && agentAvailable && !describeDismissed && (
+              <DescribeAutomation
+                homeName={homes.find((home) => home.id === homeId)?.name}
+                onHandedOver={onClose}
+                onStartEmpty={() => setDescribeDismissed(true)}
+              />
+            )}
+          </StepList>
+        )}
+        {addTarget && (
+          <StepPicker
+            kind={addTarget.kind}
+            where={addTarget.kind === 'step' ? addTarget.where : undefined}
+            onPick={pickStep}
+            onClose={() => setAddTarget(null)}
+          />
+        )}
+
+        {/* Center: React Flow canvas. Kept mounted under the step list so the
+            two share one set of nodes; only hidden. */}
+        <div className={cn('flex-1 relative min-h-0', listMode && 'hidden')} onDragOver={onDragOver} onDrop={onDrop}>
+          {isPhone && phoneFlow && listable && !runView && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="absolute left-2 top-2 z-10 h-8 bg-background shadow-sm"
+              onClick={() => setPhoneFlow(false)}
+              data-testid="view-as-steps"
+            >
+              Steps
+            </Button>
+          )}
           <ReactFlow
             nodes={displayNodes}
             edges={edges}
@@ -816,7 +1110,9 @@ function AutomationEditorInner({
               </div>
             )}
             <Controls showInteractive={false} className="!bg-background !border !shadow-sm !rounded-xl" />
-            <MiniMap
+            {/* A map of a handful of steps only covers them up. It earns its
+                corner once the flow is bigger than the canvas shows at once. */}
+            {nodes.length > 8 && <MiniMap
               className="!bg-background !border !shadow-sm !rounded-xl"
               maskColor="hsl(var(--muted) / 0.5)"
               nodeColor={(n: Node) => {
@@ -824,7 +1120,7 @@ function AutomationEditorInner({
                 if (!data) return '#888';
                 return CATEGORY_STYLES[data.category]?.miniMapColor ?? '#888';
               }}
-            />
+            />}
           </ReactFlow>
 
           {/* Run view banner */}
@@ -885,7 +1181,7 @@ function AutomationEditorInner({
         {/* Run view: step inspector in the config-panel slot. The config panel
             wins the slot when open (a live Run Test keeps it up). */}
         {runView && runViewNode && !configNode && (
-          <div className="absolute inset-0 z-10 sm:absolute sm:inset-auto sm:right-3 sm:top-3 sm:bottom-3 sm:w-80">
+          <div className="absolute inset-0 z-10 sm:static sm:inset-auto sm:z-auto sm:w-[21rem] sm:shrink-0 sm:border-l">
             <RunStepPanel
               nodeId={runViewNode.id}
               nodeLabel={(runViewNode.data as FlowNodeData).label}
@@ -898,13 +1194,15 @@ function AutomationEditorInner({
 
         {/* Right: Config panel (floating card on desktop, full overlay on mobile) */}
         {configNode && (
-          <div className="absolute inset-0 z-10 sm:absolute sm:inset-auto sm:right-3 sm:top-3 sm:bottom-3 sm:w-80">
+          // Docked beside the canvas, not floating over it: the step you are
+          // editing used to sit underneath its own settings.
+          <div className="absolute inset-0 z-10 sm:static sm:inset-auto sm:z-auto sm:w-[21rem] sm:shrink-0 sm:border-l" data-testid="step-settings">
           <NodeConfigPanel
             node={configNode}
             allNodes={nodes}
             allEdges={edges}
             onUpdateData={(updates) => updateNodeData(configNode.id, updates)}
-            onDelete={() => deleteNode(configNode.id)}
+            onDelete={() => (listMode ? removeFromList(configNode.id) : deleteNode(configNode.id))}
             onClose={() => { setConfigNodeId(null); setSelectedNodeId(null); }}
             accessories={accessories}
             homes={homes}
@@ -984,8 +1282,25 @@ function AutomationEditorInner({
       </AlertDialog>
 
     </div>
+    </FlowActionsContext.Provider>
+    </StepNamesContext.Provider>
     </EditorCloseContext.Provider>
   );
+}
+
+/** True below Tailwind's `sm`, the width this dialog's layout already turns on. */
+function useIsPhoneWidth(): boolean {
+  const query = '(max-width: 639px)';
+  const [matches, setMatches] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(query).matches);
+  useEffect(() => {
+    const mql = window.matchMedia?.(query);
+    if (!mql) return;
+    const update = () => setMatches(mql.matches);
+    update();
+    mql.addEventListener('change', update);
+    return () => mql.removeEventListener('change', update);
+  }, []);
+  return matches;
 }
 
 function ErrorSafeReactFlow(props: {
@@ -1049,14 +1364,22 @@ export function AutomationEditorDialog({
   onDelete,
 }: AutomationEditorDialogProps) {
   const isInMacApp = typeof window !== 'undefined' && !!(window as any).isHomecastMacApp;
+  // A workspace over the dashboard's dimmed photo: drawn dark, with everything
+  // it opens. See useDarkSurface.
+  useDarkSurface(open);
   // Mac app: equal 48px inset on all sides to clear titlebar area
   const sizeClass = isInMacApp
     ? "!max-w-[100vw] sm:!max-w-[calc(100vw-88px)] !w-[100vw] sm:!w-[calc(100vw-88px)] !rounded-none sm:!rounded-2xl p-0 gap-0 flex flex-col overflow-hidden !h-[100dvh] sm:!h-[calc(100dvh-88px)] !max-h-[100dvh] sm:!max-h-[calc(100dvh-88px)]"
     : "!max-w-[100vw] sm:!max-w-[calc(100vw-48px)] !w-[100vw] sm:!w-[calc(100vw-48px)] !rounded-none sm:!rounded-2xl p-0 gap-0 flex flex-col overflow-hidden !h-[100dvh] sm:!h-[calc(100dvh-48px)] !max-h-[100dvh] sm:!max-h-[calc(100dvh-48px)]";
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
+      {/* `dark` on the dialog itself, not only from useDarkSurface: that adds
+          the class to the portal after it mounts, and both the home-screen
+          theme-color and the native status bar read the cover's colour the
+          moment it opens. Read in that gap, it was white, and iOS drew black
+          glyphs over a dark header. */}
       <DialogContent
-        className={sizeClass}
+        className={cn('dark text-foreground', sizeClass)}
         ownsThemeColor
         onOpenAutoFocus={(e) => e.preventDefault()}
         onInteractOutside={(e) => e.preventDefault()}

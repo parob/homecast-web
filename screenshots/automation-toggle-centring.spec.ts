@@ -1,17 +1,17 @@
 /**
- * The enable/disable switch on an automation card sits on the card's own
- * middle, not at the top of it.
+ * The enable/disable switch on an automation's row sits on the row's own
+ * middle, level with the picture the row leads with.
  *
- * The card's row is `items-start`, deliberately: an automation name wraps to as
- * many lines as it needs, and centring the icon and controls against a
- * three-line name looks wrong. But the control group has no height of its own,
- * so `items-start` also pins the 24px switch to the top of a 36px row — the
- * icon is `h-9`, and the title + subtitle come to 20px + 16px — and the switch
- * rides ~6px above the middle of every card whose name fits on one line, which
- * is nearly all of them.
+ * It did not always. The row was once a card whose contents were top-aligned,
+ * so that a name wrapping to three lines did not drag the icon down with it;
+ * the switch had no height of its own there and rode ~6px above the middle of
+ * every card whose name fit on one line, which was nearly all of them.
  *
- * Only a real browser can show this: it is the resolved height of a flex row
- * against the intrinsic height of a Radix switch, and jsdom has no layout.
+ * The row is a grid now and centres its three cells, so the picture and the
+ * switch share a centre however many lines the words between them take.
+ *
+ * Only a real browser can show this: it is resolved layout against the
+ * intrinsic height of a Radix switch, and jsdom has no layout.
  */
 import { test, expect, type Page } from '@playwright/test';
 import { setupMocks, waitForDashboard, openAutomationsPage } from './mocks';
@@ -52,17 +52,17 @@ test.describe('Automation card toggle', () => {
     });
   }
 
-  test('stays beside the icon when the name wraps to several lines', async ({ page }) => {
+  test('stays level with the picture when the name wraps to several lines', async ({ page }) => {
     await openAutomations(page);
 
-    // Same card, renamed in place to something that has to wrap. The switch
-    // should follow the icon, not slide down to the middle of a tall card.
+    // Same row, renamed in place to something that has to wrap. The switch and
+    // the picture should still share a centre.
     await card(page, 'hk-auto-1').locator('div[title]').first().evaluate((el) => {
       el.textContent = 'Turn off the heating when a window opens anywhere in the house';
     });
     await page.waitForTimeout(200);
 
-    const icon = await centreY(card(page, 'hk-auto-1').locator('img').first());
+    const icon = await centreY(card(page, 'hk-auto-1').locator('[data-glyph]').first());
     const toggle = await centreY(switchIn(page, 'hk-auto-1'));
 
     expect(

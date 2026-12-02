@@ -22,11 +22,14 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 
 const PANEL = 'src/components/automation-editor/panels/NodeConfigPanel.tsx';
+// The request itself. The step settings and the editor's header both start a
+// test through this one function, so there is one place it can be routed wrong.
+const TEST_RUN = 'src/components/automation-editor/test-run.ts';
 const DIALOG = 'src/components/automation-editor/AutomationEditorDialog.tsx';
 
 describe('automation.test routing payload', () => {
   it('sends homeId alongside automationId', () => {
-    const src = readFileSync(PANEL, 'utf8');
+    const src = readFileSync(TEST_RUN, 'utf8');
     const call = src.slice(src.indexOf("'automation.test'"));
 
     // The payload object immediately following the action name.
@@ -37,6 +40,10 @@ describe('automation.test routing payload', () => {
 
   it('accepts homeId as a prop so it has something to send', () => {
     expect(readFileSync(PANEL, 'utf8')).toMatch(/homeId\?:\s*string/);
+  });
+
+  it('passes its homeId on to the request', () => {
+    expect(readFileSync(PANEL, 'utf8')).toMatch(/requestTestRun\(\{[^}]*homeId/);
   });
 
   it('is given homeId by the editor dialog', () => {
@@ -58,25 +65,23 @@ describe('relay-mode messaging must not pre-empt the request', () => {
    *
    * The local-toggle hint belongs on the failure path only.
    */
-  function testHandlerSource(): string {
-    const src = readFileSync(PANEL, 'utf8');
-    const start = src.indexOf('const engine = getAutomationEngine();');
-    return src.slice(start, src.indexOf('finally', start));
-  }
-
   it('does not branch on relay mode before attempting the request', () => {
-    const body = testHandlerSource();
-    const beforeRequest = body.slice(0, body.indexOf("'automation.test'"));
+    // Neither the function that sends it nor the handler that calls it.
+    const request = readFileSync(TEST_RUN, 'utf8');
+    expect(request.slice(0, request.indexOf("'automation.test'"))).not.toMatch(/isRelayEnabled\(\)/);
 
-    expect(beforeRequest).not.toMatch(/isRelayEnabled\(\)/);
+    const panel = readFileSync(PANEL, 'utf8');
+    const handler = panel.slice(panel.indexOf('if (onSaveBeforeTest) await onSaveBeforeTest();'), panel.indexOf('await requestTestRun('));
+    expect(handler.length).toBeGreaterThan(0);
+    expect(handler).not.toMatch(/isRelayEnabled\(\)/);
   });
 
   it('still reaches the server request when relay mode is off locally', () => {
-    const body = testHandlerSource();
-    const beforeRequest = body.slice(0, body.indexOf("'automation.test'"));
+    const panel = readFileSync(PANEL, 'utf8');
+    const handler = panel.slice(panel.indexOf('if (onSaveBeforeTest) await onSaveBeforeTest();'), panel.indexOf('await requestTestRun('));
 
-    // No early return between resolving the engine and issuing the request.
-    expect(beforeRequest).not.toMatch(/\breturn;/);
+    // No early return between starting the test and issuing the request.
+    expect(handler).not.toMatch(/\breturn;/);
   });
 
   it('explains the local toggle only after a no-relay failure', () => {

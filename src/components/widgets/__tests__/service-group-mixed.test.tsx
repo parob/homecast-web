@@ -190,12 +190,12 @@ describe('the compact tile has one line, and spends it on the count', () => {
     screen.getAllByText(text).filter(el => !el.className.includes('sr-only'));
 
   it('says how many are on rather than how many there are', () => {
-    // "6 devices" is the least interesting true thing the tile can say — it
+    // "6 accessories" is the least interesting true thing the tile can say — it
     // never changes. There is no room for the full header's badge here, so the
     // subtitle carries the number instead.
     renderGroup([lamp('a', true), lamp('b', false)]);
     expect(subtitle('1 of 2 on')).toHaveLength(1);
-    expect(screen.queryByText('2 devices')).toBeNull();
+    expect(screen.queryByText('2 accessories')).toBeNull();
   });
 
   it('counts only what can be on', () => {

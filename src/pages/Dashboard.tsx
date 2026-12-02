@@ -80,7 +80,7 @@ import {
 } from '@/lib/summary-sections';
 import { AutomationsSection } from '@/components/automations/AutomationsSection';
 import { SceneGridSizing } from '@/components/scenes/SceneGridSizing';
-import { useSceneCards, cardKey, type Card as SceneGridCard } from '@/components/scenes/ScenesSection';
+import { useSceneCards, cardKey, AddSceneTile, type Card as SceneGridCard } from '@/components/scenes/ScenesSection';
 import { mergeVisibleOrder } from '@/lib/scene-rooms';
 import { VirtualAccessoryEditorDialog } from '@/components/virtual-accessories/VirtualAccessoryEditorDialog';
 import { useVirtualAccessories, type VirtualTimerInfo } from '@/components/virtual-accessories/useVirtualAccessories';
@@ -1334,9 +1334,13 @@ const Dashboard = () => {
   // Null everywhere but on a share link's page, where this dashboard is drawing
   // what the link grants (see share/mode.ts).
   const share = useShareSession();
+  // Automations are a page of a home, and a link to a whole home shows it —
+  // read-only, see AutomationsSection. A narrower link has none: an automation
+  // reaches across every room, so a room has no honest subset of them.
+  const automationsOffered = !share || share.kind === 'home';
   // A link to one place — a room, an accessory, a group — has nowhere else to
   // go: no left menu, and no switcher on its name.
-  const shareIsOnePlace = !!share && share.roomCount <= 1;
+  const shareIsOnePlace = !!share && share.roomCount <= 1 && !automationsOffered;
   // Cloud admin components — resolved at render time so initCloud() has completed
   const _cloud = getCloud();
   const AdminDashboard = _cloud?.AdminDashboard ?? null;
@@ -2421,7 +2425,7 @@ const Dashboard = () => {
   // destination. It only counts while nothing more specific is selected, so
   // the many places that set a room directly do not each have to know about it.
   const [homeView, setHomeView] = useState<'automations' | null>(() =>
-    !isShare && !urlCollectionId && searchParams.get('view') === 'automations' ? 'automations' : null);
+    automationsOffered && !urlCollectionId && searchParams.get('view') === 'automations' ? 'automations' : null);
   const automationsView = homeView === 'automations'
     && !!selectedHomeId && !selectedRoomId && !selectedRoomGroupId && !selectedCollectionId;
   // Going anywhere more specific leaves the page. Without this, picking a room
@@ -3712,9 +3716,30 @@ const Dashboard = () => {
       }
     }
 
-    const order = (contextId === HOME_LEVEL_CONTEXT_ID || contextId === 'all'
-      ? homeLayout?.dashboardItemOrder?.[contextId] : undefined)
-      ?? effectiveRoomLayout?.itemOrder ?? [];
+    // The home's own orders are read from the cache too, not from `homeLayout`.
+    // A drop writes the new order into the cache synchronously, but the query
+    // behind `homeLayout` only hears about it a frame or two later — and in
+    // that gap dnd-kit measures the dropped tile to aim its landing animation.
+    // Reading `homeLayout` it found the tile still in its old slot, so on the
+    // home shelf (and the ungrouped view) the floating copy flew back to where
+    // the drag began and the grid then jumped. Rooms never did, because they
+    // have always read the cache directly; this puts the home on the same
+    // footing, and `itemOrderVersion` is what re-renders it in the drop's turn.
+    let homeOrder: string[] | undefined;
+    if (contextId === HOME_LEVEL_CONTEXT_ID || contextId === 'all') {
+      homeOrder = homeLayout?.dashboardItemOrder?.[contextId];
+      try {
+        const cached = apolloClient.readQuery<GetStoredEntityLayoutResponse>({
+          query: GET_STORED_ENTITY_LAYOUT,
+          variables: { entityType: 'home', entityId: homeId },
+        });
+        const json = cached?.storedEntityLayout?.layoutJson;
+        if (json) homeOrder = (JSON.parse(json) as HomeLayoutData).dashboardItemOrder?.[contextId] ?? homeOrder;
+      } catch {
+        // Nothing cached yet: the query's answer stands.
+      }
+    }
+    const order = homeOrder ?? effectiveRoomLayout?.itemOrder ?? [];
 
     // Build items array with type info
     const items: Array<{ type: 'group'; data: HomeKitServiceGroup } | { type: 'accessory'; data: HomeKitAccessory } | { type: 'scene'; data: SceneGridCard }> = [
@@ -4286,6 +4311,9 @@ const Dashboard = () => {
   const rooms = tutorialDemoActive ? DEMO_ROOMS : (roomsData?.rooms || []);
   const accessories = tutorialDemoActive ? DEMO_ACCESSORIES : ((accessoriesData?.accessories || []) as HomeKitAccessory[]);
   const serviceGroups = tutorialDemoActive ? [] : (serviceGroupsData?.serviceGroups || []);
+  // What a Homecast automation's row names its trigger with. Memoised so the
+  // rows do not rebuild their sentences on every dashboard render.
+  const automationEntityNames = useMemo(() => ({ accessories, serviceGroups }), [accessories, serviceGroups]);
 
   // Selected home role - used to enforce view-only permissions
   const selectedHomeRole = useMemo(() => {
@@ -6666,10 +6694,21 @@ const Dashboard = () => {
     if (isDemo) setAgentOpen(agentDocked);
   }, [agentDocked]);
 
+  // Adding a scene, and everything a scene keeps in the layout, is the
+  // household's to do. A view-only member cannot write either; a share link
+  // has no account behind it at all — its layout lives only in the page.
+  const canManageScenes = !!selectedHomeId && !isViewOnly && !isShare;
   const dashboardScenes = useSceneCards({
     homeId: selectedHomeId ?? '', accessories: actionAccessories, homeLayout, rooms,
     open: true, tile: true, compact: compactMode, isDarkBackground, isViewOnly,
+    iconStyle: activeIconStyle,
     onRunAction: runHomeAction, showHidden: showHiddenItems,
+    // The one door for everything a scene stores in the layout — its icon and
+    // colour, what a Homecast scene leaves out, the dismissed introduction.
+    onUpdateLayout: canManageScenes ? updateHomeLayout : undefined,
+    // After a scene runs, the tiles under it are moved to what it set: the
+    // relay cannot report that itself. See useSceneCards.
+    updateCharacteristicInCache,
     layoutEdit: layoutEditState, revealHidden: editingSidebar || showHiddenItems,
     onToggleActionHidden: selectedHomeId && !isViewOnly ? handleToggleHomeActionHidden : undefined,
     onToggleSceneHidden: selectedHomeId && !isViewOnly ? handleToggleSceneHidden : undefined,
@@ -7654,8 +7693,7 @@ const Dashboard = () => {
       { id: 'home', label: 'All Rooms', symbol: 'house', icon: House, selected: onWholeHome && !automationsView },
       // A page of the home, listed with its rooms — the same row the left
       // menu shows above them.
-      // Not on a share link: a link carries a home's accessories, not what runs it.
-      ...(isShare ? [] : [{ id: 'automations', label: 'Automations', symbol: 'bolt.badge.clock', icon: Zap, selected: automationsView }]),
+      ...(automationsOffered ? [{ id: 'automations', label: 'Automations', symbol: 'bolt.badge.clock', icon: Zap, selected: automationsView }] : []),
     ];
     for (const group of roomGroups) {
       const members = group.roomIds
@@ -7793,7 +7831,7 @@ const Dashboard = () => {
     <span className="ml-2 inline-flex items-center align-middle">
       {/* A link holder has no connection to Homecast of their own: the dot
           reports the share's socket instead. */}
-      {isShare ? <ShareStatusDot inkIsLight={headerInkLight} haloStrong={headerHaloStrong} /> : (
+      {isShare ? <ShareStatusDot inkIsLight={headerInkLight} /> : (
       <StatusBadge variant="inline" inkIsLight={headerInkLight} haloStrong={headerHaloStrong} hasCloudRelayHome={accountHasCloudRelayHome} homeName={statusHomeName} homeId={statusHomeId} onOpenReliability={statusHomeId ? () => { setSettingsInitialHome({ homeId: statusHomeId }); setSettingsInitialTab('homes'); setSettingsOpen(true); } : undefined} onOpenRelaySettings={!isCommunity && isRelayCapable() ? () => { setSettingsInitialTab('self-hosted-relay'); setSettingsOpen(true); } : undefined} />
       )}
     </span>
@@ -8455,7 +8493,7 @@ const Dashboard = () => {
                                   >
                                   <AnimatedCollapse open={pendingHomeId === home.id && selectedHomeId === home.id && sidebarRoomsExpanded}>
                                     <div className="ml-2 pt-1 scroll-clip">
-                                      {!isShare && (
+                                      {automationsOffered && (
                                       <SidebarPageRow
                                         icon={Zap}
                                         label="Automations"
@@ -9083,7 +9121,7 @@ const Dashboard = () => {
                             {/* Rooms nested under selected home */}
                             <AnimatedCollapse open={pendingHomeId === home.id && selectedHomeId === home.id && sidebarRoomsExpanded}>
                               <div className="ml-2 pt-1 scroll-clip">
-                                {!isShare && (
+                                {automationsOffered && (
                                 <SidebarPageRow
                                   icon={Zap}
                                   label="Automations"
@@ -9559,11 +9597,14 @@ const Dashboard = () => {
                     homeId={selectedHomeId} open isDarkBackground={isDarkBackground}
                     demoAutomations={tutorialDemoActive ? DEMO_AUTOMATIONS : undefined}
                     homeLayout={homeLayout}
-                    onReorderCards={!isViewOnly ? handleReorderAutomationCards : undefined}
-                    onToggleAutomationHidden={!isViewOnly ? handleToggleAutomationHidden : undefined}
+                    // A share link looks: the arrangement and the hidden list are the owner's.
+                    readOnly={!!share}
+                    onReorderCards={!isViewOnly && !share ? handleReorderAutomationCards : undefined}
+                    onToggleAutomationHidden={!isViewOnly && !share ? handleToggleAutomationHidden : undefined}
                     showHidden={showHiddenItems}
                     startCreating={automationCreatePending}
                     onCreateStarted={() => setAutomationCreatePending(false)}
+                    entityNames={automationEntityNames}
                   />
                 </div>
               ) : (!tutorialDemoActive && accessoriesLoading && !accessoriesData) ? (
@@ -9918,7 +9959,33 @@ const Dashboard = () => {
                     const isEmpty = roomGroups.length === 0 && displayAccessories.length === 0 && roomSceneCards.length === 0;
                     // The home's own shelf has no room to unhide from its
                     // heading, so Show Hidden has nothing to keep it open for.
-                    if (isEmpty && (roomName === HOME_LEVEL_ROOM || (!showHiddenItems && !roomRevealed))) return null;
+                    //
+                    // ...but on the whole-home view it does not vanish either.
+                    // With no scenes at all the shelf used to disappear, heading
+                    // and all, and with it the only place on the page a scene
+                    // could be started from. It stays as one quiet tile.
+                    // Rendered while editing too, inert: taking a block away
+                    // from the top of the page on the press that starts a lift
+                    // would move every drop target under the finger.
+                    if (isEmpty && roomName === HOME_LEVEL_ROOM) {
+                      if (!(isWholeHomeView && groupByRoom && canManageScenes)) return null;
+                      return (
+                        <div key={roomName} data-room-container {...roomContainerAttributes(roomName, HOME_LEVEL_ROOM)}>
+                          <div className={`flex items-center gap-2 ${compactMode ? 'mb-1.5 mt-1' : 'mb-3 mt-2'}`}>
+                            <span className={`text-sm font-semibold ${isDarkBackground ? 'text-white/70' : 'text-muted-foreground/70'}`}>Scenes</span>
+                          </div>
+                          <div className={compactMode
+                            ? 'grid items-start gap-2 grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))]'
+                            : 'grid items-start gap-4 grid-cols-[repeat(auto-fill,minmax(320px,1fr))]'}>
+                            <AddSceneTile
+                              isDarkBackground={isDarkBackground}
+                              onPress={() => { if (!editMode) dashboardScenes.openAddScene(); }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    }
+                    if (isEmpty && !showHiddenItems && !roomRevealed) return null;
 
                     const isFirstVisibleRoom = visibleRoomIdx === 0;
                     visibleRoomIdx++;
@@ -9988,6 +10055,28 @@ const Dashboard = () => {
                                 Hidden
                               </span>
                             )}
+                            {/* Where a scene comes from, beside the scenes: both
+                                kinds, and the way back for a hidden one. It used
+                                to be three taps away, in the menu at the top of
+                                the page, in a list shared with four other things.
+                                Out of sight while arranging, but still in its
+                                place: it is taller than the heading's line, so
+                                taking it out of the row on the press that
+                                starts a lift would move everything below. */}
+                            {roomName === HOME_LEVEL_ROOM && canManageScenes && (
+                              <button
+                                type="button"
+                                onClick={dashboardScenes.openAddScene}
+                                aria-label="Add a scene"
+                                title="Add a scene"
+                                data-testid="scenes-add"
+                                disabled={editMode}
+                                aria-hidden={editMode || undefined}
+                                className={`relative ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-[color,background-color,opacity] before:absolute before:-inset-2 before:content-[''] ${editMode ? 'pointer-events-none opacity-0' : ''} ${isDarkBackground ? 'bg-white/15 text-white hover:bg-white/25' : 'bg-muted text-muted-foreground hover:bg-muted/70 hover:text-foreground'}`}
+                              >
+                                <Plus className="h-3.5 w-3.5" />
+                              </button>
+                            )}
                             {canToggleRoom && (
                               // The badge is taller than the heading's line box.
                               // Let it overhang without growing every room when
@@ -10029,6 +10118,10 @@ const Dashboard = () => {
                           </ContextMenu>
                         );
                       })()}
+                      {/* The one-time introduction to Homecast scenes, on the
+                          shelf it introduces. Not on the public demo, where
+                          there is no one whose home it is to dismiss it for. */}
+                      {roomName === HOME_LEVEL_ROOM && isWholeHomeView && groupByRoom && !isDemo && canManageScenes && dashboardScenes.intro}
                       {/* Compute context and ordered items for this room */}
                       {(() => {
 
@@ -10335,6 +10428,10 @@ const Dashboard = () => {
                                   ?? readRoomLayout(roomId)?.itemOrder, newOrder),
                               },
                             })).catch(() => toast.error('Failed to save order'));
+                            // Re-render in this turn, as a room does below: the
+                            // cache already holds the new order, and the drop
+                            // animation measures before the query catches up.
+                            setItemOrderVersion(v => v + 1);
                             return;
                           }
 

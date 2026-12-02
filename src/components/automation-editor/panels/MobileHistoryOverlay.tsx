@@ -42,7 +42,7 @@ export function MobileHistoryOverlay({
           <div className="flex items-center bg-muted rounded-lg p-0.5">
             {(
               [
-                { id: 'executions' as const, label: 'Executions', show: true },
+                { id: 'executions' as const, label: 'Runs', show: true },
                 { id: 'versions' as const, label: 'Versions', show: showVersions },
               ].filter((s) => s.show)
             ).map((segment) => (

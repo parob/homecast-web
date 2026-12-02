@@ -186,3 +186,28 @@ describe('StickyNoteNode', () => {
     )).not.toThrow();
   });
 });
+
+// The "+" for adding a step rides the connector's midpoint. On a connector
+// barely longer than the button it covered the line and its arrowhead, so two
+// steps looked unconnected with a button between them.
+describe('where a connector keeps its controls', () => {
+  const transformOf = (container: HTMLElement) =>
+    (container.querySelector('.nodrag.nopan') as HTMLElement).style.transform;
+
+  it('on the line when there is line to spare', () => {
+    const { container } = renderEdge({ sourceX: 100, sourceY: 0, targetX: 100, targetY: 90 });
+    expect(transformOf(container)).toContain('translate(100px');
+  });
+
+  it('beside the line when the connector is short', () => {
+    const { container } = renderEdge({ sourceX: 100, sourceY: 0, targetX: 100, targetY: 30 });
+    expect(transformOf(container)).toContain('translate(124px');
+  });
+
+  it('on the line across a fork, however short the drop', () => {
+    // A connector that runs sideways has its midpoint on the horizontal part,
+    // where there is room.
+    const { container } = renderEdge({ sourceX: 100, sourceY: 0, targetX: 300, targetY: 30 });
+    expect(transformOf(container)).not.toContain('translate(124px');
+  });
+});

@@ -1,0 +1,221 @@
+import { useId, useState, type ReactNode } from 'react';
+import { Play } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { WidgetWrapper } from '@/components/widgets/WidgetWrapper';
+import { PendingRing } from '@/components/widgets/shared/PendingRing';
+import type { IconColor, IconStyle } from '@/components/widgets/iconColors';
+
+/**
+ * The one tile every scene is drawn with — Apple Home's and Homecast's alike.
+ *
+ * There used to be two near-copies of this markup, one in SceneCard and one in
+ * ActionCard, each with its own fixed dark glass. Neither could show state: a
+ * scene that had just run looked exactly like one that had not, and a Homecast
+ * scene with nothing left to do went grey, which reads as "broken" rather than
+ * "done".
+ *
+ * So the glass is `WidgetWrapper`, the same one an accessory tile stands on.
+ * `lit` is its `isOn`: a scene the home currently matches is tinted and inked
+ * exactly like a lamp that is on, by the same code, so the two cannot drift —
+ * including the wallpaper-aware ink decision that took several attempts to get
+ * right over there.
+ *
+ * The rule the tile enforces: **the tile explains, the button in its corner
+ * acts.** A press on the body opens what the scene is — its details sheet, or a
+ * two-way scene's group panel — and the corner holds the one thing that changes
+ * the home: a play button that runs it, or a switch. The play button is there
+ * only while a press would actually run something, so its absence says as much
+ * as its presence: settled, running, editing, or not yours to run.
+ *
+ * It used to be the other way round — the whole tile ran the scene and three
+ * dots opened the details — and a tile that runs looked exactly like one that
+ * does not. A scene sets several accessories at once; running it should be
+ * the deliberate press, not the accidental one.
+ */
+export function SceneTile({
+  tile = false, lit, iconStyle, colors, Icon, pendingKey, pending,
+  title, subtitle, subtitleLive, emphasis, control, onPress, pressLabel, inert,
+  expanded, dimmed, isHidden, testId, hint, onRun, runLabel,
+}: {
+  /** Tile (in a grid of accessory tiles) or the compact row (a pinned tab). */
+  tile?: boolean;
+  /** The home is where this scene puts it — draw it as on. */
+  lit: boolean;
+  iconStyle?: IconStyle;
+  colors: IconColor;
+  Icon: LucideIcon;
+  /** Ring the chip while writes tracked under this key are in flight. */
+  pendingKey?: string;
+  /** Or ring it outright, for a run this component is told about. */
+  pending?: boolean;
+  title: string;
+  subtitle?: string;
+  /** Announce subtitle changes — set while something is running. */
+  subtitleLive?: boolean;
+  /** The subtitle is reporting a problem, not a state. */
+  emphasis?: boolean;
+  /** What sits in the corner instead of the play button: a switch. */
+  control?: ReactNode;
+  /** A press on the body — details, or a panel. Absent ⇒ the body is not a button. */
+  onPress?: () => void;
+  /** Accessible name for that press, when the title alone would mislead. */
+  pressLabel?: string;
+  /** The body must not answer: editing. */
+  inert?: boolean;
+  /** For a body that opens a panel. */
+  expanded?: boolean;
+  /** Unavailable to this person — a view-only member. */
+  dimmed?: boolean;
+  /** One of the hidden ones a reveal is showing. */
+  isHidden?: boolean;
+  testId?: string;
+  /** Native tooltip. Not a Radix one — see the note on ActionCard. */
+  hint?: string;
+  /**
+   * Runs the scene, from the play button. Absent ⇒ no button: the caller
+   * withholds it whenever a press would do nothing.
+   */
+  onRun?: () => void;
+  runLabel?: string;
+}) {
+  // Driven from state rather than `:active`: the glass that shrinks is
+  // WidgetWrapper's, an ancestor of the press layer, not the layer itself.
+  const [pressed, setPressed] = useState(false);
+  const pressable = !!onPress && !inert;
+  const pressHandlers = pressable ? {
+    onPointerDown: () => setPressed(true),
+    onPointerUp: () => setPressed(false),
+    onPointerLeave: () => setPressed(false),
+    onPointerCancel: () => setPressed(false),
+  } : {};
+
+  // The chip is full strength when the scene is on or working, and the quiet
+  // version otherwise — the same two states an accessory's chip has.
+  const strong = lit || !!pending;
+  const chipSize = tile ? 'h-8 w-8' : 'h-6 w-6';
+  const chip = (
+    <PendingRing pendingKey={pendingKey} pending={pending || undefined} className={cn(chipSize, strong ? colors.text : colors.textOff)}>
+      <div className={cn(
+        'flex shrink-0 items-center justify-center rounded-full transition-colors duration-300',
+        chipSize,
+        strong ? cn(colors.bg, colors.text, 'shadow-sm') : cn(colors.bgOff, colors.textOff),
+      )}>
+        <Icon className={tile ? 'h-4 w-4' : 'h-3 w-3'} />
+      </div>
+    </PendingRing>
+  );
+
+  const corner = control ?? (onRun && (
+    // A div's worth of reach round a 24px disc: the disc is what you see, the
+    // `after:` layer is what a thumb hits, which is the only way a control this
+    // small is usable on a phone. Its own colour, like the chip, so it reads
+    // as the scene's button on a lit tile and a dark one alike.
+    <button
+      type="button"
+      data-scene-play=""
+      aria-label={runLabel ?? `Run ${title}`}
+      title="Run"
+      onClick={onRun}
+      className={cn(
+        'relative flex h-6 w-6 items-center justify-center rounded-full shadow-sm',
+        "after:absolute after:-inset-2.5 after:content-['']",
+        'transition-transform duration-fast hover:scale-110 active:scale-95',
+        'outline-none focus-visible:ring-2 focus-visible:ring-current focus-visible:ring-offset-1',
+        colors.bg, colors.text,
+      )}
+    >
+      <Play className="relative h-3 w-3 translate-x-px fill-current" />
+    </button>
+  ));
+
+  const titleId = useId();
+  const subtitleId = useId();
+
+  return (
+    <WidgetWrapper isOn={lit} iconStyle={iconStyle} tint={colors.tint} pressed={pressed} hiddenItem={isHidden}>
+      <div
+        data-testid={testId}
+        title={hint}
+        className={cn(
+          'relative transition-opacity duration-300',
+          // One class, not two conditions. Hidden wins: it is the fact the
+          // badge is offering to change, and an unavailable tile that is also
+          // hidden still just reads as hidden.
+          isHidden ? 'opacity-40 grayscale' : dimmed ? 'opacity-50' : '',
+        )}
+        style={{ minHeight: tile ? 'var(--scene-tile-height, 96px)' : undefined }}
+      >
+        {/* The press target is a layer under the content, not a wrapper round
+            it. Wrapped round, the corner control would be a button inside a
+            button: a button's children are presentational, and `aria-disabled`
+            reaches every focusable descendant. As siblings, either can be off
+            without taking the other with it. */}
+        {onPress && (
+          <button
+            type="button"
+            data-scene-press=""
+            tabIndex={inert ? -1 : 0}
+            // Not `disabled`: Edit Layout starts on the press that begins a
+            // drag, and a disabled button drops the focus it was holding.
+            aria-disabled={inert || undefined}
+            aria-label={pressLabel}
+            aria-labelledby={pressLabel ? undefined : titleId}
+            aria-describedby={subtitleId}
+            aria-expanded={expanded}
+            onClick={pressable ? onPress : undefined}
+            {...pressHandlers}
+            className={cn(
+              'peer absolute inset-0 rounded-2xl outline-none',
+              'focus-visible:ring-2 focus-visible:ring-current focus-visible:ring-inset',
+              pressable ? 'cursor-pointer' : 'cursor-default',
+            )}
+          />
+        )}
+        {/* Measured by SceneGridSizing so every scene tile in a grid is one
+            height; the padding, chip and label gap are WidgetCard's compact
+            header. Lets presses through to the layer beneath — only the corner
+            takes them back. */}
+        <div
+          data-scene-tile-content={tile ? '' : undefined}
+          className={cn(
+            'pointer-events-none relative transition-opacity duration-300',
+            pressable && 'peer-hover:opacity-80',
+            tile
+              ? 'grid grid-cols-[1fr_auto] items-start gap-x-2 gap-y-2 p-3'
+              : 'flex items-center gap-2 p-2.5',
+          )}
+        >
+          {chip}
+          <div className={cn('min-w-0 flex-1', tile && 'order-3 col-span-2')}>
+            <h3
+              id={titleId}
+              title={title}
+              className={cn('font-medium break-words', tile ? 'text-xs leading-tight tracking-tight' : 'text-[13px] leading-snug')}
+            >
+              {title}
+            </h3>
+            <p
+              id={subtitleId}
+              aria-live={subtitleLive ? 'polite' : undefined}
+              // tabular-nums so the seconds do not jitter the words beside them.
+              className={cn('break-words tabular-nums', tile ? 'text-[10px] mt-0.5' : 'text-xs', emphasis && 'font-semibold')}
+            >
+              {subtitle || (tile ? ' ' : '')}
+            </p>
+          </div>
+          {corner && (
+            <div
+              className={cn('pointer-events-auto shrink-0 flex items-center', tile && 'order-2 relative scale-90 origin-top-right')}
+              // A press that starts on the corner is the corner's: it must not
+              // become a drag.
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              {corner}
+            </div>
+          )}
+        </div>
+      </div>
+    </WidgetWrapper>
+  );
+}

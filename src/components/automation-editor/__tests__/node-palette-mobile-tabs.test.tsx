@@ -62,14 +62,14 @@ describe('MobileHistoryOverlay', () => {
 describe('NodePalette surfaces', () => {
   it('mobile overlay mode is a pure Add Node surface — no history tabs', () => {
     render(<NodePalette forceVisible onAddNode={() => {}} automationId="auto-1" homeId="home-1" onVersionRestored={() => {}} />);
-    expect(screen.queryByText('Executions')).toBeNull();
+    expect(screen.queryByText('Runs')).toBeNull();
     expect(screen.queryByText('Versions')).toBeNull();
   });
 
   it('desktop sidebar keeps the three tabs for saved automations', () => {
     render(<NodePalette onAddNode={() => {}} automationId="auto-1" homeId="home-1" onVersionRestored={() => {}} />);
-    expect(screen.getByText('Nodes')).toBeTruthy();
-    expect(screen.getByText('Executions')).toBeTruthy();
+    expect(screen.getByText('Steps')).toBeTruthy();
+    expect(screen.getByText('Runs')).toBeTruthy();
     expect(screen.getByText('Versions')).toBeTruthy();
   });
 });

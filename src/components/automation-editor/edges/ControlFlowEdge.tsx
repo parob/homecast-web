@@ -9,7 +9,8 @@ import {
   useReactFlow,
   type EdgeProps,
 } from '@xyflow/react';
-import { Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
+import { useFlowActions } from '../flow-actions-context';
 
 // Arrowhead ids. React Flow's injected MarkerType.ArrowClosed takes a single
 // static colour from defaultEdgeOptions, so a selected or errored edge kept a
@@ -31,6 +32,15 @@ const STROKE_ERROR = 'hsl(var(--destructive))';
 const ARROW_FILL_DEFAULT = 'hsl(var(--muted-foreground))';
 const ARROW_FILL_SELECTED = 'hsl(var(--primary))';
 const ARROW_FILL_ERROR = 'hsl(var(--destructive))';
+
+/**
+ * The shortest straight connector that can carry its controls and still show
+ * as a line on both sides of them: the button's height plus a visible stub and
+ * the arrowhead. Shorter than this, the controls move off the line.
+ */
+const ROOM_FOR_CONTROLS = 56;
+/** How far beside a short connector its controls stand. */
+const BESIDE_OFFSET = 24;
 
 /** Hit band around the line — see the note where it's applied. */
 const INTERACTION_WIDTH = 44;
@@ -84,6 +94,7 @@ export const ControlFlowEdge = memo(function ControlFlowEdge({
   data,
 }: EdgeProps) {
   const { deleteElements } = useReactFlow();
+  const { insertOnEdge } = useFlowActions();
   // React Flow gives edges `selected` but no hover state, and the delete
   // control lives in an HTML overlay outside the SVG — so CSS :hover/group-hover
   // can't reach it from the path. Track it ourselves across both.
@@ -97,6 +108,12 @@ export const ControlFlowEdge = memo(function ControlFlowEdge({
     targetPosition,
     borderRadius: 12,
   });
+
+  // The controls ride the connector's midpoint, which is fine while there is
+  // connector to spare. Between two steps placed close together there is not:
+  // the button is as tall as the gap and hides the line and its arrowhead. So
+  // on a short, straight connector they stand beside it instead.
+  const cramped = Math.abs(targetX - sourceX) < 8 && Math.abs(targetY - sourceY) < ROOM_FOR_CONTROLS;
 
   const isAnimated = (data as Record<string, unknown> | undefined)?.animated === true;
   const isError = (data as Record<string, unknown> | undefined)?.error === true;
@@ -143,12 +160,32 @@ export const ControlFlowEdge = memo(function ControlFlowEdge({
         <div
           className="nodrag nopan absolute"
           style={{
-            transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
+            transform: `translate(-50%, -50%) translate(${labelX + (cramped ? BESIDE_OFFSET : 0)}px, ${labelY}px)`,
             pointerEvents: 'all',
           }}
           onMouseEnter={() => setHovered(true)}
           onMouseLeave={() => setHovered(false)}
         >
+          {insertOnEdge && (
+            <button
+              type="button"
+              aria-label="Add a step here"
+              title="Add a step here"
+              onClick={(e) => { e.stopPropagation(); insertOnEdge(id); }}
+              className={[
+                'mr-1 h-5 w-5 items-center justify-center rounded-full border bg-background shadow-sm',
+                'text-muted-foreground hover:text-primary hover:border-primary',
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                // Always there, unlike the delete beside it: this is how a
+                // step gets into the middle of a flow, and a control that only
+                // appears on hover cannot be found on a touch screen at all.
+                'inline-flex',
+              ].join(' ')}
+              data-testid="edge-add-step"
+            >
+              <Plus className="h-3 w-3" strokeWidth={2.4} />
+            </button>
+          )}
           <button
             type="button"
             aria-label="Delete connection"
@@ -166,7 +203,7 @@ export const ControlFlowEdge = memo(function ControlFlowEdge({
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
               // Hidden until hover or selection — same affordance as a node's
               // delete button, rather than a permanently visible faded control.
-              selected || hovered ? 'flex' : 'hidden',
+              selected || hovered ? 'inline-flex' : 'hidden',
             ].join(' ')}
           >
             <Trash2 className="h-2.5 w-2.5" />
