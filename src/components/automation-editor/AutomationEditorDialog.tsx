@@ -1373,8 +1373,13 @@ export function AutomationEditorDialog({
     : "!max-w-[100vw] sm:!max-w-[calc(100vw-48px)] !w-[100vw] sm:!w-[calc(100vw-48px)] !rounded-none sm:!rounded-2xl p-0 gap-0 flex flex-col overflow-hidden !h-[100dvh] sm:!h-[calc(100dvh-48px)] !max-h-[100dvh] sm:!max-h-[calc(100dvh-48px)]";
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
+      {/* `dark` on the dialog itself, not only from useDarkSurface: that adds
+          the class to the portal after it mounts, and both the home-screen
+          theme-color and the native status bar read the cover's colour the
+          moment it opens. Read in that gap, it was white, and iOS drew black
+          glyphs over a dark header. */}
       <DialogContent
-        className={sizeClass}
+        className={cn('dark text-foreground', sizeClass)}
         ownsThemeColor
         onOpenAutoFocus={(e) => e.preventDefault()}
         onInteractOutside={(e) => e.preventDefault()}

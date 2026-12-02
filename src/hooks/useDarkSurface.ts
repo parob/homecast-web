@@ -8,7 +8,9 @@ import { useEffect } from 'react';
  * workspaces that open over the dashboard's dimmed photo, where a white sheet
  * is the brightest thing on the screen.
  *
- * Putting the class on the sheet itself is not enough. A select, a popover, a
+ * The sheet carries the class itself too, so it is dark from its first frame:
+ * the status bar reads its colour the moment it opens. That is not enough on
+ * its own either. A select, a popover, a
  * nested dialog or a toast opened from the sheet is not its descendant: Radix
  * portals each one to `document.body`, so it would come out light over a dark
  * editor. And putting the class on the root would turn the dashboard behind

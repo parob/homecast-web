@@ -484,7 +484,7 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
   return (
     <>
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg max-h-[90vh] flex flex-col p-0 gap-0 bg-background text-foreground" data-testid="home-automation-editor">
+      <DialogContent className="dark sm:max-w-lg max-h-[90vh] flex flex-col p-0 gap-0 bg-background text-foreground" data-testid="home-automation-editor">
         <DialogTitle className="sr-only">{isEditing ? 'Edit Automation' : 'Create Automation'}</DialogTitle>
 
         {/* Whose automation this is. The ✕ is DialogContent's own, top right,

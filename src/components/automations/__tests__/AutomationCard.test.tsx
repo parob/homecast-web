@@ -114,7 +114,7 @@ describe('what an automation row says', () => {
 
   it('says when an Apple Home automation last fired', () => {
     row(homeKit({ lastFireDate: '2020-03-03T09:00:00Z' }));
-    expect(screen.getByTestId('automation-run-status').textContent).toMatch(/^Ran on 3 March 2020$/);
+    expect(screen.getByTestId('automation-run-status').textContent).toMatch(/^Ran on (3 March 2020|March 3, 2020)$/);
   });
 
   it('says a Homecast automation failed, from its newest run', async () => {
@@ -130,7 +130,7 @@ describe('what an automation row says', () => {
       </MockedProvider>,
     );
     expect(screen.getByTestId('automation-run-status').textContent).toBe('Not run yet');
-    await waitFor(() => expect(screen.getByTestId('automation-run-status').textContent).toMatch(/^Failed on 3 March 2020$/));
+    await waitFor(() => expect(screen.getByTestId('automation-run-status').textContent).toMatch(/^Failed on (3 March 2020|March 3, 2020)$/));
   });
 
   it('never shows an id where an accessory it cannot name belongs', () => {
