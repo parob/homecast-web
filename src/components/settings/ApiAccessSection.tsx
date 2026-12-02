@@ -33,6 +33,7 @@ import {
 import { Check, Copy, Plus, AlertTriangle, Radio, Info, ExternalLink } from 'lucide-react';
 import { toast } from 'sonner';
 import { config, isCommunity } from '@/lib/config';
+import { isPaidPlan } from '@/lib/plan';
 import { GET_ACCESS_TOKENS } from '@/lib/graphql/queries';
 import { CREATE_ACCESS_TOKEN, REVOKE_ACCESS_TOKEN } from '@/lib/graphql/mutations';
 import type {
@@ -49,7 +50,8 @@ interface ApiAccessSectionProps {
 }
 
 export function ApiAccessSection({ homes, copyToClipboard, accountType }: ApiAccessSectionProps) {
-  const isCloudPlan = accountType === 'cloud';
+  // The Homecast MQTT broker comes with the paid plan.
+  const isPaid = isPaidPlan(accountType);
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
   const [createTokenDialogOpen, setCreateTokenDialogOpen] = useState(false);
   const [newTokenName, setNewTokenName] = useState('');
@@ -153,7 +155,7 @@ export function ApiAccessSection({ homes, copyToClipboard, accountType }: ApiAcc
               label: 'MQTT',
               url: location.hostname.includes('staging') ? 'staging.mqtt.homecast.cloud:8883' : 'mqtt.homecast.cloud:8883',
               key: 'api-mqtt',
-              info: isCloudPlan ? (() => {
+              info: isPaid ? (() => {
                 const mqttUrl = `https://${location.hostname.includes('staging') ? 'staging.mqtt.homecast.cloud' : 'mqtt.homecast.cloud'}`;
                 return (
                   <>
@@ -176,7 +178,7 @@ export function ApiAccessSection({ homes, copyToClipboard, accountType }: ApiAcc
                     </a>
                   </>
                 );
-              })() : 'Available on the Cloud plan. Enable per home in Settings → Homes.',
+              })() : 'Available on the Standard plan. Enable per home in Settings → Homes.',
             }] : []),
             {
               label: 'HA',

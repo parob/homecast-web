@@ -11,11 +11,15 @@
  * there would add a staleness layer to something that is local by construction.
  */
 
+import { isDemo } from '@/demo/mode';
+
 const SW_HOSTS = new Set(['homecast.cloud', 'www.homecast.cloud', 'staging.homecast.cloud']);
 
 function shouldRegister(): boolean {
   // The dev server rebuilds constantly; a caching worker would fight it.
   if (import.meta.env.DEV) return false;
+  // The demo is a frame on the public page; it has no business caching a shell.
+  if (isDemo) return false;
   if (!('serviceWorker' in navigator)) return false;
   if (!SW_HOSTS.has(window.location.hostname)) return false;
 

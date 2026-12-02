@@ -18,6 +18,7 @@ import { Badge } from '@/components/ui/badge';
 import { Cloud, Plus, Home as HomeIcon, Info, X, ChevronRight, Users } from 'lucide-react';
 import { CopyButton, CollapsibleHelp } from '@/components/SetupState';
 import { usePricing, getPricing } from '@/lib/pricing';
+import { isPaidPlan } from '@/lib/plan';
 import { homeAccessLabel, homeAccessHint } from '@/lib/homekit-errors';
 import { isNativePurchaseAvailable } from '@/lib/platform';
 import { isCommunity } from '@/lib/config';
@@ -53,7 +54,8 @@ interface HomesSectionProps {
   prefilledHomeName?: string;
   autoOpenEnroll?: boolean;
   accountType: string;
-  handleUpgradeToCloud: () => Promise<void>;
+  /** Subscribe to Standard in order to put a home on the cloud relay. */
+  handleUpgradeForCloudRelay: () => Promise<void>;
   isInMacApp: boolean;
   isInMobileApp: boolean;
   cloudSignupsAvailable?: boolean;
@@ -405,7 +407,7 @@ export function SelfHostedHomeCard({ home, onSwitchToCloud, onClick }: { home: H
   );
 }
 
-export function HomesSection({ homes: homesProp, prefilledHomeName, autoOpenEnroll, accountType, handleUpgradeToCloud, isInMacApp, isInMobileApp, cloudSignupsAvailable = true, developerMode, onSelectHome }: HomesSectionProps) {
+export function HomesSection({ homes: homesProp, prefilledHomeName, autoOpenEnroll, accountType, handleUpgradeForCloudRelay, isInMacApp, isInMobileApp, cloudSignupsAvailable = true, developerMode, onSelectHome }: HomesSectionProps) {
   // Keep the list fresh so each card's online/offline + last-seen reflects the
   // live server state rather than the snapshot captured at dialog-open time.
   const { data: liveHomes, refetch: refetchHomes } = useHomes();
@@ -420,7 +422,8 @@ export function HomesSection({ homes: homesProp, prefilledHomeName, autoOpenEnro
     const id = setInterval(() => setNow(n => n + 1), 1_000);
     return () => clearInterval(id);
   }, []);
-  const isCloudPlan = accountType === 'cloud';
+  // The cloud relay comes with the paid plan; Basic runs on your own Mac only.
+  const isCloudPlan = isPaidPlan(accountType);
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [region, setRegion] = useState(guessRegion());
   const [appleId, setAppleId] = useState('');
@@ -430,7 +433,7 @@ export function HomesSection({ homes: homesProp, prefilledHomeName, autoOpenEnro
   const PLACEHOLDER_PRICE = { amount: 0, symbol: '', formatted: '—' };
   const pricing = livePricing ?? (
     isNativePurchaseAvailable()
-      ? { standard: PLACEHOLDER_PRICE, cloud: PLACEHOLDER_PRICE }
+      ? { standard: PLACEHOLDER_PRICE }
       : getPricing()
   );
 
@@ -577,9 +580,9 @@ export function HomesSection({ homes: homesProp, prefilledHomeName, autoOpenEnro
             <div className="flex items-start gap-3">
               <Info className="h-4 w-4 text-muted-foreground mt-0.5 shrink-0" />
               <div className="space-y-1">
-                <p className="text-sm font-medium">Signup for Cloud Relay</p>
+                <p className="text-sm font-medium">Cloud Relay</p>
                 <p className="text-xs text-muted-foreground">
-                  Always-on relay hosted by Homecast, with no Mac needed. Available on the Cloud plan ({pricing.cloud.formatted}/mo).
+                  Always-on relay hosted by Homecast, with no Mac needed. Included in the Standard plan ({pricing.standard.formatted}/mo).
                   The number of homes on our cloud relays is limited and subject to fair use.
                 </p>
               </div>
@@ -587,8 +590,8 @@ export function HomesSection({ homes: homesProp, prefilledHomeName, autoOpenEnro
             {!cloudSignupsAvailable ? (
               <p className="text-xs text-muted-foreground text-center">{CLOUD_SIGNUPS_PAUSED}</p>
             ) : (
-              <Button size="sm" className="w-full text-xs" onClick={handleUpgradeToCloud}>
-                Upgrade to Cloud for {pricing.cloud.formatted}/mo
+              <Button size="sm" className="w-full text-xs" onClick={handleUpgradeForCloudRelay}>
+                Upgrade to Standard for {pricing.standard.formatted}/mo
               </Button>
             )}
           </div>

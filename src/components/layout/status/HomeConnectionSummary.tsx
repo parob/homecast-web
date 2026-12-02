@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useWebSocket } from '@/contexts/WebSocketContext';
+import { useHasCloudRelayHome } from '@/hooks/useHasCloudRelayHome';
 import { useHomeServing } from '@/hooks/useHomeServing';
 import { useLocalMode } from '@/hooks/useLocalMode';
 import { useStatusLog } from '@/hooks/useStatusLog';
@@ -20,6 +21,7 @@ export function HomeConnectionSummary({ home, surface = 'home_summary', scope = 
 }) {
   const { user } = useAuth();
   const { quality } = useWebSocket();
+  const hasCloudRelayHome = useHasCloudRelayHome(user?.accountType);
   const serving = useHomeServing(home.id, scope);
   const local = useLocalMode(home.id);
   const [, tick] = useState(0);
@@ -34,8 +36,8 @@ export function HomeConnectionSummary({ home, surface = 'home_summary', scope = 
     quality: community ? 'good' as const : quality, serving,
     relayServing: getHomeServing(home.id), thisDevice: getThisDevice(),
     localReason: scope === 'device' ? local.reason : null, unmapped: scope === 'device' && local.identityState === 'unmapped',
-    // The plan survives locally answered home lists, whose flags may be absent.
-    managed: user?.accountType === 'cloud' || user?.accountType === 'managed' || home.isCloudManaged === true,
+    // The account's enrolments survive locally answered home lists, whose flags may be absent.
+    managed: hasCloudRelayHome || user?.accountType === 'managed' || home.isCloudManaged === true,
     community, relayEnabled: isRelayEnabled(), homeSelected: true, reconnected: false,
   };
   const presentation = statusPresentation(input);

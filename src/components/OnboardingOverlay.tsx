@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { CLOUD_PLAN_HOMES } from '@/lib/cloud-relay-copy';
 import { Monitor, Cloud, Users, ArrowLeft, Copy, Check, ChevronDown, ChevronUp, ChevronRight } from 'lucide-react';
 import { usePricing } from '@/lib/pricing';
+import { isPaidPlan } from '@/lib/plan';
 import { purchasePlan } from '@/lib/purchase';
 import { ACCEPT_HOME_INVITATION, REJECT_HOME_INVITATION } from '@/lib/graphql/mutations';
 import { GET_PENDING_INVITATIONS } from '@/lib/graphql/queries';
@@ -201,7 +202,7 @@ function MacSetupStep({ isInMacApp, isInMobileApp, onComplete, onUpgradeStandard
         </p>
       )}
 
-      {accountType === 'standard' ? (
+      {isPaidPlan(accountType) ? (
         <div className="rounded-lg border border-primary/50 p-3 space-y-2">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-medium">Standard</h3>
@@ -249,17 +250,19 @@ function MacSetupStep({ isInMacApp, isInMobileApp, onComplete, onUpgradeStandard
   );
 }
 
-function CloudSetupStep({ onComplete, onBack, pricing, cloudSignupsAvailable = true, hasCloudPlan, hasHomes, onAddHomeInSettings }: {
+function CloudSetupStep({ onComplete, onBack, pricing, cloudSignupsAvailable = true, hasPaidPlan, hasHomes, onAddHomeInSettings }: {
   onComplete: (enrollmentId?: string) => void;
   onBack: () => void;
   pricing: NonNullable<ReturnType<typeof usePricing>>;
   cloudSignupsAvailable?: boolean;
-  hasCloudPlan?: boolean;
+  /** Already on Standard (or a relay account): the cloud relay is included, nothing to buy. */
+  hasPaidPlan?: boolean;
   hasHomes?: boolean;
   onAddHomeInSettings?: () => void;
 }) {
   const [loading, setLoading] = useState(false);
 
+  // The cloud relay is part of Standard, so this step sells Standard.
   // Paying doesn't register a home. The home is added straight afterwards, in
   // Settings → Homes, where the customer gives the Apple ID they'll invite
   // from and can change the relay. Stripe returns there on its own (the
@@ -268,9 +271,9 @@ function CloudSetupStep({ onComplete, onBack, pricing, cloudSignupsAvailable = t
   const handleCheckout = useCallback(async () => {
     setLoading(true);
     try {
-      const result = await purchasePlan('cloud');
+      const result = await purchasePlan();
       if (result.upgraded) {
-        toast.success('Cloud relay activated!');
+        toast.success("You're on Standard");
         if (onAddHomeInSettings) onAddHomeInSettings();
         else onComplete();
       } else if (result.redirectUrl) {
@@ -286,22 +289,22 @@ function CloudSetupStep({ onComplete, onBack, pricing, cloudSignupsAvailable = t
   // Already subscribed, or already running homes: this step's job is checkout,
   // and there is nothing to check out. Settings → Homes owns adding a home to
   // an existing plan, so hand over rather than quoting a price again.
-  if (onAddHomeInSettings && (hasCloudPlan || hasHomes)) {
+  if (onAddHomeInSettings && (hasPaidPlan || hasHomes)) {
     return (
       <div className="space-y-4 py-2">
-        {hasCloudPlan && (
+        {hasPaidPlan && (
           <p className="text-xs font-medium text-green-600 flex items-center gap-1">
             <Check className="h-3 w-3" />
-            Cloud plan active · unlimited accessories
+            Standard plan active · cloud relay included
           </p>
         )}
         <p className="text-sm text-muted-foreground">
-          {hasCloudPlan
+          {hasPaidPlan
             ? "You're already subscribed, so there's nothing to buy. Register the home and we'll show you the invitation to send your relay from Apple Home."
             : 'Homes are added in Settings, alongside the ones you already have.'}
         </p>
         <Button size="sm" className="w-full text-xs" onClick={onAddHomeInSettings}>
-          {hasCloudPlan ? 'Register a home' : 'Add a home in Settings'}
+          {hasPaidPlan ? 'Register a home' : 'Add a home in Settings'}
         </Button>
         <Button variant="ghost" size="sm" className="w-full text-xs" onClick={onBack}>
           <ArrowLeft className="h-3 w-3 mr-1" /> Back
@@ -339,10 +342,10 @@ function CloudSetupStep({ onComplete, onBack, pricing, cloudSignupsAvailable = t
       </p>
 
       <div className="rounded-lg border border-primary/50 p-3 space-y-2 flex flex-col">
-        <h3 className="text-sm font-medium">Cloud</h3>
-        <p className="text-xs text-muted-foreground flex-1">Unlimited accessories · always on</p>
+        <h3 className="text-sm font-medium">Standard</h3>
+        <p className="text-xs text-muted-foreground flex-1">Unlimited accessories · cloud relay included</p>
         <p className="text-xs text-muted-foreground">{CLOUD_PLAN_HOMES} Email us if you need more.</p>
-        <p className="text-sm font-medium">{pricing.cloud.formatted}/mo</p>
+        <p className="text-sm font-medium">{pricing.standard.formatted}/mo</p>
         <p className="text-xs text-amber-600">Requires an Apple Home Hub (Apple TV or HomePod)</p>
         <Button size="sm" className="w-full text-xs" onClick={handleCheckout} disabled={loading}>
           {loading ? 'Loading...' : 'Subscribe'}
@@ -579,9 +582,10 @@ function CommunitySetupStep({ onComplete, onOpenSettings }: {
 export function OnboardingOverlay({ isInMacApp, isInMobileApp, onComplete, onUpgradeStandard, userEmail, onInvalidateHomes, cloudSignupsAvailable = true, accountType, initialStep = 'intent', hasHomes, onAddHomeInSettings }: OnboardingOverlayProps) {
   const [step, setStep] = useState<WizardStep>(initialStep);
   const pricing = usePricing();
-  const hasCloudPlan = accountType === 'cloud' || accountType === 'managed';
+  // The cloud relay comes with Standard; a relay account needs no plan at all.
+  const hasPaidPlan = isPaidPlan(accountType) || accountType === 'managed';
   /** Nothing to sell and nothing to name — Settings → Homes takes it from here. */
-  const cloudHandsOffToSettings = Boolean(onAddHomeInSettings) && (hasCloudPlan || Boolean(hasHomes));
+  const cloudHandsOffToSettings = Boolean(onAddHomeInSettings) && (hasPaidPlan || Boolean(hasHomes));
 
   const handleIntentSelect = useCallback((selected: WizardStep) => {
     setStep(selected);
@@ -664,7 +668,7 @@ export function OnboardingOverlay({ isInMacApp, isInMobileApp, onComplete, onUpg
             {/* The default description asks for a home name. That step doesn't
                 ask for one when there's nothing to buy. */}
             {step === 'cloud-setup' && cloudHandsOffToSettings
-              ? (hasCloudPlan ? 'Add a home to your cloud relay' : 'Add a home to your account')
+              ? (hasPaidPlan ? 'Add a home to your cloud relay' : 'Add a home to your account')
               : stepDescriptions[step]}
           </DialogDescription>
         </DialogHeader>
@@ -699,7 +703,7 @@ export function OnboardingOverlay({ isInMacApp, isInMobileApp, onComplete, onUpg
             onBack={() => setStep('intent')}
             pricing={pricing}
             cloudSignupsAvailable={cloudSignupsAvailable}
-            hasCloudPlan={hasCloudPlan}
+            hasPaidPlan={hasPaidPlan}
             hasHomes={hasHomes}
             onAddHomeInSettings={onAddHomeInSettings}
           />

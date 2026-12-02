@@ -241,7 +241,7 @@ describe('the popover in Local Mode (#103, #109)', () => {
     mockLocalMode = { ...mockLocalMode, active: true, reason: 'relay-offline', identityState: 'partial', matched: 728, reported: 751, ...over };
     setDeviceServing((id) => ({ active: id === HOME }));
     heard(fact({ state: 'offline', by: null, kind: null }));
-    render(<StatusBadge homeId={HOME} homeName="County Hall" accountType="cloud" />);
+    render(<StatusBadge homeId={HOME} homeName="County Hall" hasCloudRelayHome />);
     fireEvent.click(screen.getByRole('button', { name: /Standing in/ }));
   };
 
@@ -429,7 +429,7 @@ describe('one home’s route across the badge, popover and native header', () =>
     const native = await import('@/native/native-header');
     const publish = vi.spyOn(native, 'publishHeaderState');
     heard(fact({ state: 'waiting', by: null, kind: null, graceEndsAt: new Date(Date.now() + 120_000).toISOString() }));
-    const props = { homeId: HOME, homeName: 'County Hall', accountType: 'cloud' };
+    const props = { homeId: HOME, homeName: 'County Hall', hasCloudRelayHome: true };
     const { rerender } = render(<StatusBadge {...props} />);
     fireEvent.click(screen.getByRole('button', { name: /Waiting for backup/i }));
     for (const quality of ['slow', 'stalled', 'good'] as const) {
@@ -450,7 +450,7 @@ describe('one home’s route across the badge, popover and native header', () =>
     const publish = vi.spyOn(native, 'publishHeaderState').mockReturnValue(true);
     mockHomes = [{ id: HOME, name: 'County Hall', isCloudManaged: true }];
     heard(fact({ by: 'cloud-mini', kind: 'cloud' }));
-    const { rerender } = render(<StatusBadge homeId={HOME} homeName="County Hall" accountType="cloud" />);
+    const { rerender } = render(<StatusBadge homeId={HOME} homeName="County Hall" hasCloudRelayHome />);
     expect(publish).toHaveBeenLastCalledWith({ statusColor: '#10b981', subtitle: '' });
     act(() => heard(fact({ state: 'waiting', by: null, kind: null, graceEndsAt: new Date(Date.now() + 180000).toISOString() })));
     expect(screen.getByRole('button').textContent).toBe('Waiting for backup');
@@ -465,7 +465,7 @@ describe('one home’s route across the badge, popover and native header', () =>
     act(() => heard(fact({ by: 'cloud-mini', kind: 'cloud' })));
     expect(publish).toHaveBeenLastCalledWith({ statusColor: '#10b981', subtitle: '' });
     // Switching to an unmeasured home must not inherit the previous green dot.
-    rerender(<StatusBadge homeId="other-home" homeName="George Street" accountType="cloud" />);
+    rerender(<StatusBadge homeId="other-home" homeName="George Street" hasCloudRelayHome />);
     expect(screen.getByText('Checking the route to George Street…')).toBeTruthy();
     expect(publish.mock.calls.at(-1)?.[0].statusColor).not.toBe('#10b981');
     publish.mockRestore();

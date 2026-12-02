@@ -384,7 +384,10 @@ export function mockHistoryData(
       for (let i = firstSample; i < n; i++) {
         const ts = fromTs + i * stepMs;
         if (ts < seriesStart) continue;
-        const dayPhase = ((ts % DAY_MS) / DAY_MS) * Math.PI * 2;
+        // The time of day where the person is, not in UTC: a room that is
+        // warmest at four in the morning reads as broken data.
+        const localTs = ts - new Date(ts).getTimezoneOffset() * 60_000;
+        const dayPhase = ((localTs % DAY_MS) / DAY_MS) * Math.PI * 2;
         // Seed the walk by absolute day so compare-mode ghosts (the same
         // series a day/week earlier) differ visibly from today.
         walk += (noise(seed + Math.floor(ts / DAY_MS), i) - 0.5) * amp * 0.08;

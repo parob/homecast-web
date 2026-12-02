@@ -2,12 +2,14 @@ import { ApolloClient, InMemoryCache, createHttpLink, ApolloLink, Observable } f
 import { SetContextLink } from "@apollo/client/link/context";
 import { RetryLink } from "@apollo/client/link/retry";
 import { ErrorLink } from "@apollo/client/link/error";
-import { print } from "graphql";
+import { GraphQLError, print } from "graphql";
+import { getMainDefinition } from "@apollo/client/utilities";
 import { generateTraceId, getClientType } from "./tracing";
 import { config, isCommunity } from "./config";
 import { browserLogger } from "./browser-logger";
 import { toastError } from "./toast-bus";
 import { isRelayCapable } from "../native/homekit-bridge";
+import { isDemo } from "../demo/mode";
 
 // Time-out individual GraphQL requests so a stuck backend surfaces as a visible
 // error instead of hanging the page until the LB cuts the connection at 30s.
@@ -169,6 +171,25 @@ const errorReportingLink = new ErrorLink(({ error, operation }) => {
   }
 });
 
+// Demo mode: every operation is answered from the sandbox, and nothing below
+// this link — auth, retry, HTTP — ever runs. See src/demo/mode.ts.
+const demoLink = new ApolloLink((operation, forward) => {
+  if (!isDemo) return forward(operation);
+  return new Observable(observer => {
+    import('../demo/backend').then(({ demoGraphQL, DEMO_ONLY }) => {
+      // An operation the sandbox does not know gets empty data, never the network.
+      const data = demoGraphQL(operation.operationName, operation.variables);
+      if (data === undefined && import.meta.env.DEV) console.warn(`[demo] no sandbox answer for ${operation.operationName}`);
+      // A change the sandbox cannot make is refused in so many words. Answering
+      // it with nothing would read as having worked, or as a fault.
+      const asked = getMainDefinition(operation.query);
+      const refused = data === undefined && asked.kind === 'OperationDefinition' && asked.operation === 'mutation';
+      observer.next(refused ? { errors: [new GraphQLError(DEMO_ONLY)] } : { data: data ?? {} });
+      observer.complete();
+    }).catch(error => observer.error(error));
+  });
+});
+
 // Community mode on relay Mac: handle GraphQL locally (no HTTP round-trip).
 // This avoids the circular request issue where WKWebView → HTTP → Swift → JS → same WKWebView.
 const communityLocalLink = new ApolloLink((operation, forward) => {
@@ -201,6 +222,7 @@ export const apolloClient = new ApolloClient({
   // Order: local fast path → auth → trace → logging → error reporting →
   // retry (closest to network so backoff wraps the fetch) → http.
   link: ApolloLink.from([
+    demoLink,
     communityLocalLink,
     authLink,
     traceLink,

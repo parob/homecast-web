@@ -13,6 +13,8 @@ import { logEvent } from '../lib/request-log';
 import { preferredWsUrl, rememberAffinityTarget, forgetAffinityTarget } from './affinity-target';
 import type { RequestTrace, TraceStep } from '../lib/types/trace';
 import { config as appConfig } from '../lib/config';
+import { isDemo } from '../demo/mode';
+import { DemoWebSocket } from '../demo/socket';
 import { browserLogger } from '../lib/browser-logger';
 import { environmentFacts, type TransitionFacts, type TransitionReason } from '../lib/connection-log';
 import { traceRelayRequest } from '../lib/activity-spans';
@@ -335,7 +337,7 @@ function getRelayTelemetry(): Record<string, string | undefined> {
 export class ServerWebSocket {
   private config: ServerConfig;
   private callbacks: ServerWebSocketCallbacks;
-  private ws: WebSocket | NativeRelayWebSocket | null = null;
+  private ws: WebSocket | NativeRelayWebSocket | DemoWebSocket | null = null;
   private state: ConnectionState = 'disconnected';
   /**
    * When `state` last changed. Initialised to construction rather than 0, so a
@@ -1310,7 +1312,10 @@ export class ServerWebSocket {
         console.log(`[ServerWS] Browser Session ID: ${this.config.browserSessionId}`);
       }
       console.log(`[ServerWS] Client type: ${isRelayEnabled() ? 'device (relay)' : 'web (browser)'}`);
-      if (shouldUseNativeRelayWs()) {
+      if (isDemo) {
+        // The demo's requests are answered from its sandbox; there is no wire.
+        this.ws = new DemoWebSocket();
+      } else if (shouldUseNativeRelayWs()) {
         console.log('[ServerWS] Using native relay WebSocket transport');
         this.ws = new NativeRelayWebSocket(url.toString());
       } else {

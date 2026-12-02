@@ -17,7 +17,7 @@ export const CLOUD_SIGNUPS_PAUSED = 'Signups paused while we are at capacity';
 export const CLOUD_RELAY_SIGNUPS_PAUSED = `Cloud relay · signups paused while we are at capacity`;
 
 /**
- * The Cloud plan's home allowance, as customers are told it. Deliberately says
+ * The cloud relay's home allowance, as customers are told it. Deliberately says
  * neither the number (the server's CLOUD_MANAGED_MAX_HOMES_PER_USER, and an
  * admin can change it per customer) nor why relay space is scarce.
  */

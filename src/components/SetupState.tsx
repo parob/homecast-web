@@ -6,6 +6,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Monitor, Cloud, Loader2, Copy, Check, ChevronDown, ChevronUp, AlertCircle, Users, ArrowRight } from 'lucide-react';
 import { config } from '@/lib/config';
 import { usePricing } from '@/lib/pricing';
+import { isPaidPlan } from '@/lib/plan';
 import { GET_MY_ENROLLMENTS } from '@/lib/graphql/queries';
 import { CONFIRM_INVITE_SENT, RESET_INVITE_STATUS } from '@/lib/graphql/mutations';
 import type { MyCloudManagedEnrollmentsResponse, CustomerEnrollmentInfo, HomeKitHome } from '@/lib/graphql/types';
@@ -67,6 +68,8 @@ interface SetupStateProps {
   onSwitchToCloud?: () => void;
   accountType?: string;
   pendingEnrollmentId?: string;
+  /** A home of this account is part-way onto the cloud relay. */
+  hasPendingEnrollment?: boolean;
   cloudSignupsAvailable?: boolean;
 }
 
@@ -111,7 +114,9 @@ function WaitingForMac({ isDarkBackground, onSetupCloud, onSwitchToCloud, accoun
 }) {
   const pricing = usePricing();
   const switchAction = onSwitchToCloud ?? onSetupCloud;
-  const isStandard = accountType === 'standard';
+  // The cloud relay comes with Standard, so for a paying account moving to it
+  // is a switch, and for anyone else it is the reason to subscribe.
+  const paid = isPaidPlan(accountType);
 
   return (
     <Card className={isDarkBackground ? 'bg-black/30 border-white/20' : ''}>
@@ -125,10 +130,10 @@ function WaitingForMac({ isDarkBackground, onSetupCloud, onSwitchToCloud, accoun
           Your dashboard will update automatically when your Mac connects.
         </p>
 
-        {(accountType === 'standard' || accountType === 'cloud') && (
+        {paid && (
           <div className={`flex items-center gap-2 mb-6 text-xs ${isDarkBackground ? 'text-green-400' : 'text-green-600'}`}>
             <Check className="h-3.5 w-3.5" />
-            <span>{accountType === 'cloud' ? 'Cloud' : 'Standard'} plan active · Unlimited accessories</span>
+            <span>Standard plan active · Unlimited accessories</span>
           </div>
         )}
 
@@ -163,10 +168,10 @@ function WaitingForMac({ isDarkBackground, onSetupCloud, onSwitchToCloud, accoun
                   onClick={switchAction}
                 >
                   <Cloud className="h-3.5 w-3.5" />
-                  {isStandard ? 'Switch to Cloud relay instead' : 'Set up a Cloud relay instead'}
+                  {paid ? 'Switch to Cloud relay instead' : 'Set up a Cloud relay instead'}
                 </Button>
                 <p className={`text-xs text-center ${isDarkBackground ? 'text-white/60' : 'text-muted-foreground'}`}>
-                  Always on · no Mac needed{pricing ? ` · ${pricing.cloud.formatted}/mo` : ''}
+                  Always on · no Mac needed{paid ? ' · included in your plan' : pricing ? ` · with Standard, ${pricing.standard.formatted}/mo` : ''}
                 </p>
               </div>
             ) : (
@@ -221,7 +226,7 @@ function EnrollmentTracker({ isDarkBackground, pendingEnrollmentId }: {
           <Cloud className={`mb-4 h-12 w-12 ${isDarkBackground ? 'text-white/60' : 'text-muted-foreground'}`} />
           <h3 className="mb-2 text-lg font-semibold">Setting up cloud relay</h3>
           <p className={`text-sm ${isDarkBackground ? 'text-white/70' : 'text-muted-foreground'}`}>
-            Complete payment to start the setup process.
+            Add your home in Settings → Homes to start the setup.
           </p>
         </CardContent>
       </Card>
@@ -512,11 +517,14 @@ export function SetupState({
   onSwitchToCloud,
   accountType,
   pendingEnrollmentId,
+  hasPendingEnrollment = false,
   cloudSignupsAvailable = true,
 }: SetupStateProps) {
-  // Cloud customers: show enrollment tracker only if there's an in-progress enrollment
+  // A home on its way onto the cloud relay: show how far it has got. The plan
+  // cannot answer this — Standard covers a relay on your own Mac as well — so
+  // it is asked of the enrolments themselves.
   // Once enrollment is active, HomeMember is created → homes.length > 0 → normal view takes over
-  if (accountType === 'cloud' && !homes.length) {
+  if (hasPendingEnrollment && !homes.length) {
     return (
       <>
         <EnableRelayHereBanner isDarkBackground={isDarkBackground} />

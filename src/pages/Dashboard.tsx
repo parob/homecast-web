@@ -39,8 +39,8 @@ import {
 import { CSS as DndCSS } from '@dnd-kit/utilities';
 import { useAuth } from '@/contexts/AuthContext';
 import { GET_SESSIONS, SET_SERVICE_GROUP, GET_SETTINGS, UPDATE_SETTINGS, GET_COLLECTIONS, GET_CONNECTION_DEBUG_INFO, GET_ROOM_GROUPS, GET_STORED_ENTITY_LAYOUT, GET_STORED_ENTITIES, GET_ACCOUNT, GET_PENDING_INVITATIONS, GET_VERSION, GET_MY_ENROLLMENTS } from '@/lib/graphql/queries';
-import { SET_CHARACTERISTIC, UPDATE_COLLECTION, DELETE_COLLECTION, DELETE_ROOM_GROUP, UPDATE_ROOM_GROUP, CREATE_CHECKOUT_SESSION, CREATE_PORTAL_SESSION, DOWNGRADE_TO_STANDARD, ACCEPT_HOME_INVITATION, REJECT_HOME_INVITATION, DISMISS_HOME, EXECUTE_SCENE } from '@/lib/graphql/mutations';
-import type { GetSessionsResponse, Session, HomeKitHome, HomeKitAccessory, HomeKitAutomation, HomeKitRoom, HomeKitServiceGroup, GetServiceGroupsResponse, SetServiceGroupResponse, SetCharacteristicResponse, GetSettingsResponse, UpdateSettingsResponse, UserSettingsData, PinnedTab, Collection, CollectionGroup, CollectionPayload, GetConnectionDebugInfoResponse, StoredEntity, RoomGroupData, GetCollectionsResponse, GetStoredEntitiesResponse, UpdateCollectionResponse, BackgroundSettings, GetStoredEntityLayoutResponse, GetAccountResponse, CreateCheckoutSessionResponse, CreatePortalSessionResponse, DowngradeToStandardResponse, GetPendingInvitationsResponse, AcceptHomeInvitationResponse, RejectHomeInvitationResponse, MyCloudManagedEnrollmentsResponse } from '@/lib/graphql/types';
+import { SET_CHARACTERISTIC, UPDATE_COLLECTION, DELETE_COLLECTION, DELETE_ROOM_GROUP, UPDATE_ROOM_GROUP, CREATE_CHECKOUT_SESSION, CREATE_PORTAL_SESSION, ACCEPT_HOME_INVITATION, REJECT_HOME_INVITATION, DISMISS_HOME, EXECUTE_SCENE } from '@/lib/graphql/mutations';
+import type { GetSessionsResponse, Session, HomeKitHome, HomeKitAccessory, HomeKitAutomation, HomeKitRoom, HomeKitServiceGroup, GetServiceGroupsResponse, SetServiceGroupResponse, SetCharacteristicResponse, GetSettingsResponse, UpdateSettingsResponse, UserSettingsData, PinnedTab, Collection, CollectionGroup, CollectionPayload, GetConnectionDebugInfoResponse, StoredEntity, RoomGroupData, GetCollectionsResponse, GetStoredEntitiesResponse, UpdateCollectionResponse, BackgroundSettings, GetStoredEntityLayoutResponse, GetAccountResponse, CreateCheckoutSessionResponse, CreatePortalSessionResponse, GetPendingInvitationsResponse, AcceptHomeInvitationResponse, RejectHomeInvitationResponse, MyCloudManagedEnrollmentsResponse } from '@/lib/graphql/types';
 import { getDisplayName, parseCollectionPayload, DEVICE_SETTING_KEYS, getDeviceSettings } from '@/lib/graphql/types';
 import { useAccessoryUpdates } from '@/hooks/useAccessoryUpdates';
 import { useNativeHeaderActive } from '@/hooks/useNativeHeader';
@@ -323,6 +323,10 @@ import { SetupState, EnrollmentTrackerCard } from '@/components/SetupState';
 import { usePricing, getPricing } from '@/lib/pricing';
 import { purchasePlan, openManageSubscriptions } from '@/lib/purchase';
 import { isNativePurchaseAvailable } from '@/lib/platform';
+import { isPaidPlan } from '@/lib/plan';
+import { isDemo } from '@/demo/mode';
+import { hasCloudRelayHome } from '@/lib/cloud-relay-homes';
+import { rememberCheckoutIntent, takeCheckoutIntent, clearCheckoutIntent, type CheckoutIntent } from '@/lib/checkout-intent';
 import { HomecastMark } from '@/components/HomecastMark';
 
 const formatTimeAgo = (date: Date): string => {
@@ -1598,7 +1602,15 @@ const Dashboard = () => {
   // Other parts of the app (an accessory's panel, the automation editor) can
   // open Agent with something to say; see lib/agent-launch.
   const [agentLaunch, setAgentLaunch] = useState<(AgentLaunch & { id: number }) | null>(null);
-  useEffect(() => { publishAgentAvailable(agentAvailable); }, [agentAvailable]);
+  // On the demo there is no server to answer, so the panel is handed the
+  // sandbox's own Agent instead. Fetched only there, so nobody else carries it.
+  const [demoAgent, setDemoAgent] = useState<unknown>(null);
+  useEffect(() => {
+    if (isDemo) void import('@/demo/agent').then((module) => setDemoAgent(module.demoAgent));
+  }, []);
+  // Not on the demo: those openings hand Agent words to send, and the demo's
+  // Agent answers only its own fixed requests (see demo/agent.ts).
+  useEffect(() => { publishAgentAvailable(agentAvailable && !isDemo); }, [agentAvailable]);
   useEffect(() => onAgentLaunch((launch) => {
     setAgentLaunch({ ...launch, id: Date.now() });
     openAgent();
@@ -2858,11 +2870,14 @@ const Dashboard = () => {
     catch { return true; }
   })();
 
-  // Cloud enrollments (for sidebar pending entries)
+  // Cloud enrollments (for sidebar pending entries). The cloud relay comes
+  // with the paid plan, so only a paying account can have any.
   const { data: enrollmentsData, startPolling: startEnrollmentPolling, stopPolling: stopEnrollmentPolling } = useQuery<MyCloudManagedEnrollmentsResponse>(
     GET_MY_ENROLLMENTS,
-    { skip: accountType !== 'cloud', fetchPolicy: 'cache-and-network' }
+    { skip: !isPaidPlan(accountType), fetchPolicy: 'cache-and-network' }
   );
+  // Whose relay is it, when the server cannot say — see lib/cloud-relay-homes.
+  const accountHasCloudRelayHome = hasCloudRelayHome(enrollmentsData?.myCloudManagedEnrollments);
   const pendingEnrollments = useMemo(() => {
     const all = enrollmentsData?.myCloudManagedEnrollments || [];
     return all.filter(e => e.status !== 'active' && e.status !== 'cancelled');
@@ -2906,15 +2921,14 @@ const Dashboard = () => {
   // Billing mutations
   const [createCheckoutMutation] = useMutation<CreateCheckoutSessionResponse>(CREATE_CHECKOUT_SESSION);
   const [createPortalMutation] = useMutation<CreatePortalSessionResponse>(CREATE_PORTAL_SESSION);
-  const [downgradeMutation] = useMutation<DowngradeToStandardResponse>(DOWNGRADE_TO_STANDARD);
   // In native builds, web prices must NEVER be shown — wait for StoreKit
   // to return live IAP prices. Show a "—" placeholder until then. On the
-  // browser we use the static USD pricing.
+  // browser we use the web price for this visitor's currency.
   const livePricing = usePricing();
   const PLACEHOLDER_PRICE = { amount: 0, symbol: '', formatted: '—' };
   const pricing = livePricing ?? (
     isNativePurchaseAvailable()
-      ? { standard: PLACEHOLDER_PRICE, cloud: PLACEHOLDER_PRICE }
+      ? { standard: PLACEHOLDER_PRICE }
       : getPricing()
   );
 
@@ -2929,19 +2943,21 @@ const Dashboard = () => {
     const checkoutStatus = searchParams.get('checkout');
     const checkoutType = searchParams.get('type');
     if (checkoutStatus === 'success') {
-      const isCloudCheckout = checkoutType === 'cloud' || checkoutType === 'cloud_managed';
-      const expectedType = isCloudCheckout ? 'cloud' : 'standard';
+      // There is one plan, so what matters on the way back is why they bought
+      // it: to add a home to the cloud relay, or not. This tab remembers. A
+      // server from before the plans merged says so in `type` instead.
+      const intent = takeCheckoutIntent();
+      const addCloudHome = intent === 'cloud-home' || checkoutType === 'cloud' || checkoutType === 'cloud_managed';
 
       // Poll account status — Stripe webhook may not have processed yet
       let attempts = 0;
       const poll = setInterval(async () => {
         attempts++;
         const result = await refetchAccount?.();
-        const newType = result?.data?.account?.accountType;
-        if (newType === expectedType || (newType && newType !== 'free' && !isCloudCheckout)) {
+        if (isPaidPlan(result?.data?.account?.accountType)) {
           clearInterval(poll);
-          if (isCloudCheckout) {
-            toast.success('Cloud plan activated!');
+          if (addCloudHome) {
+            toast.success("You're on Standard. Add your home to the cloud relay.");
             setCloudCheckoutJustCompleted(true);
             setSettingsInitialTab('homes');
             setSettingsOpen(true);
@@ -2960,6 +2976,7 @@ const Dashboard = () => {
         return next;
       });
     } else if (checkoutStatus === 'cancelled') {
+      clearCheckoutIntent();
       setSearchParams(prev => {
         const next = new URLSearchParams(prev);
         next.delete('checkout');
@@ -6539,6 +6556,11 @@ const Dashboard = () => {
     automations: automationsView,
     analyticsOpen,
   }), [statusHomeName, selectedRoomId, selectedRoomName, selectedRoomGroup, selectedCollectionId, selectedCollection, automationsView, analyticsOpen]);
+  // The demo is there to be looked at, so Agent is open wherever it has a
+  // column of its own, and out of the way where it would cover the home.
+  useEffect(() => {
+    if (isDemo) setAgentOpen(agentDocked);
+  }, [agentDocked]);
 
   const dashboardScenes = useSceneCards({
     homeId: selectedHomeId ?? '', accessories: actionAccessories, homeLayout, rooms,
@@ -6843,34 +6865,38 @@ const Dashboard = () => {
   // a spinner and ignore duplicate clicks. Watchdog clears it after 60s if
   // a try/finally somehow gets bypassed (e.g. background-tabbed during a
   // StoreKit prompt) so the buttons never become permanently disabled.
-  const [billingBusy, setBillingBusy] = useState<null | 'upgrade' | 'upgradeCloud' | 'downgrade' | 'manage'>(null);
+  const [billingBusy, setBillingBusy] = useState<null | 'upgrade' | 'manage'>(null);
   useEffect(() => {
     if (!billingBusy) return;
     const t = setTimeout(() => setBillingBusy(null), 60_000);
     return () => clearTimeout(t);
   }, [billingBusy]);
 
-  // Upgrade handler
-  const handleUpgrade = useCallback(async () => {
+  // Upgrade handler. There is one plan to buy; `intent` records what the
+  // customer was doing, for the return from Stripe (see lib/checkout-intent).
+  const startUpgrade = useCallback(async (intent?: CheckoutIntent) => {
     if (billingBusy) return;
-    // Apple-paid users on the web portal can't initiate a Stripe purchase
-    // (server would reject it to prevent double-billing). Route them to
-    // Apple's manage-subs page where they can switch tiers natively.
+    // An App Store subscriber cannot start a Stripe purchase as well (the
+    // server refuses, to prevent double billing). Their plan is managed on
+    // Apple's subscriptions page.
     if (accountData?.account?.subscriptionSource === 'apple') {
       openManageSubscriptions();
-      toast.info('Switch tiers from the App Store subscriptions page.');
+      toast.info('Manage your subscription from the App Store subscriptions page.');
       return;
     }
     setBillingBusy('upgrade');
     try {
-      const result = await purchasePlan('standard');
-      if (result.upgraded) {
-        const labels: Record<string, string> = { standard: 'Standard', cloud: 'Cloud' };
-        const label = labels[result.accountType || 'standard'] || 'a paid plan';
-        toast.success(`Upgraded to ${label}`);
-        await apolloClient.refetchQueries({ include: ['GetAccount', 'GetMe'] });
-      } else if (result.redirectUrl) {
+      if (intent) rememberCheckoutIntent(intent);
+      const result = await purchasePlan();
+      if (result.redirectUrl) {
         window.location.href = result.redirectUrl;
+        return;
+      }
+      // Nothing is leaving for checkout, so there is no return to prepare for.
+      clearCheckoutIntent();
+      if (result.upgraded) {
+        toast.success('Upgraded to Standard');
+        await apolloClient.refetchQueries({ include: ['GetAccount', 'GetMe'] });
       } else if (result.error) {
         toast.error(result.error);
       }
@@ -6878,6 +6904,9 @@ const Dashboard = () => {
       setBillingBusy(null);
     }
   }, [billingBusy, accountData]);
+  const handleUpgrade = useCallback(() => startUpgrade(), [startUpgrade]);
+  /** Upgrading in order to put a home on the cloud relay — from Settings → Homes. */
+  const handleUpgradeForCloudRelay = useCallback(() => startUpgrade('cloud-home'), [startUpgrade]);
 
   // Smart Deal badge — rendered as a child component so it reads DealsContext from inside the provider
   const getDealBadge = useCallback((accessory: import('@/lib/graphql/types').HomeKitAccessory) => {
@@ -6919,74 +6948,6 @@ const Dashboard = () => {
     }
   }, [accountData, createPortalMutation, billingBusy]);
 
-  // Upgrade to Cloud handler
-  const handleUpgradeToCloud = useCallback(async () => {
-    if (billingBusy) return;
-    // Same Apple-on-web guard as handleUpgrade above.
-    if (accountData?.account?.subscriptionSource === 'apple') {
-      openManageSubscriptions();
-      toast.info('Switch tiers from the App Store subscriptions page.');
-      return;
-    }
-    setBillingBusy('upgradeCloud');
-    try {
-      const result = await purchasePlan('cloud');
-      if (result.upgraded) {
-        const labels: Record<string, string> = { standard: 'Standard', cloud: 'Cloud' };
-        const label = labels[result.accountType || 'cloud'] || 'a paid plan';
-        if (result.accountType && result.accountType !== 'cloud') {
-          toast.warning(`Already on ${label} — open Xcode → Debug → StoreKit → Manage Transactions and delete the dangling transaction, then retry.`);
-        } else {
-          toast.success(`Upgraded to ${label} plan!`);
-        }
-        await apolloClient.refetchQueries({ include: ['GetAccount', 'GetMe'] });
-      } else if (result.redirectUrl) {
-        window.location.href = result.redirectUrl;
-      } else if (result.error) {
-        toast.error(result.error);
-      }
-    } finally {
-      setBillingBusy(null);
-    }
-  }, [billingBusy, accountData]);
-
-  // Downgrade to Standard handler. Opens an AlertDialog as the confirmation
-  // step. We can't use window.confirm because it doesn't render in WKWebView
-  // without a WKUIDelegate panel handler — Mac-app users would see the button
-  // do nothing.
-  const [downgradeConfirmOpen, setDowngradeConfirmOpen] = useState(false);
-  const handleDowngradeToStandard = useCallback(async () => {
-    if (billingBusy) return;
-    // Apple-paid users go through Apple's manage-subs sheet (Standard +
-    // Cloud are in the same subscription group, Apple handles the tier
-    // change with proration). The sheet IS the confirmation step.
-    if (accountData?.account?.subscriptionSource === 'apple') {
-      openManageSubscriptions();
-      toast.info('Pick Standard in the App Store sheet to switch tiers.');
-      return;
-    }
-    setDowngradeConfirmOpen(true);
-  }, [accountData, billingBusy, openManageSubscriptions]);
-
-  const confirmDowngradeToStandard = useCallback(async () => {
-    setDowngradeConfirmOpen(false);
-    setBillingBusy('downgrade');
-    try {
-      const { data } = await downgradeMutation({ variables: {} });
-      const result = data?.downgradeToStandard;
-      if (result?.upgraded) {
-        toast.success('Downgraded to Standard plan');
-        await apolloClient.refetchQueries({ include: ['GetAccount', 'GetMe'] });
-      } else if (result?.error) {
-        toast.error(result.error);
-      }
-    } catch {
-      toast.error('Failed to downgrade');
-    } finally {
-      setBillingBusy(null);
-    }
-  }, [downgradeMutation]);
-
   // Onboarding completion handler
   const handleOnboardingComplete = useCallback(async (setupPath: SetupPath, enrollmentId?: string) => {
     onboardingDismissedRef.current = true;
@@ -7009,7 +6970,7 @@ const Dashboard = () => {
 
   /**
    * Hand the wizard over to Settings → Homes, which owns the real add-a-home
-   * flow. Reached by someone who already pays for Cloud (nothing to buy) or
+   * flow. Reached by someone who is already on Standard (nothing to buy) or
    * already has homes (adding another is a Settings task, not a first run).
    *
    * Onboarding is marked complete on the way out, or the first-run effect
@@ -7524,7 +7485,8 @@ const Dashboard = () => {
     generalItems.push({ id: 'admin', label: 'Admin', icon: Server, symbol: 'server.rack', onSelect: () => navigate('/portal/admin') });
   }
   overflowSections.push({ id: 'general', separator: overflowSections[0]?.id === 'refresh', items: generalItems });
-  if (!isCommunity || !isRelayCapable()) {
+  // The demo has no account to sign out of.
+  if (!isDemo && (!isCommunity || !isRelayCapable())) {
     overflowSections.push({ id: 'session', separator: true, items: [
       { id: 'sign-out', label: 'Sign Out', icon: LogOut, symbol: 'rectangle.portrait.and.arrow.right', onSelect: isCommunity ? resetAndUninstall : logout },
     ] });
@@ -7723,7 +7685,7 @@ const Dashboard = () => {
   // whole-home heading; a breadcrumb has enough in it already.
   const headingStatusDot = (
     <span className="ml-2 inline-flex items-center align-middle">
-      <StatusBadge variant="inline" inkIsLight={headerInkLight} haloStrong={headerHaloStrong} accountType={accountType} homeName={statusHomeName} homeId={statusHomeId} onOpenReliability={statusHomeId ? () => { setSettingsInitialHome({ homeId: statusHomeId }); setSettingsInitialTab('homes'); setSettingsOpen(true); } : undefined} onOpenRelaySettings={!isCommunity && isRelayCapable() ? () => { setSettingsInitialTab('self-hosted-relay'); setSettingsOpen(true); } : undefined} />
+      <StatusBadge variant="inline" inkIsLight={headerInkLight} haloStrong={headerHaloStrong} hasCloudRelayHome={accountHasCloudRelayHome} homeName={statusHomeName} homeId={statusHomeId} onOpenReliability={statusHomeId ? () => { setSettingsInitialHome({ homeId: statusHomeId }); setSettingsInitialTab('homes'); setSettingsOpen(true); } : undefined} onOpenRelaySettings={!isCommunity && isRelayCapable() ? () => { setSettingsInitialTab('self-hosted-relay'); setSettingsOpen(true); } : undefined} />
     </span>
   );
   // Between crumbs: a slash on the desktop line, a small chevron on the
@@ -8631,8 +8593,7 @@ const Dashboard = () => {
               isInMobileApp={isInMobileApp}
               pricing={pricing}
               handleUpgrade={handleUpgrade}
-              handleUpgradeToCloud={handleUpgradeToCloud}
-              handleDowngradeToStandard={handleDowngradeToStandard}
+              handleUpgradeForCloudRelay={handleUpgradeForCloudRelay}
               handleManageSubscription={handleManageSubscription}
               billingBusy={billingBusy}
               subscriptionSource={accountData?.account?.subscriptionSource ?? null}
@@ -9374,6 +9335,7 @@ const Dashboard = () => {
                       return parsed.onboarding?.pendingEnrollmentId;
                     } catch { return undefined; }
                   })()}
+                  hasPendingEnrollment={pendingEnrollments.length > 0}
                   homes={homes}
                   selectedHomeId={selectedHomeId}
                   isDarkBackground={isDarkBackground}
@@ -9401,6 +9363,7 @@ const Dashboard = () => {
               ) : (!tutorialDemoActive && showRelayOfflineSetup) ? (
                 <SetupState
                   setupPath={undefined}
+                  hasPendingEnrollment={pendingEnrollments.length > 0}
                   homes={homes}
                   selectedHomeId={selectedHomeId}
                   isDarkBackground={isDarkBackground}
@@ -10312,7 +10275,7 @@ const Dashboard = () => {
             otherwise the host draws it as a sheet and this wrapper is not a
             box at all. The host stays mounted either way: it is what asks the
             server whether Agent exists for this person. */}
-        {AgentHost && !isCommunity && hasContentAccess && (
+        {AgentHost && !isCommunity && hasContentAccess && (!isDemo || demoAgent) && (
           <div
             ref={agentColumnRef}
             // Attached, the window starts where the header row ends, so it
@@ -10346,6 +10309,7 @@ const Dashboard = () => {
               onPoint={pointAt}
               captureScreen={captureForAgent}
               dark={isDarkBackground}
+              demo={demoAgent ?? undefined}
             />
             {/* The tab: what joins the Agent button to the window. One piece
                 of the window's glass, from the top of the Agent button (seen
@@ -11281,23 +11245,6 @@ const Dashboard = () => {
         onComplete={handleTutorialComplete}
         onDemoActiveChange={setTutorialDemoActive}
       />
-
-      <AlertDialog open={downgradeConfirmOpen} onOpenChange={setDowngradeConfirmOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Downgrade to Standard?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This will cancel your cloud relay enrollments and switch you to the Standard plan. Your accessories will keep working through your Mac relay.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={confirmDowngradeToStandard}>
-              Downgrade
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
         </div>{/* close main container */}
     {/* Loading overlay */}
     <div

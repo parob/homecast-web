@@ -15,6 +15,8 @@
  * rendering the dialog.
  */
 
+import { isPaidPlan } from './plan';
+
 export type SetupOptionId = 'mac' | 'hub' | 'invitation';
 
 export interface SetupOption {
@@ -23,9 +25,9 @@ export interface SetupOption {
   title: string;
   /** One sentence on what choosing it does. */
   detail: string;
-  /** Something this account already pays for, said once and in green. */
+  /** This answer is covered by the plan the account already has; said in green. */
   planNote?: string;
-  /** Shown, but not choosable — cloud signups are paused. */
+  /** Shown, but not choosable — the cloud relay is at capacity. */
   disabled?: boolean;
   /**
    * Leaves the wizard for Settings → Homes, which owns adding a home to an
@@ -62,11 +64,18 @@ export function setupOptions({
   canAddInSettings = false,
   cloudSignupsAvailable = true,
 }: SetupOptionFlags): SetupOption[] {
-  const hasCloud = accountType === 'cloud' || accountType === 'managed';
+  // Standard covers a relay on your own Mac and the cloud relay alike, so a
+  // paying account has nothing left to buy on either answer.
+  const paid = isPaidPlan(accountType);
+  const planNote = paid ? 'Included in your Standard plan' : undefined;
+  // A relay account is Homecast's own: no plan, and nothing to sell it.
+  const covered = paid || accountType === 'managed';
   // Nothing left to sell and nothing to decide: adding a further home is a
   // Settings task, so the answer goes straight there.
-  const hubOpensSettings = canAddInSettings && (hasCloud || hasHomes);
-  const hubPaused = !cloudSignupsAvailable && !hasCloud;
+  const hubOpensSettings = canAddInSettings && (covered || hasHomes);
+  // Paused means "not selling it right now". An account that already has the
+  // plan is past that: Settings → Homes queues its home for the next free relay.
+  const hubPaused = !cloudSignupsAvailable && !covered;
 
   const mac: SetupOption = {
     id: 'mac',
@@ -74,7 +83,7 @@ export function setupOptions({
     detail: isInMacApp
       ? 'Leave it switched on and it keeps your home connected.'
       : 'Install Homecast on it and leave it switched on.',
-    planNote: accountType === 'standard' ? 'Standard plan active' : undefined,
+    planNote,
   };
 
   const hub: SetupOption = {
@@ -83,13 +92,13 @@ export function setupOptions({
     detail: hubPaused
       ? 'Signups are paused while we are at capacity.'
       : hubOpensSettings
-        ? (hasCloud
+        ? (covered
           ? 'Opens Settings to register the home on your cloud relay.'
           : 'Opens Settings, alongside the homes you already have.')
         : isInMacApp
           ? 'We connect your home for you, so this Mac can be switched off.'
           : 'We connect your home for you. No Mac needed.',
-    planNote: hasCloud ? 'Cloud plan active' : undefined,
+    planNote,
     disabled: hubPaused,
     opensSettings: hubOpensSettings && !hubPaused,
   };

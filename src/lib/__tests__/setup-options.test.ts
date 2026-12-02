@@ -45,21 +45,27 @@ describe('setupOptions', () => {
     }
   });
 
-  it('says a plan is active once, on the answer it pays for', () => {
-    const standard = setupOptions({ onMac: false, isInMacApp: false, accountType: 'standard' });
-    expect(standard.find(o => o.id === 'mac')!.planNote).toBe('Standard plan active');
-    expect(standard.find(o => o.id === 'hub')!.planNote).toBeUndefined();
-
-    const cloud = setupOptions({ onMac: false, isInMacApp: false, accountType: 'cloud' });
-    expect(cloud.find(o => o.id === 'hub')!.planNote).toBe('Cloud plan active');
-    expect(cloud.find(o => o.id === 'mac')!.planNote).toBeUndefined();
+  it('tells a paying account that either relay is included', () => {
+    // Standard covers both, and an account that bought the old Cloud plan is
+    // on Standard now — the two must read identically.
+    for (const accountType of ['standard', 'cloud']) {
+      const options = setupOptions({ onMac: false, isInMacApp: false, accountType });
+      expect(options.find(o => o.id === 'mac')!.planNote, accountType).toBe('Included in your Standard plan');
+      expect(options.find(o => o.id === 'hub')!.planNote, accountType).toBe('Included in your Standard plan');
+      expect(options.find(o => o.id === 'invitation')!.planNote, accountType).toBeUndefined();
+    }
+    for (const option of setupOptions({ onMac: false, isInMacApp: false, accountType: 'free' })) {
+      expect(option.planNote).toBeUndefined();
+    }
   });
 
   it('sends a paying or already-set-up account to Settings for the hub', () => {
-    const subscribed = byId(
-      { onMac: false, isInMacApp: false, accountType: 'cloud', canAddInSettings: true }, 'hub');
-    expect(subscribed.opensSettings).toBe(true);
-    expect(subscribed.detail).toContain('Opens Settings');
+    for (const accountType of ['standard', 'cloud']) {
+      const subscribed = byId(
+        { onMac: false, isInMacApp: false, accountType, canAddInSettings: true }, 'hub');
+      expect(subscribed.opensSettings, accountType).toBe(true);
+      expect(subscribed.detail, accountType).toContain('Opens Settings');
+    }
 
     const hasHome = byId(
       { onMac: false, isInMacApp: false, hasHomes: true, canAddInSettings: true }, 'hub');
@@ -83,8 +89,10 @@ describe('setupOptions', () => {
   });
 
   it('never pauses someone who already pays for it', () => {
-    const subscribed = byId(
-      { onMac: false, isInMacApp: false, accountType: 'cloud', cloudSignupsAvailable: false }, 'hub');
-    expect(subscribed.disabled).toBe(false);
+    for (const accountType of ['standard', 'cloud']) {
+      const subscribed = byId(
+        { onMac: false, isInMacApp: false, accountType, cloudSignupsAvailable: false }, 'hub');
+      expect(subscribed.disabled, accountType).toBe(false);
+    }
   });
 });

@@ -11,7 +11,7 @@ const isPrivateIP = (h: string) =>
  * Fallback: hostname detection (localhost, .local, private IPs).
  */
 // Dev-only escape hatch: `?cloud=1` on the dev server forces cloud mode so
-// marketing pages (/how-it-works, /pricing, …) can be previewed on localhost.
+// marketing pages (/, /pricing, …) can be previewed on localhost.
 // Compiled out of production builds (import.meta.env.DEV is false there).
 // Sticky for the tab once used: the flag is read at module load, so without
 // remembering it every hard refresh drops back to Community and the dev server

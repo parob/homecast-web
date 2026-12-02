@@ -84,7 +84,11 @@ interface StatusBadgeProps {
   haloStrong?: boolean;
   /** Beside the heading text rather than in the header's control cluster. */
   variant?: 'control' | 'inline';
-  accountType?: string;
+  /**
+   * This account has a home on the cloud relay. The fallback for "whose relay
+   * is it?" when the server's own fact is missing — see lib/cloud-relay-homes.
+   */
+  hasCloudRelayHome?: boolean;
   /**
    * The home the card's verdict and the chain's last node are named for.
    * Absent falls back to "Your home" / "Home" — see `homeSubject` and rule 3
@@ -129,7 +133,7 @@ export function StatusBadge({
   inkIsLight,
   haloStrong,
   variant = 'control',
-  accountType,
+  hasCloudRelayHome = false,
   homeName,
   homeId,
   onOpenReliability,
@@ -202,7 +206,7 @@ export function StatusBadge({
   const communityRelayMac = isCommunity && isRelayCapable();
   const effectiveQuality: ConnectionQuality = communityRelayMac ? 'good' : quality;
 
-  const managed = accountType === 'cloud';
+  const managed = hasCloudRelayHome;
   const p = statusPresentation({
     homeSelected: !!homeId,
     quality: effectiveQuality,
@@ -243,7 +247,7 @@ export function StatusBadge({
   }, [nativeDotHidden, p.dotClass, nativeSubtitle]);
 
 
-  // Keyed on `accountType`, never on a home's `isCloudManaged` — that flag
+  // Keyed on the account's enrolments, never on a home's `isCloudManaged` — that flag
   // rides the WebSocket `homes.list` payload and the locally-answered one does
   // not carry it, so it goes missing during Local Mode and cloud outages,
   // which is exactly when this panel is being read. See lib/connection-chain.ts.

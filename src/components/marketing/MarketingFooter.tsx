@@ -24,8 +24,7 @@ const MarketingFooter = () => {
           <div>
             <h3 className="font-semibold mb-4">Product</h3>
             <ul className="space-y-2 text-sm text-muted-foreground">
-              <li><Link to="/how-it-works" className="hover:text-foreground transition-colors">How it Works</Link></li>
-              <li><Link to="/pricing" className="hover:text-foreground transition-colors">Pricing</Link></li>
+              <li><Link to="/plans" className="hover:text-foreground transition-colors">Plans</Link></li>
               <li><Link to="/blog/" className="hover:text-foreground transition-colors">Blog</Link></li>
               <li><a href="https://docs.homecast.cloud" className="hover:text-foreground transition-colors">Documentation</a></li>
               <li><a href="https://docs.homecast.cloud/reference/rest" className="hover:text-foreground transition-colors">API Reference</a></li>

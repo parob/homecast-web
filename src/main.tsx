@@ -21,13 +21,20 @@ markBoot("module");
 }
 import { browserLogger } from "./lib/browser-logger";
 import { config } from "./lib/config";
+import { isDemo } from "./demo/mode";
+import { installDemoFetch } from "./demo/fetch";
+
+// On the demo, what the app fetches from the API is answered in the page.
+// First, so nothing that follows can reach for the network before it is in place.
+installDemoFetch();
 
 // Install client-side log capture + ship WARN/ERROR to the server so they
 // land in Cloud Logging alongside server events (correlated by user_id,
 // trace_id where available). Community mode has no cloud endpoint so
 // shipping is disabled there; the local ring buffer still works.
 browserLogger.install(
-  config.isCommunity
+  // The demo sends nothing anywhere, logs included.
+  config.isCommunity || isDemo
     ? undefined
     : {
         source: "web",
@@ -45,7 +52,7 @@ browserLogger.install(
 // Web Vitals — LCP / INP / CLS reported once per metric per page to
 // /internal/logs with source=web-vitals. Skipped in Community mode (no
 // cloud endpoint). Imported lazily so it doesn't block initial paint.
-if (!config.isCommunity) {
+if (!config.isCommunity && !isDemo) {
   import("web-vitals")
     .then(({ onLCP, onINP, onCLS, onFCP, onTTFB }) => {
       const report = (name: string) =>
@@ -97,7 +104,7 @@ if (config.isCommunity) {
 // relay cannot serve it. Loaded lazily and only where it could ever apply —
 // the controller no-ops immediately on anything without a native HomeKit
 // bridge, which is every browser.
-if (!config.isCommunity) {
+if (!config.isCommunity && !isDemo) {
   void import("./server/local-mode-controller")
     .then(m => m.controller.start())
     .catch(err => console.error("[Homecast] Local Mode init failed:", err));
@@ -114,7 +121,7 @@ initServiceWorker();
 // chunk. Bails on its own in dev, in Community mode and on the relay Mac. See
 // lib/update-check.ts for what it compares and why it reloads the way it does.
 import { initUpdateCheck } from "./lib/update-check-controller";
-initUpdateCheck();
+if (!isDemo) initUpdateCheck();
 
 // Touch press feedback — JS-based because CSS :active is unreliable in iOS WKWebView
 // (isTextInteractionEnabled=false suppresses :active, Tailwind preflight kills tap-highlight)

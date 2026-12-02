@@ -13,7 +13,9 @@ test('attachment preview is above the report and dismisses without closing it', 
   await page.waitForTimeout(2500);
   await page.keyboard.press('Alt+Shift+KeyR');
   const report = page.getByRole('dialog', { name: 'Issues', exact: true });
-  await expect(report).toBeVisible();
+  // The sheet opens once the page has been captured, and the home page now holds
+  // the whole app in its frame: that capture takes seconds on a slow machine.
+  await expect(report).toBeVisible({ timeout: 30_000 });
   await page.locator('input[type="file"]').setInputFiles({ name: 'preview.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><rect width="600" height="400" fill="teal"/><text x="30" y="200" fill="white" font-size="40">Attachment preview</text></svg>') });
   await page.getByRole('button', { name: 'Open preview.svg', exact: true }).click();
   const preview = page.getByRole('dialog', { name: 'preview.svg', exact: true });

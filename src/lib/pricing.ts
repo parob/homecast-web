@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { isNativePurchaseAvailable } from './platform';
 import { getNativeProducts } from './purchase';
+import { deviceTimeZone, webCurrency, type WebCurrency } from './web-currency';
 
 interface PlanPricing {
   amount: number;
@@ -8,31 +9,38 @@ interface PlanPricing {
   formatted: string;
 }
 
+/** The one paid plan. Basic and Community are free and need no entry. */
 export interface Pricing {
   standard: PlanPricing;
-  cloud: PlanPricing;
 }
 
-const WEB_PRICING: Pricing = {
-  standard: { amount: 8, symbol: '$', formatted: '$8' },
-  cloud: { amount: 20, symbol: '$', formatted: '$20' },
+/**
+ * What Stripe charges on the web: pounds in the UK, dollars everywhere else.
+ * It is one Stripe price with a second currency on it, and Checkout picks the
+ * currency from where the customer is — so these figures must match that
+ * price (lookup key `standard_monthly`), not the other way round.
+ */
+const WEB_PRICING: Record<WebCurrency, Pricing> = {
+  gbp: { standard: { amount: 7.99, symbol: '£', formatted: '£7.99' } },
+  usd: { standard: { amount: 9.99, symbol: '$', formatted: '$9.99' } },
 };
 
 /**
- * Synchronous pricing for the web context. Throws (returns null) if called
- * inside an App Store build — those need to fetch from StoreKit. Use the
- * `usePricing()` hook everywhere instead.
+ * Synchronous pricing for the web context. Inside an App Store build the
+ * price comes from StoreKit instead — use the `usePricing()` hook everywhere
+ * a price is rendered.
  */
 export function getPricing(): Pricing {
-  return WEB_PRICING;
+  return WEB_PRICING[webCurrency(deviceTimeZone())];
 }
 
 /**
  * Returns pricing to display in the current rendering context.
  *
- * - On the web (homecast.cloud / browser): returns USD `WEB_PRICING` immediately.
+ * - On the web (homecast.cloud / browser): the web price for this visitor's
+ *   currency, immediately.
  * - Inside an App Store WKWebView: returns null on first render, then the
- *   StoreKit-localized prices (e.g. "$10.99", "£9.99") once `getProducts`
+ *   StoreKit-localized price (e.g. "$9.99", "£7.99") once `getProducts`
  *   returns. Anti-steering: never shows web prices inside the App Store build.
  */
 export function usePricing(): Pricing | null {
@@ -46,14 +54,9 @@ export function usePricing(): Pricing | null {
       if (cancelled || !products) return;
       setNative({
         standard: {
-          amount: products.standard?.price ?? 0,
+          amount: products.standard.price,
           symbol: '',
-          formatted: products.standard?.displayPrice ?? '',
-        },
-        cloud: {
-          amount: products.cloud?.price ?? 0,
-          symbol: '',
-          formatted: products.cloud?.displayPrice ?? '',
+          formatted: products.standard.displayPrice,
         },
       });
     })();
@@ -61,5 +64,5 @@ export function usePricing(): Pricing | null {
   }, []);
 
   if (isNativePurchaseAvailable()) return native;
-  return WEB_PRICING;
+  return getPricing();
 }
