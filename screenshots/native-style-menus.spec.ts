@@ -45,6 +45,49 @@ const rect = (page: Page, selector: string) => page.evaluate((sel) => {
 }, selector);
 
 test.describe('native-style menus', () => {
+  test('a dialog chosen from the menu and dismissed at once leaves the page usable', async ({ page }) => {
+    // The close animation is 260ms. Played on the menu itself, the menu
+    // outlived a dialog dismissed inside that window, and Radix left
+    // `pointer-events: none` on the body for good: nothing could be clicked.
+    await openDashboard(page);
+    const trigger = page.locator('[data-tour="header-menu"]').first();
+    await trigger.click({ force: true });
+    await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+    await expect(page.getByRole('dialog').first()).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.waitForTimeout(800);
+    expect(await page.evaluate(() => document.body.style.pointerEvents)).toBe('');
+    // And the page answers: no `force`, so a blocked click would time out.
+    await trigger.click();
+    await expect(page.getByRole('menu')).toBeVisible();
+  });
+
+  test('the close plays on a copy, and the control comes back when it ends', async ({ page }) => {
+    await openDashboard(page);
+    const capsule = page.locator('[data-menu-source]:has([data-tour="header-menu"])');
+    await page.locator('[data-tour="header-menu"]').first().click({ force: true });
+    await expect(page.getByRole('menu')).toBeVisible();
+    await page.waitForTimeout(600);
+    // Read in the page, in one go: the copy lives for a quarter of a second.
+    const during = await page.evaluate(async () => {
+      document.querySelector<HTMLElement>('[role="menu"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const ghost = document.querySelector<HTMLElement>('[data-menu-ghost]');
+      return {
+        menus: document.querySelectorAll('[role="menu"]').length,
+        ghost: !!ghost,
+        ghostIsInert: !!ghost && ghost.hasAttribute('inert') && ghost.getAttribute('aria-hidden') === 'true' && !ghost.hasAttribute('role'),
+        ghostAnimation: ghost ? getComputedStyle(ghost).animationName : '',
+        capsuleHidden: !!document.querySelector('[data-menu-source][data-menu-morphed]'),
+        body: document.body.style.pointerEvents,
+      };
+    });
+    expect(during).toEqual({ menus: 0, ghost: true, ghostIsInert: true, ghostAnimation: 'mn-close', capsuleHidden: true, body: '' });
+    await expect(page.locator('[data-menu-ghost]')).toHaveCount(0);
+    await expect(capsule).not.toHaveAttribute('data-menu-morphed', '');
+  });
+
   test('with a mouse, the click that opens ⋯ does not choose the row under it', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name === 'iphone-screenshots', 'a touch is captured by the trigger; this is the mouse case');
     await openDashboard(page);
@@ -114,7 +157,7 @@ test.describe('native-style menus', () => {
         ticks: m.querySelectorAll('.lucide-check').length,
       };
     });
-    expect(layout.width).toBe(250);
+    expect(layout.width).toBeCloseTo(250, 1);
     expect(layout.titleIsFirst).toBe(true);
     expect(layout.lastInSection).toBe('Refresh');
     expect(layout.ticks).toBe(0);

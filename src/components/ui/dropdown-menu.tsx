@@ -65,7 +65,15 @@ function beginMorph(content: HTMLElement): HTMLElement | null {
     const tint = marked ? style.backgroundColor : '';
     content.style.setProperty('--mn-fill0', tint && tint !== 'rgba(0, 0, 0, 0)' ? tint : 'transparent');
     if (marked) {
-      const t = trigger.getBoundingClientRect();
+      // The trigger at rest. This runs in the middle of the press that opened
+      // the menu, and a pressed button is drawn slightly smaller: its painted
+      // box is two thirds of a point inside the one Radix will place the menu
+      // against once the press has let go. The layout size about the painted
+      // centre is the box without the squeeze.
+      const painted = trigger.getBoundingClientRect();
+      const cx = painted.left + painted.width / 2;
+      const cy = painted.top + painted.height / 2;
+      const t = { left: cx - trigger.offsetWidth / 2, right: cx + trigger.offsetWidth / 2, top: cy - trigger.offsetHeight / 2 };
       content.style.setProperty('--mn-cover-top', `${(t.top - box.top).toFixed(2)}px`);
       content.style.setProperty('--mn-cover-end', `${(box.right - t.right).toFixed(2)}px`);
       content.style.setProperty('--mn-cover-start', `${(t.left - box.left).toFixed(2)}px`);
@@ -73,6 +81,70 @@ function beginMorph(content: HTMLElement): HTMLElement | null {
   }
   source.setAttribute('data-menu-morphed', '');
   return source;
+}
+
+/**
+ * Play a native menu's close on a copy of it, and say when it has finished.
+ *
+ * The menu itself is unmounted the moment it closes (its closed state carries
+ * no animation, so Radix lets go at once) and this stand-in does the shrinking.
+ * That is not a nicety. While a menu is mounted it is one of Radix's layers,
+ * and a closing menu that outlives a dialog opened from one of its rows leaves
+ * `pointer-events: none` on the body for good: choose Settings, dismiss it
+ * within a few frames, and nothing on the page can be clicked again. Main
+ * never hit it only because its menu's exit happened to be shorter than every
+ * dialog's. With the real menu gone at once, the order cannot go wrong.
+ *
+ * In two steps, because a ref going null does not mean the menu is going:
+ * Radix composes this ref with its own and re-attaches it whenever one of them
+ * changes, menu still open. So the copy is made and measured while the menu is
+ * certainly in the document (React detaches a ref before it removes the node),
+ * and only put on screen once the commit has shown the menu really left.
+ */
+function prepareClose(node: HTMLElement): ((done: () => void) => void) | null {
+  const wrapper = node.offsetParent as HTMLElement | null;
+  if (!node.isConnected || !wrapper) return null;
+  const origin = wrapper.getBoundingClientRect();
+  const ghost = node.cloneNode(true) as HTMLElement;
+  const scrollTop = node.scrollTop;
+  // Not a menu to anything that asks: no role, no id, no hooks for a tour or a
+  // test, hidden from assistive technology, out of reach of pointer and keys.
+  // Nor in either of Radix's states: the stock classes it was cloned with
+  // would play their own exit on `data-state="closed"`.
+  for (const name of ['role', 'id', 'aria-labelledby', 'data-press', 'data-tour', 'data-testid', 'data-state']) ghost.removeAttribute(name);
+  ghost.setAttribute('aria-hidden', 'true');
+  ghost.setAttribute('inert', '');
+  ghost.setAttribute('data-menu-ghost', '');
+  Object.assign(ghost.style, {
+    position: 'fixed',
+    left: `${origin.left + node.offsetLeft}px`,
+    top: `${origin.top + node.offsetTop}px`,
+    width: `${node.offsetWidth}px`,
+    height: `${node.offsetHeight}px`,
+    maxHeight: 'none',
+    margin: '0',
+    overflow: 'hidden',
+    pointerEvents: 'none',
+    transformOrigin: getComputedStyle(node).transformOrigin,
+  });
+  return (done) => {
+    document.body.appendChild(ghost);
+    ghost.scrollTop = scrollTop;
+    const name = getComputedStyle(ghost).animationName;
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      ghost.remove();
+      done();
+    };
+    // No stylesheet (a unit test), or nothing to play: there is no close to wait for.
+    if (!name || name === 'none') return finish();
+    ghost.addEventListener('animationend', (event) => { if (event.target === ghost) finish(); });
+    ghost.addEventListener('animationcancel', (event) => { if (event.target === ghost) finish(); });
+    // A tab put in the background mid-close never reports an end.
+    window.setTimeout(finish, 1000);
+  };
 }
 
 /** How long after opening a release in place is the click that opened it. */
@@ -281,23 +353,39 @@ const DropdownMenuContent = React.forwardRef<
   const scrim = scrimProp && !native;
   const covering = !!(native && cover);
 
-  // The control the menu replaced, to be given back when the menu unmounts —
-  // which Radix does only once the close animation has ended, so the control
-  // returns in the frame the menu has shrunk back onto it.
+  // The control the menu replaced, given back when the close has finished
+  // playing — on a copy, the menu itself having unmounted the moment it closed
+  // (see `playClose`). Reopened before then, the control stays hidden: it
+  // belongs to the new menu.
   const morphed = React.useRef<HTMLElement | null>(null);
+  const mounted = React.useRef<HTMLDivElement | null>(null);
   const openedAt = React.useRef(0);
   const setNode = React.useCallback((node: HTMLDivElement | null) => {
     if (typeof ref === 'function') ref(node);
     else if (ref) ref.current = node;
-    if (!covering) return;
+    if (!native) return;
     if (node) {
+      // The same menu, its ref re-attached: nothing has opened.
+      if (mounted.current === node) return;
+      mounted.current = node;
       openedAt.current = performance.now();
-      morphed.current = beginMorph(node);
-    } else {
-      morphed.current?.removeAttribute('data-menu-morphed');
-      morphed.current = null;
+      if (covering) morphed.current = beginMorph(node);
+      return;
     }
-  }, [ref, covering]);
+    const previous = mounted.current;
+    if (!previous) return;
+    const play = prepareClose(previous);
+    queueMicrotask(() => {
+      // Still there: only the ref moved.
+      if (previous.isConnected) return;
+      if (mounted.current === previous) mounted.current = null;
+      const source = morphed.current;
+      morphed.current = null;
+      const giveBack = () => { if (source && morphed.current !== source) source.removeAttribute('data-menu-morphed'); };
+      if (play) play(giveBack);
+      else giveBack();
+    });
+  }, [ref, native, covering]);
 
   // A menu that opens over its trigger opens under the pointer. Radix opens
   // on pointer-down and chooses an item on a pointer-up it did not see go

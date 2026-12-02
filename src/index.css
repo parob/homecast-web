@@ -719,8 +719,12 @@ All colors MUST be HSL.
 @keyframes mn-fade-out { to { opacity: 0; } }
 .menu-native[role="menu"][data-state="open"] { animation: mn-open 420ms linear both; }
 .menu-native[role="menu"][data-state="open"] > * { animation: mn-rows-in 420ms linear both; }
-.menu-native[role="menu"][data-state="closed"] { animation: mn-close 260ms linear both; }
-.menu-native[role="menu"][data-state="closed"] > * { animation: mn-rows-out 260ms linear both; }
+/* The close plays on a copy. The menu itself is let go the moment it closes:
+   left mounted for these 260ms it can outlast a dialog opened from one of its
+   rows, and that order leaves the whole page unclickable (see `playClose`). */
+.menu-native[role="menu"][data-state="closed"] { animation: none; }
+.menu-native[data-menu-ghost][inert] { animation: mn-close 260ms linear both; }
+.menu-native[data-menu-ghost][inert] > * { animation: mn-rows-out 260ms linear both; }
 /* A submenu opens beside its row; it has no control to grow out of. */
 .menu-native[role="menu"][data-menu-sub][data-state="open"] { animation: mn-sub-in 140ms ease-out both; }
 .menu-native[role="menu"][data-menu-sub][data-state="closed"] { animation: mn-sub-out 100ms ease-in both; }
@@ -729,8 +733,9 @@ All colors MUST be HSL.
 [data-menu-morphed] { opacity: 0 !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) {
   .menu-native[role="menu"][data-state="open"] { animation: mn-fade-in 150ms linear both; }
-  .menu-native[role="menu"][data-state="closed"] { animation: mn-fade-out 120ms linear both; }
-  .menu-native[role="menu"][data-state] > * { animation: none; }
+  .menu-native[data-menu-ghost][inert] { animation: mn-fade-out 120ms linear both; }
+  .menu-native[role="menu"][data-state] > *,
+  .menu-native[data-menu-ghost][inert] > * { animation: none; }
 }
 
 /* Asked for less transparency, the menu is a plain card. */

@@ -102,14 +102,37 @@ for (const preset of ['nature-beach', 'gradient-lagoon', 'solid-light-gray']) {
   });
 }
 
-test('the home menu still dims the fade and canvas together', async ({ page }, testInfo) => {
+// The home's name used to open a card menu over a dimmed page, and this file
+// checked that the dim reached the fade and the browser's canvas together. The
+// menu is the system's now: it leaves the page behind it alone, as iOS does.
+// So the two halves are checked where each now lives — the menu must not tint
+// the canvas at all, and an overlay that does dim (a dialog) must still take
+// the fade with it.
+test('the home menu leaves the fade and canvas as they were', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'iphone-screenshots', 'Phone-browser surface');
   await openDashboard(page);
   const original = await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
   await page.getByRole('button', { name: 'My Home', exact: true }).first().click();
   await expect(page.getByRole('menu').first()).toBeVisible();
+  // Past the menu's open animation, and past any tint that would have followed.
+  await page.waitForTimeout(700);
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)).toBe(original);
+  await expect(page.locator('[data-edge-sample]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)).toBe(original);
+  await expect.poll(async () => (await probeFade(page)).overContent).toBe(false);
+});
+
+test('a dialog over the dashboard still dims the fade and canvas together', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'iphone-screenshots', 'Phone-browser surface');
+  await openDashboard(page);
+  const original = await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+  await page.locator('[data-tour="header-menu"]').first().click({ force: true });
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  await expect(page.getByRole('dialog').first()).toBeVisible();
   await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)).not.toBe(original);
-  // The existing overlay sliver must paint above the dashboard's fade.
+  // The overlay's sliver must paint above the dashboard's fade.
   await expect.poll(() => page.locator('[data-edge-sample="bottom"]').first().evaluate(el => {
     (el as HTMLElement).style.pointerEvents = 'auto';
     const overFade = document.elementFromPoint(innerWidth / 2, innerHeight - 20) === el;
@@ -117,7 +140,7 @@ test('the home menu still dims the fade and canvas together', async ({ page }, t
     return overFade;
   })).toBe(true);
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)).toBe(original);
   await expect.poll(async () => (await probeFade(page)).overContent).toBe(false);
 });

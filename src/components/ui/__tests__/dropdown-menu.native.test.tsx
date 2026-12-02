@@ -62,13 +62,20 @@ describe('native menu', () => {
     expect(open({ cover: true }).hasAttribute('data-cover')).toBe(false);
   });
 
-  it('takes the place of its control while it is open, and gives it back', () => {
+  it('takes the place of its control while it is open, and gives it back', async () => {
     open({ native: true, cover: true });
     // The page behind an open menu is hidden from the accessibility tree.
     const trigger = screen.getByRole('button', { name: 'More', hidden: true });
     expect(trigger.hasAttribute('data-menu-morphed')).toBe(true);
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    // Given back once the commit has shown the menu really went: a ref going
+    // null is not enough, Radix re-attaches it while the menu is still open.
+    await Promise.resolve();
     expect(trigger.hasAttribute('data-menu-morphed')).toBe(false);
+    // The close plays on a copy of the menu; with nothing to animate (no
+    // stylesheet here) the copy is not left behind.
+    expect(document.querySelector('[data-menu-ghost]')).toBeNull();
+    expect(screen.queryByRole('menu')).toBeNull();
     cleanup();
     // A menu that sits beside its trigger leaves the trigger showing.
     open({ native: true });
