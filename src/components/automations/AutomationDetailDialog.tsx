@@ -25,6 +25,7 @@ import { DELETE_AUTOMATION, SET_AUTOMATION_ENABLED } from '@/lib/graphql/mutatio
 import { toast } from 'sonner';
 import { ViewOnlyHomeDialog } from '@/components/shared/ViewOnlyHomeDialog';
 import { useRelayCannotEdit } from '@/hooks/useRelayCannotEdit';
+import { InfoButton } from '@/components/settings/kit';
 import { translateHomeKitError } from '@/lib/homekit-errors';
 import type { HomeKitAutomation, DeleteAutomationResponse, SetAutomationEnabledResponse } from '@/lib/graphql/types';
 
@@ -171,7 +172,15 @@ export function AutomationDetailDialog({ open, onOpenChange, automation, onEdit,
 
             {/* Actions section */}
             <div className="rounded-xl bg-muted/30 p-3 space-y-1.5">
-              <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">Actions ({actions.length})</p>
+              <div className="flex items-center gap-1">
+                <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">Actions ({actions.length})</p>
+                {/* Scene note — the owner's to know about, not a link holder's. */}
+                {actions.length > 0 && !readOnly && (
+                  <InfoButton label="About these actions" className="h-4 w-4">
+                    <p>These run as a scene, which may also appear in the Apple Home app. Apple Home requires this for automations made outside it.</p>
+                  </InfoButton>
+                )}
+              </div>
               {actions.map((action, i) => {
                 const value = formatValue(action.targetValue, action.characteristicType);
                 return (
@@ -187,13 +196,6 @@ export function AutomationDetailDialog({ open, onOpenChange, automation, onEdit,
                 <p className="text-xs text-muted-foreground">No actions</p>
               )}
             </div>
-
-            {/* Scene note — the owner's to know about, not a link holder's. */}
-            {actions.length > 0 && !readOnly && (
-              <p className="text-[10px] text-muted-foreground">
-                These actions run via a HomeKit scene. This scene may appear in your Apple Home app — this is a platform requirement for third-party automations.
-              </p>
-            )}
 
             {/* Activation state */}
             {trigger?.activationState && trigger.activationState !== 'enabled' && (

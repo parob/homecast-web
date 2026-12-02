@@ -13,6 +13,7 @@ import { HOME_ACTION_TAB_ICONS } from '@/components/actions/icons';
 import {
   HOME_ACTION_TITLES, HOME_ACTION_UNAVAILABLE, homeActionBlurb,
 } from '@/components/actions/catalogue-copy';
+import { InfoButton } from '@/components/settings/kit';
 import { SCENE_ICONS, sceneColors } from './scene-icons';
 
 /** The service type whose palette each Homecast scene's chip borrows. */
@@ -75,7 +76,7 @@ export function HomecastSceneCatalogue({ rows, enabled, canWrite, onToggle, onEn
     <div>
       {!enabled && (
         <div className="mt-2 flex items-center gap-3 rounded-lg bg-muted px-3 py-2.5">
-          <p className="min-w-0 flex-1 text-xs leading-snug">Homecast scenes are turned off for this home.</p>
+          <p className="min-w-0 flex-1 text-xs leading-snug">Off for this home.</p>
           {canWrite && onEnable && <Button size="sm" variant="secondary" onClick={onEnable}>Turn on</Button>}
         </div>
       )}
@@ -161,10 +162,15 @@ export function AddSceneDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md max-h-[85vh] flex flex-col gap-0 p-0">
         <div className="shrink-0 px-5 pt-5 pb-3 pr-12">
-          <DialogTitle>Add a scene</DialogTitle>
-          <DialogDescription className="mt-1 text-xs">
-            A scene sets several accessories with one tap.
-          </DialogDescription>
+          <div className="flex items-center gap-1">
+            <DialogTitle>Add a scene</DialogTitle>
+            <InfoButton label="About scenes">
+              <p>A scene sets several accessories with one tap.</p>
+              <p>Yours are saved in Apple Home, so they also run from the Home app and Siri. Homecast's are built from this home's accessories and keep up as you add more.</p>
+            </InfoButton>
+          </div>
+          {/* For a screen reader only: the words above are behind ⓘ. */}
+          <DialogDescription className="sr-only">A scene sets several accessories with one tap.</DialogDescription>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 space-y-5">
@@ -177,7 +183,6 @@ export function AddSceneDialog({
                     <RowChip Icon={Plus} className="bg-muted text-foreground" />
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm font-medium">New scene</span>
-                      <span className="block text-xs leading-snug text-muted-foreground">Pick accessories and what each should do</span>
                     </span>
                     <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
                   </button>
@@ -193,9 +198,7 @@ export function AddSceneDialog({
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm font-medium">From how the home is now</span>
                       <span className="block text-xs leading-snug text-muted-foreground">
-                        {snapshotCount === 0
-                          ? 'Nothing is on at the moment'
-                          : `Start with the ${snapshotCount === 1 ? 'one accessory' : `${snapshotCount} accessories`} that ${snapshotCount === 1 ? 'is' : 'are'} on`}
+                        {snapshotCount === 0 ? 'Nothing is on' : `${snapshotCount} on now`}
                       </span>
                     </span>
                     <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -206,10 +209,13 @@ export function AddSceneDialog({
           )}
 
           <div>
-            <Heading>Made by Homecast</Heading>
-            <p className="mt-1 text-xs leading-snug text-muted-foreground">
-              Built from what this home contains, and kept up to date as you add accessories. Switch off any you do not use.
-            </p>
+            <div className="flex items-center gap-1">
+              <Heading>Made by Homecast</Heading>
+              <InfoButton label="About Homecast scenes">
+                <p>Built from what this home contains, and kept up to date as you add accessories.</p>
+                <p>Switch off any you do not use. Tap one to see what it does.</p>
+              </InfoButton>
+            </div>
             <HomecastSceneCatalogue
               rows={rows}
               enabled={homecastEnabled}
@@ -272,9 +278,6 @@ export function ScenesIntroCard({ count, isDarkBackground, inert, onChoose, onDi
     >
       <p className="text-sm font-semibold">
         Homecast made {count} {count === 1 ? 'scene' : 'scenes'} for this home
-      </p>
-      <p className={cn('mt-1 text-xs leading-snug', isDarkBackground ? 'text-white/80' : 'text-muted-foreground')}>
-        They are built from your accessories and keep up as you add more. Your Apple Home scenes sit beside them.
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button size="sm" variant={isDarkBackground ? 'secondary' : 'default'} disabled={inert} onClick={onChoose}>Choose scenes</Button>

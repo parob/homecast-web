@@ -16,8 +16,9 @@ import type { HomeKitAccessory, HomeKitScene } from '@/lib/graphql/types';
 import { HOME_ACTION_NAMES, type HomeAction, type HomeActionMember } from '@/components/actions/catalog';
 import { ACTION_ICONS, HOME_ACTION_TAB_ICONS } from '@/components/actions/icons';
 import {
-  HOME_ACTION_ABOUT, HOME_ACTION_MEMBERS_HEADING, HOME_ACTION_TITLES,
+  HOME_ACTION_ABOUT, HOME_ACTION_TITLES,
 } from '@/components/actions/catalogue-copy';
+import { InfoButton } from '@/components/settings/kit';
 import { SCENE_ICONS, sceneColors } from './scene-icons';
 import { sceneActionsComplete, sceneMatch, sceneOrigin, sceneTargets, type SceneTarget } from './scene-state';
 import type { SceneRunState } from './SceneCard';
@@ -33,10 +34,16 @@ import type { SceneRunState } from './SceneCard';
  * Both kinds get the same sheet with the same four parts, in the same order:
  * what it is and where it came from, the thing it does, what it covers, and
  * the things you can do to it.
+ *
+ * **What it is, in words, is behind ⓘ beside the title** — the rule Settings
+ * follows (settings/kit.tsx). The sheet once carried a paragraph on top, a
+ * note box and a footnote, and the controls were hard to find among them.
  */
 
-function Header({ Icon, colors, title, origin }: {
+function Header({ Icon, colors, title, origin, info }: {
   Icon: LucideIcon; colors: IconColor; title: string; origin: string;
+  /** The explanation, one tap away. */
+  info?: React.ReactNode;
 }) {
   return (
     // Right padding clears the dialog's own close button.
@@ -45,7 +52,10 @@ function Header({ Icon, colors, title, origin }: {
         <Icon className="h-5 w-5" />
       </div>
       <div className="min-w-0">
-        <DialogTitle className="break-words text-lg leading-tight">{title}</DialogTitle>
+        <div className="flex items-center gap-1">
+          <DialogTitle className="break-words text-lg leading-tight">{title}</DialogTitle>
+          {info && <InfoButton label={`About ${title}`}>{info}</InfoButton>}
+        </div>
         <DialogDescription className="text-xs">{origin}</DialogDescription>
       </div>
     </div>
@@ -144,6 +154,10 @@ export function SceneDetailsDialog({
             colors={sceneColors(style.color)}
             title={scene.name}
             origin={sceneOrigin(scene, roomName)}
+            info={<>
+              <p>Saved in Apple Home, so it also runs from the Home app and Siri.</p>
+              {readOnlyReason && <p>{readOnlyReason}</p>}
+            </>}
           />
           <Button className="mt-4 w-full" disabled={running} onClick={() => onRun(scene)}>
             {running
@@ -152,9 +166,7 @@ export function SceneDetailsDialog({
             {running ? 'Running' : match.active ? 'Run again' : 'Run scene'}
           </Button>
           {runState === 'failed' && (
-            <p role="status" className="mt-2 text-xs font-medium text-destructive">
-              It did not run last time. Try again, or check the accessories it sets.
-            </p>
+            <p role="status" className="mt-2 text-xs font-medium text-destructive">Did not run last time.</p>
           )}
         </div>
 
@@ -189,14 +201,10 @@ export function SceneDetailsDialog({
               </>
             ) : (
               <p className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
-                Showing what a scene sets needs a newer version of the Homecast relay app.
+                Update the Homecast relay app to see what this sets.
               </p>
             )}
           </div>
-
-          {readOnlyReason && (
-            <p className="rounded-lg bg-muted px-3 py-2.5 text-xs leading-snug">{readOnlyReason}</p>
-          )}
 
           <ManageButtons
             tab={{ type: 'scene', id: scene.id, name: scene.name, homeId }}
@@ -210,10 +218,6 @@ export function SceneDetailsDialog({
               </Button>
             )}
           </ManageButtons>
-
-          <p className="text-xs text-muted-foreground">
-            Saved in Apple Home, so it also runs from the Home app and Siri.
-          </p>
         </div>
       </DialogContent>
     </Dialog>
@@ -256,8 +260,13 @@ export function HomeActionDetailsDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md max-h-[85vh] flex flex-col gap-0 p-0">
         <div className="shrink-0 px-5 pt-5 pb-4">
-          <Header Icon={Icon} colors={colors} title={title} origin="Homecast scene · whole home" />
-          <p className="mt-3 text-xs leading-relaxed text-muted-foreground">{HOME_ACTION_ABOUT[actionId]}</p>
+          <Header
+            Icon={Icon}
+            colors={colors}
+            title={title}
+            origin="Homecast scene · whole home"
+            info={HOME_ACTION_ABOUT[actionId]}
+          />
 
           {action?.toggle ? (
             <div className="mt-4 flex items-center justify-between gap-3 rounded-xl bg-muted px-3 py-2.5">
@@ -287,7 +296,7 @@ export function HomeActionDetailsDialog({
             </Button>
           ) : (
             <p className="mt-4 rounded-lg bg-muted px-3 py-2.5 text-xs leading-snug">
-              Everything has been left out, so this scene is not on the home screen. Include something below to bring it back.
+              Everything is left out. Include something to bring it back.
             </p>
           )}
         </div>
@@ -295,7 +304,7 @@ export function HomeActionDetailsDialog({
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 space-y-4">
           {members.length > 0 && (
             <div>
-              <Heading>{HOME_ACTION_MEMBERS_HEADING[actionId]}</Heading>
+              <Heading>Includes</Heading>
               <ul className="mt-1 divide-y divide-border">
                 {members.map(member => (
                   <li key={member.accessoryId} className="flex items-center gap-2.5 py-2 text-sm">
@@ -328,10 +337,6 @@ export function HomeActionDetailsDialog({
             isHidden={isHidden}
             onToggleHidden={onToggleHidden}
           />
-
-          <p className="text-xs text-muted-foreground">
-            Nothing here to edit or delete. Hide it if you do not use it; Add a scene brings it back.
-          </p>
         </div>
       </DialogContent>
     </Dialog>

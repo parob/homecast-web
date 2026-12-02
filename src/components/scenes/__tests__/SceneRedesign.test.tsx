@@ -252,8 +252,11 @@ describe('a press on a scene tile', () => {
     fireEvent.click(await screen.findByLabelText('Good Morning details'));
 
     const sheet = await screen.findByRole('dialog');
-    expect(within(sheet).getByText(/built into Apple Home/i)).toBeTruthy();
     expect(within(sheet).getByRole('button', { name: 'Icon and place' })).toBeTruthy();
+    // Why is behind ⓘ, not on the sheet.
+    expect(within(sheet).queryByText(/built into Apple Home/i)).toBeNull();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'About Good Morning' }));
+    expect(await screen.findByText(/built into Apple Home/i)).toBeTruthy();
   });
 
   it('opens nothing while arranging', async () => {
@@ -327,8 +330,9 @@ describe('Add a scene', () => {
 
     const sheet = await open();
 
-    expect(within(within(sheet).getByTestId('catalogue-lights')).getByText('One switch for 1 light')).toBeTruthy();
-    expect(within(within(sheet).getByTestId('catalogue-locks')).getByText('Locks every door that is unlocked')).toBeTruthy();
+    // A count, not a sentence: what each does is on its own sheet.
+    expect(within(within(sheet).getByTestId('catalogue-lights')).getByText('1 light')).toBeTruthy();
+    expect(within(within(sheet).getByTestId('catalogue-locks')).getByText('1 lock')).toBeTruthy();
   });
 
   it('says what a missing one is waiting for, and gives it no switch', async () => {
@@ -336,7 +340,7 @@ describe('Add a scene', () => {
 
     const row = within(await open()).getByTestId('catalogue-climate-off');
 
-    expect(within(row).getByText('Appears when this home has a thermostat')).toBeTruthy();
+    expect(within(row).getByText('Needs a thermostat')).toBeTruthy();
     expect(within(row).queryByRole('switch')).toBeNull();
   });
 
@@ -376,7 +380,7 @@ describe('Add a scene', () => {
     renderSection([], [lampOn]);
 
     const sheet = await open();
-    expect(within(sheet).getByText('Start with the one accessory that is on')).toBeTruthy();
+    expect(within(sheet).getByText('1 on now')).toBeTruthy();
     fireEvent.click(within(sheet).getByText('From how the home is now'));
 
     // The editor opens already holding the lamp.
@@ -454,8 +458,12 @@ describe('a Homecast scene\'s details', () => {
 
     const sheet = await screen.findByRole('dialog');
     expect(within(sheet).getByText('Homecast scene · whole home')).toBeTruthy();
-    expect(within(sheet).getByText(/Homecast built this from the locks/)).toBeTruthy();
+    expect(within(sheet).getByText('Includes')).toBeTruthy();
     expect(within(sheet).getByText('Front Door')).toBeTruthy();
+    // What it does is one tap away, not a paragraph on the sheet.
+    expect(within(sheet).queryByText(/Locks every unlocked door/)).toBeNull();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'About Lock up' }));
+    expect(await screen.findByText(/Locks every unlocked door/)).toBeTruthy();
     expect(within(sheet).getByText('Unlocked')).toBeTruthy();
   });
 
@@ -470,7 +478,8 @@ describe('a Homecast scene\'s details', () => {
     expect(tile.querySelector('[data-scene-play]')).toBeNull();
 
     fireEvent.click(await screen.findByLabelText('Lock up details'));
-    expect(await screen.findByText(/Homecast built this from the locks/)).toBeTruthy();
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    expect(screen.getByText('Homecast scene · whole home')).toBeTruthy();
   });
 
   it('leave an accessory out of the scene from its switch', async () => {
@@ -496,6 +505,6 @@ describe('a Homecast scene\'s details', () => {
     fireEvent.contextMenu(await screen.findByTestId('action-lights'));
     fireEvent.click(screen.getByText('Show Details'));
 
-    expect(await screen.findByText(/Homecast built this from the lights/)).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'About All lights' })).toBeTruthy();
   });
 });

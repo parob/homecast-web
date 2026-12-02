@@ -207,10 +207,7 @@ export function PriceHistoryDialog({ target, onClose }: PriceHistoryDialogProps)
                 </Suspense>
               ) : (
                 <div className="h-[100px] rounded-md border border-dashed flex items-center justify-center px-4">
-                  <p className="text-xs text-muted-foreground text-center">
-                    Not enough history to chart yet — prices are checked a few
-                    times a day. Check back soon.
-                  </p>
+                  <p className="text-xs text-muted-foreground text-center">Not enough history yet.</p>
                 </div>
               )}
             </div>

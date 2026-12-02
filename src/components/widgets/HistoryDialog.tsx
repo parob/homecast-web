@@ -292,8 +292,7 @@ export function HistoryDialog({ target, onClose, onOpenSettings }: HistoryDialog
           </div>
         ) : !hasAnyData ? (
           <p className="py-8 text-center text-sm text-muted-foreground">
-            Nothing recorded for this range yet — charts fill in as the
-            accessory reports changes.
+            Nothing recorded for this range yet.
           </p>
         ) : (
           <div className="space-y-5">

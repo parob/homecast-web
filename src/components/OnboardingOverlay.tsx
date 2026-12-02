@@ -17,6 +17,7 @@ import { probeRelay, type RelayHealth } from '@/lib/relay-probe';
 import { isRelayCapable } from '@/native/homekit-bridge';
 import { isMacDevice } from '@/lib/platform';
 import { setupOptions, type SetupOptionId } from '@/lib/setup-options';
+import { InfoButton } from '@/components/settings/kit';
 
 export type SetupPath = 'mac-relay' | 'cloud-relay' | 'shared-home' | 'skipped';
 
@@ -332,14 +333,16 @@ function CloudSetupStep({ onComplete, onBack, pricing, cloudSignupsAvailable = t
 
   return (
     <div className="space-y-4 py-2">
-      <p className="text-sm text-muted-foreground">
-        We run the relay for you, so your home stays reachable all the time. No Mac needed.
-      </p>
-
-      <p className="text-xs text-muted-foreground">
-        After subscribing you'll add your home: we'll suggest a relay, and you'll
-        invite it from the Apple Home app.
-      </p>
+      {/* The header already says "Always on, and run by us". */}
+      <div className="flex items-center gap-1">
+        <p className="text-sm text-muted-foreground">No Mac needed</p>
+        <InfoButton label="What happens after subscribing">
+          <p>
+            After subscribing you'll add your home: we'll suggest a relay, and you'll
+            invite it from the Apple Home app.
+          </p>
+        </InfoButton>
+      </div>
 
       <div className="rounded-lg border border-primary/50 p-3 space-y-2 flex flex-col">
         <h3 className="text-sm font-medium">Standard</h3>
@@ -533,11 +536,15 @@ function CommunitySetupStep({ onComplete, onOpenSettings }: {
 
       {onRelay && (
         <div className="rounded-lg border p-3 space-y-2">
-          <p className="text-sm font-medium">Add your other devices</p>
-          <p className="text-xs text-muted-foreground">
-            Open Homecast on an iPhone or iPad and pick this Mac from the list. There is
-            nothing to type. In a browser, use this address:
-          </p>
+          <div className="flex items-center gap-1">
+            <p className="text-sm font-medium">Add your other devices</p>
+            <InfoButton label="How to add your other devices">
+              <p>
+                Open Homecast on an iPhone or iPad and pick this Mac from the list. There is
+                nothing to type. In a browser, use the address below.
+              </p>
+            </InfoButton>
+          </div>
           {address ? (
             <div className="flex items-center gap-2">
               <code className="text-xs font-mono truncate">{address}</code>
@@ -551,11 +558,16 @@ function CommunitySetupStep({ onComplete, onOpenSettings }: {
 
       {unprotected && (
         <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 space-y-2">
-          <p className="text-sm font-medium">Set a password</p>
-          <p className="text-xs text-muted-foreground">
-            Anyone who can reach {onRelay ? 'this Mac' : 'your relay'} on the network can control
-            your home. That is fine at home on your own Wi-Fi, and not fine anywhere else.
-          </p>
+          <div className="flex items-center gap-1">
+            <p className="text-sm font-medium">Set a password</p>
+            <InfoButton label="Why set a password">
+              <p>
+                Anyone who can reach {onRelay ? 'this Mac' : 'your relay'} on the network can control
+                your home. That is fine at home on your own Wi-Fi, and not fine anywhere else.
+              </p>
+            </InfoButton>
+          </div>
+          <p className="text-xs text-muted-foreground">Anyone on your network can control it.</p>
           {onOpenSettings && (
             <Button variant="outline" size="sm" className="text-xs" onClick={() => { onComplete(); onOpenSettings(); }}>
               Open settings
@@ -566,11 +578,15 @@ function CommunitySetupStep({ onComplete, onOpenSettings }: {
 
       {onRelay && (
         <div className="rounded-lg border p-3 space-y-2">
-          <p className="text-sm font-medium">Away from home</p>
-          <p className="text-xs text-muted-foreground">
-            Run a mesh VPN like Tailscale on this Mac and your phone, and Homecast will find
-            its way over it on its own. It learns the address the first time you connect here.
-          </p>
+          <div className="flex items-center gap-1">
+            <p className="text-sm font-medium">Away from home</p>
+            <InfoButton label="Using Homecast away from home">
+              <p>
+                Run a mesh VPN like Tailscale on this Mac and your phone, and Homecast will find
+                its way over it on its own. It learns the address the first time you connect here.
+              </p>
+            </InfoButton>
+          </div>
         </div>
       )}
 

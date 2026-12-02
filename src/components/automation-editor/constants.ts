@@ -67,7 +67,7 @@ export const TRIGGER_NODES: NodeDefinition[] = [
     label: 'Accessory Changes',
     icon: 'Zap',
     category: 'trigger',
-    description: 'When an accessory changes: on or off, brightness, temperature and so on',
+    description: 'Power, brightness, temperature',
   },
   {
     type: 'schedule',
@@ -95,7 +95,7 @@ export const TRIGGER_NODES: NodeDefinition[] = [
     label: 'Accessory Offline',
     icon: 'WifiOff',
     category: 'trigger',
-    description: 'When an accessory stops responding — Apple Home cannot detect this at all',
+    description: 'Unresponsive, or back online',
   },
 ];
 
@@ -172,7 +172,7 @@ export const LOGIC_NODES: NodeDefinition[] = [
     label: 'IF',
     icon: 'GitBranch',
     category: 'logic',
-    description: 'Split flow based on a condition (true/false outputs)',
+    description: 'Split on a condition',
   },
   {
     type: 'wait',
@@ -201,14 +201,14 @@ export const LOGIC_NODES: NodeDefinition[] = [
     label: 'Repeat',
     icon: 'Repeat',
     category: 'logic',
-    description: 'Loop a sequence — a fixed count, over a list, or while a condition holds',
+    description: 'Loop a sequence',
   },
   {
     type: 'choose',
     label: 'Choose',
     icon: 'ListTree',
     category: 'logic',
-    description: 'Pick the first matching branch out of many (multi-way IF)',
+    description: 'First matching branch',
   },
   {
     type: 'parallel',
@@ -243,7 +243,7 @@ export const ANNOTATION_NODES: NodeDefinition[] = [
     label: 'Sticky Note',
     icon: 'StickyNote',
     category: 'annotation',
-    description: 'Add a note to the canvas (not part of the automation)',
+    description: 'Note on the canvas',
   },
 ];
 

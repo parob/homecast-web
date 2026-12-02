@@ -167,7 +167,7 @@ describe('the step list', () => {
     // A step switched off is still listed, dimmed.
     expect(screen.getByTestId('step-off').className).toContain('opacity-45');
     expect(within(screen.getByTestId('steps-loose')).getByText('Send a notification')).toBeTruthy();
-    expect(screen.getByTestId('steps-loose').textContent).toContain('they never run');
+    expect(screen.getByTestId('steps-loose').textContent).toContain('Never run');
   });
 
   it('shows what it is given above the sections', () => {

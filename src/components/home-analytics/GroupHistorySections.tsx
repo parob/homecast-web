@@ -103,8 +103,7 @@ export default function GroupHistorySections({
     return (
       <div className="py-10 text-center">
         <p className="text-sm text-muted-foreground">
-          Nothing recorded for {group.name}'s members yet — charts build as
-          they report changes.
+          Nothing recorded for {group.name}'s members yet.
         </p>
       </div>
     );

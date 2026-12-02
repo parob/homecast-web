@@ -60,7 +60,7 @@ export default function AccessoryScopeView({
     return (
       <div className="py-16 text-center">
         <p className="text-sm text-muted-foreground">
-          Nothing recorded for {name} yet — charts build as it reports changes.
+          Nothing recorded for {name} yet.
         </p>
       </div>
     );

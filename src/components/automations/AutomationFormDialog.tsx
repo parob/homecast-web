@@ -29,6 +29,7 @@ import { canonicalCharacteristic } from '@/lib/characteristic-aliases';
 import { defaultValueFor, findAccessoryById, getWritableCharacteristics, isHiddenChar } from './characteristics';
 import { translateHomeKitError, homeEditPermissionFix, HOMEKIT_EDIT_PERMISSION_ALIAS } from '@/lib/homekit-errors';
 import { useHomeRelayKind } from '@/hooks/useRelayCannotEdit';
+import { InfoButton } from '@/components/settings/kit';
 import { changedAutomationParts, type AutomationEditParts } from '@/lib/automation-edit';
 import type { HomeKitAutomation, HomeKitAccessory, HomeKitHome, CreateAutomationResponse, DeleteAutomationResponse, SetAutomationEnabledResponse, UpdateAutomationResponse } from '@/lib/graphql/types';
 
@@ -544,7 +545,13 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
             clear it. */}
         <div className="shrink-0 px-5 pt-4 pb-2 pr-14">
           <div className="text-base font-semibold">{isEditing ? 'Automation' : 'New automation'}</div>
-          <EngineLabel kind="homekit" className="mt-0.5" />
+          <div className="mt-0.5 flex items-center gap-1">
+            <EngineLabel kind="homekit" />
+            <InfoButton label="About Apple Home automations" className="h-4 w-4">
+              <p>Runs on your home hub, so it keeps working when the Homecast relay is off.</p>
+              {!isEditing && <p>Apple Home keeps what it does as a scene, which is made for you.</p>}
+            </InfoButton>
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto px-4 pb-5 pt-2 space-y-5">
@@ -681,9 +688,12 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
               {(triggerCategory === 'accessory' || triggerCategory === 'sensor') && (
                 <div className="space-y-3 pt-1">
                   {isEditing && !triggerAccessoryId && !triggerAccessoryName && (
-                    <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-50/80 dark:bg-amber-950/20 p-2.5">
+                    <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-50/80 dark:bg-amber-950/20 p-2.5">
                       <span className="text-amber-500 shrink-0 text-sm">!</span>
-                      <p className="text-xs text-amber-700 dark:text-amber-300">This trigger was created in the Apple Home app and its details aren't available to third-party apps. You can replace it by selecting a new {triggerCategory} below.</p>
+                      <p className="text-xs text-amber-700 dark:text-amber-300">Set in Apple Home — details hidden</p>
+                      <InfoButton label="About this trigger" className="h-4 w-4">
+                        <p>This trigger was made in the Apple Home app, which does not share its details with other apps. Choose a new {triggerCategory} below to replace it.</p>
+                      </InfoButton>
                     </div>
                   )}
                   <button
@@ -765,7 +775,7 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
             <SectionTitle>Only if</SectionTitle>
             <Plate>
               {conditions.length === 0 && (
-                <p className="px-4 pt-3 text-xs text-muted-foreground">Nothing else has to be true. It runs every time.</p>
+                <p className="px-4 pt-3 text-xs text-muted-foreground">None</p>
               )}
               {conditions.map((cond, i) => {
                 const acc = findAccessoryById(accessories, cond.accessoryId);
@@ -929,10 +939,6 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
             </Plate>
             {errors.actions && <p className="px-1 text-xs text-red-500">{errors.actions}</p>}
             {errors.save && <p className="px-1 text-xs text-red-500">{errors.save}</p>}
-            <p className="px-1 text-xs text-muted-foreground">
-              Runs on your home hub, so it keeps working when the Homecast relay is off.
-              {!isEditing && ' Apple Home keeps what it does as a scene, which is made for you.'}
-            </p>
           </section>
         </div>
 

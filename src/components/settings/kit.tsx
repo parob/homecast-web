@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
 import { Info } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Switch } from '@/components/ui/switch';
@@ -26,6 +26,22 @@ import type { SettingsTab } from '@/lib/settings-nav';
  * or a value that changes (a status, a count, the chosen option).
  */
 
+/**
+ * The level a popover opened from `el` must sit at to be seen: one above the
+ * dialog it is in, or the popover's own default outside one.
+ *
+ * Popovers are at 10020 and dialogs at 10050 or higher — a dialog opened from
+ * an expanded panel climbs further (lib/overlay-elevation). Settings' own
+ * dialog happens to sit at 10010, so ⓘ worked there and opened invisibly
+ * behind every other dialog, including the one Settings opens on top of
+ * itself. Read at open, from the dialog actually in the way.
+ */
+function levelAbove(el: HTMLElement | null): number | undefined {
+  const dialog = el?.closest<HTMLElement>('[role="dialog"], [role="alertdialog"]');
+  const z = dialog ? Number.parseInt(getComputedStyle(dialog).zIndex, 10) : NaN;
+  return Number.isFinite(z) && z >= 10020 ? z + 1 : undefined;
+}
+
 /** ⓘ beside a title: the explanation, one tap away rather than always on screen. */
 export function InfoButton({ children, label = 'More about this', className }: {
   children: ReactNode;
@@ -33,12 +49,20 @@ export function InfoButton({ children, label = 'More about this', className }: {
   label?: string;
   className?: string;
 }) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [zIndex, setZIndex] = useState<number | undefined>();
   return (
     <Popover>
       <PopoverTrigger asChild>
         <button
+          ref={trigger}
           type="button"
           aria-label={label}
+          // Measured on the way down, not at open: Radix copies the content's
+          // z-index onto its positioning wrapper once, as the content mounts,
+          // so the level has to be in place before the click that opens it.
+          onPointerDown={() => setZIndex(levelAbove(trigger.current))}
+          onFocus={() => setZIndex(levelAbove(trigger.current))}
           data-testid="settings-info"
           className={cn(
             'inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full align-middle text-muted-foreground/70 transition-colors',
@@ -49,7 +73,13 @@ export function InfoButton({ children, label = 'More about this', className }: {
           <Info className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-72 space-y-2 p-3 text-xs font-normal leading-relaxed text-muted-foreground">
+      <PopoverContent
+        align="start"
+        // Clear of the screen's edge on a phone, where it otherwise ran flush.
+        collisionPadding={12}
+        style={zIndex ? { zIndex } : undefined}
+        className="w-72 space-y-2 p-3 text-xs font-normal leading-relaxed text-muted-foreground"
+      >
         {children}
       </PopoverContent>
     </Popover>

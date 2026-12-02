@@ -227,12 +227,9 @@ export function HomeMembers({ homeId, homeName, ownerEmail, layout = 'standalone
     </div>
   );
 
-  const onlyYouText = (
-    <>
-      Only you can use this home. Invite the people you live with — each signs in with their own
-      account and gets this home on their dashboard.
-    </>
-  );
+  // A fact, not an explanation: what members are and how they get in is
+  // behind the group's ⓘ, and the Invite button is right above.
+  const onlyYouText = 'Just you so far.';
 
   const dialogs = (
     <>
@@ -240,10 +237,7 @@ export function HomeMembers({ homeId, homeName, ownerEmail, layout = 'standalone
           <DialogContent className="sm:max-w-[450px]">
             <DialogHeader>
               <DialogTitle>Invite to {homeName}</DialogTitle>
-              <DialogDescription>
-                They get this home on their own dashboard. If they don't have a Homecast account yet,
-                the email asks them to create one.
-              </DialogDescription>
+              <DialogDescription>We'll email them an invite.</DialogDescription>
             </DialogHeader>
             <div className="space-y-4 py-2">
               <div className="space-y-2">
@@ -328,7 +322,7 @@ export function HomeMembers({ homeId, homeName, ownerEmail, layout = 'standalone
         <SettingsGroup
           id="people"
           title="People"
-          description="Each person signs in with their own account and gets this home on their dashboard."
+          description="Each person signs in with their own account and gets this home on their dashboard. Share links can also open parts of this home to people without an account."
           action={inviteButton}
         >
           {memberRows}
@@ -336,8 +330,7 @@ export function HomeMembers({ homeId, homeName, ownerEmail, layout = 'standalone
           {errorRow}
           {onlyYou && <p className="px-4 py-3 text-xs text-muted-foreground">{onlyYouText}</p>}
           {sharingLink && (
-            <div className="flex min-h-[2.75rem] flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-2.5 text-xs text-muted-foreground">
-              <span>Share links can also open parts of this home to people without an account.</span>
+            <div className="flex min-h-[2.75rem] items-center px-4 py-2.5 text-xs">
               <button type="button" className="font-medium text-primary hover:underline" onClick={() => navigate('sharing')}>
                 See links in Sharing
               </button>

@@ -50,7 +50,7 @@ import { toast } from 'sonner';
 import { ShareQRCode } from './ShareQRCode';
 import type { HomeKitAccessory } from '@/lib/graphql/types';
 import { getPrimaryServiceType } from '@/components/widgets';
-import { DevBadge, SettingsGroup, SettingsRow, useSettingsLayout } from '@/components/settings/kit';
+import { DevBadge, InfoButton, SettingsGroup, SettingsRow, useSettingsLayout } from '@/components/settings/kit';
 
 /** What is being shared, and what the caller knows about it. */
 interface ShareTarget {
@@ -128,9 +128,10 @@ const SHARE_NOUN: Record<EntityType, string> = {
 
 const ROLE_LABELS: Record<string, string> = { view: 'View', control: 'Control' };
 
-const STATE_ENDPOINT_NOTE = 'Returns current state of all accessories as JSON. Works with any access level.';
-const NO_PASSCODES =
-  'No passcodes yet. A passcode opens this link for whoever you give it to, with its own access and schedule.';
+const STATE_ENDPOINT_NOTE = "Every accessory's state, as JSON. Any access level.";
+const NO_PASSCODES = 'No passcodes yet.';
+/** What a passcode is — behind ⓘ beside "Passcodes", in both looks. */
+const PASSCODES_ABOUT = 'A passcode opens this link for whoever you give it to, with its own access and schedule.';
 
 /**
  * The Share dialog. Its contents are {@link ShareEditor}; this is the frame.
@@ -562,20 +563,16 @@ export function ShareEditor({
   const controlEndpointsBody = isMixedType ? (
     <div className="flex items-start gap-2 px-2 py-2 bg-muted/50 rounded text-xs text-muted-foreground">
       <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-      <span>
-        Control endpoints are available when all accessories are the same type.
-        This {entityType === 'collection_group' ? 'group' : 'collection'} contains a mix of accessory types.
-      </span>
+      <span>Not for a mix of accessory types.</span>
     </div>
   ) : (
     <>
       <p className="text-xs text-muted-foreground px-2">
-        Control via simple URLs (GET or POST).
         {publicState === 'control'
-          ? ' Anyone with the link can use these endpoints.'
+          ? 'GET or POST. Open to anyone with the link.'
           : !hasControlAccess
-          ? ' Requires public control access or a passcode with control access.'
-          : ` Add ?passcode=xxx to authenticate${controlPasscodes.length === 1 ? ` (${controlPasscodes[0].name || 'passcode'})` : ''}.`
+          ? 'Needs Control on the link, or a control passcode.'
+          : `GET or POST, with ?passcode=…${controlPasscodes.length === 1 ? ` (${controlPasscodes[0].name || 'passcode'})` : ''}`
         }
       </p>
       <div className="space-y-1.5 max-h-64 overflow-y-auto">
@@ -608,8 +605,7 @@ export function ShareEditor({
     </>
   );
 
-  const passcodesUnneeded =
-    `Passcodes are not needed when public control access is enabled. Anyone with the link can already control this ${shareNoun}.`;
+  const passcodesUnneeded = 'Not needed while anyone with the link can control.';
 
   const passcodeDialog = (
     <Dialog open={addingPasscode} onOpenChange={setAddingPasscode}>
@@ -756,15 +752,15 @@ export function ShareEditor({
           <div data-testid="share-passcodes">
             <SettingsGroup
               title="Passcodes"
-              description="A passcode opens this link for whoever you give it to, with its own access and schedule."
+              description={PASSCODES_ABOUT}
               action={publicState !== 'control' && (
                 <button type="button" className="font-medium text-primary hover:underline" onClick={() => setAddingPasscode(true)}>
                   Create passcode
                 </button>
               )}
             >
-              {publicState === 'control' && <SettingsRow description="Not needed while anyone with the link can control." />}
-              {passcodeAccess.length === 0 && publicState !== 'control' && <SettingsRow description="No passcodes yet." />}
+              {publicState === 'control' && <SettingsRow description={passcodesUnneeded} />}
+              {passcodeAccess.length === 0 && publicState !== 'control' && <SettingsRow description={NO_PASSCODES} />}
               {passcodeAccess.map(access => {
                 const schedule = access.accessSchedule
                   ? JSON.parse(access.accessSchedule) as AccessSchedule
@@ -875,10 +871,15 @@ export function ShareEditor({
             <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Link</p>
             <div className="space-y-3 rounded-lg border bg-muted/30 p-3">
               <div className="space-y-2">
-                <p className="text-sm">Anyone with the link</p>
+                <div className="flex items-center gap-1">
+                  <p className="text-sm">Anyone with the link</p>
+                  <InfoButton label="About the link">{linkSummary}</InfoButton>
+                </div>
                 {linkChoice('grid grid-cols-3')}
               </div>
-              <p className="text-xs text-muted-foreground" data-testid="share-link-summary">{linkSummary}</p>
+              {/* The state in a few words, as Settings → Sharing shows it;
+                  the sentence is behind ⓘ. */}
+              <p className="text-xs text-muted-foreground" data-testid="share-link-summary">{linkState}</p>
               {shareUrl && (
                 // Still there when it opens for nobody — a link someone was
                 // sent must stay findable — but dimmed, and the line above
@@ -946,7 +947,10 @@ export function ShareEditor({
         // thing — a list of who can get in.
         <div className={`space-y-2 ${publicState === 'control' ? 'opacity-50' : ''}`} data-testid="share-passcodes">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Passcodes</p>
+            <div className="flex items-center gap-1">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Passcodes</p>
+              <InfoButton label="About passcodes">{PASSCODES_ABOUT}</InfoButton>
+            </div>
             {publicState !== 'control' && (
               <Button variant="outline" size="sm" className="h-7 gap-1.5 text-xs" onClick={() => setAddingPasscode(true)}>
                 <KeyRound className="h-3.5 w-3.5" /> Create passcode

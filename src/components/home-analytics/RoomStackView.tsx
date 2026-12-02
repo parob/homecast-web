@@ -13,6 +13,7 @@ import { AgentIcon } from '@/components/icons/AgentIcon';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ChartKey, TimeChart, type ChartKeyRow } from '@/components/charts/TimeChart';
+import { InfoButton } from '@/components/settings/kit';
 import {
   chartCsv, lineNumbers, momentLabel, spanLabel, valuesAt, withUnit, type TimeChartModel, type TimeSeries,
 } from '@/components/charts/chartModel';
@@ -432,9 +433,7 @@ export default function RoomStackView({
   if (sheets.length === 0 && stripEntries.length === 0) {
     return (
       <div className="py-12 text-center">
-        <p className="text-sm text-muted-foreground">
-          Nothing recorded here yet. Charts build as accessories report changes.
-        </p>
+        <p className="text-sm text-muted-foreground">Nothing recorded here yet.</p>
       </div>
     );
   }
@@ -702,9 +701,22 @@ function MeasureFocus({
           <TimeChart model={model} height={260} now={now} moment={moment} onMoment={setMoment} label={`${title} in ${place}, ${span}`} />
         </div>
         <div className="min-w-0 space-y-1.5">
-          <p className="px-1 text-[0.6875rem] font-medium uppercase tracking-wide text-muted-foreground">
-            {moment !== null ? `At ${momentLabel(model, moment)}` : settings.pinned ? 'At the end' : 'Now'}
-          </p>
+          <div className="flex items-center gap-1 px-1">
+            <p className="text-[0.6875rem] font-medium uppercase tracking-wide text-muted-foreground">
+              {moment !== null ? `At ${momentLabel(model, moment)}` : settings.pinned ? 'At the end' : 'Now'}
+            </p>
+            {(all.length > 1 || sheet.noReadings > 0) && (
+              <InfoButton label="About these lines">
+                {all.length > 1 && (
+                  <p>
+                    Tap a name to hide or show its line. Its colour stays its own.
+                    {all.length > INKS ? ` Only ${INKS} have a colour; the rest are drawn in grey.` : ''}
+                  </p>
+                )}
+                {sheet.noReadings > 0 && <p>Readings of 0 are left out where the accessory had nothing to report.</p>}
+              </InfoButton>
+            )}
+          </div>
           <ChartKey
             rows={rows}
             onToggle={onToggle}
@@ -713,12 +725,11 @@ function MeasureFocus({
         </div>
       </div>
 
-      <div className="space-y-1 text-xs text-muted-foreground">
-        {all.length > 1 && <p>Tap a name to hide or show its line. Its colour stays its own.{all.length > INKS ? ` Only ${INKS} have a colour; the rest are drawn in grey.` : ''}</p>}
-        {sheet.noReadings > 0 && (
-          <p>{counted(sheet.noReadings, 'reading')} of 0{sheet.unit === '°' || sheet.unit === '%' ? sheet.unit : ''} left out: the accessory had nothing to report.</p>
-        )}
-      </div>
+      {sheet.noReadings > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {counted(sheet.noReadings, 'reading')} of 0{sheet.unit === '°' || sheet.unit === '%' ? sheet.unit : ''} left out
+        </p>
+      )}
     </section>
   );
 }

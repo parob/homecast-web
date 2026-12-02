@@ -28,6 +28,7 @@ import { getNodeIcon } from '../icons';
 import { CATEGORY_STYLES, NODE_OUTPUT_SCHEMAS, isNodeConfigured, type FlowNodeData } from '../constants';
 import { isTemplate } from '@/automation/expression/template';
 import { NodeInfoPopover } from './NodeInfoPopover';
+import { InfoButton } from '@/components/settings/kit';
 import { NotificationIconField } from './NotificationIconField';
 import { DevicePicker, DeviceOrGroupPicker, CharacteristicPicker, ScenePicker } from './EntityPicker';
 import type { HomeKitAccessory, HomeKitHome, HomeKitScene, HomeKitServiceGroup } from '@/lib/graphql/types';
@@ -596,7 +597,11 @@ function renderConfigForm(
                 at all, so "the garage has been open for 5 minutes" normally
                 costs a delay-switch chain plus a fake contact sensor. */}
             <div className="mt-3 border-t pt-3">
-              <ConfigField label="And stays that way for">
+              <ConfigField
+                label="And stays that way for"
+                hint="Optional"
+                info="Leave empty to run straight away. If the accessory changes back before the time is up, nothing runs."
+              >
                 <div className="flex items-center gap-1.5">
                   {([
                     ['forHours', 'h'],
@@ -617,10 +622,6 @@ function renderConfigForm(
                   ))}
                 </div>
               </ConfigField>
-              <p className="text-[10px] text-muted-foreground">
-                Leave empty to run straight away. If the accessory changes back before the time is up,
-                nothing runs.
-              </p>
             </div>
           </>
         );
@@ -652,7 +653,11 @@ function renderConfigForm(
                 </SelectContent>
               </Select>
             </ConfigField>
-            <ConfigField label="After it stays that way for">
+            <ConfigField
+              label="After it stays that way for"
+              hint="Default 5 min"
+              info="Accessories can drop out of Apple Home for a moment, so a short wait stops a brief blip raising a false alarm."
+            >
               <div className="flex items-center gap-1.5">
                 {([['forMinutes', 'm'], ['forSeconds', 's']] as const).map(([key, suffix]) => (
                   <div key={key} className="flex flex-1 items-center gap-1">
@@ -669,10 +674,6 @@ function renderConfigForm(
                 ))}
               </div>
             </ConfigField>
-            <p className="text-[10px] text-muted-foreground">
-              Defaults to 5 minutes. HomeKit's reachability flag flaps, so a short delay stops a
-              momentary blip raising a false alarm.
-            </p>
           </>
         );
       }
@@ -914,7 +915,7 @@ function renderConfigForm(
             <ConfigField label="Message">
               <Textarea value={(config.message as string) ?? ''} onChange={(e) => updateConfig('message', e.target.value)} placeholder="Notification message..." className="text-xs min-h-[60px]" />
             </ConfigField>
-            <ConfigField label="Icon" hint="Shown on the notification, so you can tell at a glance which automation spoke.">
+            <ConfigField label="Icon">
               <NotificationIconField
                 value={config.icon as string | undefined}
                 color={config.iconColor as string | undefined}
@@ -928,12 +929,13 @@ function renderConfigForm(
       case 'agent':
         return (
           <>
-            <ConfigField label="What should Agent do?" hint="Its answer is this node's output, so a Notify after it can send {{ nodes.<this node>.data.text }}.">
+            <ConfigField label="What should Agent do?" info="Its answer is this step's output, so a Notify after it can send {{ nodes.<this step>.data.text }}.">
               <Textarea value={(config.prompt as string) ?? ''} onChange={(e) => updateConfig('prompt', e.target.value)} placeholder="Check whether anything was left on downstairs" className="text-xs min-h-[84px]" />
             </ConfigField>
             <ConfigField
               label="It may"
-              hint="Runs in the background never unlock, open, disarm, delete or run scenes, and spend from the same daily allowance as your own messages."
+              hint="Never unlocks, opens, disarms, deletes or runs scenes"
+              info="Agent runs here in the background, where those are never allowed. Each run uses the same daily allowance as your own messages."
             >
               <Select value={config.access === 'control' ? 'control' : 'read'} onValueChange={(v) => updateConfig('access', v)}>
                 <SelectTrigger className="h-8 text-xs" aria-label="What Agent may do"><SelectValue /></SelectTrigger>
@@ -1297,7 +1299,6 @@ function renderConfigForm(
                 <p className="text-xs text-muted-foreground py-1">No other automations found. Create one first.</p>
               )}
             </ConfigField>
-            <p className="text-[10px] text-muted-foreground">Runs another automation as a sub-flow. Its output becomes this node's data.</p>
           </>
         );
 
@@ -1324,7 +1325,6 @@ function renderConfigForm(
                 />
               </ConfigField>
             )}
-            <p className="text-[10px] text-muted-foreground mt-2">Connect two branches to the input handles (A and B) at the top of this node.</p>
           </>
         );
 
@@ -1353,17 +1353,25 @@ function renderConfigForm(
                 />
               </ConfigField>
             )}
-            <p className="text-[10px] text-muted-foreground mt-2">
-              Connect the steps to repeat below this node. Inside the loop, <code>{'{{ repeat.index }}'}</code> and{' '}
-              <code>{'{{ repeat.item }}'}</code> are available. Capped at 1000 iterations.
-            </p>
+            <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
+              Max 1000 repeats
+              <InfoButton label="About Repeat" className="h-4 w-4">
+                <p>
+                  Connect the steps to repeat below this step. Inside the loop, use <code>{'{{ repeat.index }}'}</code> and{' '}
+                  <code>{'{{ repeat.item }}'}</code>.
+                </p>
+              </InfoButton>
+            </div>
           </>
         );
 
       case 'variables':
         return (
           <>
-            <ConfigField label="Variables (JSON)">
+            <ConfigField
+              label="Variables (JSON)"
+              info={<>Later steps read these with <code>{'{{ variables.name }}'}</code>. Values may themselves be templates.</>}
+            >
               <Textarea
                 value={
                   typeof config.variables === 'string'
@@ -1382,16 +1390,13 @@ function renderConfigForm(
                 className="text-xs font-mono min-h-[90px]"
               />
             </ConfigField>
-            <p className="text-[10px] text-muted-foreground">
-              Later steps read these with <code>{'{{ variables.name }}'}</code>. Values may themselves be templates.
-            </p>
           </>
         );
 
       case 'stop':
         return (
           <>
-            <ConfigField label="Reason (optional)">
+            <ConfigField label="Reason (optional)" hint="Shown in the run history">
               <Input
                 value={(config.reason as string) ?? ''}
                 onChange={(e) => updateConfig('reason', e.target.value)}
@@ -1399,23 +1404,25 @@ function renderConfigForm(
                 className="h-8 text-xs"
               />
             </ConfigField>
-            <p className="text-[10px] text-muted-foreground">Ends the run here. The reason appears in the execution history.</p>
           </>
         );
 
       case 'choose':
         return (
-          <p className="text-[10px] text-muted-foreground">
-            Picks the first branch whose condition passes. Connect one IF node per branch below this node;
-            anything connected to the last output runs when nothing matches.
-          </p>
+          <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
+            The first matching branch runs
+            <InfoButton label="About Choose" className="h-4 w-4">
+              <p>
+                Connect one IF step per branch below this step. Anything on the last output runs when
+                nothing matches.
+              </p>
+            </InfoButton>
+          </div>
         );
 
       case 'parallel':
         return (
-          <p className="text-[10px] text-muted-foreground">
-            Runs every connected branch at the same time and waits for all of them to finish.
-          </p>
+          <p className="text-[10px] text-muted-foreground">Waits for every branch to finish</p>
         );
 
       default:
@@ -1703,10 +1710,6 @@ function IfNodeConfig({
             </Select>
           </ConfigField>
         )}
-
-        <p className="text-[10px] text-muted-foreground">
-          <span className="text-emerald-600 font-medium">True</span> and <span className="text-red-400 font-medium">False</span> outputs go to different branches.
-        </p>
       </>
     );
   }
@@ -1758,10 +1761,6 @@ function IfNodeConfig({
           className="text-xs font-mono min-h-[80px] bg-muted/30"
         />
       </ConfigField>
-
-      <p className="text-[10px] text-muted-foreground">
-        Evaluates to true or false. <span className="text-emerald-600 font-medium">True</span> and <span className="text-red-400 font-medium">False</span> outputs go to different branches.
-      </p>
 
       {/* Quick-insert: trigger data + time */}
       <div className="space-y-1.5">
@@ -2043,10 +2042,21 @@ function ValueOrExpressionInput({ char, value, onChange, characteristicType, ups
   );
 }
 
-function ConfigField({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+/**
+ * A labelled field. `hint` is a few words that stay under the control (a
+ * default, a limit); `info` is the explanation, behind ⓘ beside the label.
+ */
+function ConfigField({ label, hint, info, children }: { label: string; hint?: string; info?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className="space-y-1.5">
-      <Label className="text-xs font-medium">{label}</Label>
+      {info ? (
+        <div className="flex items-center gap-1">
+          <Label className="text-xs font-medium">{label}</Label>
+          <InfoButton label={`About ${label}`} className="h-4 w-4">{info}</InfoButton>
+        </div>
+      ) : (
+        <Label className="text-xs font-medium">{label}</Label>
+      )}
       {children}
       {hint && <p className="text-[11px] text-muted-foreground leading-snug">{hint}</p>}
     </div>

@@ -16,6 +16,7 @@ import { stepText } from '../step-text';
 import { useStepNames } from '../step-names-context';
 import type { Endpoint, StepItem, StepTree } from '../step-list';
 import { cn } from '@/lib/utils';
+import { InfoButton } from '@/components/settings/kit';
 
 export interface AddStepTarget {
   items: StepItem[];
@@ -304,9 +305,12 @@ export function StepList({
                 </div>
               ))}
             </Plate>
-            <p className="px-1.5 text-xs text-muted-foreground">
-              Nothing leads to these, so they never run. Open the flow to join them up, or remove them.
-            </p>
+            <div className="flex items-center gap-1 px-1.5 text-xs text-muted-foreground">
+              Never run
+              <InfoButton label="About steps not connected" className="h-4 w-4">
+                <p>Nothing leads to these, so they never run. Open the flow to join them up, or remove them.</p>
+              </InfoButton>
+            </div>
           </section>
         )}
 

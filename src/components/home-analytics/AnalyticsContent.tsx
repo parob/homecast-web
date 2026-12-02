@@ -230,7 +230,7 @@ export default function AnalyticsContent({
               was. */}
           {recordingEnabled === false
             ? 'Analytics is off for this home. Turn it on in Settings → Homes → your home.'
-            : 'Nothing recorded here yet — charts build as your accessories report changes.'}
+            : 'Nothing recorded here yet.'}
         </p>
         <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => void refetch()}>
           <RefreshCw className="mr-1 h-3 w-3" /> Check again

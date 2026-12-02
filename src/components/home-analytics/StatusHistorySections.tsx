@@ -70,8 +70,7 @@ export default function StatusHistorySections({
   if (!hasAnyData) {
     return (
       <p className="py-8 text-center text-sm text-muted-foreground">
-        Nothing recorded for this range yet — charts fill in as these sensors
-        report changes.
+        Nothing recorded for this range yet.
       </p>
     );
   }
