@@ -7793,7 +7793,7 @@ const Dashboard = () => {
     <span className="ml-2 inline-flex items-center align-middle">
       {/* A link holder has no connection to Homecast of their own: the dot
           reports the share's socket instead. */}
-      {isShare ? <ShareStatusDot inkIsLight={headerInkLight} haloStrong={headerHaloStrong} /> : (
+      {isShare ? <ShareStatusDot inkIsLight={headerInkLight} /> : (
       <StatusBadge variant="inline" inkIsLight={headerInkLight} haloStrong={headerHaloStrong} hasCloudRelayHome={accountHasCloudRelayHome} homeName={statusHomeName} homeId={statusHomeId} onOpenReliability={statusHomeId ? () => { setSettingsInitialHome({ homeId: statusHomeId }); setSettingsInitialTab('homes'); setSettingsOpen(true); } : undefined} onOpenRelaySettings={!isCommunity && isRelayCapable() ? () => { setSettingsInitialTab('self-hosted-relay'); setSettingsOpen(true); } : undefined} />
       )}
     </span>
