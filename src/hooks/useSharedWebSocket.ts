@@ -1,5 +1,4 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
-import type { HomeKitAccessory, HomeKitServiceGroup } from '@/lib/graphql/types';
 import { config as appConfig } from '@/lib/config';
 import { getBrowserSessionId } from '@/server/connection';
 import {
@@ -231,7 +230,7 @@ export function useSharedWebSocket(
 
     // Derive shared WebSocket URL from config
     // In Community mode, use the main WS port (no separate /ws/shared endpoint)
-    const wsUrl = appConfig.isCommunity
+    const wsUrl = appConfig.isCommunityHost
       ? appConfig.wsUrl
       : appConfig.wsUrl.replace(/\/ws$/, '/ws/shared');
 
@@ -470,94 +469,4 @@ export function useSharedWebSocket(
     setOnReachabilityUpdate,
     setOnServiceGroupUpdate
   };
-}
-
-/**
- * Parse a broadcast value to a raw JS value matching the format HomeKit
- * returns (boolean, number, string). Broadcast values may arrive as raw
- * values or as JSON-encoded strings (e.g. "true" instead of true) depending
- * on the code path (relay vs GraphQL mutation).
- */
-function parseValue(value: any): any {
-  if (typeof value !== 'string') return value;
-  try { return JSON.parse(value); } catch { return value; }
-}
-
-/**
- * Helper to apply a characteristic update to an accessories array
- */
-export function applyCharacteristicUpdate(
-  accessories: HomeKitAccessory[],
-  accessoryId: string,
-  characteristicType: string,
-  value: any
-): HomeKitAccessory[] {
-  const parsed = parseValue(value);
-
-  return accessories.map(acc => {
-    if (acc.id !== accessoryId) return acc;
-    return {
-      ...acc,
-      services: (acc.services || []).map(service => ({
-        ...service,
-        characteristics: (service.characteristics || []).map(char => {
-          if (char.characteristicType !== characteristicType) return char;
-          return { ...char, value: parsed };
-        })
-      }))
-    };
-  });
-}
-
-/**
- * Helper to apply a reachability update to an accessories array
- */
-export function applyReachabilityUpdate(
-  accessories: HomeKitAccessory[],
-  accessoryId: string,
-  isReachable: boolean
-): HomeKitAccessory[] {
-  return accessories.map(acc => {
-    if (acc.id !== accessoryId) return acc;
-    if (acc.isReachable === isReachable) return acc;
-    return { ...acc, isReachable };
-  });
-}
-
-/**
- * Helper to apply a service group update to an accessories array.
- * Updates the characteristic on all accessories that belong to the group.
- */
-export function applyServiceGroupUpdate(
-  accessories: HomeKitAccessory[],
-  serviceGroups: HomeKitServiceGroup[],
-  groupId: string,
-  characteristicType: string,
-  value: any
-): HomeKitAccessory[] {
-  const group = serviceGroups.find(g => g.id === groupId);
-  if (!group) return accessories;
-
-  const memberIds = new Set(group.accessoryIds.map(id => id.replace(/-/g, '').toLowerCase()));
-  const parsed = parseValue(value);
-
-  // For power-related characteristics, update both 'on' and 'power_state'
-  const charTypes = (characteristicType === 'on' || characteristicType === 'power_state')
-    ? ['on', 'power_state']
-    : [characteristicType];
-
-  return accessories.map(acc => {
-    const normalizedId = acc.id.replace(/-/g, '').toLowerCase();
-    if (!memberIds.has(normalizedId)) return acc;
-    return {
-      ...acc,
-      services: (acc.services || []).map(service => ({
-        ...service,
-        characteristics: (service.characteristics || []).map(char => {
-          if (!charTypes.includes(char.characteristicType)) return char;
-          return { ...char, value: parsed };
-        })
-      }))
-    };
-  });
 }

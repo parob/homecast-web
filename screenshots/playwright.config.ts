@@ -20,6 +20,7 @@ export default defineConfig({
     'room-heading-context-menu.spec.ts',
     'reveal-during-lift.spec.ts',
     'sharing-settings.spec.ts',
+    'shared-page.spec.ts',
     'hidden-items-exit.spec.ts',
     'hidden-items-enter.spec.ts',
     'edit-layout-scroll-anchor.spec.ts',

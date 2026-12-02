@@ -16,6 +16,8 @@ import type { RequestTrace, TraceStep } from '../lib/types/trace';
 import { config as appConfig } from '../lib/config';
 import { isDemo } from '../demo/mode';
 import { DemoWebSocket } from '../demo/socket';
+import { isShare } from '../share/mode';
+import { ShareWebSocket } from '../share/socket';
 import { browserLogger } from '../lib/browser-logger';
 import { environmentFacts, type TransitionFacts, type TransitionReason } from '../lib/connection-log';
 import { traceRelayRequest } from '../lib/activity-spans';
@@ -338,7 +340,7 @@ function getRelayTelemetry(): Record<string, string | undefined> {
 export class ServerWebSocket {
   private config: ServerConfig;
   private callbacks: ServerWebSocketCallbacks;
-  private ws: WebSocket | NativeRelayWebSocket | DemoWebSocket | null = null;
+  private ws: WebSocket | NativeRelayWebSocket | DemoWebSocket | ShareWebSocket | null = null;
   private state: ConnectionState = 'disconnected';
   /**
    * When `state` last changed. Initialised to construction rather than 0, so a
@@ -1316,6 +1318,10 @@ export class ServerWebSocket {
       if (isDemo) {
         // The demo's requests are answered from its sandbox; there is no wire.
         this.ws = new DemoWebSocket();
+      } else if (isShare) {
+        // A share link's page has no account socket: its requests are
+        // answered from the share (see src/share/socket.ts).
+        this.ws = new ShareWebSocket();
       } else if (shouldUseNativeRelayWs()) {
         console.log('[ServerWS] Using native relay WebSocket transport');
         this.ws = new NativeRelayWebSocket(url.toString());
