@@ -2,21 +2,26 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useApolloClient } from '@apollo/client/react';
 import { print } from 'graphql';
-import { Search, Wifi, WifiOff, Home, User, ChevronDown, ChevronRight, Clock, Key } from 'lucide-react';
+import { Search, ChevronDown, Key } from 'lucide-react';
 import { GET_MQTT_HOMES } from '@/lib/graphql/queries';
+import { cn } from '@/lib/utils';
 import {
   isMqttDomain, getApiBase, getAuthHeaders, getJWT, useIsLgUp,
   requestMqttToken, mqttSyncUrl, markSyncAttempted, syncAlreadyAttempted, clearSyncAttempt,
+  MQTT_BROKER_WS_URL, MQTT_SUBSCRIPTION,
 } from './mqtt-browser/util';
-import { formatUptime, FmtVal } from './mqtt-browser/helpers';
+import type { PublishEntry } from './mqtt-browser/helpers';
 import { ConnectDialog } from './mqtt-browser/ConnectDialog';
-import { HomeInfoDialog } from './mqtt-browser/HomeInfoDialog';
-import { TreePane } from './mqtt-browser/TreePane';
-import { InspectorPanel } from './mqtt-browser/InspectorPanel';
+import { HomePanel } from './mqtt-browser/HomePanel';
+import { SessionPanel } from './mqtt-browser/SessionPanel';
+import { StatusBar } from './mqtt-browser/StatusBar';
+import { TreePane, type TreeHome } from './mqtt-browser/TreePane';
+import { InspectorPanel, type InspectorTab } from './mqtt-browser/InspectorPanel';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { parseDeviceInfo, type DeviceInfo } from './mqtt-browser/widget-adapter';
 import { Drawer, DrawerContent, DrawerTitle } from '@/components/ui/drawer';
 import {
-  buildSlugToTopicMap, buildMemberTopicSet, buildTopicTree, findGroupForTopic,
+  buildSlugToTopicMap, buildTopicTree, findGroupForTopic, filterTopics, expandAll,
   getEffectivePayload as getEffectivePayloadPure, rowTypeForTopic,
 } from './mqtt-browser/topic-tree';
 import type { TopicMessage } from './mqtt-browser/topic-tree';
@@ -67,18 +72,27 @@ export default function MQTTBrowser() {
   // The tree row whose inspector is showing. Selection never collapses or
   // expands tree sections — those are the open* sets below.
   const [selectedTopic, setSelectedTopic] = useState<string | null>(() => searchParams.get('topic'));
-  const [rawMode, setRawMode] = useState(() => searchParams.get('view') === 'json');
+  // Which inspector section the mobile sheet shows. `?view=json` is the
+  // payload — the name it had when there were only two.
+  const [tab, setTab] = useState<InspectorTab>(() => {
+    const view = searchParams.get('view');
+    return view === 'json' ? 'payload' : view === 'published' ? 'published' : 'control';
+  });
   const [publishValues, setPublishValues] = useState<Record<string, string>>({});
   const [availability, setAvailability] = useState<Record<string, string>>({});  // baseTopic → "online"|"offline"
   const [deviceInfo, setDeviceInfo] = useState<Record<string, DeviceInfo>>({});  // baseTopic → retained /info
   const [groupMembers, setGroupMembers] = useState<Record<string, string[]>>({});  // groupTopic → [accessory slugs]
-  const [publishHistory, setPublishHistory] = useState<Array<{ topic: string; payload: string; timestamp: number }>>([]);
-  const [showHistory, setShowHistory] = useState(false);
+  const [publishHistory, setPublishHistory] = useState<PublishEntry[]>([]);
   const [connStats, setConnStats] = useState({ connectedAt: 0, totalMessages: 0, clientId: '' });
   const [msgRate, setMsgRate] = useState(0);
   const msgTimestamps = useRef<number[]>([]);
   const [connectDialogOpen, setConnectDialogOpen] = useState(false);
+  // The inspector shows one thing: a topic, a home, or — with neither — this
+  // browser's session. On a wide screen the session simply fills the pane; on
+  // a narrow one there is no pane, so opening it is a choice of its own.
   const [infoHomeId, setInfoHomeId] = useState<string | null>(null);
+  const [sessionOpen, setSessionOpen] = useState(false);
+  const filterRef = useRef<HTMLInputElement>(null);
   const clientRef = useRef<any>(null);
   const mqttLibRef = useRef<any>(null);
   const userDisconnected = useRef(false);
@@ -101,12 +115,15 @@ export default function MQTTBrowser() {
   const [openHomes, setOpenHomes] = useState<Set<string>>(new Set());
   const [openRooms, setOpenRooms] = useState<Set<string>>(new Set());  // keyed `${homeSlug}/${roomSlug}`
   const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());  // keyed by group topic
+  // A search opens everything it finds; these are the headers folded since.
+  // Kept apart from the open* sets so clearing the search puts the tree back
+  // exactly as it was left.
+  const [filterClosed, setFilterClosed] = useState<Set<string>>(new Set());
   const isLgUp = useIsLgUp();
 
   // Member slugs resolve to full topics via last-path-segment lookup —
   // built once per message batch instead of scanning per member per render.
   const slugToTopic = useMemo(() => buildSlugToTopicMap(messages), [messages]);
-  const memberTopicSet = useMemo(() => buildMemberTopicSet(groupMembers, slugToTopic), [groupMembers, slugToTopic]);
   const getEffectivePayloadFor = useCallback(
     (topic: string, payload: string) => pendingPayload(topic,
       getEffectivePayloadPure(topic, payload, groupMembers, slugToTopic, messages), pending),
@@ -140,29 +157,53 @@ export default function MQTTBrowser() {
 
   const selectTopic = useCallback((topic: string) => {
     setSelectedTopic(topic);
-    setRawMode(false);
+    setInfoHomeId(null);
+    setSessionOpen(false);
+    setTab('control');
     updateUrlParams({ topic, view: null });
   }, [updateUrlParams]);
 
   const clearSelection = useCallback(() => {
     setSelectedTopic(null);
+    setInfoHomeId(null);
+    setSessionOpen(false);
     updateUrlParams({ topic: null, view: null });
   }, [updateUrlParams]);
 
-  // Esc closes the inspector — unless the user is typing, or a dialog/drawer
-  // is open (those own the Esc and close themselves).
+  const selectHome = useCallback((homeId: string) => {
+    setSelectedTopic(null);
+    setSessionOpen(false);
+    setInfoHomeId(homeId);
+    updateUrlParams({ topic: null, view: null });
+  }, [updateUrlParams]);
+
+  const showSession = useCallback(() => {
+    setSelectedTopic(null);
+    setInfoHomeId(null);
+    setSessionOpen(true);
+    updateUrlParams({ topic: null, view: null });
+  }, [updateUrlParams]);
+
+  const changeTab = useCallback((next: InspectorTab) => {
+    setTab(next);
+    updateUrlParams({ view: next === 'payload' ? 'json' : next === 'published' ? 'published' : null });
+  }, [updateUrlParams]);
+
+  // Esc closes the inspector, and "/" jumps to the filter — unless the user is
+  // typing, or a dialog/drawer is open (those own their keys and close
+  // themselves).
+  const hasSelection = !!selectedTopic || !!infoHomeId;
   useEffect(() => {
-    if (!selectedTopic) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
       const el = document.activeElement as HTMLElement | null;
-      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) return;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
       if (document.querySelector('[role="dialog"]')) return;
-      clearSelection();
+      if (e.key === 'Escape' && hasSelection) clearSelection();
+      if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); filterRef.current?.focus(); }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedTopic, clearSelection]);
+  }, [hasSelection, clearSelection]);
 
   // Deep link (?topic=…): once the topic is known, open its ancestors so the
   // selected row is actually visible in the tree. Runs once.
@@ -326,10 +367,14 @@ export default function MQTTBrowser() {
     const mockHomes: CookieHome[] = [
       { id: '11111111-1111-1111-1111-111111111111', name: 'Beach House', role: 'owner', mqttEnabled: true, serving: { state: 'served', by: 'mock-relay', kind: 'self_hosted', since: null, graceEndsAt: null }, ownerEmail: 'mock@homecast.cloud' },
       { id: '22222222-2222-2222-2222-222222222222', name: 'County Hall', role: 'owner', mqttEnabled: true, serving: { state: 'offline', by: null, kind: null, since: null, graceEndsAt: null }, ownerEmail: 'mock@homecast.cloud' },
+      // MQTT off: publishes nothing, so it exists here only as a header.
+      { id: '33333333-3333-3333-3333-333333333333', name: 'Lake Cabin', role: 'owner', mqttEnabled: false, serving: { state: 'served', by: 'mock-relay', kind: 'self_hosted', since: null, graceEndsAt: null }, ownerEmail: 'mock@homecast.cloud' },
     ];
     ingestHomesList(mockHomes);
     setCookieHomes(mockHomes);
     const topics: Record<string, TopicMessage> = {
+      // --- Beach House, no room: a virtual accessory sits directly under the home ---
+      'homecast/beach-house-1111/guest-mode-5e1f':              mk({ on: false }, 2000),
       // --- Beach House / kitchen ---
       'homecast/beach-house-1111/kitchen-aaaa/lamp-a1b2':       mk({ on: true,  brightness: 72, color_temp: 350, hue: 45, saturation: 80 }, 3),
       'homecast/beach-house-1111/kitchen-aaaa/fan-9c8d':        mk({ active: 1, speed: 30 }, 12),
@@ -350,6 +395,7 @@ export default function MQTTBrowser() {
     };
     setMessages(topics);
     setAvailability({
+      'homecast/beach-house-1111/guest-mode-5e1f':              'online',
       'homecast/beach-house-1111/kitchen-aaaa/lamp-a1b2':       'online',
       'homecast/beach-house-1111/kitchen-aaaa/fan-9c8d':        'online',
       'homecast/beach-house-1111/kitchen-aaaa/outlet-77b1':     'online',
@@ -392,7 +438,7 @@ export default function MQTTBrowser() {
         'homecast/beach-house-1111/bedroom-bbbb/lamp-77a2',
       ],
     });
-    setConnStats({ connectedAt: now - 60_000, totalMessages: 11, clientId: 'mock-client-id' });
+    setConnStats({ connectedAt: now - 60_000, totalMessages: 13, clientId: 'mock-client-id' });
   }, [mockMode]);
 
   const connect = useCallback(async () => {
@@ -413,7 +459,7 @@ export default function MQTTBrowser() {
         }
         setAuthBlocked(true);
         setConnecting(false);
-        setError('Your session has expired. Sign in again to see device state from your homes.');
+        setError('Your session has expired. Sign in again to see accessory state from your homes.');
         return;
       }
       if (result.kind === 'error') throw new Error(result.message);
@@ -425,13 +471,13 @@ export default function MQTTBrowser() {
       // reconnectPeriod: 0 disables mqtt.js' internal reconnect loop. We do
       // our own exponential backoff in the useEffect below; leaving both
       // enabled produced a 1Hz retry storm against a down broker.
-      const client = mqttLibRef.current.connect('wss://mqtt.homecast.cloud:8084/mqtt', { username: '', password: token, clientId: cid, clean: true, reconnectPeriod: 0 });
+      const client = mqttLibRef.current.connect(MQTT_BROKER_WS_URL, { username: '', password: token, clientId: cid, clean: true, reconnectPeriod: 0 });
       client.on('connect', () => {
         setConnected(true); setConnecting(false);
         failureCountRef.current = 0;
         setRetryDelay(0);
         setConnStats({ connectedAt: Date.now(), totalMessages: 0, clientId: cid });
-        client.subscribe('homecast/#');
+        client.subscribe(MQTT_SUBSCRIPTION);
       });
       client.on('message', (topic: string, payload: Buffer, packet?: { retain?: boolean }) => {
         if (clientRef.current !== client) return;
@@ -630,299 +676,322 @@ export default function MQTTBrowser() {
   // accessories: every topic its own row, fully qualified, nothing nested.
   const flatList = !groupByHome && !groupByRoom && !groupByGroup;
 
-  // Filter topics by search text. With groups on, members are excluded here —
-  // they render under their group node. With groups off, the group topics are
-  // what is excluded, and a member is an accessory like any other.
-  const filteredTopics = useMemo(() => {
-    return Object.entries(messages)
-      .filter(([topic]) => {
-        if (filter && !topic.toLowerCase().includes(filter.toLowerCase())) return false;
-        if (groupByGroup ? memberTopicSet.has(topic) : !!groupMembers[topic]) return false;
-        return true;
-      })
-      .sort(([a], [b]) => a.localeCompare(b));
-  }, [messages, filter, memberTopicSet, groupMembers, groupByGroup]);
+  // The top-level rows for the current search and grouping — see filterTopics
+  // for what a search does to a group and its members.
+  const filteredTopics = useMemo(
+    () => filterTopics(messages, filter, groupMembers, slugToTopic, { groupByGroup }),
+    [messages, filter, groupMembers, slugToTopic, groupByGroup],
+  );
 
   const topicTree = useMemo(
     () => buildTopicTree(filteredTopics, groupMembers, slugToTopic, messages, { groupByHome, groupByRoom, groupByGroup }),
     [filteredTopics, groupMembers, slugToTopic, messages, groupByHome, groupByRoom, groupByGroup],
   );
 
+  const open = useMemo(
+    () => (filter ? expandAll(topicTree, filterClosed) : { homes: openHomes, rooms: openRooms, groups: openGroups }),
+    [filter, topicTree, filterClosed, openHomes, openRooms, openGroups],
+  );
+  const flip = (set: Set<string>, key: string) => { const n = new Set(set); if (n.has(key)) n.delete(key); else n.add(key); return n; };
+  const filtering = !!filter;
   const onToggleHome = useCallback((slug: string) => {
-    setOpenHomes(prev => { const n = new Set(prev); if (n.has(slug)) n.delete(slug); else n.add(slug); return n; });
-  }, []);
+    if (filtering) setFilterClosed(prev => flip(prev, `home:${slug}`));
+    else setOpenHomes(prev => flip(prev, slug));
+  }, [filtering]);
   const onToggleRoom = useCallback((key: string) => {
-    setOpenRooms(prev => { const n = new Set(prev); if (n.has(key)) n.delete(key); else n.add(key); return n; });
-  }, []);
+    if (filtering) setFilterClosed(prev => flip(prev, `room:${key}`));
+    else setOpenRooms(prev => flip(prev, key));
+  }, [filtering]);
   const onToggleGroup = useCallback((topic: string) => {
-    setOpenGroups(prev => { const n = new Set(prev); if (n.has(topic)) n.delete(topic); else n.add(topic); return n; });
-  }, []);
+    if (filtering) setFilterClosed(prev => flip(prev, `group:${topic}`));
+    else setOpenGroups(prev => flip(prev, topic));
+  }, [filtering]);
 
   if (needsMqttSync) return null;
 
-  // Inspector content is identical for the desktop pane and the mobile
-  // drawer — only the variant (stacked vs tabbed) differs.
+  const totalTopics = Object.keys(messages).length;
+  // How many topics the search matches — counted over every topic, not over
+  // the rows drawn: a group's members are nested out of the top-level list,
+  // and reading that as "11 of 13" with no search typed was simply wrong.
+  const matchingTopics = filter
+    ? Object.keys(messages).filter(topic => topic.toLowerCase().includes(filter.toLowerCase())).length
+    : totalTopics;
+  const statusLabel = connected ? 'Connected'
+    : connecting ? 'Connecting...'
+    : !userDisconnected.current && retryDelay >= 1000 ? `Retrying in ${Math.round(retryDelay / 1000)}s`
+    : 'Disconnected';
+
+  // Every home the account has, as its header in the tree and its line in the
+  // session details need it. Read per render: useHomeServingVersion() above
+  // re-renders this page on any home's serving push.
+  const treeHomes: TreeHome[] = homes.map(home => ({
+    id: home.id,
+    name: home.name,
+    slug: homeSlug(home),
+    mqttEnabled: !!home.mqttEnabled,
+    relay: homeRelayStatus(home.name, getHomeServing(home.id), managed),
+  }));
+  const hasRows = filteredTopics.length > 0 || (groupByHome && !filter && treeHomes.length > 0);
+
+  const republish = (entry: PublishEntry) => publishToSet(entry.topic.replace(/\/set$/, ''), entry.payload);
+
+  // The inspector's content is the same in the desktop pane and the mobile
+  // drawer — only the variant (stacked vs tabbed) differs. A topic wins over a
+  // home; with neither, it is the session.
   const selectedMessage = selectedTopic ? messages[selectedTopic] : undefined;
   const selectedEp = selectedTopic ? getEffectivePayloadFor(selectedTopic, selectedMessage?.payload || '{}') : '';
-  const renderInspector = (variant: 'pane' | 'sheet') => selectedTopic && (
-    <InspectorPanel
-      topic={selectedTopic}
-      message={selectedMessage}
-      effectivePayload={selectedEp}
-      pending={!!pending[selectedTopic]}
-      publishError={publishErrors[selectedTopic]}
-      info={deviceInfo[selectedTopic]}
-      rowType={rowTypeForTopic(selectedTopic, groupMembers)}
-      home={homeForSlug(selectedTopic.split('/')[1] || '')}
-      managed={managed}
-      rawMode={rawMode}
-      onRawModeChange={(v) => { setRawMode(v); updateUrlParams({ view: v ? 'json' : null }); }}
-      publishValue={publishValues[selectedTopic] ?? selectedEp}
-      onPublishValueChange={(v) => setPublishValues(prev => ({ ...prev, [selectedTopic]: v }))}
-      onPublishToSet={publishToSet}
-      onPublishProp={publishProp}
-      onClose={clearSelection}
-      variant={variant}
-    />
+  const renderInspector = (variant: 'pane' | 'sheet') => {
+    if (selectedTopic) {
+      return (
+        <InspectorPanel
+          topic={selectedTopic}
+          message={selectedMessage}
+          effectivePayload={selectedEp}
+          pending={!!pending[selectedTopic]}
+          publishError={publishErrors[selectedTopic]}
+          info={deviceInfo[selectedTopic]}
+          rowType={rowTypeForTopic(selectedTopic, groupMembers)}
+          availability={availability[selectedTopic]}
+          memberCount={groupMembers[selectedTopic]?.length}
+          groupTopic={groupByGroup ? findGroupForTopic(selectedTopic, groupMembers, slugToTopic) : undefined}
+          onSelectTopic={selectTopic}
+          home={homeForSlug(selectedTopic.split('/')[1] || '')}
+          managed={managed}
+          tab={tab}
+          onTabChange={changeTab}
+          publishValue={publishValues[selectedTopic] ?? selectedEp}
+          onPublishValueChange={(v) => setPublishValues(prev => ({ ...prev, [selectedTopic]: v }))}
+          onPublishToSet={publishToSet}
+          onPublishProp={publishProp}
+          history={publishHistory.filter(entry => entry.topic === `${selectedTopic}/set`)}
+          historyTotal={publishHistory.length}
+          onShowSession={showSession}
+          onClose={clearSelection}
+          variant={variant}
+        />
+      );
+    }
+    if (selectedHome) {
+      return (
+        <HomePanel
+          home={selectedHome}
+          managed={managed}
+          slug={selectedHomeSlug}
+          topicCount={topicCountByHome[selectedHomeSlug ?? ''] ?? 0}
+          roomCount={roomsByHome[selectedHomeSlug ?? '']?.length ?? 0}
+          onClose={clearSelection}
+        />
+      );
+    }
+    return (
+      <SessionPanel
+        connected={connected}
+        connecting={connecting}
+        statusLabel={statusLabel}
+        onConnect={connect}
+        onDisconnect={disconnect}
+        onOpenConnectionDetails={() => setConnectDialogOpen(true)}
+        clientId={connStats.clientId}
+        connectedAt={connStats.connectedAt}
+        totalMessages={connStats.totalMessages}
+        msgRate={msgRate}
+        topicCount={totalTopics}
+        homes={treeHomes}
+        onSelectHome={selectHome}
+        history={publishHistory}
+        onRepublish={republish}
+        hint={variant === 'pane'}
+        onClose={variant === 'sheet' ? clearSelection : undefined}
+      />
+    );
+  };
+  const drawerOpen = !isLgUp && (!!selectedTopic || !!selectedHome || sessionOpen);
+
+  const groupToggle = (label: string, on: boolean, toggle: () => void) => (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={toggle}
+      className={cn('h-6 rounded-[5px] px-2.5 text-[12px] transition-colors', on ? 'bg-muted font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground')}
+    >
+      {label}
+    </button>
   );
 
   return (
-    <div className="min-h-screen bg-background">
+    // Padded by the status-bar and side insets so nothing is drawn under the
+    // clock or a notch inside the apps; all 0 in a browser.
+    <div className="safe-area-top safe-area-x flex h-[100dvh] flex-col overflow-hidden bg-background text-foreground">
       <style>{`
-        @keyframes mqttFlash {
-          0% { background-color: rgba(34, 197, 94, 0.15); }
-          100% { background-color: transparent; }
+        @keyframes mqttFresh {
+          0%, 80% { color: rgb(22 163 74); }
+          100% { color: inherit; }
         }
-        .animate-mqtt-flash { animation: mqttFlash 8s ease-out forwards; }
+        .animate-mqtt-fresh { animation: mqttFresh 8s ease-out forwards; }
       `}</style>
-      <>
-      {/* Header. Padded by the status-bar inset so the title is not drawn
-          under the clock inside the apps; 0 in a browser. */}
-      <div className="border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 sticky top-0 z-10 safe-area-top safe-area-x" data-testid="mqtt-header">
-        <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 shrink-0">
-            <img src="/icon-192.png" alt="Homecast" className="h-6 w-6 rounded" />
-            <h1 className="text-lg font-semibold whitespace-nowrap">MQTT Browser</h1>
-          </div>
-          <div className="flex items-center gap-2 sm:gap-3 overflow-x-auto">
-            {user && (
-              <div className="hidden sm:flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                <User className="h-3 w-3" />
-                <span>{user.email}</span>
-              </div>
-            )}
-            <div className="flex items-center gap-1.5 shrink-0">
-              {connected ? <Wifi className="h-3.5 w-3.5 text-green-500" /> : connecting ? null : <WifiOff className="h-3.5 w-3.5 text-muted-foreground" />}
-              <span className={`text-[11px] ${connected ? 'text-green-600 dark:text-green-400' : 'text-muted-foreground'}`}>
-                {connected ? 'Connected' : connecting ? 'Connecting...' : !userDisconnected.current && retryDelay >= 1000 ? `Retrying in ${Math.round(retryDelay / 1000)}s` : 'Disconnected'}
-              </span>
-            </div>
-            <button onClick={() => setConnectDialogOpen(true)} className="text-[11px] px-2.5 py-1 rounded border hover:bg-muted transition-colors flex items-center gap-1 shrink-0 whitespace-nowrap">
-              <Key className="h-3 w-3" /> Connection Details
-            </button>
-            {connected ? (
-              <button onClick={disconnect} className="text-[11px] px-2.5 py-1 rounded border hover:bg-muted transition-colors">Disconnect</button>
-            ) : (
-              <button onClick={connect} disabled={connecting} className="text-[11px] px-2.5 py-1 rounded bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
-                {connecting ? 'Connecting...' : 'Connect'}
-              </button>
-            )}
-          </div>
+
+      {/* Top bar: what this is, the filter, and the connection */}
+      <header data-testid="mqtt-header" className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b bg-muted/20 px-3 py-2 sm:px-4">
+        <div className="flex shrink-0 items-center gap-2.5">
+          <img src="/icon-192.png" alt="Homecast" className="h-6 w-6 rounded" />
+          <h1 className="whitespace-nowrap text-[15px] font-semibold">MQTT Browser</h1>
         </div>
-      </div>
+        <label className="relative order-last block basis-full sm:order-none sm:max-w-[520px] sm:flex-1 sm:basis-auto">
+          <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          <input
+            ref={filterRef}
+            type="search"
+            aria-label="Filter topics"
+            placeholder="Filter topics"
+            value={filter}
+            onChange={(e) => { setFilter(e.target.value); setFilterClosed(new Set()); debouncedUpdateFilter(e.target.value); }}
+            className="h-[30px] w-full rounded-md border bg-background pl-8 pr-8 font-mono text-[12px] outline-none focus:border-primary"
+          />
+          <kbd aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border px-1.5 font-mono text-[10px] leading-4 text-muted-foreground sm:block">/</kbd>
+        </label>
+        <div className="ml-auto flex items-center gap-2">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button type="button" className="flex h-[30px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-[12px] hover:bg-muted">
+                <span aria-hidden="true" className={cn('h-1.5 w-1.5 shrink-0 rounded-full', connected ? 'bg-green-500' : 'bg-muted-foreground/50', connecting && 'animate-pulse')} />
+                {statusLabel}
+                <ChevronDown aria-hidden="true" className="h-3 w-3 text-muted-foreground" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={showSession}>Session details</DropdownMenuItem>
+              {connected
+                ? <DropdownMenuItem onSelect={disconnect}>Disconnect</DropdownMenuItem>
+                : <DropdownMenuItem disabled={connecting} onSelect={() => { void connect(); }}>Connect</DropdownMenuItem>}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {!connected && !connecting && (
+            <button type="button" onClick={connect} className="h-[30px] shrink-0 rounded-md bg-primary px-2.5 text-[12px] font-medium text-primary-foreground hover:bg-primary/90">
+              Connect
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setConnectDialogOpen(true)}
+            aria-label="Connection details"
+            className="flex h-[30px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-[12px] hover:bg-muted"
+          >
+            <Key aria-hidden="true" className="h-3 w-3" /><span className="hidden md:inline">Connection details</span>
+          </button>
+          {user && <span className="hidden truncate text-[12px] text-muted-foreground xl:inline">{user.email}</span>}
+        </div>
+      </header>
+
       {error && (
-        <div className="max-w-7xl mx-auto px-4 pt-3">
-          <div className="text-sm text-red-500 bg-red-500/10 rounded-md px-3 py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-            <span>{error}</span>
-            {/* An auth error is the one the user can act on, and mqtt.* serves
-                no login form of its own — so this is the way out of it. */}
-            {authBlocked && (
-              <a
-                href={mqttSyncUrl()}
-                onClick={clearSyncAttempt}
-                className="shrink-0 text-[11px] px-2.5 py-1 rounded bg-primary text-primary-foreground hover:bg-primary/90 no-underline"
-              >
-                Sign in
-              </a>
-            )}
-          </div>
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b bg-red-500/10 px-3 py-2 text-sm text-red-600 dark:text-red-400 sm:px-4">
+          <span>{error}</span>
+          {/* An auth error is the one the user can act on, and mqtt.* serves
+              no login form of its own — so this is the way out of it. */}
+          {authBlocked && (
+            <a
+              href={mqttSyncUrl()}
+              onClick={clearSyncAttempt}
+              className="shrink-0 rounded bg-primary px-2.5 py-1 text-[11px] text-primary-foreground no-underline hover:bg-primary/90"
+            >
+              Sign in
+            </a>
+          )}
         </div>
       )}
 
-      <div className="max-w-7xl mx-auto px-4 py-4 space-y-3">
-        {/* Connection Info */}
-        {connected && (
-          <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[11px] text-muted-foreground">
-            <span>Broker <span className="font-mono">mqtt.homecast.cloud:8084</span></span>
-            <span>Client <span className="font-mono">{connStats.clientId}</span></span>
-            <span className="tabular-nums">{connStats.totalMessages} messages</span>
-            <span className="tabular-nums">{msgRate} msg/s</span>
-            <span className="tabular-nums">{connStats.connectedAt ? formatUptime(Date.now() - connStats.connectedAt) : ''}</span>
-          </div>
-        )}
-
-        {/* Home chips + grouping toggles. Clicking a chip opens an info
-            dialog (no filtering — the list already groups by home).
-            Layout: chip row scrolls horizontally rather than wrapping;
-            the count + Homes/Rooms pills wrap to a second line
-            before the chips do on narrow viewports. */}
-        {homes.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
-            <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto min-w-0 max-w-full">
-              <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-medium mr-0.5 shrink-0">Homes</span>
-              {homes.map(home => {
-                const slug = homeSlug(home);
-                const count = slug ? topicCountByHome[slug] ?? 0 : 0;
-                const relay = homeRelayStatus(home.name, getHomeServing(home.id), managed);
-                const tone = relay.tone;
-                const chipClass = !home.mqttEnabled
-                  ? 'border-border bg-muted/30 hover:bg-muted/50 text-muted-foreground'
-                  : tone === 'bad' ? 'border-red-500/50 bg-red-500/10 text-red-700 dark:text-red-400'
-                  : tone === 'warn' ? 'border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-400'
-                  : tone === 'ok' ? 'border-green-500/30 bg-green-500/5 hover:bg-green-500/10 text-foreground'
-                  : 'border-border bg-muted/30 text-muted-foreground';
-                return (
-                  <button
-                    key={home.id}
-                    onClick={() => setInfoHomeId(prev => prev === home.id ? null : home.id)}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] transition-colors border shrink-0 ${chipClass}`}
-                    title={relay.label}
-                  >
-                    <Home className="h-3 w-3" />
-                    <span className="font-medium">{home.name}</span>
-                    {home.mqttEnabled ? (
-                      <span className="text-[9px]">
-                        {relay.label === 'Online' && count > 0 ? count : relay.label}
-                      </span>
-                    ) : (
-                      <span className="text-[9px]">mqtt off</span>
-                    )}
-                  </button>
-                );
-              })}
+      {/* Topics on the left; on a wide screen, the inspector beside them. The
+          pane is always there — with nothing selected it is the session. */}
+      <div className={cn('grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]', isLgUp ? 'grid-cols-[minmax(0,1fr)_420px]' : 'grid-cols-[minmax(0,1fr)]')}>
+        <main className="flex min-h-0 min-w-0 flex-col">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-b px-3 py-2 sm:px-4">
+            <div className="flex items-baseline gap-2">
+              <h2 className="text-[14px] font-semibold">Topics</h2>
+              <span className="font-mono text-[12px] tabular-nums text-muted-foreground">
+                {filter ? `${matchingTopics} of ${totalTopics}` : totalTopics} under {MQTT_SUBSCRIPTION}
+              </span>
             </div>
-            {/* Toggles + count. Wraps to a new row before the chip row does. */}
-            {Object.keys(messages).length > 0 && (
-              <div className="flex items-center gap-1.5 shrink-0">
-                <span className="text-[10px] text-muted-foreground tabular-nums">
-                  {filteredTopics.length === Object.keys(messages).length
-                    ? `${Object.keys(messages).length}`
-                    : `${filteredTopics.length}/${Object.keys(messages).length}`}
-                </span>
-                <button onClick={() => { const next = !groupByHome; setGroupByHome(next); setOpenHomes(new Set()); updateUrlParams({ groupByHome: next ? '1' : '0' }); }}
-                  className={`text-[10px] px-2 py-0.5 rounded-full border transition-colors ${groupByHome ? 'bg-primary text-primary-foreground border-primary' : 'text-muted-foreground border-muted hover:text-foreground'}`}>
-                  Homes
-                </button>
-                <button onClick={() => { const next = !groupByRoom; setGroupByRoom(next); setOpenRooms(new Set()); updateUrlParams({ groupByRoom: next ? '1' : '0' }); }}
-                  className={`text-[10px] px-2 py-0.5 rounded-full border transition-colors ${groupByRoom ? 'bg-primary text-primary-foreground border-primary' : 'text-muted-foreground border-muted hover:text-foreground'}`}>
-                  Rooms
-                </button>
-                <button onClick={() => { const next = !groupByGroup; setGroupByGroup(next); setOpenGroups(new Set()); if (!next && selectedTopic && groupMembers[selectedTopic]) clearSelection(); updateUrlParams({ groupByGroup: next ? '1' : '0' }); }}
-                  className={`text-[10px] px-2 py-0.5 rounded-full border transition-colors ${groupByGroup ? 'bg-primary text-primary-foreground border-primary' : 'text-muted-foreground border-muted hover:text-foreground'}`}>
-                  Groups
-                </button>
+            <div role="group" aria-label="Group by" className="flex items-center gap-2">
+              <span className="text-[12px] text-muted-foreground">Group by</span>
+              <div className="flex gap-0.5 rounded-[7px] border p-0.5">
+                {groupToggle('Home', groupByHome, () => { const next = !groupByHome; setGroupByHome(next); setOpenHomes(new Set()); updateUrlParams({ groupByHome: next ? '1' : '0' }); })}
+                {groupToggle('Room', groupByRoom, () => { const next = !groupByRoom; setGroupByRoom(next); setOpenRooms(new Set()); updateUrlParams({ groupByRoom: next ? '1' : '0' }); })}
+                {groupToggle('Group', groupByGroup, () => { const next = !groupByGroup; setGroupByGroup(next); setOpenGroups(new Set()); if (!next && selectedTopic && groupMembers[selectedTopic]) clearSelection(); updateUrlParams({ groupByGroup: next ? '1' : '0' }); })}
               </div>
+            </div>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {hasRows && (
+              <TreePane
+                tree={topicTree}
+                flatTopics={flatList ? filteredTopics : undefined}
+                groupByHome={groupByHome}
+                groupByRoom={groupByRoom}
+                homes={treeHomes}
+                filtering={!!filter}
+                selectedHomeId={selectedTopic ? null : selectedHome?.id ?? null}
+                onSelectHome={selectHome}
+                openHomes={open.homes}
+                openRooms={open.rooms}
+                openGroups={open.groups}
+                onToggleHome={onToggleHome}
+                onToggleRoom={onToggleRoom}
+                onToggleGroup={onToggleGroup}
+                selectedTopic={selectedTopic}
+                onSelect={selectTopic}
+                availability={availability}
+                deviceInfo={deviceInfo}
+                groupMembers={groupMembers}
+                getEffectivePayload={getEffectivePayloadFor}
+              />
+            )}
+            {filteredTopics.length === 0 && (
+              <p className="px-4 py-12 text-center text-sm text-muted-foreground">
+                {filter && totalTopics > 0
+                  ? `No topic matches “${filter}”`
+                  : connected
+                    ? 'Waiting for messages...'
+                    : authBlocked
+                      ? 'Sign in to see accessory state from your homes'
+                      : 'Connect to see accessory state from your homes'}
+              </p>
             )}
           </div>
+        </main>
+        {isLgUp && (
+          <aside aria-label="Inspector" className="min-h-0 overflow-y-auto border-l bg-muted/20">
+            {renderInspector('pane')}
+          </aside>
         )}
-
-        {/* Search */}
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-          <input type="text" placeholder="Search topics..." value={filter} onChange={(e) => { setFilter(e.target.value); debouncedUpdateFilter(e.target.value); }}
-            className="w-full pl-8 pr-3 py-1.5 text-xs bg-muted/30 border rounded-md outline-none focus:border-primary font-mono" />
-        </div>
-
-        {/* Publish History */}
-        {publishHistory.length > 0 && (
-          <div className="space-y-1">
-            <button onClick={() => setShowHistory(!showHistory)} className="flex items-center gap-1.5 text-[11px] text-muted-foreground hover:text-foreground transition-colors">
-              {showHistory ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-              <Clock className="h-3 w-3" />
-              Publish History ({publishHistory.length})
-            </button>
-            {showHistory && (
-              <div className="border rounded-md divide-y text-[11px]">
-                {publishHistory.map((entry, i) => (
-                  <button key={i} onClick={() => { publishToSet(entry.topic.replace(/\/set$/, ''), entry.payload); }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left hover:bg-muted/50 transition-colors">
-                    <span className="text-muted-foreground tabular-nums shrink-0">{new Date(entry.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
-                    <span className="font-mono text-muted-foreground truncate">{entry.topic}</span>
-                    <span className="ml-auto font-mono shrink-0"><FmtVal payload={entry.payload} /></span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Topics: tree pane + (when a topic is selected on lg+) inspector.
-            With nothing selected the inspector is gone entirely and the
-            tree takes the full width. */}
-        {filteredTopics.length === 0 ? (
-          <div className="text-center py-16 text-muted-foreground text-sm">
-            {connected
-              ? 'Waiting for messages...'
-              : authBlocked
-                ? 'Sign in to see device state from your homes'
-                : 'Connect to see device state from your homes'}
-          </div>
-        ) : (
-          <div className={selectedTopic ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_26rem] lg:gap-4 lg:items-start' : undefined}>
-            <TreePane
-              tree={topicTree}
-              flatTopics={flatList ? filteredTopics : undefined}
-              groupByHome={groupByHome}
-              groupByRoom={groupByRoom}
-              openHomes={openHomes}
-              openRooms={openRooms}
-              openGroups={openGroups}
-              onToggleHome={onToggleHome}
-              onToggleRoom={onToggleRoom}
-              onToggleGroup={onToggleGroup}
-              selectedTopic={selectedTopic}
-              onSelect={selectTopic}
-              availability={availability}
-              deviceInfo={deviceInfo}
-              groupMembers={groupMembers}
-              getEffectivePayload={getEffectivePayloadFor}
-            />
-            {selectedTopic && (
-              <aside className="hidden lg:block lg:sticky lg:top-[76px] lg:max-h-[calc(100vh-92px)] lg:overflow-y-auto animate-in fade-in slide-in-from-right-4 duration-200">
-                {renderInspector('pane')}
-              </aside>
-            )}
-          </div>
-        )}
-
       </div>
 
-      {/* Mobile inspector: bottom drawer below the lg breakpoint */}
-      <Drawer open={!!selectedTopic && !isLgUp} onOpenChange={(o) => { if (!o) clearSelection(); }}>
+      <StatusBar
+        connected={connected}
+        connecting={connecting}
+        statusLabel={statusLabel}
+        clientId={connStats.clientId}
+        connectedAt={connStats.connectedAt}
+        totalMessages={connStats.totalMessages}
+        msgRate={msgRate}
+        topicCount={totalTopics}
+        publishedCount={publishHistory.length}
+        onShowSession={showSession}
+      />
+
+      {/* Below the lg breakpoint there is no pane: the inspector is a bottom drawer */}
+      <Drawer open={drawerOpen} onOpenChange={(o) => { if (!o) clearSelection(); }}>
         <DrawerContent className="max-h-[85vh]" aria-describedby={undefined}>
-          <DrawerTitle className="sr-only">Topic inspector</DrawerTitle>
-          <div className="overflow-y-auto px-4 pb-6 pt-2">
-            {renderInspector('sheet')}
+          <DrawerTitle className="sr-only">{selectedTopic ? 'Topic inspector' : selectedHome ? 'Home details' : 'Session details'}</DrawerTitle>
+          <div className="overflow-y-auto pb-6">
+            {drawerOpen && renderInspector('sheet')}
           </div>
         </DrawerContent>
       </Drawer>
 
-      {/* Connect Dialog */}
       <ConnectDialog
         open={connectDialogOpen}
         onOpenChange={setConnectDialogOpen}
         homes={homes}
       />
-      <HomeInfoDialog
-        open={!!infoHomeId}
-        onOpenChange={(o) => { if (!o) setInfoHomeId(null); }}
-        home={selectedHome ?? null}
-        managed={managed}
-        slug={selectedHomeSlug}
-        topicCount={topicCountByHome[selectedHomeSlug ?? ''] ?? 0}
-        roomCount={roomsByHome[selectedHomeSlug ?? '']?.length ?? 0}
-      />
-      </>
     </div>
   );
 }

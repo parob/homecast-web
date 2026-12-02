@@ -53,8 +53,8 @@ function rowText(groupByHome: boolean, groupByRoom: boolean, groupByGroup = true
       getEffectivePayload={(_t, p) => p}
     />,
   );
-  // Topic names only — the value summaries share the monospace class.
-  return [...document.querySelectorAll('.font-mono')].map(e => e.textContent || '').filter(t => !t.includes(':'));
+  // Topic names only — headers and value summaries are monospace too.
+  return [...document.querySelectorAll('[data-mqtt-topic-name]')].map(e => e.textContent || '');
 }
 
 describe('MQTT tree: rows name what their headers do not', () => {

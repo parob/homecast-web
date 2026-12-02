@@ -1,17 +1,17 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { HomeInfoDialog } from '../HomeInfoDialog';
+import { HomePanel } from '../HomePanel';
 import { ingestHomeServingPush, resetHomeServing, setDeviceServing } from '@/server/home-serving';
 
 vi.mock('@/lib/browser-logger', () => ({ browserLogger: { logInfo: vi.fn() } }));
 const home = { id: 'HOME', name: 'George Street', mqttEnabled: true };
 const served = { state: 'served', by: 'mini', kind: 'cloud', since: null, graceEndsAt: null };
-const show = () => render(<HomeInfoDialog open onOpenChange={() => {}} home={home} slug="george-street" topicCount={5} roomCount={3} />);
+const show = () => render(<HomePanel home={home} slug="george-street" topicCount={5} roomCount={3} />);
 beforeEach(resetHomeServing);
 afterEach(cleanup);
 
-it('updates an open home dialog when its cloud relay goes away', () => {
+it('updates an open home panel when its cloud relay goes away', () => {
   ingestHomeServingPush({ homeId: home.id, serving: served });
   show();
   expect(screen.getByText('Online')).toBeTruthy();

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // @vitest-environment-options { "url": "https://mqtt.homecast.cloud/" }
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { ApolloClient, InMemoryCache, ApolloLink } from '@apollo/client';
@@ -35,14 +35,14 @@ afterEach(() => { cleanup(); setJWTCookie(null); vi.unstubAllGlobals(); });
 it('shows the server takeover state instead of synthesising offline from a boolean', async () => {
   wire = { ...home, relayConnected: false, serving: { ...fact, state: 'waiting', by: null, kind: null } };
   show();
-  const chip = await screen.findByRole('button', { name: /George Street/ });
+  const chip = await screen.findByRole('button', { name: /^George Street:/ });
   expect(chip.textContent).toContain('Waiting for backup');
   expect(lastQuery).toContain('serving');
 });
 
 it('updates the same home when a broadcast uses its stable ID', async () => {
   show();
-  const chip = await screen.findByRole('button', { name: /George Street/ });
+  const chip = await screen.findByRole('button', { name: /^George Street:/ });
   act(() => ingestHomeServingPush({ homeId: home.hcId, serving: { ...fact, state: 'offline', by: null, kind: null } }));
   await waitFor(() => expect(chip.textContent).toContain('Relay offline'));
 });
@@ -50,16 +50,16 @@ it('updates the same home when a broadcast uses its stable ID', async () => {
 it('does not call an unknown home online', async () => {
   wire = home;
   show();
-  const chip = await screen.findByRole('button', { name: /George Street/ });
+  const chip = await screen.findByRole('button', { name: /^George Street:/ });
   expect(chip.getAttribute('title')).toContain('Checking relay');
-  expect(chip.className).not.toContain('border-green');
+  expect(chip.querySelector('.bg-green-500')).toBeNull();
 });
 
 it('expires standalone facts when a refresh fails, then recovers on the next poll', async () => {
   vi.useFakeTimers();
   try {
     await act(async () => { show(); });
-    const chip = screen.getByRole('button', { name: /George Street/ });
+    const chip = screen.getByRole('button', { name: /^George Street:/ });
     vi.mocked(fetch).mockRejectedValueOnce(new Error('network down'));
     await act(async () => { await vi.advanceTimersByTimeAsync(15000); });
     expect(chip.getAttribute('title')).toContain('Checking relay');
@@ -72,7 +72,7 @@ it('does not let an old poll replace a newer serving push', async () => {
   vi.useFakeTimers();
   try {
     await act(async () => { show(); });
-    const chip = screen.getByRole('button', { name: /George Street/ });
+    const chip = screen.getByRole('button', { name: /^George Street:/ });
     let finish!: (value: unknown) => void;
     vi.mocked(fetch).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }) as Promise<Response>);
     await act(async () => { await vi.advanceTimersByTimeAsync(15000); });
@@ -86,7 +86,7 @@ it('bounds a hung status refresh and retries without leaving a stale green chip'
   vi.useFakeTimers();
   try {
     await act(async () => { show(); });
-    const chip = screen.getByRole('button', { name: /George Street/ });
+    const chip = screen.getByRole('button', { name: /^George Street:/ });
     vi.mocked(fetch).mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
       init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
     }));
@@ -99,7 +99,7 @@ it('bounds a hung status refresh and retries without leaving a stale green chip'
 
 it('rechecks a resumed standalone page before claiming its previous route still works', async () => {
   show();
-  const chip = await screen.findByRole('button', { name: /George Street/ });
+  const chip = await screen.findByRole('button', { name: /^George Street:/ });
   let finish!: (value: unknown) => void;
   vi.mocked(fetch).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }) as Promise<Response>);
   act(() => document.dispatchEvent(new Event('visibilitychange')));
@@ -117,10 +117,14 @@ it('keeps distinct homes with the same name scoped to their own topic and route'
     ],
   } }) } as Response);
   show();
-  const chips = await screen.findAllByRole('button', { name: /George Street/ });
+  const chips = await screen.findAllByRole('button', { name: /^George Street:/ });
   expect(chips).toHaveLength(2);
   expect(chips[0].title).toBe('Online');
   expect(chips[1].title).toBe('Relay offline');
   fireEvent.click(chips[1]);
-  expect(screen.getByText('george-street-bbbb')).toBeTruthy();
+  // The second home's details, not the first's — its header in the tree
+  // carries the same slug, so look inside the panel that opened.
+  const panel = document.querySelector('[data-mqtt-home-panel]') as HTMLElement;
+  expect(within(panel).getByText('george-street-bbbb')).toBeTruthy();
+  expect(within(panel).getByText('Relay offline')).toBeTruthy();
 });
