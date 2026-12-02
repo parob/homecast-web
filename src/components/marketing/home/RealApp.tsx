@@ -23,6 +23,21 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { cx } from '@/components/marketing/landing/demos/util';
 
+/**
+ * Draw the framed app as one picture before anything outside it clips it.
+ *
+ * The app's glass (its tiles, Agent's window) blurs what is behind it, and a
+ * browser draws each blur on a layer of its own. Inside a frame those layers
+ * get past clipping: past the rounded corners of whatever holds the frame, and
+ * past the app's own clip path on the element that blurs, so Agent's tab and
+ * window, which are one shape cut from one rectangle, came out as the whole
+ * rectangle. A mask, even one that hides nothing, makes the browser flatten
+ * the frame first, and every clip then applies to the flattened picture.
+ * Measured in Chrome, 2026-12: right at the top level, wrong in a frame, right
+ * in a frame with this.
+ */
+const ONE_PICTURE = '[mask-image:linear-gradient(#000,#000)]';
+
 /** How long the app must go without changing before it is shown. */
 const QUIET_MS = 700;
 /** Shown regardless after this long: a slow start must not leave the hero empty for ever. */
@@ -86,7 +101,7 @@ export function RealApp({ minWidth = 1040, className }: {
   }, [mounted, settled]);
 
   return (
-    <div ref={box} className={cx('relative overflow-hidden', className)}>
+    <div ref={box} className={cx('relative overflow-hidden', ONE_PICTURE, className)}>
       {size && (
         <iframe
           ref={frame}

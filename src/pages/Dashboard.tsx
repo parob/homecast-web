@@ -49,7 +49,7 @@ import { sidebarWidthCss } from '@/lib/sidebar-width';
 import { roomContainerAttributes, roomContainerSelector } from '@/lib/room-container';
 import { pointAt } from '@/lib/agent-point';
 import { captureForAgent } from '@/lib/agent-screen';
-import { activateHeaderControl, publishRefreshDone, type NativeHeaderRefreshKind, type NativeHeaderMenuSection, type NativeHeaderNavItem, type NativeHeaderNavSection, NATIVE_HEADER_COVER_ATTR } from '@/native/native-header';
+import { activateHeaderControl, nativeHeaderDrawsAgent, publishRefreshDone, type NativeHeaderRefreshKind, type NativeHeaderMenuSection, type NativeHeaderNavItem, type NativeHeaderNavSection, NATIVE_HEADER_COVER_ATTR } from '@/native/native-header';
 import { getRoomSymbol } from '@/components/widgets/roomIcons';
 import { serverConnection, getDeviceId } from '@/server/connection';
 import { trackWrite, accessoryKey, groupKey } from '@/lib/pending-writes';
@@ -273,7 +273,7 @@ import {
   Plug, Speaker, Tv, Globe, Layers, ChevronDown, ChevronUp, ChevronRight, ChevronLeft, Blinds,
   Copy, Check, Link, Key, Menu, X, LockOpen, LockKeyhole, GripVertical, Pencil, Server, RotateCcw,
   LayoutGrid, Grid3X3, List, Settings, LogOut, SquarePen, Maximize2, Minimize2, AlertTriangle, FolderPlus, Plus,
-  Eye, EyeOff, Trash2, Share2, MoreHorizontal, Bug, ImageIcon, WifiOff, Search, ArrowDown, Pin, PinOff, FlaskConical, Cloud, LineChart, Zap, Sparkles} from 'lucide-react';
+  Eye, EyeOff, Trash2, Share2, MoreHorizontal, Bug, ImageIcon, WifiOff, Search, ArrowDown, Pin, PinOff, FlaskConical, Cloud, LineChart, Zap, Sparkle} from 'lucide-react';
 import { CreateDialog } from '@/components/create/CreateDialog';
 import { AGENT_DOCK_MIN_WIDTH, AGENT_ROOMY_MIN_WIDTH, agentColumnWidth, agentColumnWidthFor, agentGlassPath, agentPaneIsRoomy, describeAgentView, onAgentLaunch, setAgentAvailable as publishAgentAvailable, type AgentLaunch } from '@/lib/agent-launch';
 import { visibleCreateOptions, type CreateOptionId } from '@/lib/create-options';
@@ -7468,11 +7468,12 @@ const Dashboard = () => {
   if (isTouchDevice && hasContentAccess) {
     generalItems.push({ id: 'edit-layout', label: editMode ? 'Done Editing' : 'Edit Layout', icon: Pencil, symbol: 'pencil', onSelect: () => setEditModeAndTidy(!editMode) });
   }
-  // Agent has its own button in the header at every width. The iOS native
-  // bar draws its own controls and has no such button, so there, and only
-  // there, Agent is reached from this menu.
-  if (agentAvailable && hasContentAccess && nativeHeaderActive) {
-    generalItems.push({ id: 'agent', label: 'Agent', icon: Sparkles, symbol: 'sparkles', onSelect: openAgent });
+  // Agent has its own button in the header at every width, and the iOS native
+  // bar draws one too. A build of the app from before its bar had the button
+  // is the one place without: there, and only there, Agent is reached from
+  // this menu.
+  if (agentAvailable && hasContentAccess && nativeHeaderActive && !nativeHeaderDrawsAgent()) {
+    generalItems.push({ id: 'agent', label: 'Agent', icon: Sparkle, symbol: 'sparkle', onSelect: openAgent });
   }
   generalItems.push({ id: 'settings', label: 'Settings', icon: Settings, symbol: 'gearshape', onSelect: () => setSettingsOpen(true) });
   if (hasStagingAccess) {
@@ -7930,8 +7931,8 @@ const Dashboard = () => {
     </Button>
     )}
     {agentAvailable && hasContentAccess && (
-    <Button ref={agentButtonRef} variant="ghost" size="icon" aria-label="Agent" aria-pressed={agentOpen} className={`h-[max(2.25rem,36px)] w-[max(2.5rem,40px)] rounded-full focus-visible:ring-0 focus-visible:ring-offset-0 transition-colors duration-300 ${agentAttached ? `!bg-transparent ${isDarkBackground ? 'text-[#8ab8ff]' : 'text-primary'}` : agentOpen ? 'bg-primary text-primary-foreground hover:bg-primary/90' : headerGlassControlClass(headerInkLight)}`} disabled={isConnectingOverlay} onClick={() => (agentOpen ? setAgentOpen(false) : openAgent())}>
-      <Sparkles className="h-5 w-5" />
+    <Button ref={agentButtonRef} data-native-header="agent" variant="ghost" size="icon" aria-label="Agent" aria-pressed={agentOpen} className={`h-[max(2.25rem,36px)] w-[max(2.5rem,40px)] rounded-full focus-visible:ring-0 focus-visible:ring-offset-0 transition-colors duration-300 ${agentAttached ? `!bg-transparent ${isDarkBackground ? 'text-[#8ab8ff]' : 'text-primary'}` : agentOpen ? 'bg-primary text-primary-foreground hover:bg-primary/90' : headerGlassControlClass(headerInkLight)}`} disabled={isConnectingOverlay} onClick={() => (agentOpen ? setAgentOpen(false) : openAgent())}>
+      <Sparkle className="h-5 w-5" />
     </Button>
     )}
     <DropdownMenu>
@@ -8187,7 +8188,7 @@ const Dashboard = () => {
           Local Mode has to survive the states where search does not, and
           leftBadge is passed unconditionally, outside the hasContentAccess
           guard that gates the search button. */}
-      <AppHeader nativeTitle={statusHomeName ?? undefined} nativeHeading={nativeHeading} nativeLargeTitle={isMobile} nativeShowMenu={isMobile && hasContentAccess} nativeHomes={nativeHomes} nativeCurrentHomeId={statusHomeId} onNativeSelectHome={handleSelectHome} nativeMenu={nativeMenu} onNativeMenuAction={handleNativeMenuAction} nativeAppearance={nativeAppearance} nativeNavigation={nativeNavigation} onNativeNavigate={handleNativeNavigate} onNativeRefresh={handleNativeRefresh} centerTitle={compactTitle} isInMacApp={isInMacApp} isInMobileApp={isInMobileApp} fullWidth={fullWidth} rightInset={agentColumnOpen && !agentAttached ? agentColumn : 0} rightMenu={headerRightMenu} leftBadge={<><StagingSyncLabel isDarkBackground={headerInkLight} /></>} isDarkBackground={isDarkBackground}>
+      <AppHeader nativeTitle={statusHomeName ?? undefined} nativeHeading={nativeHeading} nativeLargeTitle={isMobile} nativeShowMenu={isMobile && hasContentAccess} nativeShowAgent={agentAvailable && hasContentAccess} nativeHomes={nativeHomes} nativeCurrentHomeId={statusHomeId} onNativeSelectHome={handleSelectHome} nativeMenu={nativeMenu} onNativeMenuAction={handleNativeMenuAction} nativeAppearance={nativeAppearance} nativeNavigation={nativeNavigation} onNativeNavigate={handleNativeNavigate} onNativeRefresh={handleNativeRefresh} centerTitle={compactTitle} isInMacApp={isInMacApp} isInMobileApp={isInMobileApp} fullWidth={fullWidth} rightInset={agentColumnOpen && !agentAttached ? agentColumn : 0} rightMenu={headerRightMenu} leftBadge={<><StagingSyncLabel isDarkBackground={headerInkLight} /></>} isDarkBackground={isDarkBackground}>
           <div className="flex items-center gap-[max(0.75rem,12px)]">
             {headerBackButton}
             {/* Desktop, with the left menu hidden: the way back. A plain

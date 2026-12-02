@@ -71,7 +71,7 @@ describe('the Agent node survives the editor', () => {
   it('shows on the canvas as an Agent node with its prompt for a subtitle', () => {
     const { nodes } = automationToGraph(automationWithAgent());
     const node = nodes.find((n) => n.id === 'agent-1')!;
-    expect(node.data).toMatchObject({ nodeType: 'agent', category: 'action', label: 'Agent', icon: 'Sparkles', isConfigured: true });
+    expect(node.data).toMatchObject({ nodeType: 'agent', category: 'action', label: 'Agent', icon: 'Sparkle', isConfigured: true });
     // Cut to the same 30 characters a Notify's message is.
     expect(node.data.subtitle).toBe('Is anything left on downstairs');
   });
@@ -83,8 +83,8 @@ describe('the Agent node survives the editor', () => {
 
   it('declares the output later nodes can pick from, and has its own icon', () => {
     expect(NODE_OUTPUT_SCHEMAS.agent.map((f) => f.field)).toEqual(['text', 'ok', 'skipped', 'changed']);
-    expect(getNodeIcon('Sparkles')).toBe(NODE_ICONS.Sparkles);
-    expect(ACTION_NODES.find((d) => d.type === 'agent')?.icon).toBe('Sparkles');
+    expect(getNodeIcon('Sparkle')).toBe(NODE_ICONS.Sparkle);
+    expect(ACTION_NODES.find((d) => d.type === 'agent')?.icon).toBe('Sparkle');
   });
 });
 

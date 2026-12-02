@@ -10,7 +10,7 @@
  * Rendered only where there is an Agent to hand to.
  */
 import { useState } from 'react';
-import { Sparkles } from 'lucide-react';
+import { Sparkle } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -39,7 +39,7 @@ export function DescribeAutomation({
     <div className="pointer-events-auto w-[min(26rem,calc(100%-2rem))] rounded-2xl border bg-background p-4 shadow-lg space-y-3 text-left">
       <div className="space-y-1">
         <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-          <Sparkles className="h-4 w-4 text-primary" aria-hidden />
+          <Sparkle className="h-4 w-4 text-primary" aria-hidden />
           Describe what you want
         </h3>
         <p className="text-xs text-muted-foreground">

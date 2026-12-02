@@ -23,6 +23,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   isNativeHeaderAvailable,
   isNativeHeaderEnabled,
+  nativeHeaderDrawsAgent,
   publishHeaderState,
   installNativeHeaderBridge,
   findHeaderTarget,
@@ -47,6 +48,7 @@ import {
 interface TestWindow {
   homecastNativeHeaderAvailable?: boolean;
   homecastNativeHeaderEnabled?: boolean;
+  homecastNativeHeaderAgent?: boolean;
   __homecastNativeHeader?: {
     tap: (c: string) => void;
     setEnabled: (e: boolean, bar?: number, status?: number, base?: number, eyebrow?: number) => void;
@@ -70,6 +72,7 @@ function installNativeBuild(): unknown[] {
 beforeEach(() => {
   delete w().homecastNativeHeaderAvailable;
   delete w().homecastNativeHeaderEnabled;
+  delete w().homecastNativeHeaderAgent;
   delete w().__homecastNativeHeader;
   delete w().homecastNativeHeaderInsets;
   delete w().webkit;
@@ -192,6 +195,47 @@ describe('what the page publishes down', () => {
   });
 });
 
+describe("Agent's own button in the bar", () => {
+  it('is not assumed: a build from before the button keeps Agent in the menu', () => {
+    installNativeBuild();
+    w().homecastNativeHeaderEnabled = true;
+    expect(nativeHeaderDrawsAgent()).toBe(false);
+  });
+
+  it('is drawn by a build that says it can, while its bar is on screen', () => {
+    installNativeBuild();
+    w().homecastNativeHeaderAgent = true;
+    // The bar is not up yet, so the web row and its own button still are.
+    expect(nativeHeaderDrawsAgent()).toBe(false);
+    w().homecastNativeHeaderEnabled = true;
+    expect(nativeHeaderDrawsAgent()).toBe(true);
+  });
+
+  it('is asked for by the page, and only when the page says', () => {
+    const sent = installNativeBuild();
+    publishHeaderState({ title: 'Home' });
+    publishHeaderState({ showAgent: true });
+    expect(sent).toEqual([
+      { action: 'header.setState', title: 'Home' },
+      { action: 'header.setState', showAgent: true },
+    ]);
+  });
+
+  it("a tap on it presses the page's own Agent button", () => {
+    installNativeBuild();
+    const button = document.createElement('button');
+    button.setAttribute(NATIVE_HEADER_TARGET_ATTR, 'agent');
+    let presses = 0;
+    button.addEventListener('click', () => { presses += 1; });
+    document.body.appendChild(button);
+    installNativeHeaderBridge({ onTap: (control) => { activateHeaderControl(control); } });
+
+    w().__homecastNativeHeader!.tap('agent');
+
+    expect(presses).toBe(1);
+  });
+});
+
 describe('a native tap reaching the real web control', () => {
   function addControl(control: NativeHeaderControl): { el: HTMLButtonElement; clicks: number[] } {
     const el = document.createElement('button');
@@ -208,8 +252,8 @@ describe('a native tap reaching the real web control', () => {
     expect(menu.clicks).toHaveLength(1);
   });
 
-  it('routes each of the four to its own control and nothing else', () => {
-    const controls: NativeHeaderControl[] = ['menu', 'status', 'search', 'overflow'];
+  it('routes each control to its own target and nothing else', () => {
+    const controls: NativeHeaderControl[] = ['menu', 'status', 'search', 'agent', 'overflow'];
     const added = controls.map((c) => ({ control: c, ...addControl(c) }));
 
     activateHeaderControl('search');

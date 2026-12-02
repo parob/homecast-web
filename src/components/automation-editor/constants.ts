@@ -135,7 +135,7 @@ export const ACTION_NODES: NodeDefinition[] = [
   {
     type: 'agent',
     label: 'Agent',
-    icon: 'Sparkles',
+    icon: 'Sparkle',
     category: 'action',
     description: 'Ask Homecast Agent to check or do something, and use its answer',
   },
