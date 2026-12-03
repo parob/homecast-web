@@ -112,6 +112,17 @@ describe('LockWidget', () => {
     expect(screen.getByText('Locked').className).not.toMatch(/amber/);
   });
 
+  it('draws the amber circle at full strength, not faded like an off icon', () => {
+    renderLock(0);
+    const circle = document.querySelector('.bg-amber-300');
+    expect(circle).not.toBeNull();
+    expect(circle!.className).not.toContain('opacity-70');
+    cleanup();
+    // A locked lock's circle is an ordinary off icon again.
+    renderLock(1);
+    expect(document.querySelector('.bg-amber-300')).toBeNull();
+  });
+
   it('is never lit, locked or not: lit means something is on', () => {
     renderLock(1);
     expect(document.querySelector('[data-tile-on]')).toBeNull();

@@ -151,6 +151,7 @@ export const LockWidget: React.FC<WidgetProps> = memo(({
       // circle and words instead.
       isOn={false}
       colorOverride={needsYou ? LOCK_NEEDS_YOU : undefined}
+      iconNeedsYou={needsYou && accessory.isReachable}
       isReachable={accessory.isReachable}
       accessory={accessory}
       compact={compact}

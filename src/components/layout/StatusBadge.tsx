@@ -465,7 +465,13 @@ interface ConnectionDialogProps {
 export function ConnectionDialog({ open, onOpenChange, ...rest }: ConnectionDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[340px]">
+      {/* Focus the dialog, not its first row: the card is read, not filled
+          in, and a ring on "Reliability" the moment it opens reads as a
+          selection. Same as SettingsDialog. */}
+      <DialogContent
+        className="sm:max-w-[340px]"
+        onOpenAutoFocus={e => { e.preventDefault(); (e.currentTarget as HTMLElement | null)?.focus(); }}
+      >
         <DialogHeader>
           <DialogTitle>Connection</DialogTitle>
         </DialogHeader>
