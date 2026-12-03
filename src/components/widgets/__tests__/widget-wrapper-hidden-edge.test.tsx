@@ -14,10 +14,10 @@ import { LayoutEditProvider } from '@/contexts/LayoutEditContext';
 
 afterEach(cleanup);
 
-function wrapper(hiddenItem: boolean, editMode: boolean) {
+function wrapper(hiddenItem: boolean, editMode: boolean, isOn = false) {
   const { container } = render(
     <LayoutEditProvider value={{ touchMode: false, editMode }}>
-      <WidgetWrapper iconStyle="colourful" hiddenItem={hiddenItem}>
+      <WidgetWrapper iconStyle="colourful" tint="#fef08a" isOn={isOn} hiddenItem={hiddenItem}>
         <h3>Ceiling Fan</h3>
       </WidgetWrapper>
     </LayoutEditProvider>,
@@ -39,6 +39,16 @@ describe('WidgetWrapper hidden edge', () => {
 
   it('draws nothing outside Edit', () => {
     expect(wrapper(true, false).style.outlineStyle).toBe('');
+  });
+
+  it('paints a hidden tile as an empty slot: glass faded, fill as if off', () => {
+    const hidden = wrapper(true, true, true);
+    const shown = wrapper(false, true, true);
+    const glass = (root: HTMLElement) => root.querySelector<HTMLElement>('.backdrop-blur-xl')!;
+    expect(glass(hidden).className).toContain('opacity-50');
+    expect(glass(shown).className).not.toContain('opacity-50');
+    // A lit tile keeps its tint; the same tile hidden does not.
+    expect(glass(hidden).style.backgroundColor).not.toBe(glass(shown).style.backgroundColor);
   });
 
   it('keeps paint containment', () => {
