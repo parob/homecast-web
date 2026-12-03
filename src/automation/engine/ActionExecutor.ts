@@ -835,10 +835,20 @@ export class ActionExecutor {
     const stepResult = result.completed ? 'executed' : (action.continueOnTimeout !== false ? 'timeout' : 'failed');
     ctx.endStep(stepIdx, stepResult, output);
 
+    // "If it's still open after 10 minutes": its own steps, then the usual
+    // carry on or stop.
+    if (!result.completed && !ctx.isAborted) await this.runOnTimeout(action, ctx);
+
     // If timeout and continueOnTimeout is false, stop execution
     if (!result.completed && action.continueOnTimeout === false) {
       throw new StopExecutionError('Wait for trigger timed out', false);
     }
+  }
+
+  /** The steps a wait runs when its time limit passes first. */
+  private async runOnTimeout(action: WaitForTriggerAction | WaitForTemplateAction, ctx: ExecutionContext): Promise<void> {
+    if (!action.onTimeout?.length) return;
+    await this.executeSequence(action.onTimeout, ctx, { parentNodeId: action.id, branch: 'timeout' });
   }
 
   // ============================================================
@@ -896,6 +906,8 @@ export class ActionExecutor {
     const output = { completed: result };
     ctx.setNodeOutput(action.id, output);
     ctx.endStep(stepIdx, result ? 'executed' : 'timeout', output);
+
+    if (!result && !ctx.isAborted) await this.runOnTimeout(action, ctx);
 
     if (!result && action.continueOnTimeout === false) {
       throw new StopExecutionError('Wait for template timed out', false);

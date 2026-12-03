@@ -412,7 +412,7 @@ describe('compilation details', () => {
     expect(storedAutomation().uiState).toBeUndefined();
   });
 
-  it('nests an or block inside the default and', async () => {
+  it('takes a list holding one or block as that block', async () => {
     await handleCreateHcAutomation({
       home: 'george_street_1111',
       name: 'Either sensor',
@@ -427,10 +427,35 @@ describe('compilation details', () => {
     actions: [{ type: 'device', accessory: 'bedroom_1_air_conditioner_2222', active: true }],
     });
 
+    // The OR is the whole condition. A list is the only shape the cloud's
+    // tool schema can carry, so a block standing alone in one is that block.
+    const root = storedAutomation().conditions;
+    expect(root.operator).toBe('or');
+    expect(root.conditions).toHaveLength(2);
+  });
+
+  it('nests an or block beside other conditions inside the default and', async () => {
+    await handleCreateHcAutomation({
+      home: 'george_street_1111',
+      name: 'Either sensor, in the day',
+      triggers: [{ type: 'time', at: '07:00' }],
+      conditions: [
+        { type: 'time', after: '08:00' },
+        {
+          operator: 'or',
+          conditions: [
+            { type: 'numeric', accessory: 'bedroom_1_underfloor_heating_3333', characteristic: 'relative_humidity', above: 70 },
+            { type: 'device', accessory: 'bedroom_1_air_conditioner_2222', characteristic: 'active', value: true },
+          ],
+        },
+      ],
+      actions: [{ type: 'device', accessory: 'bedroom_1_air_conditioner_2222', active: true }],
+    });
+
     const root = storedAutomation().conditions;
     expect(root.operator).toBe('and');
-    expect(root.conditions[0].operator).toBe('or');
-    expect(root.conditions[0].conditions).toHaveLength(2);
+    expect(root.conditions[1].operator).toBe('or');
+    expect(root.conditions[1].conditions).toHaveLength(2);
   });
 
   it('resolves a scene action by name', async () => {
@@ -461,7 +486,6 @@ describe('round trip', () => {
 
     const listed = await handleGetHcAutomations();
     const automation = listed['george_street_1111'][0];
-    expect(automation.editable_via_mcp).toBe(true);
     expect(automation.triggers[0]).toMatchObject({
       type: 'numeric',
       accessory: 'bedroom_1_underfloor_heating_3333',
@@ -476,7 +500,7 @@ describe('round trip', () => {
     expect(listed._meta.engine).toBe('homecast');
   });
 
-  it('flags an automation using editor-only nodes rather than pretending it round-trips', async () => {
+  it('reads a step built in the editor back in full rather than marking it unreadable', async () => {
     automationRows.push({
       id: 'editor-built',
       homeId: HOME_ID,
@@ -491,8 +515,8 @@ describe('round trip', () => {
 
     const listed = await handleGetHcAutomations();
     const automation = listed['george_street_1111'][0];
-    expect(automation.editable_via_mcp).toBe(false);
-    expect(automation.actions[0]._unsupported).toBe(true);
+    expect(automation.actions[0]).toEqual({ id: 'a1', type: 'code', code: 'return 1' });
+    expect(JSON.stringify(automation)).not.toContain('_unsupported');
   });
 
   it('toggles enabled without needing the definition resent', async () => {
@@ -655,8 +679,9 @@ describe('the agent action', () => {
     });
     const listed = await handleGetHcAutomations();
     const automation = listed['george_street_1111'][0];
-    expect(automation.editable_via_mcp).toBe(true);
-    expect(automation.actions[0]).toEqual({ type: 'agent', prompt: 'Is anything left on downstairs?', access: 'read' });
+    expect(automation.actions[0]).toEqual({
+      id: automation.actions[0].id, type: 'agent', prompt: 'Is anything left on downstairs?', access: 'read',
+    });
 
     await handleUpdateHcAutomation({
       home: 'george_street_1111', id: automation.id, actions: [{ ...automation.actions[0], access: 'control' }],

@@ -1,47 +1,54 @@
 /**
- * What the flow editor's header shows at a given width.
+ * What the editor's header shows, step by step as room runs out.
  *
- * The header was one fixed row: a wide name field, every button with its
- * label, and the run status. It needs about 1,300px; the dialog is the window
- * less 48px (88px in the Mac app), so on most laptops and any narrow window
- * Test, Save and Close went off the right edge, where the dialog clips. It now
- * gives way in order of importance — the name field shrinks first, then:
+ * Close, the name, its Homecast label and on/off switch on the left; on the
+ * right Outline/Flow, undo and redo, History, Test, ⋯ and Save. It gives way
+ * in order of importance — the name field shrinks first, then:
  *
- *   1. the run status goes (it is in Runs too)
- *   2. Runs and Versions move into the ⋯ menu
- *   3. Add step and Test drop their words; the spacing tightens and the logo goes
+ *   1. the last run goes from History's label (it is in History too)
+ *   2. Outline/Flow, History and Test drop their words
+ *   3. History moves into the ⋯ menu
  *   4. Test moves into the ⋯ menu
+ *   5. the Homecast label goes (the editor's own look says it)
+ *   6. Save drops its word
+ *   7. undo and redo move into the ⋯ menu
  *
- * The name, the on/off switch, undo, redo, Add step, ⋯, Save and Close stay.
+ * Close, the name, the switch, Outline/Flow, ⋯ and Save always stay. Adding a
+ * step is not in the header: every path ends in its own "+".
  *
- * Widths are the header's own, measured — not the window's — because the
- * dialog's margins differ between the browser and the Mac app. They were found
- * by measuring each control at the app's 20px root size.
+ * Which step is chosen by measuring the header, not from fixed widths (see
+ * useToolbarFit): the controls' sizes follow the app's text size and the
+ * name's length, and widths fixed in advance were wrong the first time the
+ * text size changed.
  */
 export interface ToolbarLayout {
-  /** The engine label and the last run, beside the name. */
+  /** The last run, beside History. */
   status: boolean;
-  /** Runs and Versions as buttons; otherwise they are in the ⋯ menu. */
-  panelsInline: boolean;
-  /** "Add step" and "Test" in words, the logo, and the roomier spacing. */
+  /** Words on Outline/Flow, History and Test. */
   labels: boolean;
+  /** History as a button; otherwise it is in the ⋯ menu. */
+  historyInline: boolean;
   /** Test as a button; otherwise it is in the ⋯ menu. */
   testInline: boolean;
+  /** The Homecast label beside the name. */
+  engineLabel: boolean;
+  /** "Save" in words beside its icon. */
+  saveLabel: boolean;
+  /** Undo and redo as buttons; otherwise they are in the ⋯ menu. */
+  undoInline: boolean;
 }
 
-export const TOOLBAR_STATUS_MIN = 1200;
-export const TOOLBAR_PANELS_MIN = 1040;
-export const TOOLBAR_LABELS_MIN = 860;
-export const TOOLBAR_TEST_MIN = 620;
+export const TOOLBAR_TIERS = 7;
 
-export function toolbarLayout(width: number): ToolbarLayout {
-  // Before the first measurement, assume room: a desktop opens wide, and a
-  // header that starts compact and then expands is a jump of its own.
-  if (!(width > 0)) return { status: true, panelsInline: true, labels: true, testInline: true };
+export function toolbarAtTier(tier: number): ToolbarLayout {
+  const t = Math.max(0, Math.min(TOOLBAR_TIERS, Math.floor(tier) || 0));
   return {
-    status: width >= TOOLBAR_STATUS_MIN,
-    panelsInline: width >= TOOLBAR_PANELS_MIN,
-    labels: width >= TOOLBAR_LABELS_MIN,
-    testInline: width >= TOOLBAR_TEST_MIN,
+    status: t < 1,
+    labels: t < 2,
+    historyInline: t < 3,
+    testInline: t < 4,
+    engineLabel: t < 5,
+    saveLabel: t < 6,
+    undoInline: t < 7,
   };
 }
