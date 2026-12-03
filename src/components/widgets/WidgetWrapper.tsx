@@ -149,9 +149,19 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
   // drawn with a dashed edge, as the mockups draw it — "this is here only
   // because you are editing". On the wrapper, so it follows the tile's corners;
   // inset (negative offset), so paint containment does not clip it.
-  const hiddenOutline = hiddenItem && editMode
-    ? `outline-dashed outline-[1.5px] -outline-offset-[1.5px] ${isDarkBackground ? 'outline-white/50' : 'outline-black/30'}`
-    : '';
+  //
+  // In the tile's own ink, not a colour picked from the wallpaper: a lit tile
+  // on a dark photo is pale, and half-white on it was invisible. 2px, because
+  // Chrome snaps a 1.5px outline to 1px, and a 1px dash under a dimmed tile
+  // was not there for anyone looking at it.
+  const hiddenEdge: React.CSSProperties | undefined = hiddenItem && editMode
+    ? {
+        outlineStyle: 'dashed',
+        outlineWidth: 2,
+        outlineOffset: -2,
+        outlineColor: `color-mix(in srgb, ${foregroundColor} 60%, transparent)`,
+      }
+    : undefined;
 
   /** See `hiddenItem`. Both layers, never the wrapper. */
   const leavingMark = hiddenItem ? { 'data-hidden-item': 'true' } : {};
@@ -161,8 +171,9 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
       ref={wrapperRef}
       // Whether the tile is lit — read by tests, and by nothing that styles.
       data-tile-on={isOn ? 'true' : undefined}
-      className={`relative rounded-2xl ${fill ? 'h-full' : 'h-fit'} ${NO_SELECT} ${RECOLOR_TRANSITION} ${borderClass} ${inkClass} ${darkModeClass} ${hiddenOutline} ${className}`}
-      style={{ contain: 'layout style paint', ['--tw-ring-color' as string]: ringColor, ['--tile-ink' as string]: foregroundColor, ['--tile-secondary' as string]: secondaryColor }}
+      className={`relative rounded-2xl ${fill ? 'h-full' : 'h-fit'} ${NO_SELECT} ${RECOLOR_TRANSITION} ${borderClass} ${inkClass} ${darkModeClass} ${className}`}
+      style={{ contain: 'layout style paint', ['--tw-ring-color' as string]: ringColor, ['--tile-ink' as string]: foregroundColor, ['--tile-secondary' as string]: secondaryColor, ...hiddenEdge }}
+      data-hidden-edge={hiddenEdge ? 'true' : undefined}
     >
       {/* Blur layer - separate from content so it doesn't break during height animation */}
       <div

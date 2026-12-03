@@ -3,7 +3,9 @@
 // A hidden tile on show in Edit carries a dashed edge, as the edit mockups draw
 // it. Only while editing — outside Edit a hidden tile is not on screen, and a
 // visible tile never has one. The edge is an inset outline because the wrapper
-// has paint containment, which would clip anything drawn outside its box.
+// has paint containment, which would clip anything drawn outside its box. It is
+// in the tile's ink (a colour-mix of it), which jsdom does not parse, so the
+// colour is checked in the browser, not here.
 
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, cleanup } from '@testing-library/react';
@@ -26,16 +28,17 @@ function wrapper(hiddenItem: boolean, editMode: boolean) {
 describe('WidgetWrapper hidden edge', () => {
   it('draws a dashed, inset edge on a hidden tile while editing', () => {
     const root = wrapper(true, true);
-    expect(root.className).toContain('outline-dashed');
-    expect(root.className).toContain('-outline-offset-[1.5px]');
+    expect(root.style.outlineStyle).toBe('dashed');
+    expect(root.style.outlineWidth).toBe('2px');
+    expect(root.style.outlineOffset).toBe('-2px');
   });
 
   it('draws nothing on a visible tile while editing', () => {
-    expect(wrapper(false, true).className).not.toContain('outline-dashed');
+    expect(wrapper(false, true).style.outlineStyle).toBe('');
   });
 
   it('draws nothing outside Edit', () => {
-    expect(wrapper(true, false).className).not.toContain('outline-dashed');
+    expect(wrapper(true, false).style.outlineStyle).toBe('');
   });
 
   it('keeps paint containment', () => {

@@ -466,29 +466,32 @@ export function useSceneCards({
    *
    * Hiding used to be silent, and a scene that vanished with no word of where
    * to find it again is how people conclude it was deleted. Undo is offered
-   * because the commonest hide is a mis-tap on a badge 24px across.
+   * because the commonest hide is a mis-tap.
+   *
+   * Only when it does vanish — hidden from its details sheet. In Edit the card
+   * stays where it was, dimmed, with Unhide on it, so a toast would only repeat
+   * what is on screen. It said "Bring it back from Add a scene" until Edit
+   * became the one place hidden things come back (#349); that sheet no longer
+   * lists them.
    */
+  const sayWhereItWent = (name: string, undo: () => void) => {
+    if (reveal) return;
+    toast(`${name} hidden`, {
+      description: 'Bring it back in Edit.',
+      action: { label: 'Undo', onClick: undo },
+    });
+  };
   const toggleSceneHidden = onToggleSceneHidden
     ? (scene: HomeKitScene, visible: boolean) => {
         onToggleSceneHidden(scene.id, visible);
-        if (!visible) {
-          toast(`${scene.name} hidden`, {
-            description: 'Bring it back from Add a scene.',
-            action: { label: 'Undo', onClick: () => latest.current.onToggleSceneHidden?.(scene.id, true) },
-          });
-        }
+        if (!visible) sayWhereItWent(scene.name, () => latest.current.onToggleSceneHidden?.(scene.id, true));
       }
     : undefined;
 
   const toggleActionHidden = onToggleActionHidden
     ? (id: HomeActionId, visible: boolean) => {
         onToggleActionHidden(id, visible);
-        if (!visible) {
-          toast(`${HOME_ACTION_NAMES[id]} hidden`, {
-            description: 'Bring it back from Add a scene.',
-            action: { label: 'Undo', onClick: () => latest.current.onToggleActionHidden?.(id, true) },
-          });
-        }
+        if (!visible) sayWhereItWent(HOME_ACTION_NAMES[id], () => latest.current.onToggleActionHidden?.(id, true));
       }
     : undefined;
 
