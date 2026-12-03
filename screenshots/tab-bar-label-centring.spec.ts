@@ -39,9 +39,9 @@ async function openCompactBar(page: Page) {
   await expect(page.locator('[data-testid="tab-bar"] [data-tab-key]').first()).toBeVisible();
   // The compact bar is the one arranging draws: the tab bar style is no
   // longer a setting (it is held at Regular where stored settings are read),
-  // so Edit Layout is where the two-line boxes are now seen.
+  // so Edit is where the two-line boxes are now seen.
   await page.locator('[data-tour="header-menu"]').first().click({ force: true });
-  await page.getByRole('menuitem', { name: 'Edit Layout', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
   await page.waitForTimeout(600);
 }
 
