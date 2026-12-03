@@ -148,6 +148,23 @@ test.describe('Automation Editor', () => {
     await expect(rows(page)).toHaveCount(0);
   });
 
+  test('removing an If keeps the step inside it, unless asked to take it too', async ({ page }) => {
+    await openEditor(page);
+    await addTrigger(page, 'schedule');
+    await addStep(page, 'if');
+    await backToList(page);
+    await page.getByTestId('path-then').getByTestId('add-step-in-path').click();
+    await pick(page, 'notify');
+    await backToList(page);
+    await page.locator('[data-step-type="if"]').first().click();
+    await expect(settings(page).getByTestId('remove-step-with-contents')).toContainText('Remove with its step');
+    await settings(page).getByTestId('remove-step').click();
+    await backToList(page);
+    await expect(rows(page)).toHaveCount(2);
+    await expect(page.locator('[data-step-type="if"]')).toHaveCount(0);
+    await expect(page.locator('[data-step-type="notify"]')).toHaveCount(1);
+  });
+
   test('reads a schedule and a wait as sentences', async ({ page }) => {
     await openEditor(page);
     await addTrigger(page, 'schedule');

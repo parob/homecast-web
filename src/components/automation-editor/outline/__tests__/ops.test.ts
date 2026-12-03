@@ -3,7 +3,7 @@ import type { Automation } from '@/automation/types/automation';
 import { ACTION_NODES, LOGIC_NODES } from '../../constants';
 import { automationToOutline, outlineToAutomation } from '../convert';
 import {
-  addPath, duplicateStep, findStep, insertStep, movePath, moveStep, newStep, removePath, removeStep, stepsBefore, updateStepData,
+  addPath, duplicateStep, findStep, insertStep, movePath, moveStep, newStep, removePath, removeStep, stepsBefore, stepsInside, updateStepData,
 } from '../ops';
 
 const def = (type: string) => [...ACTION_NODES, ...LOGIC_NODES].find((d) => d.type === type)!;
@@ -57,8 +57,35 @@ describe('outline edits', () => {
     expect(action.default).toEqual([]);
   });
 
-  it('removes a block and everything in it', () => {
+  it('removes a block but keeps what it held, where it was', () => {
     const next = removeStep(automationToOutline(base), 'if1');
+    expect(save(next).actions.map((a) => a.id)).toEqual(['s1', 's2', 's3']);
+    expect(findStep(next, 'if1')).toBeNull();
+  });
+
+  it('removing the Choose an older automation split its triggers with keeps every step', () => {
+    // The old canvas saved "each trigger its own chain" as one Choose holding
+    // every step. The Flow view draws it as a card above them all.
+    const byTrigger = {
+      ...base,
+      actions: [{
+        type: 'choose', id: 'choose-by-trigger',
+        choices: [
+          { conditions: { operator: 'and', conditions: [] }, actions: [{ type: 'execute_scene', id: 'a1', sceneId: 'x' }, { type: 'execute_scene', id: 'a2', sceneId: 'y' }] },
+          { conditions: { operator: 'and', conditions: [] }, actions: [{ type: 'execute_scene', id: 'b1', sceneId: 'z' }] },
+        ],
+      }],
+    } as unknown as Automation;
+    const outline = automationToOutline(byTrigger);
+    expect(stepsInside(findStep(outline, 'choose-by-trigger')!.step)).toBe(3);
+    const next = removeStep(outline, 'choose-by-trigger');
+    expect(outlineToAutomation(next, { id: 'a', name: 'A', homeId: 'h', enabled: true }, byTrigger).actions.map((a) => a.id)).toEqual(['a1', 'a2', 'b1']);
+  });
+
+  it('removes a block with everything in it only when asked to', () => {
+    const outline = automationToOutline(base);
+    expect(stepsInside(findStep(outline, 'if1')!.step)).toBe(1);
+    const next = removeStep(outline, 'if1', { withContents: true });
     expect(save(next).actions.map((a) => a.id)).toEqual(['s1', 's3']);
     expect(findStep(next, 's2')).toBeNull();
   });

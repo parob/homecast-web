@@ -87,7 +87,11 @@ interface NodeConfigPanelProps {
   /** The step: its saved id and what its settings edit. */
   node: { id: string; data: FlowNodeData };
   onUpdateData: (updates: Partial<FlowNodeData>) => void;
+  /** Remove the step. A block's own steps stay where it was. */
   onDelete: () => void;
+  /** How many steps a block holds; with any, it can also go with all of them. */
+  stepsInside?: number;
+  onDeleteWithContents?: () => void;
   onClose?: () => void;
   accessories?: HomeKitAccessory[];
   homes?: HomeKitHome[];
@@ -103,7 +107,7 @@ interface NodeConfigPanelProps {
   variant?: 'panel' | 'screen';
 }
 
-export function NodeConfigPanel({ node, onUpdateData, onDelete, onClose, accessories = [], homes = [], scenes = [], serviceGroups = [], availableAutomations = [], availableHelpers = [], earlier = [], block, variant = 'panel' }: NodeConfigPanelProps) {
+export function NodeConfigPanel({ node, onUpdateData, onDelete, stepsInside = 0, onDeleteWithContents, onClose, accessories = [], homes = [], scenes = [], serviceGroups = [], availableAutomations = [], availableHelpers = [], earlier = [], block, variant = 'panel' }: NodeConfigPanelProps) {
   const data = node.data as FlowNodeData;
   const styles = CATEGORY_STYLES[data.category] ?? CATEGORY_STYLES.action;
   const upstream = useMemo(() => upstreamFrom(earlier), [earlier]);
@@ -169,12 +173,17 @@ export function NodeConfigPanel({ node, onUpdateData, onDelete, onClose, accesso
           </div>
         </div>
 
-        {/* Footer: Delete node */}
-        <div className="p-3 border-t flex items-center shrink-0">
+        {/* Footer: remove. A block keeps its steps unless asked otherwise. */}
+        <div className="p-3 border-t flex flex-wrap items-center gap-x-2 shrink-0">
           <Button variant="ghost" size="sm" onClick={onDelete} className="h-8 px-2 text-red-500 hover:text-red-500 dark:text-red-400 dark:hover:text-red-400" data-testid="remove-step">
             <Trash2 className="h-3.5 w-3.5 mr-1.5" />
-            <span className="text-xs font-semibold">Remove step</span>
+            <span className="text-xs font-semibold">{stepsInside > 0 ? 'Remove, keep its steps' : 'Remove step'}</span>
           </Button>
+          {stepsInside > 0 && onDeleteWithContents && (
+            <Button variant="ghost" size="sm" onClick={onDeleteWithContents} className="h-8 px-2 text-muted-foreground hover:text-red-500" data-testid="remove-step-with-contents">
+              <span className="text-xs font-semibold">Remove with its {stepsInside === 1 ? 'step' : `${stepsInside} steps`}</span>
+            </Button>
+          )}
         </div>
       </div>
     </>

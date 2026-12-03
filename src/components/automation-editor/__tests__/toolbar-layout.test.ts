@@ -1,5 +1,5 @@
 // The editor's header gives way in order of importance as it runs out of
-// room: the last run first, then words, then History and Test into ⋯, then the
+// room: the last run first, then Delete into ⋯, then words, then History and Test into ⋯, then the
 // Homecast label, Save's word, and undo and redo. Close, the name, Outline/Flow,
 // ⋯ and Save never go. Which step it takes is measured (useToolbarFit).
 import { describe, it, expect } from 'vitest';
@@ -11,7 +11,7 @@ describe('toolbarAtTier', () => {
   });
 
   it('gives way one thing at a time, in order', () => {
-    const order: (keyof ReturnType<typeof toolbarAtTier>)[] = ['status', 'labels', 'historyInline', 'testInline', 'engineLabel', 'saveLabel', 'undoInline'];
+    const order: (keyof ReturnType<typeof toolbarAtTier>)[] = ['status', 'deleteInline', 'labels', 'historyInline', 'testInline', 'engineLabel', 'saveLabel', 'undoInline'];
     order.forEach((key, i) => {
       expect(toolbarAtTier(i)[key]).toBe(true);
       expect(toolbarAtTier(i + 1)[key]).toBe(false);
