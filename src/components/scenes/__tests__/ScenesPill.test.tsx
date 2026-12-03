@@ -113,10 +113,10 @@ describe('ScenesPill', () => {
     await waitFor(() => expect(label()).toBe('Scenes 1'));
   });
 
-  it('counts only the scenes when the shortcut half is switched off', async () => {
+  it('ignores the old per-home switch for Homecast scenes — hiding is done in Edit now', async () => {
     const homeLayout = { visibility: { hiddenSummarySections: ['actions' as const] } };
     renderPill({ accessories: [light], homeLayout }, [scene('s1', 'Movie Night')]);
-    await waitFor(() => expect(label()).toBe('Scenes 1'));
+    await waitFor(() => expect(label()).not.toBe('Scenes 1'));
   });
 
   it('counts only the shortcuts when the Apple Home half is switched off', async () => {

@@ -11,6 +11,7 @@ import { TileEditActions, HiddenLabel } from '@/components/shared/EditActions';
 import { getIconColor, type IconStyle } from '@/components/widgets/iconColors';
 import { TriStateToggle } from '@/components/ui/tri-state-toggle';
 import { SceneTile } from '@/components/scenes/SceneTile';
+import { SCENE_PRESS_RUNS } from '@/components/scenes/scene-press';
 import { HOME_ACTION_NAMES, type HomeAction } from './catalog';
 import { ACTION_ICONS } from './icons';
 import { runningSubtitle } from './running-subtitle';
@@ -33,10 +34,15 @@ import { runningSubtitle } from './running-subtitle';
 export function ActionCard({
   action, homeId, iconStyle, isViewOnly, editMode, touchMode,
   running, elapsed, runningTextOf, onPress, onRun, isHidden, onToggleHidden,
-  renderPanel, onDetails, tile = false,
+  renderPanel, onDetails, tile = false, pill = false,
 }: {
   action: HomeAction;
   tile?: boolean;
+  /**
+   * A button in the home's Scenes row — one-way scenes only; a two-way one is a
+   * tile under Whole home. See `SCENE_PRESS_RUNS`.
+   */
+  pill?: boolean;
   homeId?: string | null;
   iconStyle?: IconStyle;
   /** Kept for callers that still pass it; the glass reads the wallpaper itself now. */
@@ -109,11 +115,15 @@ export function ActionCard({
   // reappeared on its own the moment editing ended.
   useEffect(() => { if (!canExpand) setPanelOpen(false); }, [canExpand]);
 
-  const openDetails = onDetails ? () => { setPanelOpen(false); onDetails(action); } : undefined;
+  // A button in the Scenes row runs on a press (`SCENE_PRESS_RUNS`); its
+  // details are the right-click menu's.
+  const pressRuns = pill && SCENE_PRESS_RUNS && !toggle;
+  const openDetails = onDetails && !pressRuns ? () => { setPanelOpen(false); onDetails(action); } : undefined;
 
   const tileNode = (
     <SceneTile
       tile={tile}
+      pill={pill}
       lit={lit}
       iconStyle={iconStyle}
       colors={colors}
@@ -152,7 +162,7 @@ export function ActionCard({
       // Opening the details is never barred but by editing; running is barred
       // by everything `inert` names, and then the play button is simply gone.
       inert={toggle ? !canExpand : openDetails ? editMode : inert}
-      onRun={!toggle && !inert ? () => onPress(action) : undefined}
+      onRun={!toggle && !inert && !pressRuns ? () => onPress(action) : undefined}
       runLabel={`Run ${HOME_ACTION_NAMES[action.id]}`}
       control={toggle ? (
         // No spinner swap here, and the thumb does NOT move on its own — a

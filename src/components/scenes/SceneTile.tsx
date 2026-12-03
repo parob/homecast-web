@@ -34,12 +34,18 @@ import type { IconColor, IconStyle } from '@/components/widgets/iconColors';
  * the deliberate press, not the accidental one.
  */
 export function SceneTile({
-  tile = false, lit, iconStyle, colors, Icon, pendingKey, pending,
+  tile = false, pill = false, lit, iconStyle, colors, Icon, pendingKey, pending,
   title, subtitle, subtitleLive, emphasis, control, onPress, pressLabel, inert,
   expanded, dimmed, isHidden, testId, hint, onRun, runLabel,
 }: {
   /** Tile (in a grid of accessory tiles) or the compact row (a pinned tab). */
   tile?: boolean;
+  /**
+   * A button in the home's Scenes row: the icon and the name, nothing else
+   * unless something is happening (running, or did not run). Takes precedence
+   * over `tile`. See `SCENE_PRESS_RUNS` for what a press on it does.
+   */
+  pill?: boolean;
   /** The home is where this scene puts it — draw it as on. */
   lit: boolean;
   iconStyle?: IconStyle;
@@ -92,8 +98,8 @@ export function SceneTile({
 
   // The chip is full strength when the scene is on or working, and the quiet
   // version otherwise — the same two states an accessory's chip has.
-  const strong = lit || !!pending;
-  const chipSize = tile ? 'h-8 w-8' : 'h-6 w-6';
+  const strong = lit || !!pending || pill;
+  const chipSize = tile && !pill ? 'h-8 w-8' : pill ? 'h-7 w-7' : 'h-6 w-6';
   const chip = (
     <PendingRing pendingKey={pendingKey} pending={pending || undefined} className={cn(chipSize, strong ? colors.text : colors.textOff)}>
       <div className={cn(
@@ -101,7 +107,7 @@ export function SceneTile({
         chipSize,
         strong ? cn(colors.bg, colors.text, 'shadow-sm') : cn(colors.bgOff, colors.textOff),
       )}>
-        <Icon className={tile ? 'h-4 w-4' : 'h-3 w-3'} />
+        <Icon className={tile && !pill ? 'h-4 w-4' : pill ? 'h-3.5 w-3.5' : 'h-3 w-3'} />
       </div>
     </PendingRing>
   );
@@ -144,7 +150,7 @@ export function SceneTile({
           // hidden still just reads as hidden.
           isHidden ? 'opacity-40 grayscale' : dimmed ? 'opacity-50' : '',
         )}
-        style={{ minHeight: tile ? 'var(--scene-tile-height, 96px)' : undefined }}
+        style={{ minHeight: tile && !pill ? 'var(--scene-tile-height, 96px)' : undefined }}
       >
         {/* The press target is a layer under the content, not a wrapper round
             it. Wrapped round, the corner control would be a button inside a
@@ -177,36 +183,41 @@ export function SceneTile({
             header. Lets presses through to the layer beneath — only the corner
             takes them back. */}
         <div
-          data-scene-tile-content={tile ? '' : undefined}
+          data-scene-tile-content={tile && !pill ? '' : undefined}
           className={cn(
             'pointer-events-none relative transition-opacity duration-300',
             pressable && 'peer-hover:opacity-80',
-            tile
+            tile && !pill
               ? 'grid grid-cols-[1fr_auto] items-start gap-x-2 gap-y-2 p-3'
-              : 'flex items-center gap-2 p-2.5',
+              : pill ? 'flex min-h-[48px] items-center gap-2.5 px-2.5 py-2' : 'flex items-center gap-2 p-2.5',
           )}
         >
           {chip}
-          <div className={cn('min-w-0 flex-1', tile && 'order-3 col-span-2')}>
+          <div className={cn('min-w-0 flex-1', tile && !pill && 'order-3 col-span-2')}>
             <h3
               id={titleId}
               title={title}
-              className={cn('font-medium break-words', tile ? 'text-xs leading-tight tracking-tight' : 'text-[13px] leading-snug')}
+              className={pill
+                ? 'truncate text-[13px] font-semibold leading-tight'
+                : cn('font-medium break-words', tile ? 'text-xs leading-tight tracking-tight' : 'text-[13px] leading-snug')}
             >
               {title}
             </h3>
-            <p
-              id={subtitleId}
-              aria-live={subtitleLive ? 'polite' : undefined}
-              // tabular-nums so the seconds do not jitter the words beside them.
-              className={cn('break-words tabular-nums', tile ? 'text-[10px] mt-0.5' : 'text-xs', emphasis && 'font-semibold')}
-            >
-              {subtitle || (tile ? ' ' : '')}
-            </p>
+            {/* A button says only what it is until something happens to it. */}
+            {(!pill || subtitleLive || emphasis) && (
+              <p
+                id={subtitleId}
+                aria-live={subtitleLive ? 'polite' : undefined}
+                // tabular-nums so the seconds do not jitter the words beside them.
+                className={cn('break-words tabular-nums', tile && !pill ? 'text-[10px] mt-0.5' : pill ? 'truncate text-[11px] opacity-80' : 'text-xs', emphasis && 'font-semibold')}
+              >
+                {subtitle || (tile && !pill ? ' ' : '')}
+              </p>
+            )}
           </div>
           {corner && (
             <div
-              className={cn('pointer-events-auto shrink-0 flex items-center', tile && 'order-2 relative scale-90 origin-top-right')}
+              className={cn('pointer-events-auto shrink-0 flex items-center', tile && !pill && 'order-2 relative scale-90 origin-top-right')}
               // A press that starts on the corner is the corner's: it must not
               // become a drag.
               onPointerDown={(e) => e.stopPropagation()}

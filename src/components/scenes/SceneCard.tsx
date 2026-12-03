@@ -12,6 +12,7 @@ import { runningSubtitle } from '@/components/actions/running-subtitle';
 import type { HomeKitScene } from '@/lib/graphql/types';
 import { SCENE_ICONS, sceneColors } from './scene-icons';
 import { SceneTile } from './SceneTile';
+import { SCENE_PRESS_RUNS } from './scene-press';
 
 /** Where a scene is shown, and the choices for moving it. Presentation only. */
 export interface ScenePlacement {
@@ -40,12 +41,14 @@ export type SceneRunState = 'idle' | 'running' | 'failed';
  * only notion of "on" a scene has — see scene-state.ts.
  */
 export function SceneCard({
-  scene, homeId, tile = false, iconStyle, editMode, touchMode, style = NEUTRAL_SCENE_STYLE,
+  scene, homeId, tile = false, pill = false, iconStyle, editMode, touchMode, style = NEUTRAL_SCENE_STYLE,
   summary, active = false, runState = 'idle', elapsed = null, isHidden,
   onRun, onDetails, onEdit, onDelete, placement, onToggleHidden,
 }: {
   scene: HomeKitScene;
   tile?: boolean;
+  /** A button in the home's Scenes row. See `SCENE_PRESS_RUNS`. */
+  pill?: boolean;
   homeId?: string | null;
   iconStyle?: IconStyle;
   /** Kept for callers that still pass it; the glass reads the wallpaper itself now. */
@@ -85,9 +88,12 @@ export function SceneCard({
       ? 'Did not run'
       : active ? 'On' : summary;
 
+  // A button in the Scenes row runs on a press (`SCENE_PRESS_RUNS`).
+  const pressRuns = pill && SCENE_PRESS_RUNS;
   const tileNode = (
     <SceneTile
       tile={tile}
+      pill={pill}
       lit={active && !running}
       iconStyle={iconStyle}
       colors={sceneColors(style.color)}
@@ -97,16 +103,16 @@ export function SceneCard({
       subtitle={subtitle}
       subtitleLive={running}
       emphasis={runState === 'failed'}
-      onPress={onDetails ? () => onDetails(scene) : () => onRun(scene)}
-      pressLabel={onDetails ? `${scene.name} details` : `Run ${scene.name}`}
+      onPress={onDetails && !pressRuns ? () => onDetails(scene) : () => onRun(scene)}
+      pressLabel={onDetails && !pressRuns ? `${scene.name} details` : `Run ${scene.name}`}
       // Editing bars the press for a reason about the gesture: Edit Layout
       // starts on the press that begins a drag, and a mis-grab must not open
       // anything. Running bars a press that would run it again — a scene has
       // no "stop" — but never one that only opens its details.
-      inert={editMode || (!onDetails && running)}
+      inert={editMode || ((!onDetails || pressRuns) && running)}
       isHidden={isHidden}
       testId={`scene-${scene.id}`}
-      onRun={!editMode && !running ? () => onRun(scene) : undefined}
+      onRun={!pressRuns && !editMode && !running ? () => onRun(scene) : undefined}
       runLabel={`Run ${scene.name}`}
     />
   );

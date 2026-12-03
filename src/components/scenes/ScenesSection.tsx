@@ -23,12 +23,12 @@ import { DraggableGrid } from '@/components/shared/DraggableGrid';
 import { SortableItem } from '@/components/shared/SortableItem';
 import { DragHandleArea } from '@/components/shared/DragHandleArea';
 import {
-  isSummarySectionVisible, isHomeActionVisible, isSceneVisible, withHomeActionExclusion,
-  withSummarySectionVisibility, type HomeActionId, type HomeActionExclusions,
+  isHomeActionVisible, isSceneVisible, withHomeActionExclusion,
+  type HomeActionId, type HomeActionExclusions,
 } from '@/lib/summary-sections';
 import { homeCardKey, applyHomeCardOrder } from '@/lib/home-cards';
 import {
-  deriveHomeActions, homeActionMembers, isExpandableAction, HOME_ACTION_NAMES, HOME_ACTION_ORDER,
+  deriveHomeActions, homeActionMembers, isExpandableAction, HOME_ACTION_NAMES,
   type HomeAction,
 } from '@/components/actions/catalog';
 import { ActionCard } from '@/components/actions/ActionCard';
@@ -42,7 +42,7 @@ import type { IconStyle } from '@/components/widgets/iconColors';
 import { SceneFormDialog, type SceneAppearance } from './SceneFormDialog';
 import { SceneCard, type SceneRunState } from './SceneCard';
 import { SceneDetailsDialog, HomeActionDetailsDialog } from './SceneDetailsDialog';
-import { AddSceneDialog, ScenesIntroCard } from './AddSceneDialog';
+import { AddSceneDialog } from './AddSceneDialog';
 import {
   defaultSceneStyle, parseSceneActions, sceneActionsComplete, sceneMatch, sceneSummary,
   sceneWrites, snapshotActions, type SceneActionData,
@@ -88,7 +88,9 @@ function visibleActions(
   layout: (HomeLayoutData & { actionExclusions?: HomeActionExclusions }) | null | undefined,
   showHidden = false,
 ) {
-  if (!isSummarySectionVisible(layout, 'actions')) return [];
+  // There used to be a per-home switch for the whole kind (the `actions`
+  // summary section). It is gone: one you do not use is hidden in Edit, like
+  // anything else, so a home that had switched them all off sees them again.
   return deriveHomeActions(accessories, layout?.actionExclusions)
     .filter(a => showHidden || isHomeActionVisible(layout, a.id));
 }
@@ -548,10 +550,12 @@ export function useSceneCards({
     !isViewOnly && (!readOnlyReasonOf(scene) || canWriteLayout);
   const canDelete = (scene: HomeKitScene) => !isViewOnly && !readOnlyReasonOf(scene);
 
-  const renderCard = (card: Card) => card.kind === 'action' ? (
+  /** `pill`: a button in the home's Scenes row rather than a tile. */
+  const renderCard = (card: Card, { pill = false }: { pill?: boolean } = {}) => card.kind === 'action' ? (
     <ActionCard
       action={card.action}
       tile={tile}
+      pill={pill}
       homeId={homeId}
       iconStyle={iconStyle}
       isViewOnly={isViewOnly}
@@ -588,6 +592,7 @@ export function useSceneCards({
     <SceneCard
       scene={card.scene}
       tile={tile}
+      pill={pill}
       homeId={homeId}
       iconStyle={iconStyle}
       editMode={editMode}
@@ -617,15 +622,6 @@ export function useSceneCards({
 
   // ── What the sheets need ──────────────────────────────────────────────────
 
-  const homecastEnabled = isSummarySectionVisible(homeLayout, 'actions');
-  // Every Homecast scene this home could have, whether or not it is shown and
-  // whatever has been left out of it: the catalogue lists what exists.
-  const catalogueRows = HOME_ACTION_ORDER.map(id => ({
-    id,
-    members: homeActionMembers(id, accessories).length,
-    shown: isHomeActionVisible(homeLayout, id),
-  }));
-  const availableCount = catalogueRows.filter(row => row.members > 0).length;
   const derivedActions = deriveHomeActions(accessories, exclusions);
 
   const detailScene = details?.kind === 'scene'
@@ -636,34 +632,8 @@ export function useSceneCards({
   const detailActionId = details?.kind === 'action' ? details.id : null;
   const detailAction = detailActionId ? derivedActions.find(a => a.id === detailActionId) : undefined;
 
-  const hiddenAppleScenes = (data?.scenes ?? [])
-    .filter(s => !isHiddenBuiltInScene(s) && !isSceneVisible(homeLayout, s.id))
-    .map(scene => ({ scene, style: sceneViews.get(scene.id)?.style ?? defaultSceneStyle(scene, graphAccessories) }));
-
   const snapshot = useMemo(() => snapshotActions(graphAccessories), [graphAccessories]);
   const snapshotCount = useMemo(() => new Set(snapshot.map(a => a.accessoryId)).size, [snapshot]);
-
-  /**
-   * The one-time introduction, for the home's Scenes shelf.
-   *
-   * Only to someone who can put it away, and only while there is something
-   * for it to introduce. It stays where it is while arranging, with its
-   * buttons switched off: Edit Layout begins on the press that starts a drag,
-   * and a card at the top of the page leaving at that moment moves every drop
-   * target beneath the finger by its own height.
-   */
-  const intro = canWriteLayout && homecastEnabled && availableCount > 0
-    && !homeLayout?.scenesIntroDismissed
-    ? (
-        <ScenesIntroCard
-          count={availableCount}
-          isDarkBackground={isDarkBackground}
-          inert={editMode}
-          onChoose={openAddScene}
-          onDismiss={() => writeLayout(prev => ({ ...prev, scenesIntroDismissed: true }), 'Could not save that')}
-        />
-      )
-    : null;
 
   const dialogs = (<>
       <ActionConfirmDialog
@@ -683,20 +653,6 @@ export function useSceneCards({
         onNewScene={() => { setAddOpen(false); after(() => startNewScene()); }}
         onFromNow={() => { setAddOpen(false); after(() => startNewScene(snapshot)); }}
         snapshotCount={snapshotCount}
-        rows={catalogueRows}
-        homecastEnabled={homecastEnabled}
-        canWrite={!!onToggleActionHidden}
-        onToggleAction={(id, visible) => onToggleActionHidden?.(id, visible)}
-        onEnableHomecast={canWriteLayout ? () => writeLayout(prev => ({
-          ...prev,
-          visibility: {
-            ...prev?.visibility,
-            hiddenSummarySections: withSummarySectionVisibility(prev?.visibility?.hiddenSummarySections, 'actions', true),
-          },
-        }), 'Could not save that') : undefined}
-        onOpenAction={(id) => { setAddOpen(false); after(() => setDetails({ kind: 'action', id })); }}
-        hiddenScenes={hiddenAppleScenes}
-        onShowScene={onToggleSceneHidden ? (sceneId) => onToggleSceneHidden(sceneId, true) : undefined}
       />
 
       <SceneDetailsDialog
@@ -788,17 +744,15 @@ export function useSceneCards({
     openAddScene,
     /** Kept under its old name for callers that "create a scene": it is the same door. */
     createScene: openAddScene,
-    intro,
   };
 }
 
 export function ScenesSection(props: ScenesSectionProps) {
   const { compact, isDarkBackground, open, dndEnabled = true, onReorderCards } = props;
-  const { cards, itemIds, renderCard, dialogs, openAddScene, reorder, editMode, touchMode, intro } = useSceneCards(props);
+  const { cards, itemIds, renderCard, dialogs, openAddScene, reorder, editMode, touchMode } = useSceneCards(props);
   return (<>
       <AnimatedCollapse open={open}>
         <div className={compact ? 'mb-3' : 'mb-6'}>
-          {intro}
           <DraggableGrid
             itemIds={itemIds}
             onReorder={reorder}

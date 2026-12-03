@@ -159,11 +159,14 @@ describe('the merged Scenes grid', () => {
     expect(order).toContain('All lights');
   });
 
-  it('drops the shortcut cards when only that half is switched off', async () => {
+  it('keeps the shortcut cards when the old per-home switch for them is set', async () => {
+    // The switch is gone; one you do not use is hidden in Edit instead.
     const layout: HomeLayoutData = { visibility: { hiddenSummarySections: ['actions'] } };
     renderSection([scene('s1', 'Movie Night')], [light], layout);
 
-    expect(await names(1)).toEqual(['Movie Night']);
+    const shown = await names(3);
+    expect(shown).toContain('Movie Night');
+    expect(shown).toContain('All lights');
   });
 });
 
