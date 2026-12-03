@@ -25,6 +25,32 @@ describe('setupOptions', () => {
     }
   });
 
+  it('offers the demo home last, as a highlighted fourth answer, only when asked to', () => {
+    expect(ids({ onMac: false, isInMacApp: false, offerDemo: true })).toEqual(['hub', 'mac', 'invitation', 'demo']);
+    expect(ids({ onMac: true, isInMacApp: false, offerDemo: true })).toEqual(['mac', 'hub', 'invitation', 'demo']);
+    expect(ids({ onMac: false, isInMacApp: false })).not.toContain('demo');
+    const demo = byId({ onMac: false, isInMacApp: false, offerDemo: true }, 'demo');
+    expect(demo.title).toBe('None of these yet');
+    expect(demo.detail).toBe('Look around a demo home first.');
+    expect(demo.highlight).toBe(true);
+    for (const option of setupOptions({ onMac: false, isInMacApp: false, offerDemo: true })) {
+      if (option.id !== 'demo') expect(option.highlight, option.id).toBeFalsy();
+    }
+  });
+
+  it('says each answer in a few words', () => {
+    const flags = { onMac: false, isInMacApp: false };
+    expect(byId(flags, 'hub').detail).toBe('We connect your home for you.');
+    expect(byId(flags, 'mac').detail).toBe('Free. Leave it switched on.');
+    expect(byId(flags, 'invitation').detail).toBe("Join someone's home.");
+  });
+
+  it('does not call the Mac free to an account with nothing left to buy', () => {
+    for (const accountType of ['standard', 'cloud', 'managed']) {
+      expect(byId({ onMac: false, isInMacApp: false, accountType }, 'mac').detail, accountType).toBe('Leave it switched on.');
+    }
+  });
+
   it('names the Mac in front of you inside the Mac app', () => {
     expect(byId({ onMac: true, isInMacApp: true }, 'mac').title).toBe('This Mac');
     expect(byId({ onMac: true, isInMacApp: false }, 'mac').title).toBe('A Mac');
