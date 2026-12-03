@@ -39,7 +39,7 @@ const ROUTES: Record<string, Step[]> = {
   search: [{ selectors: ['[data-native-header="search"]'], say: 'Search from here' }],
   homes: [{ selectors: ['[data-tour="sidebar-homes"]', '[data-tour="home-selector"]'], say: 'Your homes and rooms' }],
   collections: [{ selectors: ['[data-tour="sidebar-collections"]'], say: 'Your collections' }],
-  automations: [{ selectors: ['[data-tour="sidebar-automations"]'], say: 'Automations are here' }],
+  automations: inMenu('automations', 'Automations'),
   accessories: [{ selectors: ['[data-tour="widget-area"]', '[data-room-container]'], say: 'Your accessories' }],
   share: inMenu('share', 'Share'),
   analytics: inMenu('analytics', 'Analytics'),
