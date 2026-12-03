@@ -45,8 +45,9 @@ const ROUTES: Record<string, Step[]> = {
   analytics: inMenu('analytics', 'Analytics'),
   background: inMenu('background', 'Background'),
   create: inMenu('create', 'Create'),
-  edit_layout: inMenu('edit-layout', 'Edit Layout'),
-  hidden_items: [MENU, { selectors: ['[data-menu-item="hidden-show"]', '[data-menu-item="hidden-hide"]'], say: 'Then this', row: true }],
+  edit_layout: inMenu('edit-layout', 'Edit'),
+  // Hidden things show, dimmed, in Edit — there is no separate Show Hidden Items any more.
+  hidden_items: inMenu('edit-layout', 'Edit'),
   settings: inMenu('settings', 'Settings'),
 };
 

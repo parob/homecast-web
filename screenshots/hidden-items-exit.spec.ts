@@ -41,7 +41,7 @@ const tileCount = (page: Page, name: string) =>
  *  that does not also pick a tile up. */
 async function enterEditLayout(page: Page) {
   await page.locator('[data-tour="header-menu"]').click();
-  await page.getByRole('menuitem', { name: 'Edit Layout' }).click();
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
   await expect(page.locator('[data-testid="edit-layout-bar"]')).toBeVisible();
   await page.waitForTimeout(500);
 }

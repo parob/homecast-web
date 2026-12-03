@@ -49,7 +49,7 @@ const doneButton = (page: Page) =>
 
 async function enterEditLayout(page: Page) {
   await page.locator('[data-tour="header-menu"]').click();
-  await page.getByRole('menuitem', { name: 'Edit Layout' }).click();
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
   await expect(doneButton(page)).toBeVisible();
   // Long enough for the badges to scale in and the reveal to settle.
   await page.waitForTimeout(900);

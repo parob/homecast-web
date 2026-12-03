@@ -1,14 +1,11 @@
 /**
- * The home view's room heading offers Hide Room from Home on right-click.
+ * The home view's room heading offers Hide on right-click, and Hide means
+ * hidden everywhere: the home view, the left menu and a share link.
  *
- * `room-visibility-surfaces.spec.ts` seeds a stored layout and reads the screen
- * back, which proves the Dashboard *reads* the right surface. It cannot prove a
- * control *writes* the right one — and that is the whole risk here, because the
- * two neighbouring routes write different surfaces: the sidebar row writes
- * `menu`, the room view's own heading writes both. A menu item that quietly
- * wrote either of those would look correct on the home view and be wrong.
- *
- * So these drive the real menu and then check both surfaces.
+ * There used to be three hides for a room — from the menu only, from the home
+ * view only, and from both — and this spec held the home-view one apart from
+ * the others. Now there is one, and a room hidden under any of the old three is
+ * hidden on every surface (lib/room-visibility.ts).
  */
 import { test, expect, type Page } from '@playwright/test';
 import { setupMocks, overrideEntityLayouts } from './mocks';
@@ -55,8 +52,8 @@ const menuItem = (page: Page, name: string) =>
 test.describe('desktop', () => {
   test.skip(({ isMobile }) => !!isMobile, 'context menus are desktop-only by design');
 
-  test('right-click offers Hide Room from Home, and it hides only the home view', async ({ page }) => {
-    seedLayout({ hiddenRoomsHome: [], hiddenRoomsMenu: [] });
+  test('right-click offers Hide, and it hides the room everywhere', async ({ page }) => {
+    seedLayout({});
     await setupMocks(page);
     await gotoMyHome(page);
 
@@ -66,60 +63,43 @@ test.describe('desktop', () => {
     await expect(menuRow(page, 'Kitchen').first()).toBeVisible();
 
     await heading(page, 'Kitchen').click({ button: 'right' });
-    await expect(menuItem(page, 'Hide Room from Home')).toBeVisible();
-    await menuItem(page, 'Hide Room from Home').click();
+    await expect(menuItem(page, 'Hide Kitchen')).toBeVisible();
+    await menuItem(page, 'Hide Kitchen').click();
 
-    // Gone from the home view...
     await expect(homeSection(page, 'Kitchen')).toHaveCount(0);
-    // ...and still in the left menu. This is the half that fails if the item
-    // writes `menu` or both surfaces instead of `home`.
-    await expect(menuRow(page, 'Kitchen').first()).toBeVisible();
-
+    await expect(menuRow(page, 'Kitchen')).toHaveCount(0);
     // The absence has to be about Kitchen, not about an emptied screen.
     await expect(homeSection(page, 'Garden')).toHaveCount(1);
   });
 
-  test('a room already hidden from the home view offers Show Room on Home', async ({ page }) => {
-    // Hidden from the home view only. Its heading reaches the screen because
-    // hidden items are being shown — the round trip the ⋮ menu opens.
+  test('a room hidden from the home view only, before Hide was one thing, is hidden everywhere', async ({ page }) => {
     seedLayout({ hiddenRoomsHome: [KITCHEN], hiddenRoomsMenu: [] });
     await setupMocks(page);
     await gotoMyHome(page);
 
     await expect(homeSection(page, 'Kitchen')).toHaveCount(0);
-    await page.locator('[data-tour="header-menu"]').click();
-    await page.getByRole('menuitem', { name: 'Show Hidden Items' }).click();
+    await expect(menuRow(page, 'Kitchen')).toHaveCount(0);
+  });
+
+  test('Edit shows a hidden room, and Unhide brings it back everywhere', async ({ page }) => {
+    seedLayout({ hiddenRoomsMenu: [KITCHEN] });
+    await setupMocks(page);
+    await gotoMyHome(page);
+    await expect(homeSection(page, 'Kitchen')).toHaveCount(0);
+
+    await page.locator('[data-tour="header-menu"]').filter({ visible: true }).first().click({ force: true });
+    await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
     await expect(homeSection(page, 'Kitchen')).toHaveCount(1);
 
     await heading(page, 'Kitchen').click({ button: 'right' });
     // The label reads the stored state, not the fact that it is on screen.
-    await expect(menuItem(page, 'Show Room on Home')).toBeVisible();
-    await expect(menuItem(page, 'Hide Room from Home')).toHaveCount(0);
-  });
+    await expect(menuItem(page, 'Unhide Kitchen')).toBeVisible();
+    await expect(menuItem(page, 'Hide Kitchen')).toHaveCount(0);
+    await menuItem(page, 'Unhide Kitchen').click();
 
-  test('a room hidden this way is still reachable, and still has its contents', async ({ page }) => {
-    // The surface split from the user's side rather than the DOM's: hiding a
-    // room from the home view must not amount to hiding the room. If the item
-    // ever wrote both surfaces, the row it is clicked from would disappear too
-    // and there would be no way back to what is inside.
-    seedLayout({ hiddenRoomsHome: [], hiddenRoomsMenu: [] });
-    await setupMocks(page);
-    await gotoMyHome(page);
-
-    await heading(page, 'Kitchen').click({ button: 'right' });
-    await menuItem(page, 'Hide Room from Home').click();
-    await expect(homeSection(page, 'Kitchen')).toHaveCount(0);
-
-    // Still in the menu to be clicked...
+    await page.getByTestId('edit-layout-bar').getByRole('button', { name: 'Done' }).click();
+    await expect(homeSection(page, 'Kitchen')).toHaveCount(1);
     await expect(menuRow(page, 'Kitchen').first()).toBeVisible();
-
-    // ...and its own view still has what is in it. Navigated by URL rather than
-    // by clicking the row, so this asserts the room's contents rather than the
-    // sidebar's click handling, which is not what this change touches.
-    await page.goto(`/portal?home=${HOME_ID}&room=${KITCHEN}`);
-    await page.waitForTimeout(3500);
-    await expect(page.locator('main').getByText('Coffee Maker', { exact: true }).first())
-      .toBeVisible();
   });
 });
 

@@ -4,9 +4,8 @@ import {
   shouldFilterRoomOut,
   orderRoomsHiddenLast,
   orderMenuTreeHiddenLast,
-  hiddenRoomsFor,
-  isRoomHiddenOn,
-  isRoomHiddenAnywhere,
+  hiddenRoomsOf,
+  isRoomHiddenIn,
   toggleRoomHidden,
 } from '../room-visibility';
 
@@ -73,114 +72,58 @@ describe('when a hidden room comes back', () => {
   });
 });
 
-describe('the home view and the left menu hide rooms independently', () => {
-  // The report: "You should be able to hide a room in the home and it still be
-  // in the left menu and the same the other way around." Before the split there
-  // was one list and both surfaces read it, so either gesture did both.
+describe('hiding a room hides it everywhere', () => {
+  const K = KITCHEN.id;
 
-  it('hiding from the home view leaves the menu alone', () => {
-    const next = toggleRoomHidden(undefined, AUTOMATIONS.id, ['home']);
-
-    expect(isRoomHiddenOn(next, AUTOMATIONS.id, 'home')).toBe(true);
-    expect(isRoomHiddenOn(next, AUTOMATIONS.id, 'menu')).toBe(false);
+  it('hides it from a clean slate, in every list a reader might look at', () => {
+    const next = toggleRoomHidden(undefined, K);
+    expect(next.hiddenRooms).toEqual([K]);
+    expect(next.hiddenRoomsHome).toEqual([K]);
+    expect(next.hiddenRoomsMenu).toEqual([K]);
+    expect(isRoomHiddenIn(next, K)).toBe(true);
   });
 
-  it('hiding from the menu leaves the home view alone', () => {
-    const next = toggleRoomHidden(undefined, AUTOMATIONS.id, ['menu']);
-
-    expect(isRoomHiddenOn(next, AUTOMATIONS.id, 'menu')).toBe(true);
-    expect(isRoomHiddenOn(next, AUTOMATIONS.id, 'home')).toBe(false);
+  it('brings it back everywhere', () => {
+    const hidden = toggleRoomHidden(undefined, K);
+    const shown = toggleRoomHidden(hidden, K);
+    expect(isRoomHiddenIn(shown, K)).toBe(false);
+    expect(shown).toEqual({ hiddenRooms: [], hiddenRoomsHome: [], hiddenRoomsMenu: [] });
   });
 
-  it('lets the two surfaces disagree about different rooms at once', () => {
-    let v = toggleRoomHidden(undefined, AUTOMATIONS.id, ['home']);
-    v = toggleRoomHidden(v, KITCHEN.id, ['menu']);
-
-    expect(hiddenRoomsFor(v, 'home')).toEqual([AUTOMATIONS.id]);
-    expect(hiddenRoomsFor(v, 'menu')).toEqual([KITCHEN.id]);
-  });
-
-  it('unhides only the surface it was asked about', () => {
-    const both = toggleRoomHidden(undefined, AUTOMATIONS.id, ['home', 'menu']);
-    const homeBack = toggleRoomHidden(both, AUTOMATIONS.id, ['home']);
-
-    expect(isRoomHiddenOn(homeBack, AUTOMATIONS.id, 'home')).toBe(false);
-    expect(isRoomHiddenOn(homeBack, AUTOMATIONS.id, 'menu')).toBe(true);
+  it('leaves other hidden rooms alone', () => {
+    const both = toggleRoomHidden(toggleRoomHidden(undefined, K), AUTOMATIONS.id);
+    const one = toggleRoomHidden(both, K);
+    expect(hiddenRoomsOf(one)).toEqual([AUTOMATIONS.id]);
   });
 });
 
-describe('a layout written before the split', () => {
-  // The migration is the fallback: nothing rewrites stored layouts, so this is
-  // the case that must not un-hide anyone's rooms on deploy.
-  const LEGACY = { hiddenRooms: HIDDEN };
-
-  it('is still hidden on both surfaces', () => {
-    expect(isRoomHiddenOn(LEGACY, AUTOMATIONS.id, 'home')).toBe(true);
-    expect(isRoomHiddenOn(LEGACY, AUTOMATIONS.id, 'menu')).toBe(true);
+describe('a layout written while home and menu were hidden separately', () => {
+  // The migration is the read: hidden anywhere is hidden now.
+  it('counts a room hidden from the home view only as hidden', () => {
+    expect(isRoomHiddenIn({ hiddenRoomsHome: [KITCHEN.id], hiddenRoomsMenu: [] }, KITCHEN.id)).toBe(true);
   });
 
-  it('splits into two independent lists the first time either is toggled', () => {
-    const next = toggleRoomHidden(LEGACY, AUTOMATIONS.id, ['menu']);
-
-    expect(isRoomHiddenOn(next, AUTOMATIONS.id, 'menu')).toBe(false);
-    expect(isRoomHiddenOn(next, AUTOMATIONS.id, 'home')).toBe(true);
+  it('counts a room hidden from the menu only as hidden', () => {
+    expect(isRoomHiddenIn({ hiddenRoomsHome: [], hiddenRoomsMenu: [KITCHEN.id] }, KITCHEN.id)).toBe(true);
   });
 
-  it('prefers a per-surface list over the legacy one once it exists', () => {
-    const v = { hiddenRooms: HIDDEN, hiddenRoomsMenu: [] };
+  it('counts the single list from before the split', () => {
+    expect(isRoomHiddenIn({ hiddenRooms: HIDDEN }, AUTOMATIONS.id)).toBe(true);
+  });
 
-    expect(hiddenRoomsFor(v, 'menu')).toEqual([]);
-    expect(hiddenRoomsFor(v, 'home')).toEqual(HIDDEN);
+  it('brings a half-hidden room back everywhere in one toggle', () => {
+    const next = toggleRoomHidden({ hiddenRoomsHome: [KITCHEN.id], hiddenRoomsMenu: [] }, KITCHEN.id);
+    expect(isRoomHiddenIn(next, KITCHEN.id)).toBe(false);
+    expect(next.hiddenRoomsHome).toEqual([]);
+  });
+
+  it('lists each room once however many lists name it', () => {
+    expect(hiddenRoomsOf({ hiddenRooms: [KITCHEN.id], hiddenRoomsHome: [KITCHEN.id], hiddenRoomsMenu: [KITCHEN.id] })).toEqual([KITCHEN.id]);
   });
 
   it('treats a home that has never hidden anything as all-visible', () => {
-    expect(hiddenRoomsFor(undefined, 'home')).toBeUndefined();
-    expect(isRoomHiddenOn(undefined, AUTOMATIONS.id, 'menu')).toBe(false);
-  });
-});
-
-describe('what an old bundle still reading `hiddenRooms` sees', () => {
-  // A Community-mode Mac app runs a bundled web build. It gets the
-  // intersection, so it errs toward showing a room rather than hiding one the
-  // user has no way to bring back.
-
-  it('keeps a room hidden everywhere in the legacy list', () => {
-    const v = toggleRoomHidden(undefined, AUTOMATIONS.id, ['home', 'menu']);
-    expect(v.hiddenRooms).toEqual([AUTOMATIONS.id]);
-  });
-
-  it('drops a room hidden from only one surface out of the legacy list', () => {
-    const v = toggleRoomHidden(undefined, AUTOMATIONS.id, ['home']);
-    expect(v.hiddenRooms).toEqual([]);
-  });
-
-  it('stops hiding it once either surface brings it back', () => {
-    const both = toggleRoomHidden(undefined, AUTOMATIONS.id, ['home', 'menu']);
-    expect(toggleRoomHidden(both, AUTOMATIONS.id, ['menu']).hiddenRooms).toEqual([]);
-  });
-});
-
-describe('the control that owns neither surface', () => {
-  // The dropdown reached from inside a room. It hides everywhere, and treats
-  // "hidden on either" as hidden — which is exactly what it did when there was
-  // one list.
-
-  it('reports hidden when only one surface hides it', () => {
-    const v = toggleRoomHidden(undefined, AUTOMATIONS.id, ['home']);
-    expect(isRoomHiddenAnywhere(v, AUTOMATIONS.id)).toBe(true);
-  });
-
-  it('hides on both surfaces from a clean slate', () => {
-    const v = toggleRoomHidden(undefined, AUTOMATIONS.id, ['home', 'menu']);
-    expect(isRoomHiddenOn(v, AUTOMATIONS.id, 'home')).toBe(true);
-    expect(isRoomHiddenOn(v, AUTOMATIONS.id, 'menu')).toBe(true);
-  });
-
-  it('brings it back on both when only one surface was hiding it', () => {
-    const half = toggleRoomHidden(undefined, AUTOMATIONS.id, ['home']);
-    const back = toggleRoomHidden(half, AUTOMATIONS.id, ['home', 'menu']);
-
-    expect(isRoomHiddenAnywhere(back, AUTOMATIONS.id)).toBe(false);
+    expect(hiddenRoomsOf(undefined)).toEqual([]);
+    expect(isRoomHiddenIn({}, KITCHEN.id)).toBe(false);
   });
 });
 

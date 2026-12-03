@@ -56,23 +56,22 @@ const tile = (page: Page, name: string) =>
 const tileCount = (page: Page, name: string) =>
   page.locator('main').getByText(name, { exact: true });
 
-test.describe('hiding an accessory from one surface leaves the other alone', () => {
-  test('hidden from the home view only: gone from the home view, still in the room', async ({ page }) => {
-    // The report, exactly: hide a tile on the home view and it should still be
-    // there when you click into that room from the left menu.
+// Hide means hidden everywhere. A layout written while the home view and the
+// room kept separate lists is read as the union (lib/accessory-visibility.ts).
+test.describe('an accessory hidden under either old surface is hidden on both', () => {
+  test('hidden from the home view only: gone from the home view and the room', async ({ page }) => {
     seedLayout({ hiddenAccessoriesHome: [CEILING_LIGHT], hiddenAccessoriesRoom: [] });
     await setupMocks(page);
 
     await gotoHomeView(page);
     await expect(tileCount(page, 'Ceiling Light')).toHaveCount(0);
-    // An accessory nobody hid is untouched.
     await expect(tile(page, 'Thermostat')).toBeVisible();
 
     await gotoRoomView(page);
-    await expect(tile(page, 'Ceiling Light')).toBeVisible();
+    await expect(tileCount(page, 'Ceiling Light')).toHaveCount(0);
   });
 
-  test('hidden from the room only: gone from the room, still on the home view', async ({ page }) => {
+  test('hidden from the room only: gone from the room and the home view', async ({ page }) => {
     seedLayout({ hiddenAccessoriesHome: [], hiddenAccessoriesRoom: [CEILING_LIGHT] });
     await setupMocks(page);
 
@@ -80,25 +79,12 @@ test.describe('hiding an accessory from one surface leaves the other alone', () 
     await expect(tileCount(page, 'Ceiling Light')).toHaveCount(0);
 
     await gotoHomeView(page);
-    await expect(tile(page, 'Ceiling Light')).toBeVisible();
-  });
-
-  test('the two surfaces hide different accessories at the same time', async ({ page }) => {
-    seedLayout({ hiddenAccessoriesHome: [CEILING_LIGHT], hiddenAccessoriesRoom: [THERMOSTAT] });
-    await setupMocks(page);
-
-    await gotoHomeView(page);
     await expect(tileCount(page, 'Ceiling Light')).toHaveCount(0);
-    await expect(tile(page, 'Thermostat')).toBeVisible();
-
-    await page.goto(`/portal?home=${HOME_ID}&room=${LIVING_ROOM}`);
-    await page.waitForTimeout(3500);
-    await expect(tile(page, 'Ceiling Light')).toBeVisible();
-    await expect(tileCount(page, 'Thermostat')).toHaveCount(0);
+    await expect(tile(page, 'Coffee Maker')).toBeVisible();
   });
 });
 
-test.describe('a layout written before the split', () => {
+test.describe('the single list from before the split', () => {
   // The migration is a read-time fallback, so this is the case that would
   // silently un-hide every already-hidden accessory if the fallback were wrong.
   test('still hides the accessory on both surfaces', async ({ page }) => {

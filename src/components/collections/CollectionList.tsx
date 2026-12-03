@@ -51,17 +51,10 @@ interface SortableCollectionItemProps {
   isSelected: boolean;
   hasSelectedChild?: boolean;
   onSelect: () => void;
-  onShare?: () => void;
-  onSelectAccessories?: () => void;
-  onCreateGroup?: () => void;
-  onRename?: () => void;
-  onDelete?: () => void;
-  onBackgroundSettings?: () => void;
-  /** Present when this collection may be pinned; the menu item handles the rest. */
+  /** Present when this collection may be pinned (phone, in Edit). */
   pinTab?: PinnedTab;
   isDarkBackground?: boolean;
   dragDisabled?: boolean;
-  disableContextMenu?: boolean;
   editMode?: boolean;
   hideAccessoryCounts?: boolean;
   children?: React.ReactNode;
@@ -72,16 +65,9 @@ const SortableCollectionItem: React.FC<SortableCollectionItemProps> = ({
   isSelected,
   hasSelectedChild,
   onSelect,
-  onShare,
-  onSelectAccessories,
-  onCreateGroup,
-  onRename,
-  onDelete,
-  onBackgroundSettings,
   pinTab,
   isDarkBackground,
   dragDisabled,
-  disableContextMenu,
   editMode,
   hideAccessoryCounts,
   children,
@@ -140,65 +126,12 @@ const SortableCollectionItem: React.FC<SortableCollectionItemProps> = ({
     </div>
   );
 
-  if (disableContextMenu) return (
-    <div>
-      {buttonContent}
-      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
-      <div onClick={(e) => e.stopPropagation()}>
-        {children}
-      </div>
-    </div>
-  );
-
+  // No right-click menu. Everything it held — Share, Select Accessories,
+  // Create Group, Rename, Delete, Background — is about the collection, and is
+  // in ⋯ once you open it: the left menu is for getting around.
   return (
     <div>
-      <ContextMenu>
-        <ContextMenuTrigger asChild>
-          {buttonContent}
-        </ContextMenuTrigger>
-        <ContextMenuContent>
-          <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground">
-            {collection.name}
-          </div>
-          {onShare && (
-            <ContextMenuItem onClick={onShare}>
-              <Share2 className="h-4 w-4 mr-2" />
-              Share Collection
-            </ContextMenuItem>
-          )}
-          {pinTab && <PinTabMenuItem tab={pinTab} />}
-          {onSelectAccessories && (
-            <ContextMenuItem onClick={onSelectAccessories}>
-              <Plus className="h-4 w-4 mr-2" />
-              Select Accessories
-            </ContextMenuItem>
-          )}
-          {onCreateGroup && (
-            <ContextMenuItem onClick={onCreateGroup}>
-              <FolderPlus className="h-4 w-4 mr-2" />
-              Create Group
-            </ContextMenuItem>
-          )}
-          {onRename && (
-            <ContextMenuItem onClick={onRename}>
-              <Pencil className="h-4 w-4 mr-2" />
-              Rename Collection
-            </ContextMenuItem>
-          )}
-          {onDelete && (
-            <ContextMenuItem onClick={onDelete} className="text-destructive focus:text-destructive">
-              <Trash2 className="h-4 w-4 mr-2" />
-              Delete Collection
-            </ContextMenuItem>
-          )}
-          {onBackgroundSettings && (
-            <ContextMenuItem onClick={onBackgroundSettings}>
-              <ImageIcon className="h-4 w-4 mr-2" />
-              Set Collection Background
-            </ContextMenuItem>
-          )}
-        </ContextMenuContent>
-      </ContextMenu>
+      {buttonContent}
       {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
       <div onClick={(e) => e.stopPropagation()}>
         {children}
@@ -229,28 +162,14 @@ interface CollectionListProps {
   groupsContent?: React.ReactNode;
   /** Whether the groups section is expanded (for toggle support) */
   groupsExpanded?: boolean;
-  /** Callback when share is requested for a collection */
-  onShare?: (collection: Collection) => void;
-  /** Callback when select accessories is requested for a collection */
-  onSelectAccessories?: (collection: Collection) => void;
-  /** Callback when rename is requested for a collection */
-  onRename?: (collection: Collection) => void;
-  /** Callback when delete is requested for a collection */
-  onDelete?: (collection: Collection) => void;
   /** Callback when collections are reordered */
   onReorder?: (collectionIds: string[]) => void;
-  /** Callback when create group is requested */
-  onCreateGroup?: () => void;
-  /** Callback when background settings is requested for a collection */
-  onBackgroundSettings?: (collection: Collection) => void;
   /** Whether the background is dark (for light text mode) */
   isDarkBackground?: boolean;
   /** Whether drag-and-drop reordering is disabled */
   dragDisabled?: boolean;
   /** Use touch-friendly sensors (long-press to drag) */
   touchMode?: boolean;
-  /** Disable context menus on items (for iOS edit mode) */
-  disableContextMenu?: boolean;
   /** Whether edit mode is active (enables wiggle animation) */
   editMode?: boolean;
   /** Builds the pin descriptor for a collection; omit to hide the pin item. */
@@ -264,7 +183,7 @@ interface CollectionListProps {
   showWhenEmpty?: boolean;
 }
 
-export function CollectionList({ selectedId, onSelect, onLoadFromUrl, onRefetchReady, onLoadingChange, groups, selectedGroupId, onGroupSelect, groupItemCounts, hideAccessoryCounts, groupsContent, groupsExpanded = true, onShare, onSelectAccessories, onRename, onDelete, onReorder, onCreateGroup, onBackgroundSettings, isDarkBackground, dragDisabled, touchMode, disableContextMenu, editMode, pinTabFor, showWhenEmpty }: CollectionListProps) {
+export function CollectionList({ selectedId, onSelect, onLoadFromUrl, onRefetchReady, onLoadingChange, groups, selectedGroupId, onGroupSelect, groupItemCounts, hideAccessoryCounts, groupsContent, groupsExpanded = true, onReorder, isDarkBackground, dragDisabled, touchMode, editMode, pinTabFor, showWhenEmpty }: CollectionListProps) {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [loadedFromUrl, setLoadedFromUrl] = useState(false);
   const [isRefetching, setIsRefetching] = useState(false);
@@ -412,42 +331,7 @@ export function CollectionList({ selectedId, onSelect, onLoadFromUrl, onRefetchR
           {/* Creating is not arranging. While Edit Layout is running the "+"
               would add a collection to the very list you are rearranging, so it
               steps out of the way until you are done. */}
-          {editMode ? null : selectedId && onCreateGroup ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className={cn("h-5 w-5", isDarkBackground && "!bg-transparent text-white hover:!bg-white/10 hover:text-white")}
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => setCreateDialogOpen(true)}>
-                  <FolderPlus className="h-4 w-4 mr-2" />
-                  Create Collection
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground">
-                  {collections.find(c => c.id === selectedId)?.name || 'Collection'}
-                </div>
-                <DropdownMenuItem onClick={onCreateGroup}>
-                  <Layers className="h-4 w-4 mr-2" />
-                  Create Group
-                </DropdownMenuItem>
-                {onSelectAccessories && (
-                  <DropdownMenuItem onClick={() => {
-                    const collection = collections.find(c => c.id === selectedId);
-                    if (collection) onSelectAccessories(collection);
-                  }}>
-                    <Plus className="h-4 w-4 mr-2" />
-                    Select Accessories
-                  </DropdownMenuItem>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : (
+          {editMode ? null : (
             <Button
               variant="ghost"
               size="icon"
@@ -485,16 +369,9 @@ export function CollectionList({ selectedId, onSelect, onLoadFromUrl, onRefetchR
                       isSelected={selectedId === collection.id}
                       hasSelectedChild={selectedId === collection.id && selectedGroupId !== null}
                       onSelect={() => onSelect(collection)}
-                      onShare={onShare ? () => onShare(collection) : undefined}
-                      onSelectAccessories={onSelectAccessories ? () => onSelectAccessories(collection) : undefined}
-                      onCreateGroup={onCreateGroup}
-                      onRename={onRename ? () => onRename(collection) : undefined}
-                      onDelete={onDelete ? () => onDelete(collection) : undefined}
-                      onBackgroundSettings={onBackgroundSettings ? () => onBackgroundSettings(collection) : undefined}
                       pinTab={pinTabFor?.(collection)}
                       isDarkBackground={isDarkBackground}
                       dragDisabled={dragDisabled}
-                      disableContextMenu={disableContextMenu}
                       editMode={editMode}
                       hideAccessoryCounts={hideAccessoryCounts}
                     >

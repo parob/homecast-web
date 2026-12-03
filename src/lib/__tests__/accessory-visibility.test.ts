@@ -2,11 +2,9 @@ import { describe, it, expect } from 'vitest';
 import {
   isAccessoryHidden,
   shouldFilterAccessoryOut,
-  hiddenAccessoriesFor,
-  isAccessoryHiddenOn,
-  isAccessoryHiddenAnywhere,
+  hiddenAccessoriesOf,
+  isAccessoryHiddenIn,
   toggleAccessoryHidden,
-  ACCESSORY_SURFACES,
 } from '../accessory-visibility';
 
 const LAMP = 'C7577A45-CD64-408E-9D4B-7BC55F899F4F';
@@ -37,119 +35,51 @@ describe('a hidden accessory stays hidden even while it is on show', () => {
   });
 });
 
-describe('the home view and the room view hide accessories independently', () => {
-  it('hiding from the home view leaves the room view alone', () => {
-    // The report, exactly: hide a tile on the home view and it should still be
-    // there when you click into that room from the left menu.
-    const next = toggleAccessoryHidden(undefined, LAMP, ['home']);
-    expect(isAccessoryHiddenOn(next, LAMP, 'home')).toBe(true);
-    expect(isAccessoryHiddenOn(next, LAMP, 'room')).toBe(false);
+describe('hiding an accessory hides it everywhere', () => {
+  it('hides it from a clean slate, in every list a reader might look at', () => {
+    const next = toggleAccessoryHidden(undefined, LAMP);
+    expect(next).toEqual({ hiddenAccessories: [LAMP], hiddenAccessoriesHome: [LAMP], hiddenAccessoriesRoom: [LAMP] });
+    expect(isAccessoryHiddenIn(next, LAMP)).toBe(true);
   });
 
-  it('hiding from the room view leaves the home view alone', () => {
-    const next = toggleAccessoryHidden(undefined, LAMP, ['room']);
-    expect(isAccessoryHiddenOn(next, LAMP, 'room')).toBe(true);
-    expect(isAccessoryHiddenOn(next, LAMP, 'home')).toBe(false);
+  it('brings it back everywhere', () => {
+    const shown = toggleAccessoryHidden(toggleAccessoryHidden(undefined, LAMP), LAMP);
+    expect(isAccessoryHiddenIn(shown, LAMP)).toBe(false);
+    expect(shown).toEqual({ hiddenAccessories: [], hiddenAccessoriesHome: [], hiddenAccessoriesRoom: [] });
   });
 
-  it('lets the two hides accumulate — they are separate actions', () => {
-    const afterHome = toggleAccessoryHidden(undefined, LAMP, ['home']);
-    const afterBoth = toggleAccessoryHidden(afterHome, LAMP, ['room']);
-    expect(isAccessoryHiddenOn(afterBoth, LAMP, 'home')).toBe(true);
-    expect(isAccessoryHiddenOn(afterBoth, LAMP, 'room')).toBe(true);
-  });
-
-  it('unhides one surface without touching the other', () => {
-    const both = toggleAccessoryHidden(
-      toggleAccessoryHidden(undefined, LAMP, ['home']),
-      LAMP,
-      ['room'],
-    );
-    const back = toggleAccessoryHidden(both, LAMP, ['home']);
-    expect(isAccessoryHiddenOn(back, LAMP, 'home')).toBe(false);
-    expect(isAccessoryHiddenOn(back, LAMP, 'room')).toBe(true);
-  });
-
-  it('answers "hidden anywhere" for a control that owns neither surface', () => {
-    const homeOnly = toggleAccessoryHidden(undefined, LAMP, ['home']);
-    expect(isAccessoryHiddenAnywhere(homeOnly, LAMP)).toBe(true);
-    expect(isAccessoryHiddenAnywhere(homeOnly, AIRCON)).toBe(false);
-  });
-
-  it('leaves other accessories on the surface untouched', () => {
-    const first = toggleAccessoryHidden(undefined, LAMP, ['home']);
-    const second = toggleAccessoryHidden(first, AIRCON, ['home']);
-    expect(second.hiddenAccessoriesHome).toEqual([LAMP, AIRCON]);
-    expect(second.hiddenAccessoriesRoom).toEqual([]);
+  it('leaves other accessories alone', () => {
+    const both = toggleAccessoryHidden(toggleAccessoryHidden(undefined, LAMP), AIRCON);
+    expect(hiddenAccessoriesOf(toggleAccessoryHidden(both, LAMP))).toEqual([AIRCON]);
   });
 });
 
-describe('a layout written before the split', () => {
-  const legacy = { hiddenAccessories: [LAMP] };
-
-  it('hides the accessory on both surfaces, exactly as it used to', () => {
-    // The fallback IS the migration. Nothing is rewritten until something is
-    // toggled, so no deploy can silently un-hide a tile.
-    for (const surface of ACCESSORY_SURFACES) {
-      expect(hiddenAccessoriesFor(legacy, surface)).toEqual([LAMP]);
-      expect(isAccessoryHiddenOn(legacy, LAMP, surface)).toBe(true);
-    }
+describe('a layout written while the home view and the room hid separately', () => {
+  // The migration is the read: hidden anywhere is hidden now.
+  it('counts one hidden from the home view only as hidden', () => {
+    expect(isAccessoryHiddenIn({ hiddenAccessoriesHome: [LAMP], hiddenAccessoriesRoom: [] }, LAMP)).toBe(true);
   });
 
-  it('splits on the first toggle, keeping the other surface as it was', () => {
-    const next = toggleAccessoryHidden(legacy, LAMP, ['home']);
-    expect(isAccessoryHiddenOn(next, LAMP, 'home')).toBe(false);
-    expect(isAccessoryHiddenOn(next, LAMP, 'room')).toBe(true);
+  it('counts one hidden from its room only as hidden', () => {
+    expect(isAccessoryHiddenIn({ hiddenAccessoriesHome: [], hiddenAccessoriesRoom: [LAMP] }, LAMP)).toBe(true);
   });
 
-  it('does not resurrect the legacy list once a per-surface key exists', () => {
-    // An empty per-surface list is a real answer, not a missing one: `?? `
-    // must not fall through to `hiddenAccessories` and re-hide the tile.
-    const split = { hiddenAccessories: [LAMP], hiddenAccessoriesHome: [] as string[] };
-    expect(hiddenAccessoriesFor(split, 'home')).toEqual([]);
-    expect(isAccessoryHiddenOn(split, LAMP, 'home')).toBe(false);
-    expect(isAccessoryHiddenOn(split, LAMP, 'room')).toBe(true);
-  });
-});
-
-describe('what an old bundle still reading `hiddenAccessories` sees', () => {
-  // A Community-mode Mac app runs the web build bundled into it, which may
-  // predate the split. It gets the intersection, so it errs toward showing an
-  // accessory rather than hiding one the user can no longer find.
-  it('shows an accessory hidden from only one surface', () => {
-    expect(toggleAccessoryHidden(undefined, LAMP, ['home']).hiddenAccessories).toEqual([]);
-    expect(toggleAccessoryHidden(undefined, LAMP, ['room']).hiddenAccessories).toEqual([]);
+  it('counts the single list from before the split', () => {
+    expect(isAccessoryHiddenIn({ hiddenAccessories: HIDDEN }, LAMP)).toBe(true);
   });
 
-  it('hides one the user hid from both', () => {
-    const both = toggleAccessoryHidden(
-      toggleAccessoryHidden(undefined, LAMP, ['home']),
-      LAMP,
-      ['room'],
-    );
-    expect(both.hiddenAccessories).toEqual([LAMP]);
+  it('brings a half-hidden accessory back everywhere in one toggle', () => {
+    const next = toggleAccessoryHidden({ hiddenAccessoriesHome: [LAMP], hiddenAccessoriesRoom: [] }, LAMP);
+    expect(isAccessoryHiddenIn(next, LAMP)).toBe(false);
   });
 
-  it('drops it again as soon as either surface brings it back', () => {
-    const both = toggleAccessoryHidden(
-      toggleAccessoryHidden(undefined, LAMP, ['home']),
-      LAMP,
-      ['room'],
-    );
-    expect(toggleAccessoryHidden(both, LAMP, ['room']).hiddenAccessories).toEqual([]);
-  });
-});
-
-describe('the control that owns neither surface', () => {
-  it('hides on both when it is hidden on neither', () => {
-    const next = toggleAccessoryHidden(undefined, LAMP, ACCESSORY_SURFACES);
-    expect(isAccessoryHiddenOn(next, LAMP, 'home')).toBe(true);
-    expect(isAccessoryHiddenOn(next, LAMP, 'room')).toBe(true);
+  it('agrees with the cloud hide tool, which writes both lists', () => {
+    // homes_extras.apply_hidden writes home and room together.
+    expect(isAccessoryHiddenIn({ hiddenAccessoriesHome: [LAMP], hiddenAccessoriesRoom: [LAMP], hiddenAccessories: [LAMP] }, LAMP)).toBe(true);
+    expect(hiddenAccessoriesOf({ hiddenAccessoriesHome: [LAMP], hiddenAccessoriesRoom: [LAMP], hiddenAccessories: [LAMP] })).toEqual([LAMP]);
   });
 
-  it('reveals on both when it is hidden on either — one decision, not two', () => {
-    const homeOnly = toggleAccessoryHidden(undefined, LAMP, ['home']);
-    const next = toggleAccessoryHidden(homeOnly, LAMP, ACCESSORY_SURFACES);
-    expect(isAccessoryHiddenAnywhere(next, LAMP)).toBe(false);
+  it('treats a room that has never hidden anything as all-visible', () => {
+    expect(hiddenAccessoriesOf(undefined)).toEqual([]);
   });
 });

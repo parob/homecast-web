@@ -93,7 +93,7 @@ test('touch editing can hide and restore an in-room scene', async ({ page }, inf
   await expect.poll(async () => new Set((await sizes()).map(size => size.height)).size).toBe(1);
   const before = await sizes();
   await page.locator('[data-tour="header-menu"]').click();
-  await page.getByRole('menuitem', { name: 'Edit Layout', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
   await expect(page.getByRole('button', { name: `Hide ${sceneName}`, exact: true })).toBeVisible();
   await expect.poll(sizes).toEqual(before);
   await page.getByRole('button', { name: `Hide ${sceneName}`, exact: true }).click();
@@ -132,7 +132,7 @@ test('revealing hidden scenes keeps visible scene heights unchanged', async ({ p
   const height = () => card.evaluate(el => (el.closest('[data-scene-tile-content]')!.parentElement as HTMLElement).offsetHeight);
   const before = await height();
   await page.locator('[data-tour="header-menu"]').click();
-  await page.getByRole('menuitem', { name: 'Edit Layout', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
   await expect(page.getByText(hiddenSceneName, { exact: true })).toBeVisible();
   await expect.poll(height).toBe(before);
   const hiddenText = page.getByText(hiddenSceneName, { exact: true });
