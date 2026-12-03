@@ -382,12 +382,10 @@ export function HomeActionDetailsDialog({
   // The thing a press does, or why there is nothing to press.
   const control = action?.toggle ? (
     <div className="mt-4 flex items-center justify-between gap-3 rounded-xl bg-muted px-3 py-2.5">
-      <div className="min-w-0">
-        <p className="text-sm font-medium">{action.label}</p>
-        <p aria-live={running ? 'polite' : undefined} className="text-xs text-muted-foreground">
-          {running && runningText ? runningText : action.subtitle}
-        </p>
-      </div>
+      {/* The state only: the scene's name is the title right above. */}
+      <p aria-live={running ? 'polite' : undefined} className="min-w-0 text-sm font-medium">
+        {running && runningText ? runningText : action.subtitle}
+      </p>
       <TriStateToggle
         state={action.toggle.state}
         wide

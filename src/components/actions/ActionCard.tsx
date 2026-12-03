@@ -98,7 +98,9 @@ export function ActionCard({
   // a group tile follows. Read from the action itself, not from `toggle`,
   // which is withheld while editing and must not make the tile blink. A
   // one-way scene is never lit — see the note above.
-  const lit = !!action.toggle && action.toggle.state !== 'off';
+  // A button in the Scenes row is never lit, whatever it is — the same as an
+  // Apple Home scene's button beside it; a two-way one's switch says its state.
+  const lit = !pill && !!action.toggle && action.toggle.state !== 'off';
 
   const [panelOpen, setPanelOpen] = useState(false);
   /**
@@ -112,7 +114,9 @@ export function ActionCard({
    * `inert` covers the rest — editing (a mis-grab on the way to a drag must not
    * open anything), view-only, and a disabled card.
    */
-  const canExpand = !!renderPanel && !!toggle && !inert;
+  // A button in the Scenes row opens its details like every scene beside it;
+  // only a full-size tile opens the group panel.
+  const canExpand = !pill && !!renderPanel && !!toggle && !inert;
   // Entering Edit Layout under an open panel takes the panel away; leaving must
   // not bring it back. Without this the flag survives the mode and the panel
   // reappeared on its own the moment editing ended.
@@ -122,6 +126,9 @@ export function ActionCard({
   // details are the right-click menu's.
   const pressRuns = pill && SCENE_PRESS_RUNS && !toggle;
   const openDetails = onDetails && !pressRuns ? () => { setPanelOpen(false); onDetails(action); } : undefined;
+  // A two-way scene as a button: the switch in its corner acts, a press on it
+  // opens its details — exactly the rule of the ▶ beside it on the others.
+  const twoWayButton = pill && !!toggle && !!openDetails;
 
   const tileNode = (
     <SceneTile
@@ -153,19 +160,21 @@ export function ActionCard({
       // The tile opens: the panel on a two-way scene, the details sheet on a
       // one-way one — or, where there is no sheet to open (a pinned tab), it
       // runs, as it always has there.
-      onPress={toggle
-        ? (canExpand ? () => setPanelOpen(true) : undefined)
-        : openDetails ?? (() => onPress(action))}
+      onPress={twoWayButton
+        ? openDetails
+        : toggle
+          ? (canExpand ? () => setPanelOpen(true) : undefined)
+          : openDetails ?? (() => onPress(action))}
       // Named for what the press does, not for the card — the label beside it
       // already says "All lights", and a button announced as "All lights"
       // twice says nothing about where it goes.
-      pressLabel={toggle
-        ? (canExpand ? `${HOME_ACTION_NAMES[action.id]} controls` : undefined)
-        : openDetails ? `${HOME_ACTION_NAMES[action.id]} details` : undefined}
+      pressLabel={twoWayButton || (!toggle && openDetails)
+        ? `${HOME_ACTION_NAMES[action.id]} details`
+        : toggle && canExpand ? `${HOME_ACTION_NAMES[action.id]} controls` : undefined}
       expanded={toggle && canExpand ? panelOpen : undefined}
       // Opening the details is never barred but by editing; running is barred
       // by everything `inert` names, and then the play button is simply gone.
-      inert={toggle ? !canExpand : openDetails ? editMode : inert}
+      inert={twoWayButton ? editMode : toggle ? !canExpand : openDetails ? editMode : inert}
       onRun={!toggle && !inert && !pressRuns ? () => onPress(action) : undefined}
       runLabel={`Run ${HOME_ACTION_NAMES[action.id]}`}
       control={toggle ? (
@@ -174,7 +183,10 @@ export function ActionCard({
         // optimistic pass, so nothing moves until the relay confirms.
         <TriStateToggle
           state={toggle.state}
-          wide
+          // Ordinary width on a Scenes-row button: the wider middle left a
+          // phone's button room for two letters of "All lights". The dark
+          // middle thumb still says "some on".
+          wide={!pill}
           onCheckedChange={(next) => { if (!inert) onRun(action, next); }}
           disabled={inert}
           // No description: the subtitle beside it already reads "1 of 2 on".
