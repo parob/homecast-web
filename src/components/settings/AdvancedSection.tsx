@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { BookOpen } from 'lucide-react';
+import { useState, type ComponentType, type ReactNode } from 'react';
+import { BookOpen, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   AlertDialog,
@@ -24,7 +24,19 @@ import {
   SettingsFact, SettingsGroup, SettingsPageHeader, SettingsRow, SettingsSwitchRow,
 } from './kit';
 
-interface AppSectionProps {
+/** A page that opens from Advanced: Integrations, Agent, the relay page. */
+export interface AdvancedPageLink {
+  id: string;
+  label: string;
+  icon: ComponentType<{ className?: string }>;
+  /** A few words or a value beside the name. */
+  value?: ReactNode;
+  onOpen: () => void;
+}
+
+interface AdvancedSectionProps {
+  /** The pages that open from here, in order. */
+  pages: AdvancedPageLink[];
   developerMode: boolean;
   toggleDeveloperMode: (value: boolean) => void;
   sendActivityLogs: boolean;
@@ -42,14 +54,23 @@ interface AppSectionProps {
 }
 
 /**
- * Settings → App: how Homecast runs on this device.
+ * Settings → Advanced: what most people never need, in one place.
  *
- * Everything here used to sit at the bottom of Account, under the sign-out
- * button — startup, the tutorial, developer tools, the version — with Local
- * Mode on a page of its own and Community's "about" on a page called Plan.
- * None of it is about an account or a plan; it is about the app in your hand.
+ * Two kinds of thing, laid out differently on purpose:
+ *
+ *  - **Whole pages** — Integrations, Agent, and the relay page ("This Mac").
+ *    Each is a page of several groups, two of them drawn by the cloud package,
+ *    so they are rows here that open their page rather than being stacked
+ *    into one very long one.
+ *  - **Small things**, which are groups on this page: Developer Mode and the
+ *    tools it reveals, Local Mode, startup, the tutorial and setup replays, and
+ *    the version and legal links that were the App page.
+ *
+ * "Relay" is a word for this page and the ones it opens; nothing else in
+ * Settings needs it.
  */
-export function AppSection({
+export function AdvancedSection({
+  pages,
   developerMode,
   toggleDeveloperMode,
   sendActivityLogs,
@@ -63,7 +84,7 @@ export function AppSection({
   setLaunchAtLogin,
   showLocalMode,
   resetAndUninstall,
-}: AppSectionProps) {
+}: AdvancedSectionProps) {
   // Local rather than an account setting: the log has to be on before the app
   // starts fetching, and account settings arrive long after that — so it lives
   // in localStorage and is read synchronously at boot. See request-log.ts.
@@ -75,11 +96,76 @@ export function AppSection({
   const server = serverVersion && serverVersion !== 'dev' ? serverVersion : null;
 
   return (
-    <div className="space-y-6" data-testid="app-settings">
+    <div className="space-y-6" data-testid="advanced-settings">
       <SettingsPageHeader
-        title={SETTINGS_PAGE_META.app.label}
-        description={SETTINGS_PAGE_META.app.description}
+        title={SETTINGS_PAGE_META.advanced.label}
+        description={SETTINGS_PAGE_META.advanced.description}
       />
+
+      {pages.length > 0 && (
+        <SettingsGroup id="pages">
+          {pages.map(page => {
+            const Icon = page.icon;
+            return (
+              <SettingsRow
+                key={page.id}
+                leading={(
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground" aria-hidden="true">
+                    <Icon className="h-4 w-4" />
+                  </span>
+                )}
+                title={page.label}
+                control={(
+                  <>
+                    {page.value != null && <span className="text-xs text-muted-foreground">{page.value}</span>}
+                    <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  </>
+                )}
+                onClick={page.onOpen}
+                testId={`advanced-page-${page.id}`}
+              />
+            );
+          })}
+        </SettingsGroup>
+      )}
+
+      <SettingsGroup title="Developer" id="developer">
+        <SettingsSwitchRow
+          title="Developer Mode"
+          info={isCommunity
+            ? 'Show API access and developer tools. Adds endpoints and access tokens to Integrations, and MQTT to each home.'
+            : 'Show API access, webhooks and developer tools. Adds endpoints, access tokens and webhooks to Integrations, MQTT to each home, and Local Mode below.'}
+          checked={developerMode}
+          onChange={toggleDeveloperMode}
+          failed={settingSaveError === 'developerMode'}
+        />
+        {/* Only meaningful with the developer tools on, and hidden otherwise so
+            they can't be switched on by someone who has no use for them. */}
+        {developerMode && (
+          <SettingsSwitchRow
+            indent
+            title="Send activity logs"
+            info="Report each step a request takes through the system, so its full journey shows in the trace visualiser. Off by default — this is per-request detail, and only useful while you are debugging."
+            checked={sendActivityLogs}
+            onChange={toggleSendActivityLogs}
+            failed={settingSaveError === 'sendActivityLogs'}
+          />
+        )}
+        {developerMode && (
+          <SettingsSwitchRow
+            indent
+            title="Request Log"
+            info="Dock a live log of every relay request under the app. Reload with it open to see what happens at startup."
+            checked={requestLogOpen}
+            onChange={(checked) => {
+              setRequestPanelEnabled(checked);
+              setRequestLogOpen(checked);
+            }}
+          />
+        )}
+      </SettingsGroup>
+
+      {showLocalMode && <LocalModeGroup />}
 
       {showLaunchAtLogin && (
         <SettingsGroup title="Startup" id="startup">
@@ -132,43 +218,6 @@ export function AppSection({
         </SettingsGroup>
       )}
 
-      <SettingsGroup title="Developer" id="developer">
-        <SettingsSwitchRow
-          title="Developer Mode"
-          info={isCommunity
-            ? 'Show API access and developer tools. Adds endpoints and access tokens to Integrations, and MQTT to each home.'
-            : 'Show API access, webhooks and developer tools. Adds endpoints, access tokens and webhooks to Integrations, MQTT to each home, and Local Mode below.'}
-          checked={developerMode}
-          onChange={toggleDeveloperMode}
-          failed={settingSaveError === 'developerMode'}
-        />
-        {/* Only meaningful with the developer tools on, and hidden otherwise so
-            they can't be switched on by someone who has no use for them. */}
-        {developerMode && (
-          <SettingsSwitchRow
-            indent
-            title="Send activity logs"
-            info="Report each step a request takes through the system, so its full journey shows in the trace visualiser. Off by default — this is per-request detail, and only useful while you are debugging."
-            checked={sendActivityLogs}
-            onChange={toggleSendActivityLogs}
-            failed={settingSaveError === 'sendActivityLogs'}
-          />
-        )}
-        {developerMode && (
-          <SettingsSwitchRow
-            indent
-            title="Request Log"
-            info="Dock a live log of every relay request under the app. Reload with it open to see what happens at startup."
-            checked={requestLogOpen}
-            onChange={(checked) => {
-              setRequestPanelEnabled(checked);
-              setRequestLogOpen(checked);
-            }}
-          />
-        )}
-      </SettingsGroup>
-
-      {showLocalMode && <LocalModeGroup />}
 
       <SettingsGroup title="About" id="about">
         {isCommunity && (

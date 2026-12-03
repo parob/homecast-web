@@ -90,7 +90,7 @@ export interface ShareScope {
 
 export interface ShareEditorProps extends ShareTarget {
   /**
-   * `dialog` is the Share dialog's own look. `page` is Settings → Sharing,
+   * `dialog` is the Share dialog's own look. `page` is a link's page in Settings,
    * where the same controls are groups of rows like every other settings page.
    */
   variant?: 'dialog' | 'page';
@@ -165,7 +165,7 @@ export function ShareDialog({ open, onOpenChange, ...target }: ShareDialogProps)
  * Everything you can do to one share: who the link lets in, its passcodes, a
  * home's members, and the endpoints behind it.
  *
- * Separate from the dialog because Settings → Sharing edits a share in place,
+ * Separate from the dialog because Settings edits a share link in place,
  * beside the list of them, and two copies of this would drift the first time
  * a passcode option was added to one.
  */
@@ -471,7 +471,7 @@ export function ShareEditor({
         ? 'The link asks for a passcode before it opens.'
         : 'The link opens for nobody yet. Choose View or Control, or create a passcode below.';
 
-  // The same in a few words, for Settings → Sharing, where the sentence above
+  // The same in a few words, for a link's page in Settings, where the sentence above
   // sits behind ⓘ: the page shows the state, the explanation is one tap away.
   const linkState = publicState === 'control'
     ? 'Anyone with it can see and control'
@@ -701,7 +701,7 @@ export function ShareEditor({
   );
 
   // ---------------------------------------------------------------------
-  // Settings → Sharing: the same controls as groups of rows
+  // A link's page in Settings: the same controls as groups of rows
   // ---------------------------------------------------------------------
 
   if (page) {
@@ -713,12 +713,15 @@ export function ShareEditor({
           <div data-testid="share-link">
             <SettingsGroup title="Link">
               <SettingsRow
-                className="flex-wrap"
                 title="Anyone with the link"
                 description={<span data-testid="share-link-summary">{linkState}</span>}
                 info={linkSummary}
-                control={linkChoice('inline-grid grid-cols-3')}
-              />
+                // Beside the title where there is room; under it on a phone,
+                // where beside it squeezed the title to a word a line.
+                control={phone ? undefined : linkChoice('inline-grid grid-cols-3')}
+              >
+                {phone && <div className="mt-2">{linkChoice('grid w-full grid-cols-3')}</div>}
+              </SettingsRow>
               {shareUrl && (
                 // Still there when it opens for nobody — a link someone was
                 // sent must stay findable — but dimmed, and the line above
@@ -877,7 +880,7 @@ export function ShareEditor({
                 </div>
                 {linkChoice('grid grid-cols-3')}
               </div>
-              {/* The state in a few words, as Settings → Sharing shows it;
+              {/* The state in a few words, as a link's page in Settings shows it;
                   the sentence is behind ⓘ. */}
               <p className="text-xs text-muted-foreground" data-testid="share-link-summary">{linkState}</p>
               {shareUrl && (

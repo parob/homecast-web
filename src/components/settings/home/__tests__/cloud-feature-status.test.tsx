@@ -66,10 +66,10 @@ it('is one Cameras switch on a cloud-managed home', () => {
   expect(state.request).not.toHaveBeenCalled();
 });
 
-it('says Cameras works on the cloud relay on any other home, with no switch that cannot be turned on', () => {
+it('says Cameras works on Homecast Cloud on any other home, with no switch that cannot be turned on', () => {
   const screen = page('cameras', false);
   expect(screen.queryByRole('switch', { name: 'Cameras' })).toBeNull();
-  expect(screen.getByText('Cloud relay only')).toBeTruthy();
+  expect(screen.getByText('Homecast Cloud only')).toBeTruthy();
 });
 
 it('stacks every section on the home page, in the order given', () => {

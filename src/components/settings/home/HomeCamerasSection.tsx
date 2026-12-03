@@ -58,8 +58,8 @@ export function HomeCamerasSection({ home, isAdmin, cloudManaged }: Props) {
         <SettingsRow
           title="Show cameras"
           description="Stills and live view"
-          info="Cameras come from the cloud relay, so they are available for homes on it."
-          control={<span className="text-xs text-muted-foreground">Cloud relay only</span>}
+          info="Cameras come from Homecast Cloud, so they are available for homes on it."
+          control={<span className="text-xs text-muted-foreground">Homecast Cloud only</span>}
         />
       )}
     </div>

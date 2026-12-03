@@ -35,7 +35,7 @@ describe('visibleHomeSettingsSections', () => {
     ]);
   });
 
-  it('no longer has a Home Screen section — that switch is set on Display', () => {
+  it('no longer has a Home Screen section — Settings has no Homecast scenes switch', () => {
     expect(HOME_SETTINGS_SECTION_ORDER).not.toContain('home-screen');
   });
 

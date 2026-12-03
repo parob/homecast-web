@@ -14,7 +14,7 @@
 // is to say "still recording, tap to come back". See homecast-cloud#122.
 //
 // Developer Mode only, off by default, and its own switch lives beside that one
-// in Settings → App.
+// in Settings → Advanced.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';

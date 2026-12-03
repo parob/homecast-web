@@ -104,7 +104,7 @@ describe('IntegrationsSection', () => {
     expect(group('access-tokens')).toBeNull();
     expect(group('webhooks')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Turn it on' }));
-    expect(state.navigate).toHaveBeenCalledWith('app', { anchor: 'developer' });
+    expect(state.navigate).toHaveBeenCalledWith('advanced', { anchor: 'developer' });
   });
 
   it('lists every endpoint with its address and a way to copy it', () => {

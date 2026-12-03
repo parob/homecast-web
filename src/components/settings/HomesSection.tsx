@@ -34,7 +34,7 @@ import { AddHomeChooser } from './AddHomeChooser';
 import { toast } from 'sonner';
 import { useHomes } from '@/hooks/useHomeKitData';
 import { CLOUD_SIGNUPS_PAUSED } from '@/lib/cloud-relay-copy';
-import { shortHomeStatus, useHomeConnection } from '@/components/layout/status/HomeConnectionSummary';
+import { useHomeConnectionWords } from '@/components/layout/status/HomeConnectionSummary';
 import { useStatusLog } from '@/hooks/useStatusLog';
 import { useAuth } from '@/contexts/AuthContext';
 import { useHomeMembers } from '@/components/home-members/useHomeMembers';
@@ -46,6 +46,7 @@ import {
 import { SETTINGS_PAGE_META } from '@/lib/settings-nav';
 import { cn } from '@/lib/utils';
 import { SettingsCard, SettingsGroup, SettingsPageHeader, SettingsRow, useSettingsLayout } from './kit';
+import { CrossHomeShareLinks } from './ShareLinks';
 
 interface HomesSectionProps {
   homes: HomeKitHome[];
@@ -63,6 +64,11 @@ interface HomesSectionProps {
    * a level in the settings nav, reachable from the rail as well as from here.
    */
   onSelectHome: (homeId: string) => void;
+  /**
+   * Open a link that is not one home's — a collection's. The host holds which
+   * link is open, as it holds which home is.
+   */
+  onOpenShare?: (key: string, title: string) => void;
 }
 
 const ROLE_LABELS: Record<string, string> = { owner: 'Owner', admin: 'Admin', control: 'Control', view: 'View' };
@@ -70,28 +76,28 @@ const ROLE_LABELS: Record<string, string> = { owner: 'Owner', admin: 'Admin', co
 const BADGE = 'px-1.5 py-0 text-[10px] font-medium whitespace-nowrap';
 
 /**
- * A home's standing, at list size: the dot and a word or two.
+ * A home's standing, at list size: the dot and a word.
  *
- * Read from `useHomeConnection` rather than worked out here, so the list, the
- * rail and the home's page cannot disagree about whether a home is up. The
- * full answer — the route, a caveat — is on the home's page; a list row only
- * adds the reason when something is wrong.
+ * Read from `useHomeConnectionWords` rather than worked out here, so the list,
+ * the rail and the home's page cannot disagree about whether a home is up. What
+ * it goes through is on the home's page; a list row only adds a line when
+ * something is wrong.
  */
 function useHomeListStatus(home: HomeKitHome) {
-  const { presentation, answer, input, serving, scope } = useHomeConnection(home);
+  const { presentation, answer, input, serving, scope, words } = useHomeConnectionWords(home);
   useStatusLog('home_settings_list', {
     homeId: home.id, scope, quality: input.quality, serving,
     relayServing: input.relayServing, localReason: input.localReason,
-    label: presentation.label, verdict: answer.verdict, because: answer.because, colour: presentation.dotClass,
+    label: words.status, verdict: answer.verdict, because: words.note, colour: presentation.dotClass,
   });
   return {
     dotClass: presentation.dotClass,
     pulse: presentation.pulse,
-    label: shortHomeStatus(presentation, answer),
-    verdict: answer.verdict,
-    // Only a problem earns a sentence in the list. "This Mac is serving it on
-    // its own" is true of a working home and says nothing worth a line.
-    problem: answer.tone === 'warn' || answer.tone === 'bad' ? answer.because : null,
+    label: words.status,
+    verdict: words.note ? `${words.status}. ${words.note}` : words.status,
+    // Only a problem earns a line in the list. "Talking to your home
+    // directly" is true of a working home and says nothing worth a line.
+    problem: answer.tone === 'warn' || answer.tone === 'bad' ? words.note : null,
   };
 }
 
@@ -163,9 +169,9 @@ export function HomeListRow({ entry, relayPending = false, developerMode, onOpen
   const connection = isOnCloudRelay(entry)
     ? (
       <>
-        <Meta icon={Cloud}>Cloud relay</Meta>
+        <Meta icon={Cloud}>Homecast Cloud</Meta>
         {enrollment?.inviteEmail && (
-          <Meta icon={AtSign} title="The Apple ID the relay uses in your Apple Home">{enrollment.inviteEmail}</Meta>
+          <Meta icon={AtSign} title="The Apple ID Homecast uses in your Apple Home">{enrollment.inviteEmail}</Meta>
         )}
         {developerMode && enrollment?.region && <Meta icon={Globe}>{regionLabel(enrollment.region)}</Meta>}
       </>
@@ -177,7 +183,7 @@ export function HomeListRow({ entry, relayPending = false, developerMode, onOpen
       ? null
       : (
         <>
-          <Meta icon={owned ? Laptop : Server}>{owned ? 'Your Mac' : 'Self-hosted relay'}</Meta>
+          <Meta icon={owned ? Laptop : Server}>{owned ? 'Your Mac' : "The owner's Mac"}</Meta>
           {/* Its own item in the line of facts, so on a narrow row it moves to
               the next line whole instead of wrapping inside "Your Mac". */}
           {onMoveToCloud && (
@@ -188,7 +194,7 @@ export function HomeListRow({ entry, relayPending = false, developerMode, onOpen
               // coloured phrase read as one more fact. Above the row's
               // stretched button, so it is its own target.
               className="relative z-10 -ml-1.5 inline-flex h-6 items-center gap-1 rounded-full border border-primary/30 bg-primary/5 px-2.5 text-[11px] font-medium text-primary transition-colors hover:bg-primary/10"
-              title="Put this home on the cloud relay, so it runs without your Mac"
+              title="Put this home on Homecast Cloud, so it runs without your Mac"
             >
               <Cloud className="h-3 w-3" aria-hidden="true" />
               Move to cloud
@@ -233,7 +239,7 @@ export function HomeListRow({ entry, relayPending = false, developerMode, onOpen
         </div>
 
         {home ? <HomeListProblem home={home} /> : (
-          <p className="mt-1 text-xs text-muted-foreground">The relay has not reported this home yet.</p>
+          <p className="mt-1 text-xs text-muted-foreground">Homecast has not heard from this home yet.</p>
         )}
       </div>
 
@@ -270,7 +276,7 @@ function HomeListProblem({ home }: { home: HomeKitHome }) {
   return <p className="mt-1 text-xs text-amber-700 dark:text-amber-400" data-testid="home-list-problem">{problem}</p>;
 }
 
-export function HomesSection({ homes: homesProp, autoOpenEnroll, accountType, handleUpgradeForCloudRelay, cloudSignupsAvailable = true, developerMode, onSelectHome }: HomesSectionProps) {
+export function HomesSection({ homes: homesProp, autoOpenEnroll, accountType, handleUpgradeForCloudRelay, cloudSignupsAvailable = true, developerMode, onSelectHome, onOpenShare }: HomesSectionProps) {
   // Keep the list fresh so each row's status reflects the live server state
   // rather than the snapshot captured at dialog-open time.
   const { data: liveHomes, refetch: refetchHomes } = useHomes();
@@ -367,7 +373,7 @@ export function HomesSection({ homes: homesProp, autoOpenEnroll, accountType, ha
     try {
       const enrollment = enrollments.find(e => e.id === enrollmentId);
       await cancelEnrollment({ variables: { enrollmentId } });
-      toast.success('Home removed from cloud relay');
+      toast.success('Home removed from Homecast Cloud');
       refetchAllowance();
       setCancelledEnrollment(enrollment || { id: enrollmentId, homeName: '', status: 'cancelled', inviteEmail: null, matchedHomeId: null, matchedHomeName: null, needsHomeId: false, createdAt: '', matchedAt: null, region: null, codeEntryAvailable: false, customerAppleId: null });
     } catch {
@@ -527,10 +533,15 @@ export function HomesSection({ homes: homesProp, autoOpenEnroll, accountType, ha
           </SettingsCard>
         )}
 
+        {/* A home's links are on its own page. A collection can hold
+            accessories from several homes, so its links are here, on the page
+            about every home. */}
+        {onOpenShare && <CrossHomeShareLinks onOpen={onOpenShare} />}
+
         {/* Basic runs on your own Mac. The cloud relay is the reason to move up,
             so it is offered here, under the homes it would serve. */}
         {!isCloudPlan && !isCommunity && (
-          <SettingsGroup title="Cloud relay" id="cloud-relay">
+          <SettingsGroup title="Homecast Cloud" id="cloud-relay">
             <SettingsRow
               leading={(
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
@@ -539,7 +550,7 @@ export function HomesSection({ homes: homesProp, autoOpenEnroll, accountType, ha
               )}
               title="Run your homes without a Mac"
               description={!cloudSignupsAvailable ? CLOUD_SIGNUPS_PAUSED : undefined}
-              info={`Always-on relay hosted by Homecast. Included in the Standard plan (${pricing.standard.formatted}/mo). The number of homes on our cloud relays is limited and subject to fair use.`}
+              info={`Homecast keeps your homes connected for you, always on. Included in the Standard plan (${pricing.standard.formatted}/mo). The number of homes on Homecast Cloud is limited and subject to fair use.`}
               control={cloudSignupsAvailable ? (
                 <Button size="sm" className="text-xs" onClick={handleUpgradeForCloudRelay}>
                   Upgrade to Standard for {pricing.standard.formatted}/mo
@@ -564,9 +575,9 @@ export function HomesSection({ homes: homesProp, autoOpenEnroll, accountType, ha
         <DialogContent className="sm:max-w-sm" style={{ zIndex: 10030 }}>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Cloud className="h-4 w-4" /> Add a home to the cloud relay
+              <Cloud className="h-4 w-4" /> Add a home to Homecast Cloud
             </DialogTitle>
-            <DialogDescription className="sr-only">Add a home to the cloud relay</DialogDescription>
+            <DialogDescription className="sr-only">Add a home to Homecast Cloud</DialogDescription>
           </DialogHeader>
           {!canAdd && allowance ? (
             <CloudHomeLimitNotice
@@ -632,7 +643,7 @@ export function HomesSection({ homes: homesProp, autoOpenEnroll, accountType, ha
       {cancelledEnrollment && (
         <div className="fixed inset-0 z-[10060] flex items-center justify-center bg-background/80 backdrop-blur-sm">
           <div className="rounded-xl border bg-background shadow-lg p-6 max-w-xs w-full space-y-4">
-            <p className="text-sm font-medium text-center">Home removed from cloud relay</p>
+            <p className="text-sm font-medium text-center">Home removed from Homecast Cloud</p>
             {cancelledEnrollment.inviteEmail && (
               <div className="space-y-2">
                 <p className="text-xs text-muted-foreground">

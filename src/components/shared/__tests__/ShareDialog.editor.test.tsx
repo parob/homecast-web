@@ -31,7 +31,7 @@ import { GET_ENTITY_ACCESS, GET_SHARING_INFO } from '@/lib/graphql/queries';
 
 /**
  * The Share dialog's body is one component shown two ways: in its dialog, and
- * in place on Settings → Sharing. The dialog must be what it was; the page
+ * in place on a link's page in Settings. The dialog must be what it was; the page
  * must offer every one of the same controls.
  */
 

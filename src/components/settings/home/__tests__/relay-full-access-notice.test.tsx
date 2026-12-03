@@ -2,8 +2,8 @@
 //
 // Letting Homecast edit a home's scenes and automations is optional — the home
 // works without it — so it is offered where the fact is, not in a banner above
-// the whole page: the "Apple Home access" fact says what the relay may do, and
-// when it may only control, the way to allow editing sits beside it.
+// the whole page: "Can add and edit accessories" answers Yes or No, and beside
+// a No is the way to allow editing.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { MockedProvider } from '@apollo/client/testing/react';
@@ -58,12 +58,14 @@ describe('allowing Homecast to edit a home', () => {
   beforeEach(() => localStorage.clear());
   afterEach(cleanup);
 
-  it('says what the relay may do, in words, with the way to change it beside it', () => {
+  it('says whether Homecast can add and edit accessories, with the way to change it beside a No', () => {
     renderHome();
-    expect(screen.getByText('Apple Home access')).toBeTruthy();
-    expect(screen.getByText('Control only')).toBeTruthy();
+    expect(screen.getByText('Can add and edit accessories')).toBeTruthy();
+    expect(screen.getByTestId('home-can-edit').textContent).toBe('No');
     // Not Apple's permission name: "View-only" read as "can't control anything".
     expect(screen.queryByText('View-only')).toBeNull();
+    // And not the mechanism's: the word "relay" is for Advanced.
+    expect(screen.queryByText(/relay/i)).toBeNull();
     // The steps are not on the page until asked for.
     expect(screen.queryByText(/Add & Edit Accessories/)).toBeNull();
 
@@ -79,14 +81,14 @@ describe('allowing Homecast to edit a home', () => {
     expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
   });
 
-  it('offers nothing to change when the relay can already edit', () => {
+  it('offers nothing to change when Homecast can already edit', () => {
     renderHome({ ...VIEW_ONLY_HOME, isAdmin: true });
-    expect(screen.getByText('Control and edit')).toBeTruthy();
+    expect(screen.getByTestId('home-can-edit').textContent).toBe('Yes');
     expect(screen.queryByRole('button', { name: 'Allow editing' })).toBeNull();
   });
 
-  it('says nothing about access a relay has never reported', () => {
+  it('says nothing about access a Mac has never reported', () => {
     renderHome({ ...VIEW_ONLY_HOME, isAdmin: undefined });
-    expect(screen.queryByText('Apple Home access')).toBeNull();
+    expect(screen.queryByText('Can add and edit accessories')).toBeNull();
   });
 });

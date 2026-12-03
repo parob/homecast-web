@@ -109,7 +109,7 @@ export function homeEditPermissionSteps(relayKind?: RelayKind, relayEmail?: stri
 
 /** What Full access adds, and what already works without it — a sentence each. */
 export const HOMEKIT_EDIT_PERMISSION_GAIN =
-  'Lets Homecast create and change your HomeKit scenes and automations.';
+  'Lets Homecast create and change your Apple Home scenes and automations.';
 export const HOMEKIT_EDIT_PERMISSION_WITHOUT =
   'Everything else already works without it.';
 

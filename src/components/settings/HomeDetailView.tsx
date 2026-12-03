@@ -11,6 +11,7 @@ import { HomeMQTTSection } from './home/HomeMQTTSection';
 import { HomeCamerasSection } from './home/HomeCamerasSection';
 import { RemoveFromCloudRelay, useCloudEnrollment } from './home/RemoveFromCloudRelay';
 import { HomeMembers } from '@/components/home-members/HomeMembers';
+import { HomeShareLinks } from './ShareLinks';
 import { useAuth } from '@/contexts/AuthContext';
 import { isCommunity } from '@/lib/config';
 import { DevBadge, SettingsGroup, SettingsPageHeader, useSettingsLayout } from './kit';
@@ -18,9 +19,9 @@ import { DevBadge, SettingsGroup, SettingsPageHeader, useSettingsLayout } from '
 /**
  * One home's settings, on one page.
  *
- * Four groups, in the order someone asks about a home: is it working
- * (Connection), who has it (People), what it does (Features for this home),
- * and the one way out (Remove). Each used to be a block with a look of its
+ * Four parts, in the order someone asks about a home: is it working
+ * (Connection), who has it (People, and the links handed out to it), what it
+ * does (Features for this home), and the one way out (Remove). Each used to be a block with a look of its
  * own — a card here, a bare switch there, a heading in a third style — so the
  * page read as six small screens stacked up. They are groups of the same rows
  * now, and the chips under the title jump to each.
@@ -40,6 +41,8 @@ interface HomeDetailViewProps {
   onCloudRelayRemoved?: () => void;
   /** Back to the list of homes — the breadcrumb's first step. */
   onBack?: () => void;
+  /** Open one of this home's share links as a page of its own. */
+  onOpenShare?: (key: string, title: string) => void;
 }
 
 const CHIP = 'rounded-full border px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground';
@@ -51,6 +54,7 @@ export function HomeDetailView({
   cloudManaged,
   onCloudRelayRemoved,
   onBack,
+  onOpenShare,
 }: HomeDetailViewProps) {
   const { phone } = useSettingsLayout();
   // Keep the detail view fresh so relayLastSeenAt / relayConnected reflect the
@@ -163,6 +167,10 @@ export function HomeDetailView({
           <HomeMembers homeId={home.id} homeName={home.name} ownerEmail={ownerEmail} layout="settings-group" />
         </div>
       )}
+
+      {/* The links into this home, right under the people in it: what the
+          Sharing page used to list for it. */}
+      {onOpenShare && <HomeShareLinks home={home} onOpen={onOpenShare} />}
 
       {/* No card of its own: the chips' "Features" lands on the first of them. */}
       {groups.features.length > 0 && (

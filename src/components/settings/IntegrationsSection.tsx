@@ -58,7 +58,7 @@ export function IntegrationsSection({ homes, copyToClipboard, accountType, devel
           <button
             type="button"
             className="font-medium text-primary hover:underline"
-            onClick={() => navigate('app', { anchor: 'developer' })}
+            onClick={() => navigate('advanced', { anchor: 'developer' })}
           >
             Turn it on
           </button>

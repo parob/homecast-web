@@ -334,6 +334,7 @@ function handleWsRequest(
         homes: effectiveHomes().map((h) => ({
           ...h,
           role: h.id === SHARED_HOME_ID ? 'control' : 'owner',
+          ...homeFields?.[h.id],
         })),
       };
 
@@ -423,6 +424,17 @@ export function overrideHomes(homes: typeof HOMES | null) {
 
 function effectiveHomes() {
   return homesOverride ?? HOMES;
+}
+
+/**
+ * Extra fields on a home in the relay's `homes.list` answer, by home id: the
+ * `serving` fact, `isAdmin`, counts — what the fixtures leave out, so the
+ * status reads "Checking…" and the home's facts are empty. Reset it after.
+ */
+let homeFields: Record<string, Record<string, unknown>> | null = null;
+
+export function overrideHomeFields(fields: Record<string, Record<string, unknown>> | null) {
+  homeFields = fields;
 }
 
 /**

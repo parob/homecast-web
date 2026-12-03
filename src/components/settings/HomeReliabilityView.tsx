@@ -30,11 +30,16 @@ function Legend({ entries }: { entries: [string, string][] }) {
   return <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-muted-foreground">{entries.map(([label, color]) => <span key={label} className="inline-flex items-center gap-1"><span className={`h-2 w-2 rounded-sm ${color}`} />{label}</span>)}</div>;
 }
 
-/** What the server last saw, and what the last live read of an accessory found. */
-export function ReliabilityCheck({ evidence: r }: { evidence: HomeReliability }) {
+/**
+ * What the server last saw, and what the last live read of an accessory found.
+ *
+ * `badge={false}` leaves out the connection badge, for a page that already
+ * says whether the home is online in a row of its own (a home's Connection).
+ */
+export function ReliabilityCheck({ evidence: r, badge = true }: { evidence: HomeReliability; badge?: boolean }) {
   const explanation = checkExplanation(r.checkReason);
   return <div className="space-y-2">
-    <div className="flex flex-wrap items-center justify-between gap-2"><ConnectionBadge evidence={r} /><span className="text-[10px] text-muted-foreground">Updated {dateTime(r.asOf)}</span></div>
+    <div className={`flex flex-wrap items-center gap-2 ${badge ? 'justify-between' : ''}`}>{badge && <ConnectionBadge evidence={r} />}<span className="text-[10px] text-muted-foreground">Updated {dateTime(r.asOf)}</span></div>
     <div className="flex flex-wrap items-center gap-1.5 font-medium"><CheckCircle2 className={`h-3.5 w-3.5 ${r.checkStatus === 'verified' ? 'text-emerald-600' : r.checkStatus === 'failed' ? 'text-orange-600' : 'text-muted-foreground'}`} />{checkLabel(r.checkStatus)}{r.checkedAt && <span className="font-normal text-muted-foreground">· {dateTime(r.checkedAt)}</span>}
       {/* What a passed check proves is a caveat, not news: behind ⓘ. Why a
           check failed or was inconclusive is news, and stays in view. */}
@@ -78,7 +83,7 @@ export function ReliabilityHistory({ evidence: r }: { evidence: HomeReliability 
       {!checks && <span className="block truncate pt-1 text-[9px] text-muted-foreground">{new Date(buckets[0].bucketStart).toLocaleDateString(undefined, { weekday: 'short' })}</span>}
     </button>)}
   </div>;
-  if (!hasHistory) return <div className="rounded-lg border border-dashed p-4 text-muted-foreground">No recorded history yet. Connection history will appear as the relay reports in.</div>;
+  if (!hasHistory) return <div className="rounded-lg border border-dashed p-4 text-muted-foreground">No recorded history yet. Connection history will appear as the home reports in.</div>;
   return <div className="space-y-4">
     <div className="space-y-2"><div className="flex flex-wrap justify-between gap-x-3"><h3 className="font-semibold">Connection · last 7 days</h3><span className="text-muted-foreground">Tap a day</span></div>{track(false)}<Legend entries={[["Connected", "bg-emerald-500"], ["Disconnected", "bg-red-500"], ["Unknown", "bg-muted"]]} /></div>
     <div className="space-y-2"><h3 className="font-semibold">Accessory checks · last 7 days</h3>{track(true)}<Legend entries={[["Live read", "bg-emerald-500"], ["Failed check", "bg-orange-500"], ["Inconclusive", "bg-slate-400"], ["No check", "bg-muted/40"]]} /><p className="text-[10px] text-muted-foreground">{r.checksVerified} live reads · {r.checksFailed} failed · {r.checksInconclusive} inconclusive. Checks are samples, not downtime.</p></div>

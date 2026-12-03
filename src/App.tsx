@@ -143,7 +143,7 @@ const MainRoutes = () => (
           for everyone else — see ShakeToReport. */}
       <ShakeToReport />
       {/* Wraps the signed-in app so the request log can dock beneath it. A
-          no-op render unless the log is switched on in Settings → App. */}
+          no-op render unless the log is switched on in Settings → Advanced. */}
       <DebugDock>
       <Suspense fallback={<AppBootFallback />}>
         <Routes>
