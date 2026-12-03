@@ -6812,8 +6812,11 @@ const Dashboard = () => {
     // native build. Literal px, not rem: native's figures are absolute, so they
     // must not drift with the root font size.
     ? 'block text-[15px] leading-[18px] pt-[2px] tracking-normal opacity-80 mb-[3.5px] truncate'
-    : 'contents';
-  const crumbNameClass = largeHeading ? 'block truncate' : '';
+    // The desktop does the phone's layout at its own size: the path small on a
+    // line of its own, the page's name large beneath (Rob, 2026-12-03 —
+    // "option 5"). It used to be one small line, "George Street › Bedroom 1".
+    : 'block text-[13px] leading-[16px] font-semibold tracking-normal mb-[2px] truncate';
+  const crumbNameClass = 'block truncate';
   const renderNavItems = (items: NavItem[]): React.ReactNode => items.map((item) => {
     const Icon = item.icon;
     if (item.children && item.children.length > 0) {
@@ -6885,12 +6888,12 @@ const Dashboard = () => {
   // Between crumbs: a slash on the desktop line, a small chevron on the
   // phone's path line ("George Street › Bedrooms"). Nothing after the last
   // crumb on a phone — the page's own name is on the line below.
-  const crumbSeparator = (last: boolean): React.ReactNode => {
-    if (largeHeading) return last ? null : <ChevronRight className="inline h-3.5 w-3.5 mx-1 opacity-50 align-[-2px]" />;
-    // A chevron on the desktop line too, sized to the words — not a "/",
-    // which read as a file path (Rob, 2026-12-03).
-    return <ChevronRight aria-hidden className="inline h-[0.9em] w-[0.9em] mx-1.5 opacity-50 align-[-0.1em]" />;
-  };
+  // Between crumbs on the path line, a small chevron; nothing after the last,
+  // because the page's own name is on the line below. The same on a desktop
+  // now that it has the path line too.
+  const crumbSeparator = (last: boolean): React.ReactNode => (
+    last ? null : <ChevronRight aria-hidden className="inline h-3.5 w-3.5 mx-1 opacity-50 align-[-2px]" />
+  );
   // The switcher's rows — homes, then this home's rooms, groups and
   // collections — shared by the home name, the room name and the bar's
   // collapsed title on a phone, so all three open the same thing.
@@ -6968,7 +6971,13 @@ const Dashboard = () => {
   // desktop. It used to carry the room's own actions too — Share, Hide,
   // Background — which were also in ⋯ and on the room's row in the left menu.
   // ⋯ is now the one place to act on the page you are on.
-  const pageTitle = (name: string): React.ReactNode => largeHeading ? (
+  // The page's own name is the switcher wherever the home's name would have
+  // been: on a phone, and on a desktop with the left menu hidden. The crumb
+  // before it is then a plain link back, so the line carries one ⌄, after the
+  // page you are on — "George Street › Bedroom 1 ⌄", never "George Street ⌄ ›
+  // Bedroom 1" (Rob, 2026-12-03).
+  const pageNameIsSwitcher = largeHeading || showWebHomeMenu;
+  const pageTitle = (name: string): React.ReactNode => pageNameIsSwitcher ? (
     <DropdownMenu>
       <DropdownMenuTrigger asChild plain>
         <button type="button" className="group/title inline-flex items-center gap-2.5 max-w-full rounded-full px-3 -mx-3 py-1 -my-1">
@@ -6991,15 +7000,16 @@ const Dashboard = () => {
     // (parob/homecast-cloud#157): UIKit puts the back button in the top bar
     // and leaves the path line as text. The chevron moved there — see
     // `headerBackButton` — and this went back to what it was.
-    if (!showWebHomeMenu || (className && largeHeading)) {
+    // The same on a desktop with the left menu hidden: the switcher is on the
+    // page's own name (`pageNameIsSwitcher`), so a crumb never carries a ⌄ of
+    // its own beside the › that follows it.
+    if (!showWebHomeMenu || className) {
       if (onPlainClick) return <button type="button" data-expanded-overlay-dismiss className={className} onClick={onPlainClick}>{name}</button>;
       return <>{name}{isHeading && headingStatusDot}</>;
     }
-    // As a heading the chevron is the native bar's: a small filled disc after
-    // the name, brighter while the menu is up. In a breadcrumb it is just a
-    // glyph. `plain` keeps the shared trigger from painting a white slab
-    // behind the words when the menu opens.
-    const asHeading = !className;
+    // Only ever the heading now — a crumb returned above. The chevron after the
+    // name is brighter while the menu is up. `plain` keeps the shared trigger
+    // from painting a white slab behind the words when the menu opens.
     return (
       <><DropdownMenu>
         <DropdownMenuTrigger asChild plain>
@@ -7007,16 +7017,14 @@ const Dashboard = () => {
               trigger in the trigger's own shape, and a square box around
               the words left a hard-edged rectangle of undimmed page. The
               negative margins keep the text where it was. */}
-          <button type="button" data-expanded-overlay-dismiss data-tour="home-selector" className={`group/title inline-flex items-center rounded-full ${asHeading ? 'gap-2.5 max-w-full px-3 -mx-3 py-1 -my-1' : 'gap-1.5 px-2 -mx-2 py-0.5 -my-0.5'} ${className ?? ''}`}>
+          <button type="button" data-expanded-overlay-dismiss data-tour="home-selector" className="group/title inline-flex items-center rounded-full gap-2.5 max-w-full px-3 -mx-3 py-1 -my-1">
             <span className="truncate">{name}</span>
-            {asHeading ? titleChevron : (
-              <ChevronDown className="h-4 w-4 shrink-0" />
-            )}
+            {titleChevron}
           </button>
         </DropdownMenuTrigger>
         {/* The pill's negative margin pulls the trigger's box past the text;
             the menu lines up with the words, not the box. */}
-        <DropdownMenuContent data-tour="home-navigation-menu" native cover={asHeading ? 'text' : false} className="[--mn-cover-inset:0.25rem]" align="start" alignOffset={asHeading ? 15 : 10}>
+        <DropdownMenuContent data-tour="home-navigation-menu" native cover="text" className="[--mn-cover-inset:0.25rem]" align="start" alignOffset={15}>
           {renderSwitcherItems()}
         </DropdownMenuContent>
       </DropdownMenu>{isHeading && headingStatusDot}</>
@@ -7390,6 +7398,22 @@ const Dashboard = () => {
                 dark capsule. */}
             {leftMenuHidden && (
               <div className={`flex items-center p-[2px] transition-colors duration-300 ${headerGlassClass(headerInkLight)}`}>
+                {/* Back to the home, on a page below it — in the same capsule as
+                    ☰, the way the phone puts its ‹ top left. Only while the left
+                    menu is hidden: when it shows, the menu is the way back. */}
+                {hasContentAccess && selectedHomeId && (!onWholeHome || automationsView) && (
+                  <Button
+                    data-testid="desktop-back"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Back"
+                    title="Back"
+                    onClick={() => handleSelectHome(selectedHomeId)}
+                    className={`h-[max(2.25rem,36px)] w-[max(2.25rem,36px)] rounded-full focus-visible:ring-0 focus-visible:ring-offset-0 transition-colors duration-300 ${headerGlassControlClass(headerInkLight)}`}
+                  >
+                    <ChevronLeft className="h-5 w-5" />
+                  </Button>
+                )}
                 <Button
                   data-testid="left-menu-show"
                   variant="ghost"
@@ -8342,13 +8366,13 @@ const Dashboard = () => {
                    and needs none of the home's accessories to draw. */
                 <div key={`${selectedHomeId}-automations`} data-testid="automations-page">
                   {nativeHeaderActive && isMobile && <div className="h-0">{headingStatusDot}</div>}
-                  <h2 ref={headingRef} className={`font-bold ${largeHeading ? 'mt-[6px] mb-[5.5px] text-[34px] leading-[41px] tracking-tight pl-1' : 'mb-[12px] text-base truncate'} ${nativeHeaderActive && isMobile ? 'hidden' : ''} ${isDarkBackground ? 'text-white' : 'text-muted-foreground'}`}>
+                  <h2 ref={headingRef} className={`font-bold ${largeHeading ? 'mt-[6px] mb-[5.5px] text-[34px] leading-[41px] tracking-tight pl-1' : 'mb-[12px] text-[30px] leading-[36px] tracking-tight'} ${nativeHeaderActive && isMobile ? 'hidden' : ''} ${isDarkBackground ? 'text-white' : 'text-muted-foreground'}`}>
                     <span className={crumbsClass}>
                       {renderHomeTitle(homes.find(h => h.id === selectedHomeId)?.name || 'Home', BREADCRUMB_LINK_CLASS, () => handleSelectHome(selectedHomeId))}
                       {crumbSeparator(true)}
                     </span>
-                    {largeHeading ? (
-                      // On a phone the page's name is the switcher, as a room's is.
+                    {pageNameIsSwitcher ? (
+                      // The page's name is the switcher, as a room's is.
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild plain>
                           <button type="button" className="group/title inline-flex items-center gap-2.5 max-w-full rounded-full px-3 -mx-3 py-1 -my-1">
@@ -8516,7 +8540,7 @@ const Dashboard = () => {
                     Only the title moves. The content below keeps the page's
                     `px-3`, which is what native does and what keeps the tile
                     grid where the reporter's two screenshots agree. */}
-                <h2 ref={headingRef} className={`font-bold ${largeHeading ? 'mt-[6px] mb-[5.5px] text-[34px] leading-[41px] tracking-tight pl-1' : 'mb-[4px] text-base truncate'} ${nativeHeaderActive && isMobile ? 'hidden' : ''} ${isDarkBackground ? 'text-white' : 'text-muted-foreground'}`}>
+                <h2 ref={headingRef} className={`font-bold ${largeHeading ? 'mt-[6px] mb-[5.5px] text-[34px] leading-[41px] tracking-tight pl-1' : 'mb-[6px] text-[30px] leading-[36px] tracking-tight'} ${nativeHeaderActive && isMobile ? 'hidden' : ''} ${isDarkBackground ? 'text-white' : 'text-muted-foreground'}`}>
                   {selectedRoomId ? (
                     (() => {
                       const currentRoom = rooms.find(r => r.id === selectedRoomId);
