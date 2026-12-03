@@ -4,7 +4,7 @@ import { getRecordableCharacteristics, hvacModeOf, type WritableChar } from '@/c
 import { resolveWidgetType } from '@/components/widgets/resolve-widget-type';
 import { getAccessoryDisplayName } from '@/components/widgets/types';
 import { isHiddenRoom, measureOf, type AccessoryInfoEntry } from '@/history/categories';
-import { isMockHistoryEnabled, mockAccessories, mockRoomGroups, mockServiceGroups } from '@/history/mock';
+import { isMockHistoryEnabled, mockAccessories, mockServiceGroups } from '@/history/mock';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useEdgeSwipeOpen } from '@/hooks/useDrawerSwipe';
@@ -64,7 +64,6 @@ export default function AnalyticsContent({
   onSelectHome,
   accessories,
   serviceGroups,
-  roomGroups,
   recordingEnabled,
   nav,
 }: {
@@ -83,8 +82,6 @@ export default function AnalyticsContent({
   /** Host-provided accessory data — the component never fetches relay data. */
   accessories: HomeKitAccessory[] | null;
   serviceGroups?: HomeKitServiceGroup[] | null;
-  /** The sidebar's room groups, resolved to room names by the host. */
-  roomGroups?: Array<{ id: string; name: string; roomNames: string[] }>;
   /** Does this home have recording switched on? undefined = the host cannot say. */
   recordingEnabled?: boolean;
   nav: AnalyticsScopeState;
@@ -177,9 +174,8 @@ export default function AnalyticsContent({
     () => buildScopeTree(
       recorded, accessoryInfo, groups,
       roomOrderKey ? roomOrderKey.split('\u0000') : [],
-      mock ? mockRoomGroups() : (roomGroups ?? []),
     ),
-    [recorded, accessoryInfo, groups, roomOrderKey, roomGroups],
+    [recorded, accessoryInfo, groups, roomOrderKey],
   );
 
   if (seriesError) {
@@ -239,9 +235,7 @@ export default function AnalyticsContent({
     );
   }
 
-  const crumbs = scopeCrumbs(
-    nav.scope, homeName, accessoryInfo, groups, mock ? mockRoomGroups() : (roomGroups ?? []),
-  );
+  const crumbs = scopeCrumbs(nav.scope, homeName, accessoryInfo, groups);
   // One measure opened out is a step further in: it ends the trail, and the
   // place before it becomes the way back to the board.
   if (nav.measure) {
@@ -333,7 +327,6 @@ export default function AnalyticsContent({
             accessoryInfo={accessoryInfo}
             charByAccessory={charByAccessory}
             groups={groups}
-            roomGroups={mock ? mockRoomGroups() : roomGroups}
             measure={nav.measure}
             onMeasure={nav.setMeasure}
             onSettings={nav.setSettings}

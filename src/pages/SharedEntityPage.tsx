@@ -26,6 +26,7 @@ import type {
   HomeKitAutomation,
   PublicEntitySetCharacteristicResponse, PublicEntitySetServiceGroupResponse,
 } from '@/lib/graphql/types';
+import { isRetiredEntityType } from '@/lib/graphql/types';
 import type { RequestTrace } from '@/lib/types/trace';
 import { isTransportError } from '@/lib/graphql-errors';
 import { Button } from '@/components/ui/button';
@@ -49,12 +50,10 @@ const Dashboard = lazy(() => import('./Dashboard'));
 
 const KIND_NAME: Record<string, string> = {
   collection: 'Collection',
-  collection_group: 'Group',
   room: 'Room',
   accessory_group: 'Accessory Group',
   home: 'Home',
   accessory: 'Accessory',
-  room_group: 'Room Group',
 };
 
 type Stage =
@@ -267,6 +266,9 @@ function ShareGate({ hash }: { hash: string }) {
 
   /** Read what the link grants and open it. Returns the stage reached, without setting it. */
   const opened = useCallback(async (entity: SharedEntityData, passcode: string | null): Promise<Stage> => {
+    // A room group, or a group inside a collection: both were retired with
+    // the things they named. Gone, whatever an older server would answer.
+    if (isRetiredEntityType(entity.entityType)) return { at: 'gone', entity };
     let payload: PublicEntityAccessoriesData;
     try {
       payload = await readAccessories(passcode);
@@ -392,7 +394,9 @@ function ShareGate({ hash }: { hash: string }) {
     case 'gone':
       return (
         <Verdict icon={PackageX} title="No Longer Available">
-          What this link shared has been removed from Apple Home. Ask the owner to share it again.
+          {isRetiredEntityType(stage.entity.entityType)
+            ? 'Ask the owner to share it again.'
+            : 'What this link shared has been removed from Apple Home. Ask the owner to share it again.'}
         </Verdict>
       );
 

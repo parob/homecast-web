@@ -3,7 +3,7 @@ import { useQuery } from '@apollo/client/react';
 import { useAuth } from '@/contexts/AuthContext';
 import { GET_MY_SHARED_ENTITIES, GET_CACHED_HOMES } from '@/lib/graphql/queries';
 import type {
-  EntityType,
+  SharedEntityType,
   GetMySharedEntitiesResponse,
   GetCachedHomesResponse,
   HomeRole,
@@ -53,7 +53,7 @@ import {
  * it and step back from it.
  */
 
-const ENTITY_ICONS: Record<EntityType, typeof Folder> = {
+const ENTITY_ICONS: Record<SharedEntityType, typeof Folder> = {
   collection: Folder,
   collection_group: Layers,
   room: DoorClosed,
@@ -255,7 +255,7 @@ export function CrossHomeShareLinks({ onOpen }: { onOpen: (key: string, title: s
  */
 function HomePeopleGroup({ peopleHome, entityType, onOpen }: {
   peopleHome: SharingHome;
-  entityType: EntityType;
+  entityType: SharedEntityType;
   onOpen: () => void;
 }) {
   const { user } = useAuth();
@@ -264,7 +264,7 @@ function HomePeopleGroup({ peopleHome, entityType, onOpen }: {
     members, ownerEmail: peopleHome.ownerEmail || user?.email, selfEmail: user?.email,
   }));
   const detail = error ? 'Couldn\'t be loaded' : loading && members.length === 0 ? 'Loading…' : summary ?? 'Only you';
-  const noun: Record<EntityType, string> = {
+  const noun: Record<SharedEntityType, string> = {
     home: 'home', room: 'room', room_group: 'group of rooms', accessory: 'accessory',
     accessory_group: 'group of accessories', collection: 'collection', collection_group: 'group',
   };

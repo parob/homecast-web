@@ -101,10 +101,8 @@ export function orderRoomsHiddenLast<T extends { id: string }>(
 /**
  * The same rule, for the left menu — which is a tree, not a list.
  *
- * Only top-level rooms move. A room nested inside a room group keeps its place
- * in that group: the sidebar has never filtered group children by hidden state,
- * and quietly starting to would be a second behaviour change riding along.
- * Room groups themselves never move.
+ * Only rows of type `room` move; anything else in the list keeps its place.
+ * (Room groups were such rows until they were retired.)
  */
 export function orderMenuTreeHiddenLast<T extends { id: string; type: string }>(
   items: T[],

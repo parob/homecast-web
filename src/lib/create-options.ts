@@ -12,13 +12,17 @@
  * DOM. The chooser supplies the icons, the dashboard the actions.
  */
 
-export type CreateOptionId = 'automation' | 'scene' | 'room-group' | 'collection' | 'virtual-accessory';
+export type CreateOptionId = 'automation' | 'scene' | 'collection' | 'virtual-accessory';
 
-/** Top to bottom. What people make most comes first. */
+/**
+ * Top to bottom. What people make most comes first.
+ *
+ * There is one kind of group you make yourself, and it is a collection: Room
+ * Group was a fifth choice here until a collection could hold whole rooms.
+ */
 export const CREATE_OPTION_ORDER: CreateOptionId[] = [
   'automation',
   'scene',
-  'room-group',
   'collection',
   'virtual-accessory',
 ];
@@ -32,17 +36,14 @@ export const CREATE_OPTION_META: Record<CreateOptionId, { label: string; descrip
     label: 'Scene',
     description: 'Set several accessories at once with one tap',
   },
-  'room-group': {
-    label: 'Room Group',
-    description: 'Show several rooms together as one',
-  },
   // The one thing here that does not belong to the home you are looking at: a
-  // collection is yours, and can hold accessories from every home. It used to
-  // be made from a "+" beside a "Collections" heading that every account
-  // carried in its left menu, empty, whether or not it had ever made one.
+  // collection is yours, and can hold whole rooms and single accessories from
+  // every home. It used to be made from a "+" beside a "Collections" heading
+  // that every account carried in its left menu, empty, whether or not it had
+  // ever made one.
   collection: {
     label: 'Collection',
-    description: 'Your own page of accessories, from any room or home',
+    description: 'Your own page of rooms and accessories, from any home',
   },
   'virtual-accessory': {
     label: 'Virtual Accessory',

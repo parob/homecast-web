@@ -14,7 +14,7 @@ import type { WidgetSizeMap } from '@/lib/widget-sizes';
 /**
  * Hook to get and update entity layout configuration.
  *
- * @param entityType - Type of entity ('home', 'room', 'collection', 'collection_group')
+ * @param entityType - Type of entity ('home', 'room', 'collection')
  * @param entityId - ID of the entity
  * @returns Layout data and setter function
  */
@@ -221,11 +221,6 @@ export interface CollectionLayoutData {
   background?: BackgroundSettings;
 }
 
-export interface CollectionGroupLayoutData {
-  background?: BackgroundSettings;
-  iconStyle?: string;
-}
-
 /**
  * Hook for home layout with typed interface.
  */
@@ -245,23 +240,4 @@ export function useRoomLayout(roomId: string | null | undefined) {
  */
 export function useCollectionLayout(collectionId: string | null | undefined) {
   return useEntityLayout<CollectionLayoutData>('collection', collectionId);
-}
-
-/**
- * Hook for collection group layout with typed interface.
- */
-export function useCollectionGroupLayout(groupId: string | null | undefined) {
-  return useEntityLayout<CollectionGroupLayoutData>('collection_group', groupId);
-}
-
-export interface RoomGroupLayoutData {
-  roomOrder?: string[];
-  background?: BackgroundSettings;
-}
-
-/**
- * Hook for room group layout with typed interface.
- */
-export function useRoomGroupLayout(groupId: string | null | undefined) {
-  return useEntityLayout<RoomGroupLayoutData>('room_group', groupId);
 }

@@ -49,10 +49,11 @@ interface Share {
   controlPasscode?: string;
 }
 
-interface Seen { strays: string[]; writes: Array<Record<string, unknown>>; history: string[]; automations: string[]; problems: string[] }
+interface Seen { strays: string[]; writes: Array<Record<string, unknown>>; history: string[]; automations: string[]; problems: string[]; asked: string[] }
 
-async function openShare(page: Page, share: Share): Promise<Seen> {
-  const seen: Seen = { strays: [], writes: [], history: [], automations: [], problems: [] };
+/** Open the link. `gone` waits for the no-longer-available page instead of the dashboard. */
+async function openShare(page: Page, share: Share, { gone = false }: { gone?: boolean } = {}): Promise<Seen> {
+  const seen: Seen = { strays: [], writes: [], history: [], automations: [], problems: [], asked: [] };
   const base = test.info().project.use.baseURL ?? 'http://localhost:8080';
   page.on('console', (message) => {
     const text = message.text();
@@ -92,6 +93,7 @@ async function openShare(page: Page, share: Share): Promise<Seen> {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ errors: [{ message: 'Authentication required' }] }) });
     }
     if (req.headers()['authorization']) seen.strays.push(`${op} carried an Authorization header`);
+    seen.asked.push(op);
     const unlocked = !!share.controlPasscode && body.variables?.passcode === share.controlPasscode;
     switch (op) {
       case 'GetPublicEntity':
@@ -135,6 +137,10 @@ async function openShare(page: Page, share: Share): Promise<Seen> {
   });
 
   await page.goto('/s/demo-share');
+  if (gone) {
+    await page.getByText('No Longer Available').waitFor({ state: 'visible', timeout: 20000 });
+    return seen;
+  }
   await page.locator('[data-share-label]').filter({ visible: true }).first().waitFor({ state: 'visible', timeout: 20000 });
   await page.waitForTimeout(1500);
   return seen;
@@ -257,26 +263,43 @@ test('one accessory', async ({ page }, info) => {
   expectOnlyTheShare(seen);
 });
 
-test('a collection with groups', async ({ page }, info) => {
+test('a collection of whole rooms and a single accessory', async ({ page }, info) => {
+  const kitchen = inRoom('Kitchen');
+  const living = inRoom('Living Room');
   const collection = {
-    groups: [{ id: 'g-evening', name: 'Evening' }, { id: 'g-morning', name: 'Morning' }],
     items: [
-      { accessory_id: 'acc-fd-lock' },
-      { accessory_id: 'acc-lr-lamp', group_id: 'g-evening' },
-      { accessory_id: 'acc-br-blinds', group_id: 'g-evening' },
-      { accessory_id: 'acc-ki-coffee', group_id: 'g-morning' },
-      { accessory_id: 'acc-br-fan', group_id: 'g-morning' },
+      { home_id: HOME_ID, accessory_id: 'acc-fd-lock' },
+      { home_id: HOME_ID, room_id: kitchen[0].roomId, room_name: 'Kitchen' },
+      { home_id: HOME_ID, room_id: living[0].roomId, room_name: 'Living Room' },
     ],
   };
-  const ids = new Set(collection.items.map((item) => item.accessory_id));
   const seen = await openShare(page, {
     entity: entity({
-      entityType: 'collection', entityId: 'col-routine', entityName: 'Routine',
+      entityType: 'collection', entityId: 'col-downstairs', entityName: 'Downstairs',
       data: JSON.stringify({ payload: JSON.stringify(collection), settings_json: null }),
     }),
-    payload: { accessories: MY_HOME_ACCESSORIES.filter((accessory) => ids.has(accessory.id)), serviceGroups: [], entityName: 'Routine', layout: {} },
+    // What the server sends: the single accessory, and whatever is in each room.
+    payload: {
+      accessories: [...MY_HOME_ACCESSORIES.filter((accessory) => accessory.id === 'acc-fd-lock'), ...kitchen, ...living],
+      serviceGroups: [], entityName: 'Downstairs', layout: {},
+    },
   });
+  // Each room is a section under its own name.
+  for (const name of ['Kitchen', 'Living Room']) {
+    await expect(page.locator('main').getByText(name, { exact: true }).first()).toBeVisible();
+  }
   await page.screenshot({ path: shot(`share-collection-${info.project.name}.png`) });
+  expectOnlyTheShare(seen);
+});
+
+test('an old link to a room group is no longer available, and asks for nothing more', async ({ page }, info) => {
+  const seen = await openShare(page, {
+    entity: entity({ entityType: 'room_group', entityId: 'rg-1', entityName: 'Downstairs' }),
+    // An older server still answered these with the rooms' accessories.
+    payload: { accessories: [...inRoom('Kitchen'), ...inRoom('Living Room')], serviceGroups: [], entityName: 'Downstairs', layout: {} },
+  }, { gone: true });
+  await page.screenshot({ path: shot(`share-room-group-gone-${info.project.name}.png`) });
+  expect(seen.asked).toEqual(['GetPublicEntity']);
   expectOnlyTheShare(seen);
 });
 
@@ -380,8 +403,8 @@ test("a home link shows the home's automations, to look at", async ({ page }, in
 
 test('a link to less than a whole home has no automations, and never asks', async ({ page }) => {
   const seen = await openShare(page, {
-    entity: entity({ entityType: 'room_group', entityId: 'rg-1', entityName: 'Downstairs' }),
-    payload: { accessories: [...inRoom('Kitchen'), ...inRoom('Living Room')], serviceGroups: [], entityName: 'Downstairs', layout: {} },
+    entity: entity({ entityType: 'room', entityId: 'room-kitchen', entityName: 'Kitchen' }),
+    payload: { accessories: inRoom('Kitchen'), serviceGroups: [], entityName: 'Kitchen', layout: {} },
   });
   await expect(page.getByTestId('sidebar-automations')).toHaveCount(0);
   await page.waitForTimeout(800);

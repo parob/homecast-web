@@ -57,6 +57,7 @@ describe('a share link, laid out as a household', () => {
         background: { type: 'preset', value: 'forest' },
         // Saved under the id the account knows the room by: another case, no dashes.
         rooms: { [BEDROOM.toLowerCase().replace(/-/g, '')]: { itemOrder: ['fan', 'lamp'] } },
+        // An older server still sends room groups; they were retired.
         roomGroups: [{ id: 'rg1', name: 'Upstairs', roomIds: [BEDROOM.toLowerCase()], layout: { roomOrder: [BEDROOM] } }],
       },
     }));
@@ -66,7 +67,7 @@ describe('a share link, laid out as a household', () => {
     expect(home).not.toHaveProperty('rooms');
     expect(home).not.toHaveProperty('roomGroups');
     expect(household.layouts[`room:${BEDROOM}`]).toEqual({ itemOrder: ['fan', 'lamp'] });
-    expect(household.roomGroups).toEqual([{ id: 'rg1', name: 'Upstairs', roomIds: [BEDROOM], layout: { roomOrder: [BEDROOM] } }]);
+    expect(household).not.toHaveProperty('roomGroups');
   });
 
   it('switches off scenes and the whole-home shortcuts, keeping what the owner had already hidden', () => {
@@ -93,15 +94,6 @@ describe('a share link, laid out as a household', () => {
     expect(household.rooms).toHaveLength(1);
     expect(household.layouts[`home:${HOME}`].background).toEqual({ type: 'preset', value: 'beach' });
     expect(household.layouts[`room:${BEDROOM}`]).toMatchObject({ itemOrder: ['fan', 'lamp'], visibility: { hiddenAccessories: ['lamp'] } });
-  });
-
-  it("orders a room group's rooms by the group, falling back to the home's order", () => {
-    const group = (layout: Loose) => shareHousehold(entity({ entityType: 'room_group', entityId: 'rg1', entityName: 'Upstairs' }), payload({ layout }));
-    expect(group({ roomOrder: [KITCHEN, BEDROOM], homeRoomOrder: [BEDROOM, KITCHEN] }).layouts[`home:${HOME}`].roomOrder).toEqual([KITCHEN, BEDROOM]);
-    const fallback = group({ homeRoomOrder: [BEDROOM, KITCHEN], rooms: { [KITCHEN]: { itemOrder: ['kettle'] } } });
-    expect(fallback.layouts[`home:${HOME}`].roomOrder).toEqual([BEDROOM, KITCHEN]);
-    expect(fallback.layouts[`home:${HOME}`]).not.toHaveProperty('homeRoomOrder');
-    expect(fallback.layouts[`room:${KITCHEN}`]).toEqual({ itemOrder: ['kettle'] });
   });
 
   it('gives a single accessory nothing but its wallpaper', () => {
@@ -133,7 +125,7 @@ describe('a share link, laid out as a household', () => {
 });
 
 describe('a collection, laid out as a household', () => {
-  const collection = (items: Loose[], groups: Loose[] = [{ id: 'evening', name: 'Evening' }, { id: 'empty', name: 'Empty' }]) =>
+  const collection = (items: Loose[], groups: Loose[] = []) =>
     entity({
       entityType: 'collection', entityId: 'col1', entityName: 'Routine',
       data: JSON.stringify({ payload: JSON.stringify({ groups, items }), settings_json: null }),
@@ -144,45 +136,59 @@ describe('a collection, laid out as a household', () => {
     layout: { background: { type: 'preset', value: 'cliffs' } },
   });
 
-  it('turns its groups into rooms and leaves the rest on the home itself', () => {
+  it('puts its single accessories and groups on the home itself, in its order', () => {
     const household = shareHousehold(collection([
       { accessory_id: 'kettle' },
-      { accessory_id: 'LAMP', group_id: 'evening' },
+      { service_group_id: 'g1' },
+      { accessory_id: 'missing' },
     ]), everything);
     expect(household.homeId).toBe('shared-collection-col1');
-    // A group with nothing in it is not a place to go.
-    expect(household.rooms).toEqual([{ id: 'evening', name: 'Evening', homeId: household.homeId, accessoryCount: 1 }]);
+    expect(household.rooms).toEqual([]);
+    const home = household.layouts[`home:${household.homeId}`];
+    expect(home.dashboardItemOrder).toEqual(['kettle', 'group-G1']);
+    expect(home.background).toEqual({ type: 'preset', value: 'cliffs' });
+    // A service group brings its members with it.
+    expect(household.serviceGroups.map((g) => g.id)).toEqual(['G1']);
+    expect(household.accessories.map((a) => a.id).sort()).toEqual(['fan', 'kettle', 'lamp']);
+    expect(household.accessories.every((a) => a.roomId === undefined && a.homeId === household.homeId)).toBe(true);
+  });
+
+  it('reads the groups a collection used to have flat, so nothing in one goes missing', () => {
+    const household = shareHousehold(collection(
+      [{ accessory_id: 'kettle' }, { accessory_id: 'LAMP', group_id: 'evening' }],
+      [{ id: 'evening', name: 'Evening' }],
+    ), everything);
+    expect(household.rooms).toEqual([]);
     const byId = Object.fromEntries(household.accessories.map((a) => [a.id, a]));
-    expect(byId.lamp).toMatchObject({ roomId: 'evening', roomName: 'Evening', homeId: household.homeId });
+    expect(byId.lamp.roomId).toBeUndefined();
     expect(byId.kettle.roomId).toBeUndefined();
-    expect(byId.kettle.roomName).toBeUndefined();
     // Not asked for by the collection, so not shown.
     expect(byId.fan).toBeUndefined();
   });
 
-  it("keeps the collection's own order, in each group and on the home", () => {
-    const household = shareHousehold(collection([
-      { accessory_id: 'kettle' },
-      { service_group_id: 'g1', group_id: 'evening' },
-      { accessory_id: 'missing', group_id: 'evening' },
-    ]), everything);
-    const home = household.layouts[`home:${household.homeId}`];
-    expect(home.dashboardItemOrder).toEqual(['kettle']);
-    expect(home.roomOrder).toEqual(['evening']);
-    expect(home.background).toEqual({ type: 'preset', value: 'cliffs' });
-    expect(household.layouts['room:evening']).toEqual({ itemOrder: ['group-G1'] });
-    // A service group brings its members with it, into the same group.
+  it('holds a whole room as a room: what is in it now, under its name, laid out as its owner has it', () => {
+    const household = shareHousehold(
+      collection([{ room_id: BEDROOM.toLowerCase(), room_name: 'Old name', home_id: 'home-a' }, { accessory_id: 'kettle' }]),
+      payload({
+        accessories: [accessory('lamp', BEDROOM, 'Bedroom', 'home-a'), accessory('fan', BEDROOM, 'Bedroom', 'home-a'), accessory('kettle', KITCHEN, 'Kitchen', 'home-b')],
+        serviceGroups: [{ id: 'G1', name: 'Bedroom things', homeId: 'home-a', serviceIds: [], accessoryIds: ['lamp', 'fan'] }],
+        // Keyed by the room id as the server hands it out: another shape.
+        layout: { rooms: { [BEDROOM]: { itemOrder: ['fan', 'lamp'], visibility: { hiddenAccessories: ['fan'] } } } },
+      }),
+    );
+    const roomId = BEDROOM.toLowerCase();
+    expect(household.rooms).toEqual([{ id: roomId, name: 'Bedroom', homeId: household.homeId, accessoryCount: 2 }]);
+    expect(household.accessories.filter((a) => a.roomId === roomId).map((a) => a.id).sort()).toEqual(['fan', 'lamp']);
+    // The room's Apple Home group comes with it, drawn as the room draws it.
     expect(household.serviceGroups.map((g) => g.id)).toEqual(['G1']);
-    expect(household.accessories.filter((a) => a.roomId === 'evening').map((a) => a.id).sort()).toEqual(['fan', 'lamp']);
+    // The owner's order and hidden accessories, which the dashboard applies.
+    expect(household.layouts[`room:${roomId}`]).toEqual({ itemOrder: ['fan', 'lamp'], visibility: { hiddenAccessories: ['fan'] } });
+    expect(household.layouts[`home:${household.homeId}`].roomOrder).toEqual([roomId]);
+    expect(household.accessories.find((a) => a.id === 'kettle')?.roomId).toBeUndefined();
   });
 
-  it('lays a collection group out on the home: it is one group, and carries no list', () => {
-    const household = shareHousehold(
-      entity({ entityType: 'collection_group', entityId: 'evening', entityName: 'Evening', data: JSON.stringify({ payload: null }) }),
-      everything,
-    );
-    expect(household.rooms).toEqual([]);
-    expect(household.accessories.map((a) => a.roomId)).toEqual([undefined, undefined, undefined]);
-    expect(household.serviceGroups).toHaveLength(1);
+  it("names a room it cannot see by the name it was added under, and keeps it", () => {
+    const household = shareHousehold(collection([{ room_id: 'gone-room', room_name: 'Study', home_id: 'home-a' }]), everything);
+    expect(household.rooms).toEqual([{ id: 'gone-room', name: 'Study', homeId: household.homeId, accessoryCount: 0 }]);
   });
 });

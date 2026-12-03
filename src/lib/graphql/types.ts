@@ -529,52 +529,47 @@ export interface Collection {
   createdAt: string;
 }
 
-// Collection payload structure
+// Collection payload structure. See lib/collection-items.ts.
 export interface CollectionPayload {
-  groups: CollectionGroup[];
   items: CollectionItem[];
 }
 
-// Collection group (like a room within a collection)
-export interface CollectionGroup {
-  id: string;
-  name: string;
-}
-
-
-// Helper type for parsed payload items
-// Either accessory_id OR service_group_id should be set (mutually exclusive)
+// One thing a collection holds: exactly one of accessory_id, service_group_id
+// or room_id is set.
 export interface CollectionItem {
   home_id: string;
   home_name?: string;          // Stored for display fallback when home UUID changes
   accessory_id?: string;       // Individual accessory
-  service_group_id?: string;   // HomeKit service group (native grouped accessories)
-  group_id?: string;           // Collection group (our custom grouping) - null/undefined = ungrouped
+  service_group_id?: string;   // Apple Home accessory group
+  room_id?: string;            // A whole room: follows whatever is in it
+  room_name?: string;          // Display fallback while the room's home is not answering
 }
 
-// Helper to parse collection payload (handles both old array format and new object format)
+/**
+ * Parse a collection's stored payload.
+ *
+ * Reads every shape one has been stored in: the first, a bare array of items;
+ * and the object form, which until groups inside collections were retired
+ * also carried `groups` and a `group_id` on each item. Those are dropped here,
+ * so a collection that had groups reads as one flat list — every item still
+ * shown, none of them lost.
+ */
 export function parseCollectionPayload(payload: string): CollectionPayload {
   try {
     const parsed = JSON.parse(payload);
-    // Handle old array format (migrate to new format)
-    if (Array.isArray(parsed)) {
-      return {
-        groups: [],
-        items: parsed.map(item => ({
-          home_id: item.home_id,
-          accessory_id: item.accessory_id,
-          service_group_id: item.service_group_id,
-          group_id: undefined,
-        })),
-      };
+    const raw: unknown[] = Array.isArray(parsed)
+      ? parsed
+      : Array.isArray(parsed?.items) ? parsed.items : [];
+    const items: CollectionItem[] = [];
+    for (const entry of raw) {
+      if (!entry || typeof entry !== 'object') continue;
+      const { group_id: _retired, ...item } = entry as CollectionItem & { group_id?: unknown };
+      void _retired;
+      items.push(item);
     }
-    // New object format - explicitly check for arrays to avoid .map() errors on non-array values
-    return {
-      groups: Array.isArray(parsed.groups) ? parsed.groups : [],
-      items: Array.isArray(parsed.items) ? parsed.items : [],
-    };
+    return { items };
   } catch {
-    return { groups: [], items: [] };
+    return { items: [] };
   }
 }
 
@@ -641,7 +636,7 @@ export interface DeviceDisplaySettings {
   pinnedTabs?: PinnedTab[];
   lastView?:
     | { type: 'home'; homeId: string; roomId?: string }
-    | { type: 'collection'; collectionId: string; collectionGroupId?: string };
+    | { type: 'collection'; collectionId: string };
 }
 
 // Keys that are per-device (display/layout) vs global (ordering/data)
@@ -708,7 +703,7 @@ export interface UserSettingsData {
   pinnedTabs?: PinnedTab[];
   lastView?:
     | { type: 'home'; homeId: string; roomId?: string }
-    | { type: 'collection'; collectionId: string; collectionGroupId?: string };
+    | { type: 'collection'; collectionId: string };
 
   // Global settings (shared across all devices)
   homeOrder?: string[];
@@ -768,7 +763,23 @@ export interface UpdateSettingsResponse {
 
 // --- Entity Access Types (Unified Sharing) ---
 
-export type EntityType = 'collection' | 'collection_group' | 'room' | 'accessory_group' | 'home' | 'accessory' | 'room_group';
+/** What a share link can name. */
+export type EntityType = 'collection' | 'room' | 'accessory_group' | 'home' | 'accessory';
+
+/**
+ * Share kinds retired with the things they named: room groups, and groups
+ * inside collections. None can be made. A link of either kind opens as no
+ * longer available, and its row still lists in Shared Items, so it can be
+ * removed — the server keeps the rows.
+ */
+export type RetiredEntityType = 'room_group' | 'collection_group';
+
+/** Any kind a stored share row may carry. */
+export type SharedEntityType = EntityType | RetiredEntityType;
+
+export function isRetiredEntityType(type: string): type is RetiredEntityType {
+  return type === 'room_group' || type === 'collection_group';
+}
 export type AccessType = 'public' | 'passcode' | 'user' | 'member';
 export type AccessRole = 'view' | 'control';
 
@@ -788,7 +799,7 @@ export interface AccessSchedule {
 
 export interface EntityAccessInfo {
   id: string;
-  entityType: EntityType;
+  entityType: SharedEntityType;
   entityId: string;
   entityName?: string | null;  // Name of the entity (for display)
   accessType: AccessType;
@@ -801,8 +812,9 @@ export interface EntityAccessInfo {
   accessSchedule?: string | null;
   createdAt?: string | null;
   // For room/accessory/group entities, the parent home ID. NOT always a home:
-  // for collection_group this carries a collection id, and for a home share it
-  // is normally null (entityId is the home). Resolve via homeKeyForSharedEntity.
+  // for a retired collection_group share it carried a collection id, and for a
+  // home share it is normally null (entityId is the home). Resolve via
+  // homeKeyForSharedEntity.
   homeId?: string | null;
 }
 
@@ -825,7 +837,7 @@ export interface SharingInfo {
 }
 
 export interface SharedEntityData {
-  entityType: EntityType;
+  entityType: SharedEntityType;
   entityId: string;
   entityName: string;
   role: AccessRole;
@@ -915,7 +927,7 @@ export interface GetPublicEntityAccessoriesResponse {
 
 export interface StoredEntity {
   id: string;
-  entityType: 'home' | 'room' | 'collection' | 'collection_group';
+  entityType: 'home' | 'room' | 'collection';
   entityId: string;
   parentId?: string | null;
   dataJson: string;
@@ -936,21 +948,6 @@ export interface RoomData {
 export interface CollectionData {
   name: string;
   items: CollectionItem[];
-}
-
-export interface CollectionGroupData {
-  name: string;
-  order: number;
-}
-
-export interface RoomGroupData {
-  name: string;
-  roomIds: string[];
-}
-
-export interface RoomGroupLayout {
-  roomOrder?: string[];
-  background?: BackgroundSettings;
 }
 
 // Background settings for customizable backgrounds
@@ -985,7 +982,7 @@ export interface GetUserBackgroundsResponse {
 
 // Layout data structures (stored in layoutJson)
 export interface HomeLayoutData {
-  roomOrder?: string[];  // Can include room IDs and room group IDs (prefixed with 'room-group-')
+  roomOrder?: string[];  // Room IDs. May still hold a retired room group's 'room-group-…' id, which is skipped
   /**
    * Arrangement of the Scenes section's cards, as prefixed keys
    * (`action:lights`, `scene:<uuid>`). See lib/home-cards.ts — the two kinds
@@ -1080,7 +1077,7 @@ export interface CollectionLayoutData {
 export interface PublicEntityAccessoriesData {
   accessories: HomeKitAccessory[];
   serviceGroups?: HomeKitServiceGroup[];
-  layout?: HomeLayoutData & { rooms?: Record<string, RoomLayoutData>; roomGroups?: Array<{ id: string; name: string; roomIds: string[]; layout?: Record<string, any> }> };
+  layout?: HomeLayoutData & { rooms?: Record<string, RoomLayoutData> };
   entityName?: string;
   // True when the share's target accessory / service group no longer exists
   // on the relay (renamed or removed in HomeKit). Lets the UI distinguish a

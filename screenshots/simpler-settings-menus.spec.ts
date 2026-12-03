@@ -127,7 +127,7 @@ test.describe('simpler settings and menus', () => {
 
     await chooser.getByTestId('create-collection').click();
     await expect(chooser).toBeHidden();
-    await expect(page.getByRole('dialog').filter({ hasText: 'Create Collection' }).first()).toBeVisible();
+    await expect(page.getByRole('dialog').filter({ hasText: 'New Collection' }).first()).toBeVisible();
   });
 
   test('the heading is there as before for an account with collections', async ({ page }, testInfo) => {

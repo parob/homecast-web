@@ -4,7 +4,7 @@ import { CREATE_ENTITY_ACCESS, UPDATE_ENTITY_ACCESS, DELETE_ENTITY_ACCESS } from
 import { GET_ENTITY_ACCESS, GET_SHARING_INFO } from '@/lib/graphql/queries';
 import { config, isCommunity } from '@/lib/config';
 import type {
-  EntityType,
+  SharedEntityType,
   AccessRole,
   AccessSchedule,
   GetEntityAccessResponse,
@@ -54,7 +54,12 @@ import { DevBadge, InfoButton, SettingsGroup, SettingsRow, useSettingsLayout } f
 
 /** What is being shared, and what the caller knows about it. */
 interface ShareTarget {
-  entityType: EntityType;
+  /**
+   * What is shared. A retired kind (`room_group`, `collection_group`) only
+   * ever arrives here from an old row in Shared Items, so it can be removed;
+   * nothing offers to share one, and the server would refuse a new one.
+   */
+  entityType: SharedEntityType;
   entityId: string;
   entityName: string;
   homeId?: string;  // Required for room/group/accessory
@@ -66,7 +71,7 @@ interface ShareTarget {
   // Optional: characteristics available for this accessory/service group
   // Used to show only relevant HTTP control endpoints
   availableCharacteristics?: string[];
-  // Optional: all resolved accessories for multi-accessory entity types (collection, collection_group)
+  // Optional: all resolved accessories for multi-accessory entity types (collection)
   // Used to check if all accessories share the same type for endpoint filtering
   allAccessories?: HomeKitAccessory[];
   // Home members (only for entityType === 'home')
@@ -116,12 +121,12 @@ const LINK_ACCESS_OPTIONS: { id: PublicAccessState; label: string; Icon: typeof 
 ];
 
 /** How the thing being shared is named in a sentence. */
-const SHARE_NOUN: Record<EntityType, string> = {
+const SHARE_NOUN: Record<SharedEntityType, string> = {
   home: 'home',
   room: 'room',
   collection: 'collection',
-  collection_group: 'group',
   room_group: 'group',
+  collection_group: 'group',
   accessory_group: 'group',
   accessory: 'accessory',
 };
@@ -262,7 +267,7 @@ export function ShareEditor({
     ];
 
     // For multi-accessory types, check if we have accessory data for filtering
-    const multiAccessoryTypes = ['collection', 'collection_group', 'room', 'room_group', 'home'];
+    const multiAccessoryTypes = ['collection', 'room', 'home'];
     if (multiAccessoryTypes.includes(entityType)) {
       if (allAccessories && allAccessories.length > 0) {
         // Check if all accessories share the same primary service type
@@ -447,11 +452,13 @@ export function ShareEditor({
   const shareScope: ShareScope = (() => {
     const rooms = propRoomCount ?? sharingInfo?.roomCount;
     const accessories = propAccessoryCount ?? sharingInfo?.accessoryCount;
-    const groups = sharingInfo?.groupCount;
     const parts: string[] = [];
-    if ((entityType === 'home' || entityType === 'room_group') && rooms != null) parts.push(plural(rooms, 'room', 'rooms'));
-    if (entityType === 'collection' && groups != null) parts.push(plural(groups, 'group', 'groups'));
-    if (entityType !== 'accessory' && entityType !== 'room_group' && accessories != null) {
+    if (entityType === 'home' && rooms != null) parts.push(plural(rooms, 'room', 'rooms'));
+    // A collection's rooms are whole rooms it holds; its accessories, the
+    // single ones. Either is left unsaid when there are none of it.
+    const collectionRooms = entityType === 'collection' && rooms != null && rooms > 0;
+    if (collectionRooms) parts.push(plural(rooms!, 'room', 'rooms'));
+    if (entityType !== 'accessory' && accessories != null && !(collectionRooms && accessories === 0)) {
       parts.push(plural(accessories, 'accessory', 'accessories'));
     }
     if (entityType === 'accessory') return { summary: 'This one accessory.', counts: null };

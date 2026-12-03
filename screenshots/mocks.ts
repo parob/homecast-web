@@ -154,9 +154,6 @@ function resolveGraphQL(
     case 'GetPendingInvitations':
       return { pendingInvitations: [] };
 
-    case 'GetRoomGroups':
-      return { roomGroups: [] };
-
     case 'GetHomeMembers':
       return { homeMembers: HOME_MEMBERS };
 

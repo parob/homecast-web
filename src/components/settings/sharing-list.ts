@@ -9,7 +9,7 @@
  * People row whether or not anything in it has a link.
  */
 
-import type { EntityType } from '@/lib/graphql/types';
+import type { SharedEntityType } from '@/lib/graphql/types';
 import { summariseOutstandingInvites } from '@/lib/home-members';
 import { groupSharedEntitiesByHome, type HomeLike } from './shared-entity-groups';
 
@@ -26,7 +26,7 @@ export interface SharedAccessEntry {
 export interface SharedItem {
   /** `${entityType}-${entityId}` — one row per entity however many ways in it has. */
   key: string;
-  entityType: EntityType;
+  entityType: SharedEntityType;
   entityId: string;
   entityName?: string | null;
   homeId: string | null;
@@ -34,7 +34,7 @@ export interface SharedItem {
 }
 
 interface AccessRowLike extends SharedAccessEntry {
-  entityType: EntityType;
+  entityType: SharedEntityType;
   entityId: string;
   entityName?: string | null;
   homeId?: string | null;
@@ -73,8 +73,8 @@ export function collectSharedItems(rows: AccessRowLike[]): SharedItem[] {
   return [...byKey.values()];
 }
 
-/** What kind of thing a share is, as a word on screen. */
-export const SHARED_TYPE_LABELS: Record<EntityType, string> = {
+/** What kind of thing a share is, as a word on screen. Retired kinds still list, so they can be removed. */
+export const SHARED_TYPE_LABELS: Record<SharedEntityType, string> = {
   home: 'Home',
   room: 'Room',
   room_group: 'Room group',
@@ -153,7 +153,7 @@ export interface SharingGroup {
   items: SharedItem[];
 }
 
-const COLLECTION_TYPES: ReadonlySet<EntityType> = new Set<EntityType>(['collection', 'collection_group']);
+const COLLECTION_TYPES: ReadonlySet<SharedEntityType> = new Set<SharedEntityType>(['collection', 'collection_group']);
 
 /**
  * The list, grouped: each home (in the app's own order), then Collections,

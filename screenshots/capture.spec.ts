@@ -94,8 +94,8 @@ async function gotoMyHome(page: Page, roomName?: string) {
   await page.waitForTimeout(3000);
   // Two navigations, one per layout. Desktop (and the iPad) keeps the
   // sidebar. A phone no longer has a ☰: the home name in the heading is the
-  // menu — homes first, then this home's rooms, with room groups flattened
-  // into the list — so the same helper opens that instead.
+  // menu — homes first, then this home's rooms — so the same helper opens
+  // that instead.
   const findMyHomeBtn = () => page.getByRole('button', { name: 'My Home', exact: true }).first();
   const titleMenu = () => page.locator('h2 button').first();
   const pickFromTitleMenu = async (label: string) => {

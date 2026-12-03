@@ -39,9 +39,9 @@ import {
 // `window.CSS.escape` resolve to this object and fail to type-check.
 import { CSS as DndCSS } from '@dnd-kit/utilities';
 import { useAuth } from '@/contexts/AuthContext';
-import { GET_SESSIONS, SET_SERVICE_GROUP, GET_SETTINGS, UPDATE_SETTINGS, GET_COLLECTIONS, GET_CONNECTION_DEBUG_INFO, GET_ROOM_GROUPS, GET_STORED_ENTITY_LAYOUT, GET_STORED_ENTITIES, GET_ACCOUNT, GET_PENDING_INVITATIONS, GET_VERSION, GET_MY_ENROLLMENTS } from '@/lib/graphql/queries';
-import { SET_CHARACTERISTIC, UPDATE_COLLECTION, DELETE_COLLECTION, DELETE_ROOM_GROUP, UPDATE_ROOM_GROUP, CREATE_CHECKOUT_SESSION, CREATE_PORTAL_SESSION, ACCEPT_HOME_INVITATION, REJECT_HOME_INVITATION, DISMISS_HOME, EXECUTE_SCENE } from '@/lib/graphql/mutations';
-import type { GetSessionsResponse, Session, HomeKitHome, HomeKitAccessory, HomeKitAutomation, HomeKitRoom, HomeKitServiceGroup, GetServiceGroupsResponse, SetServiceGroupResponse, SetCharacteristicResponse, GetSettingsResponse, UpdateSettingsResponse, UserSettingsData, PinnedTab, Collection, CollectionGroup, CollectionPayload, GetConnectionDebugInfoResponse, StoredEntity, RoomGroupData, GetCollectionsResponse, GetStoredEntitiesResponse, UpdateCollectionResponse, BackgroundSettings, GetStoredEntityLayoutResponse, GetAccountResponse, CreateCheckoutSessionResponse, CreatePortalSessionResponse, GetPendingInvitationsResponse, AcceptHomeInvitationResponse, RejectHomeInvitationResponse, MyCloudManagedEnrollmentsResponse } from '@/lib/graphql/types';
+import { GET_SESSIONS, SET_SERVICE_GROUP, GET_SETTINGS, UPDATE_SETTINGS, GET_COLLECTIONS, GET_CONNECTION_DEBUG_INFO, GET_STORED_ENTITY_LAYOUT, GET_STORED_ENTITIES, GET_ACCOUNT, GET_PENDING_INVITATIONS, GET_VERSION, GET_MY_ENROLLMENTS } from '@/lib/graphql/queries';
+import { SET_CHARACTERISTIC, UPDATE_COLLECTION, DELETE_COLLECTION, CREATE_CHECKOUT_SESSION, CREATE_PORTAL_SESSION, ACCEPT_HOME_INVITATION, REJECT_HOME_INVITATION, DISMISS_HOME, EXECUTE_SCENE } from '@/lib/graphql/mutations';
+import type { GetSessionsResponse, Session, HomeKitHome, HomeKitAccessory, HomeKitAutomation, HomeKitRoom, HomeKitServiceGroup, GetServiceGroupsResponse, SetServiceGroupResponse, SetCharacteristicResponse, GetSettingsResponse, UpdateSettingsResponse, UserSettingsData, PinnedTab, Collection, CollectionPayload, GetConnectionDebugInfoResponse, GetCollectionsResponse, GetStoredEntitiesResponse, UpdateCollectionResponse, BackgroundSettings, GetStoredEntityLayoutResponse, GetAccountResponse, CreateCheckoutSessionResponse, CreatePortalSessionResponse, GetPendingInvitationsResponse, AcceptHomeInvitationResponse, RejectHomeInvitationResponse, MyCloudManagedEnrollmentsResponse } from '@/lib/graphql/types';
 import { getDisplayName, parseCollectionPayload, DEVICE_SETTING_KEYS, getDeviceSettings } from '@/lib/graphql/types';
 import { useAccessoryUpdates } from '@/hooks/useAccessoryUpdates';
 import { useNativeHeaderActive } from '@/hooks/useNativeHeader';
@@ -70,7 +70,8 @@ import { markBoot, reportColdStart } from '@/lib/boot-timing';
 import { buildRelayOfflineSnapshot, logRelayOfflineBanner } from '@/lib/relay-diagnostics';
 import { browserLogger } from '@/lib/browser-logger';
 import { useEntitySync } from '@/hooks/useEntitySync';
-import { useHomeLayout, useRoomLayout, useCollectionLayout, useCollectionGroupLayout, useRoomGroupLayout } from '@/hooks/useEntityLayout';
+import { isInfoDevice } from '@/lib/info-device';
+import { useHomeLayout, useRoomLayout, useCollectionLayout } from '@/hooks/useEntityLayout';
 import type { HomeLayoutData, RoomLayoutData } from '@/lib/graphql/types';
 import { MasonryGrid } from '@/components/MasonryGrid';
 import { AreaSummary } from '@/components/summary';
@@ -189,7 +190,7 @@ import { MobileTabBar, type PinnedTabStatus } from '@/components/layout/MobileTa
 import { PinnedControl } from '@/components/layout/PinnedControl';
 import { PinnedActionCard, PinnedSceneCard } from '@/components/layout/PinnedRunCard';
 import { pinnedContextLabel } from '@/lib/pinned-context';
-import { MAX_PINNED_TABS, pinKey, type PinTarget } from '@/lib/pinned-tabs';
+import { MAX_PINNED_TABS, isPinnableType, pinKey, type PinTarget } from '@/lib/pinned-tabs';
 import { PinnedTabsProvider, type PinnedTabsActions } from '@/contexts/PinnedTabsContext';
 import { LayoutEditProvider } from '@/contexts/LayoutEditContext';
 import { LIFT_DELAY_IDLE, LIFT_DELAY_EDITING } from '@/lib/long-press';
@@ -295,10 +296,10 @@ import {
   Home, House, Folder, RefreshCw, RotateCw, Share, Lightbulb,
   Thermometer, Loader2, Power, Sun, Moon, Lock,
   Wind, Droplets, AlertCircle, DoorOpen, DoorClosed, Camera,
-  Plug, Speaker, Tv, Globe, Layers, ChevronDown, ChevronUp, ChevronRight, ChevronLeft, Blinds,
+  Plug, Speaker, Tv, Globe, ChevronDown, ChevronUp, ChevronRight, ChevronLeft, Blinds,
   Copy, Check, Link, Key, Menu, X, LockOpen, LockKeyhole, GripVertical, Pencil, Server, RotateCcw,
-  LayoutGrid, Grid3X3, List, Settings, LogOut, SquarePen, Maximize2, Minimize2, AlertTriangle, FolderPlus, Plus,
-  Eye, EyeOff, Trash2, Share2, MoreHorizontal, Bug, ImageIcon, Wifi, WifiOff, Search, ArrowDown, Pin, PinOff, FlaskConical, Cloud, LineChart, Zap} from 'lucide-react';
+  LayoutGrid, Grid3X3, List, Settings, LogOut, SquarePen, Maximize2, Minimize2, AlertTriangle, Plus,
+  Eye, EyeOff, Trash2, MoreHorizontal, Bug, ImageIcon, Wifi, WifiOff, Search, ArrowDown, Pin, PinOff, FlaskConical, Cloud, LineChart, Zap} from 'lucide-react';
 import { AgentIcon } from '@/components/icons/AgentIcon';
 import { CreateDialog } from '@/components/create/CreateDialog';
 import { uniqueKey } from '@/lib/slug';
@@ -319,12 +320,12 @@ import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/s
 import { useIsMobile, useMinWidth, useIsPhone } from '@/hooks/use-mobile';
 import { useEdgeSwipeOpen } from '@/hooks/useDrawerSwipe';
 import { CollectionList, CollectionDetail } from '@/components/collections';
+import { ADD_TO_COLLECTION_LABEL } from '@/components/collections/CollectionDetail';
+import { roomIdsOf, sameId } from '@/lib/collection-items';
 import { CreateCollectionDialog } from '@/components/collections/CreateCollectionDialog';
 import { ShareDialog } from '@/components/shared/ShareDialog';
 import { SettingsDialog, type SettingsTab } from '@/components/settings/SettingsDialog';
 import { DeleteAccountSection } from '@/components/settings/DeleteAccountSection';
-import { CreateRoomGroupDialog } from '@/components/room-groups';
-import { EditRoomGroupDialog } from '@/components/room-groups/EditRoomGroupDialog';
 import { AppHeader, MAC_TITLE_BAR_INSET } from '@/components/layout/AppHeader';
 import { StagingSyncLabel, CommunityBadge } from '@/components/layout/StagingBanner';
 import { ConnectionDialog, StatusBadge } from '@/components/layout/StatusBadge';
@@ -632,228 +633,13 @@ const animateLayoutChangesNoSnapBack: AnimateLayoutChanges = (args) => {
   return defaultAnimateLayoutChanges(args);
 };
 
-// Tree item structure for sidebar rooms/room groups
+// One row of the sidebar's room list.
 interface TreeItem {
   id: string;
-  type: 'room' | 'roomGroup';
-  data: HomeKitRoom | { id: string; entityId: string; name: string; roomIds: string[]; roomCount: number };
+  type: 'room';
+  data: HomeKitRoom;
   children: TreeItem[];
 }
-
-// Sortable room group item for sidebar display (expandable with rooms inside)
-interface SortableRoomGroupItemProps {
-  id: string;
-  group: { id: string; entityId: string; name: string; roomIds: string[]; roomCount: number };
-  isExpanded: boolean;
-  isSelected?: boolean;
-  hasSelectedChild?: boolean;
-  onSelect: () => void;
-  onEdit?: () => void;
-  onShare?: () => void;
-  onDelete?: () => void;
-  onBackgroundSettings?: () => void;
-  hideAccessoryCounts?: boolean;
-  isDarkBackground?: boolean;
-  children?: React.ReactNode;
-  dropZone?: 'before' | 'inside' | 'after' | null;
-  editMode?: boolean;
-  /** No right-click menu — a touch device, where a long press is a lift. */
-  disableContextMenu?: boolean;
-}
-
-const SortableRoomGroupItem: React.FC<SortableRoomGroupItemProps> = ({
-  id,
-  group,
-  isExpanded,
-  isSelected,
-  hasSelectedChild,
-  onSelect,
-  onEdit,
-  onShare,
-  onDelete,
-  onBackgroundSettings,
-  hideAccessoryCounts,
-  isDarkBackground,
-  children,
-  dropZone,
-  editMode,
-  disableContextMenu,
-}) => {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id, animateLayoutChanges: animateLayoutChangesNoSnapBack });
-
-  const style = {
-    transform: DndCSS.Translate.toString(transform),
-    transition,
-    opacity: isDragging ? 0.5 : 1,
-  };
-
-  const roomGroupWiggleOffset = editMode ? { '--wiggle-offset': `${(group.id.charCodeAt(0) % 5) * 0.05}deg` } as React.CSSProperties : undefined;
-
-  // Named so the menu can wrap it or not without the row itself being written
-  // twice — this row sits *inside* the drag-handle div, so a second copy is a
-  // second place to forget the handle.
-  const groupRow = (
-    <button
-      onClick={(e) => {
-        e.stopPropagation();
-        e.preventDefault();
-        onSelect();
-      }}
-      className={`relative flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors ${isDragging ? 'cursor-grabbing' : ''} ${
-        isDarkBackground
-          ? `${hasSelectedChild ? 'text-white bg-white/10' : isSelected ? 'bg-primary text-primary-foreground' : 'text-white hover:bg-white/10'}`
-          : `${hasSelectedChild ? 'bg-muted' : isSelected ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`
-      } ${dropZone === 'inside' ? 'ring-2 ring-primary ring-inset' : ''}`}
-    >
-      <Layers className="h-4 w-4" />
-      <span className="flex-1 truncate text-left">{group.name}</span>
-      {!hideAccessoryCounts && (
-        <span className={`text-xs ${isDarkBackground ? 'text-white/60' : isSelected && !hasSelectedChild ? 'text-primary-foreground/70' : 'text-muted-foreground'}`}>
-          {group.roomCount}
-        </span>
-      )}
-    </button>
-  );
-
-  return (
-    // Outer container moves with transform, but doesn't capture drag events
-    <div ref={setNodeRef} style={style} data-room-group-entity-id={group.entityId} data-sortable-id={id}>
-      {dropZone === 'before' && <div className="h-1 bg-primary rounded-full mb-1" />}
-      {/* Only the header has drag listeners */}
-      <div {...attributes} {...listeners} className={`cursor-pointer ${editMode ? 'wiggle' : ''}`} style={roomGroupWiggleOffset} onClick={(e) => { e.preventDefault(); onSelect(); }}>
-        {disableContextMenu ? groupRow : (
-        <ContextMenu>
-          <ContextMenuTrigger asChild>{groupRow}</ContextMenuTrigger>
-          <ContextMenuContent>
-            <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground">
-              {group.name}
-            </div>
-            {onEdit && (
-              <ContextMenuItem onClick={onEdit}>
-                <Pencil className="h-4 w-4 mr-2" />
-                Edit Room Group
-              </ContextMenuItem>
-            )}
-            {onShare && (
-              <ContextMenuItem onClick={onShare}>
-                <Share2 className="h-4 w-4 mr-2" />
-                Share Room Group
-              </ContextMenuItem>
-            )}
-            {onDelete && (
-              <ContextMenuItem onClick={onDelete} className="text-destructive focus:text-destructive">
-                <Trash2 className="h-4 w-4 mr-2" />
-                Delete Room Group
-              </ContextMenuItem>
-            )}
-            {onBackgroundSettings && (
-              <ContextMenuItem onClick={onBackgroundSettings}>
-                <ImageIcon className="h-4 w-4 mr-2" />
-                Set Room Group Background
-              </ContextMenuItem>
-            )}
-          </ContextMenuContent>
-        </ContextMenu>
-        )}
-      </div>
-      {/* Children inside the container so they move with the group */}
-      {children}
-      {dropZone === 'after' && <div className="h-1 bg-primary rounded-full mt-1" />}
-    </div>
-  );
-};
-
-// Sortable room item for inside room groups (simpler version)
-interface SortableGroupRoomItemProps {
-  id: string; // Explicit sortable ID (prefixed for grouped rooms)
-  room: HomeKitRoom;
-  isSelected: boolean;
-  hideAccessoryCounts?: boolean;
-  onSelect: () => void;
-  onBackgroundSettings?: () => void;
-  disabled?: boolean;
-  editMode?: boolean;
-  /** No right-click menu — a touch device, where a long press is a lift. */
-  disableContextMenu?: boolean;
-}
-
-const SortableGroupRoomItem: React.FC<SortableGroupRoomItemProps> = ({
-  id,
-  room,
-  isSelected,
-  hideAccessoryCounts,
-  onSelect,
-  onBackgroundSettings,
-  disabled,
-  editMode,
-  disableContextMenu,
-}) => {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id, animateLayoutChanges: animateLayoutChangesNoSnapBack, disabled });
-
-  const style = {
-    transform: DndCSS.Translate.toString(transform),
-    transition,
-    opacity: isDragging ? 0.5 : 1,
-  };
-
-  const RoomIcon = getRoomIcon(room.name);
-  const groupRoomWiggleOffset = editMode ? { '--wiggle-offset': `${(room.id.charCodeAt(0) % 5) * 0.05}deg` } as React.CSSProperties : undefined;
-
-  // Named rather than written twice: this row *is* the drag handle, so a second
-  // copy is a second place to drop {...attributes} {...listeners}.
-  const roomRow = (
-    <button
-      {...attributes}
-      {...listeners}
-      onClick={(e) => { e.stopPropagation(); onSelect(); }}
-      className={`relative flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors ${
-        isDragging ? 'cursor-grabbing' : ''
-      } ${isSelected ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`}
-    >
-      <RoomIcon className="h-4 w-4" />
-      <span className="flex-1 truncate">{room.name}</span>
-      {!hideAccessoryCounts && (
-        <span className="text-xs text-muted-foreground">
-          {room.accessoryCount}
-        </span>
-      )}
-    </button>
-  );
-
-  return (
-    <div ref={setNodeRef} style={style} data-sortable-id={id} className="cursor-pointer" onClick={onSelect}>
-      <div className={editMode ? 'wiggle' : ''} style={groupRoomWiggleOffset}>
-      {disableContextMenu ? roomRow : (
-      <ContextMenu>
-        <ContextMenuTrigger asChild>{roomRow}</ContextMenuTrigger>
-        <ContextMenuContent>
-          {onBackgroundSettings && (
-            <ContextMenuItem onClick={onBackgroundSettings}>
-              <ImageIcon className="h-4 w-4 mr-2" />
-              Set Room Background
-            </ContextMenuItem>
-          )}
-        </ContextMenuContent>
-      </ContextMenu>
-      )}
-      </div>
-    </div>
-  );
-};
 
 // Sortable home item for drag-and-drop reordering
 interface SortableHomeItemProps {
@@ -990,122 +776,6 @@ const SortableHomeItem: React.FC<SortableHomeItemProps> = ({ home, isSelected, h
         {children}
       </div>
     </div>
-  );
-};
-
-// Sortable group item for collection groups drag-and-drop reordering
-interface SortableGroupItemProps {
-  group: { id: string; name: string };
-  isSelected: boolean;
-  onSelect: () => void;
-  accessoryCount?: number;
-  hideAccessoryCounts?: boolean;
-  onShare?: () => void;
-  onSelectAccessories?: () => void;
-  onRename?: () => void;
-  onDelete?: () => void;
-  onBackgroundSettings?: () => void;
-  /** Present when this row may be pinned; the menu item handles the rest. */
-  pinTab?: PinnedTab;
-  isDarkBackground?: boolean;
-  dragDisabled?: boolean;
-  disableContextMenu?: boolean;
-  editMode?: boolean;
-}
-
-const SortableGroupItem: React.FC<SortableGroupItemProps> = ({ group, isSelected, onSelect, accessoryCount = 0, hideAccessoryCounts, onShare, onSelectAccessories, onRename, onDelete, onBackgroundSettings, pinTab, isDarkBackground, dragDisabled, disableContextMenu, editMode }) => {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id: group.id, disabled: dragDisabled });
-
-  const style = {
-    transform: DndCSS.Translate.toString(transform),
-    transition,
-    opacity: isDragging ? 0.5 : 1,
-  };
-
-  const groupItemWiggleOffset = editMode ? { '--wiggle-offset': `${(group.id.charCodeAt(0) % 5) * 0.05}deg` } as React.CSSProperties : undefined;
-
-  const innerContent = (
-    <div ref={setNodeRef} style={style} className="relative cursor-pointer" onClick={onSelect}>
-      <div className={editMode ? 'wiggle' : ''} style={groupItemWiggleOffset}>
-      <button
-        {...attributes}
-        {...listeners}
-        onClick={(e) => { e.stopPropagation(); onSelect(); }}
-        className={`relative flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors overflow-visible ${isDragging ? 'cursor-grabbing' : ''} ${editMode && pinTab ? 'pr-8' : ''} ${
-          isDarkBackground
-            ? `${isSelected ? 'bg-primary text-primary-foreground' : 'text-white hover:bg-white/10'}`
-            : `${isSelected ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`
-        }`}
-      >
-        <Layers className="h-4 w-4" />
-        <span className="flex-1 truncate text-left">{group.name}</span>
-        {!hideAccessoryCounts && !editMode && (
-          <span className={`text-xs ${
-            isDarkBackground
-              ? 'text-white/70'
-              : isSelected ? 'text-primary-foreground/70' : 'text-muted-foreground'
-          }`}>
-            {accessoryCount}
-          </span>
-        )}
-      </button>
-      </div>
-      {/* A collection group can't be hidden, so pin is the only action here. */}
-      <RowEditActions visible={!!(editMode && pinTab)} action={null} tab={pinTab} />
-    </div>
-  );
-
-  if (disableContextMenu) return innerContent;
-
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger asChild>
-        {innerContent}
-      </ContextMenuTrigger>
-      <ContextMenuContent>
-        <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground">
-          {group.name}
-        </div>
-        {onShare && (
-          <ContextMenuItem onClick={onShare}>
-            <Share2 className="h-4 w-4 mr-2" />
-            Share Group
-          </ContextMenuItem>
-        )}
-        {pinTab && <PinTabMenuItem tab={pinTab} />}
-        {onSelectAccessories && (
-          <ContextMenuItem onClick={onSelectAccessories}>
-            <Plus className="h-4 w-4 mr-2" />
-            Select Accessories
-          </ContextMenuItem>
-        )}
-        {onRename && (
-          <ContextMenuItem onClick={onRename}>
-            <Pencil className="h-4 w-4 mr-2" />
-            Rename Group
-          </ContextMenuItem>
-        )}
-        {onDelete && (
-          <ContextMenuItem onClick={onDelete} className="text-destructive focus:text-destructive">
-            <Trash2 className="h-4 w-4 mr-2" />
-            Delete Group
-          </ContextMenuItem>
-        )}
-        {onBackgroundSettings && (
-          <ContextMenuItem onClick={onBackgroundSettings}>
-            <ImageIcon className="h-4 w-4 mr-2" />
-            Set Group Background
-          </ContextMenuItem>
-        )}
-      </ContextMenuContent>
-    </ContextMenu>
   );
 };
 
@@ -1723,12 +1393,15 @@ const Dashboard = () => {
     refetch: refetchRoomLayout,
   } = useRoomLayout(selectedRoomId);
 
-  // NOTE: Collection layout hooks moved below after selectedCollectionGroupId is defined
+  // NOTE: Collection layout hooks are below, after selectedCollectionId is defined
 
   // Helper to update URL params
-  const updateUrlParams = useCallback((params: { view?: string | null; collection?: string | null; home?: string | null; room?: string | null; roomGroup?: string | null; enrollment?: string | null; settings?: string | null }) => {
+  const updateUrlParams = useCallback((params: { view?: string | null; collection?: string | null; home?: string | null; room?: string | null; enrollment?: string | null; settings?: string | null }) => {
     setSearchParams(prev => {
       const newParams = new URLSearchParams(prev);
+      // Room groups are gone: an old link's `roomGroup` goes the first time
+      // the page moves, and until then it is simply not read.
+      newParams.delete('roomGroup');
       for (const [key, value] of Object.entries(params)) {
         if (value === undefined) continue;
         if (value) newParams.set(key, value);
@@ -1738,9 +1411,8 @@ const Dashboard = () => {
     }, { replace: true });
   }, [setSearchParams]);
 
-  // Track whether sidebar rooms/groups are expanded (for toggle on re-click)
+  // Track whether the sidebar's rooms are expanded (for toggle on re-click)
   const [sidebarRoomsExpanded, setSidebarRoomsExpanded] = useState(true);
-  const [sidebarGroupsExpanded, setSidebarGroupsExpanded] = useState(true);
 
   // Track which individual widget is expanded (for click-to-expand in compact mode)
   const [expandedWidgetId, setExpandedWidgetId] = useState<string | null>(null);
@@ -2288,9 +1960,19 @@ const Dashboard = () => {
   const [itemOrderVersion, setItemOrderVersion] = useState(0);
 
   // Collection editing state (lifted from CollectionDetail for toolbar buttons)
-  const [collectionAddingGroup, setCollectionAddingGroup] = useState(false);
   const [collectionAddItemsOpen, setCollectionAddItemsOpen] = useState(false);
-  const [selectedCollectionGroupId, setSelectedCollectionGroupId] = useState<string | null>(null);
+  // A collection just made is empty, so its picker opens as soon as its page
+  // does. Held here until then: the page closes the picker as it mounts, and
+  // a parent's effect runs after its child's, so this lands last.
+  const [pickerPendingFor, setPickerPendingFor] = useState<string | null>(null);
+  const openPickerForNewCollection = useCallback((collection: Collection) => {
+    setPickerPendingFor(collection.id);
+  }, []);
+  useEffect(() => {
+    if (!pickerPendingFor || selectedCollection?.id !== pickerPendingFor) return;
+    setPickerPendingFor(null);
+    setCollectionAddItemsOpen(true);
+  }, [pickerPendingFor, selectedCollection?.id]);
 
   // Last viewed navigation state (synced to server settings)
   const [lastView, setLastView] = useState<UserSettingsData['lastView']>();
@@ -2315,18 +1997,7 @@ const Dashboard = () => {
     };
   }, []);
 
-  // Handle collection group selection (wraps setter + saves lastView)
-  const handleSelectCollectionGroup = useCallback((groupId: string | null) => {
-    setSelectedCollectionGroupId(groupId);
-    if (selectedCollectionId) {
-      debouncedSaveLastView(groupId
-        ? { type: 'collection', collectionId: selectedCollectionId, collectionGroupId: groupId }
-        : { type: 'collection', collectionId: selectedCollectionId }
-      );
-    }
-  }, [selectedCollectionId, debouncedSaveLastView]);
-
-  // Collection layout hooks (must be after selectedCollectionId and selectedCollectionGroupId are defined)
+  // Collection layout hook (must be after selectedCollectionId is defined)
   const {
     layout: collectionLayout,
     layoutJson: collectionLayoutJson,
@@ -2335,56 +2006,23 @@ const Dashboard = () => {
     refetch: refetchCollectionLayout,
   } = useCollectionLayout(selectedCollectionId);
 
-  const {
-    layout: collectionGroupLayout,
-    layoutJson: collectionGroupLayoutJson,
-    loading: collectionGroupLayoutLoading,
-    updateLayout: updateCollectionGroupLayout,
-    refetch: refetchCollectionGroupLayout,
-  } = useCollectionGroupLayout(selectedCollectionGroupId);
-
-  // Active icon style: use collection/group layout iconStyle when viewing a collection, otherwise global setting
+  // Active icon style: use the collection's layout iconStyle when viewing a collection, otherwise global setting
   const activeIconStyle = useMemo((): 'standard' | 'colourful' => {
-    if (selectedCollectionGroupId && collectionGroupLayout?.iconStyle) {
-      const style = collectionGroupLayout.iconStyle;
-      if (style === 'standard' || style === 'colourful') return style;
-    }
     if (selectedCollectionId && collectionLayout?.iconStyle) {
       const style = collectionLayout.iconStyle;
       if (style === 'standard' || style === 'colourful') return style;
     }
     return iconStyle;
-  }, [selectedCollectionGroupId, collectionGroupLayout?.iconStyle, selectedCollectionId, collectionLayout?.iconStyle, iconStyle]);
+  }, [selectedCollectionId, collectionLayout?.iconStyle, iconStyle]);
 
-  // Sidebar group/collection editing state
-  const [sidebarRenamingGroup, setSidebarRenamingGroup] = useState<{ id: string; name: string } | null>(null);
-  const [sidebarDeletingGroupId, setSidebarDeletingGroupId] = useState<string | null>(null);
+  // Sidebar collection editing state
   const [sidebarRenamingCollection, setSidebarRenamingCollection] = useState<Collection | null>(null);
   const [sidebarDeletingCollection, setSidebarDeletingCollection] = useState<Collection | null>(null);
   const [sidebarShareCollection, setSidebarShareCollection] = useState<Collection | null>(null);
-  const [sidebarShareGroup, setSidebarShareGroup] = useState<{ collectionId: string; groupId: string; groupName: string } | null>(null);
   const [sidebarShareRoom, setSidebarShareRoom] = useState<{ room: HomeKitRoom; homeId: string } | null>(null);
   const [sidebarShareHome, setSidebarShareHome] = useState<HomeKitHome | null>(null);
   const [sidebarShareAccessory, setSidebarShareAccessory] = useState<{ accessory: HomeKitAccessory; homeId: string } | null>(null);
   const [sidebarShareServiceGroup, setSidebarShareServiceGroup] = useState<{ group: HomeKitServiceGroup; accessories: HomeKitAccessory[]; homeId: string } | null>(null);
-
-  // Room group state
-  const [createRoomGroupDialogOpen, setCreateRoomGroupDialogOpen] = useState(false);
-  const [createRoomGroupHome, setCreateRoomGroupHome] = useState<HomeKitHome | null>(null);
-  const [editingRoomGroup, setEditingRoomGroup] = useState<{ groupId: string; groupName: string; roomIds: string[]; homeId: string } | null>(null);
-  const [sidebarShareRoomGroup, setSidebarShareRoomGroup] = useState<{ groupId: string; groupName: string; homeId: string } | null>(null);
-  const [sidebarDeletingRoomGroup, setSidebarDeletingRoomGroup] = useState<{ groupId: string; groupName: string } | null>(null);
-  // Selected room group (shows the group's rooms in the main content area).
-  // Content rendering resolves this to selectedRoomGroup — a stale/unknown id
-  // simply falls back to the home view.
-  const [selectedRoomGroupId, setSelectedRoomGroupId] = useState<string | null>(() => {
-    if (urlCollectionId) return null;
-    return searchParams.get('roomGroup');
-  });
-  const [expandedRoomGroups, setExpandedRoomGroups] = useState<Set<string>>(() => {
-    const urlGroup = searchParams.get('roomGroup');
-    return urlGroup ? new Set([urlGroup]) : new Set();
-  });
 
   // A page of the home that is not a room. Automations is one: it fills the
   // main area the way a room does, and is opened from the ⋯ menu (on a share
@@ -2400,68 +2038,49 @@ const Dashboard = () => {
   const [homeView, setHomeView] = useState<'automations' | null>(() =>
     automationsOffered && !urlCollectionId && searchParams.get('view') === 'automations' ? 'automations' : null);
   const automationsView = homeView === 'automations'
-    && !!selectedHomeId && !selectedRoomId && !selectedRoomGroupId && !selectedCollectionId;
+    && !!selectedHomeId && !selectedRoomId && !selectedCollectionId;
   // Going anywhere more specific leaves the page. Without this, picking a room
   // and then the home again would land back on Automations.
   useEffect(() => {
-    if (homeView && (selectedRoomId || selectedRoomGroupId || selectedCollectionId || !selectedHomeId)) {
+    if (homeView && (selectedRoomId || selectedCollectionId || !selectedHomeId)) {
       setHomeView(null);
       updateUrlParams({ view: null });
     }
-  }, [homeView, selectedRoomId, selectedRoomGroupId, selectedCollectionId, selectedHomeId, updateUrlParams]);
+  }, [homeView, selectedRoomId, selectedCollectionId, selectedHomeId, updateUrlParams]);
   const openAutomations = useCallback(() => {
     setSelectedRoomId(null);
-    setSelectedRoomGroupId(null);
     localStorage.removeItem('homecast-selected-room');
     setHomeView('automations');
-    updateUrlParams({ room: null, roomGroup: null, view: 'automations' });
+    updateUrlParams({ room: null, view: 'automations' });
   }, [updateUrlParams]);
 
   // Background settings dialog state
   const [backgroundSettingsOpen, setBackgroundSettingsOpen] = useState(false);
   const [backgroundSettingsTarget, setBackgroundSettingsTarget] = useState<{
-    type: 'home' | 'room' | 'collection' | 'collectionGroup' | 'roomGroup';
+    type: 'home' | 'room' | 'collection';
     id: string;
     name: string;
-    parentId?: string; // For collectionGroup, stores the collection ID
   } | null>(null);
 
   // Background settings target layout hooks (use target ID, not selected ID)
   const backgroundTargetCollectionId = backgroundSettingsTarget?.type === 'collection' ? backgroundSettingsTarget.id : null;
-  const backgroundTargetGroupId = backgroundSettingsTarget?.type === 'collectionGroup' ? backgroundSettingsTarget.id : null;
   const backgroundTargetHomeId = backgroundSettingsTarget?.type === 'home' ? backgroundSettingsTarget.id : null;
   const backgroundTargetRoomId = backgroundSettingsTarget?.type === 'room' ? backgroundSettingsTarget.id : null;
-  const backgroundTargetRoomGroupId = backgroundSettingsTarget?.type === 'roomGroup' ? backgroundSettingsTarget.id : null;
 
   const { layout: bgTargetCollectionLayout, saveLayoutForEntity: saveBgCollectionLayout } = useCollectionLayout(backgroundTargetCollectionId);
-  const { layout: bgTargetGroupLayout, saveLayoutForEntity: saveBgGroupLayout } = useCollectionGroupLayout(backgroundTargetGroupId);
   const { layout: bgTargetHomeLayout, saveLayoutForEntity: saveBgHomeLayout } = useHomeLayout(backgroundTargetHomeId);
   const { layout: bgTargetRoomLayout, saveLayoutForEntity: saveBgRoomLayout } = useRoomLayout(backgroundTargetRoomId);
-  const { layout: bgTargetRoomGroupLayout, saveLayoutForEntity: saveBgRoomGroupLayout } = useRoomGroupLayout(backgroundTargetRoomGroupId);
-
-  // Layout for the currently selected room group (drives its background)
-  const {
-    layout: selectedRoomGroupLayout,
-    layoutJson: selectedRoomGroupLayoutJson,
-    loading: selectedRoomGroupLayoutLoading,
-  } = useRoomGroupLayout(selectedRoomGroupId);
 
   // Handle collection selection
   const handleSelectCollection = useCallback((collection: Collection | null) => {
-    // Only toggle expand/collapse if we're already viewing this collection's main page (not a group)
-    if (collection && selectedCollectionId === collection.id && selectedCollectionGroupId === null) {
-      setSidebarGroupsExpanded(prev => !prev);
-      return;
-    }
-    setSidebarGroupsExpanded(true);
+    // Already there: a collection has nothing under it in the menu to fold.
+    if (collection && selectedCollectionId === collection.id) return;
     setSelectedCollection(collection);
     setSelectedCollectionId(collection?.id ?? null);
-    setSelectedCollectionGroupId(null);
     updateUrlParams({
       collection: collection?.id ?? null,
       home: null,
       room: null,
-      roomGroup: null,
       enrollment: null
     });
     if (collection) {
@@ -2469,18 +2088,17 @@ const Dashboard = () => {
       setSelectedHomeId(null);
       setPendingHomeId(null);
       setSelectedRoomId(null);
-      setSelectedRoomGroupId(null);
       setSelectedEnrollmentId(null);
       localStorage.removeItem('homecast-selected-home');
       localStorage.removeItem('homecast-selected-room');
       debouncedSaveLastView({ type: 'collection', collectionId: collection.id });
     }
-  }, [updateUrlParams, selectedCollectionId, selectedCollectionGroupId, debouncedSaveLastView]);
+  }, [updateUrlParams, selectedCollectionId, debouncedSaveLastView]);
 
   // Handle home selection (clear collection)
   const handleSelectHome = useCallback((homeId: string) => {
-    // Only toggle expand/collapse if we're already viewing this home's main page (not a room, not a room group, not a collection)
-    if (pendingHomeId === homeId && selectedRoomId === null && selectedRoomGroupId === null && selectedCollectionId === null && homeView === null) {
+    // Only toggle expand/collapse if we're already viewing this home's main page (not a room, not a collection)
+    if (pendingHomeId === homeId && selectedRoomId === null && selectedCollectionId === null && homeView === null) {
       setSidebarRoomsExpanded(prev => !prev);
       return;
     }
@@ -2489,27 +2107,25 @@ const Dashboard = () => {
     setSelectedHomeId(homeId);
     localStorage.setItem('homecast-selected-home', homeId);
     setSelectedRoomId(null);
-    setSelectedRoomGroupId(null);
     setHomeView(null);
     localStorage.removeItem('homecast-selected-room');
     // Clear collection and enrollment
     setSelectedCollection(null);
     setSelectedCollectionId(null);
     setSelectedEnrollmentId(null);
-    updateUrlParams({ collection: null, home: homeId, room: null, roomGroup: null, enrollment: null, view: null });
+    updateUrlParams({ collection: null, home: homeId, room: null, enrollment: null, view: null });
     debouncedSaveLastView({ type: 'home', homeId });
-  }, [updateUrlParams, setSelectedHomeId, pendingHomeId, selectedRoomId, selectedRoomGroupId, selectedCollectionId, homeView, debouncedSaveLastView]);
+  }, [updateUrlParams, setSelectedHomeId, pendingHomeId, selectedRoomId, selectedCollectionId, homeView, debouncedSaveLastView]);
 
   // Handle room selection
   const handleSelectRoom = useCallback((roomId: string | null) => {
     setSelectedRoomId(roomId);
-    setSelectedRoomGroupId(null);
     if (roomId) {
       localStorage.setItem('homecast-selected-room', roomId);
-      updateUrlParams({ room: roomId, roomGroup: null });
+      updateUrlParams({ room: roomId });
     } else {
       localStorage.removeItem('homecast-selected-room');
-      updateUrlParams({ room: null, roomGroup: null });
+      updateUrlParams({ room: null });
     }
     // Only save lastView if the room actually changed — avoids unnecessary
     // UpdateSettings mutation which triggers settings_updated broadcast and
@@ -2533,10 +2149,8 @@ const Dashboard = () => {
     }
   }, [selectedHomeId, handleSelectHome, handleSelectRoom]);
 
-  // Sidebar drag state - tracks which item is being dragged and its context
+  // Sidebar drag state - tracks which room is being dragged
   const [sidebarActiveId, setSidebarActiveId] = useState<string | null>(null);
-  // Track if we're dragging within a group (stores the group's entityId) or at root level (null)
-  const [sidebarDragGroupContext, setSidebarDragGroupContext] = useState<string | null>(null);
 
   // Home and collection drag state (separate from tree drag)
   const [draggingHomeId, setDraggingHomeId] = useState<string | null>(null);
@@ -3114,9 +2728,10 @@ const Dashboard = () => {
         if (parsed.collectionItemOrder && typeof parsed.collectionItemOrder === 'object') {
           setCollectionItemOrder(parsed.collectionItemOrder);
         }
-        // Load pinned tabs (per-device)
+        // Load pinned tabs (per-device). A pin of a retired kind — a group
+        // inside a collection — has nowhere to go, so it is left off the bar.
         if (Array.isArray(display.pinnedTabs)) {
-          setPinnedTabs(display.pinnedTabs);
+          setPinnedTabs(display.pinnedTabs.filter(tab => isPinnableType(tab.type)));
         }
         // Restore last viewed navigation state (per-device, one-shot, skipped if URL params present)
         if (!lastViewRestoredRef.current && display.lastView) {
@@ -3135,9 +2750,6 @@ const Dashboard = () => {
               setSelectedCollectionId(lv.collectionId);
               setSelectedHomeId(null);
               setPendingHomeId(null);
-              if (lv.collectionGroupId) {
-                setSelectedCollectionGroupId(lv.collectionGroupId);
-              }
             }
           }
           setLastView(display.lastView);
@@ -3897,7 +3509,7 @@ const Dashboard = () => {
     // bar has a real back button there), so the page's listener stands down
     // rather than racing it.
     enabled: isMobile && hasContentAccess && !sidebarOpen && !nativeHeaderActive
-      && !!(selectedRoomId || selectedRoomGroupId || selectedCollectionId),
+      && !!(selectedRoomId || selectedCollectionId),
     onOpen: () => edgeSwipeBackRef.current(),
   });
   useEdgeSwipeOpen({
@@ -3967,144 +3579,6 @@ const Dashboard = () => {
       setAllUnfilteredAccessories([...allAccessoriesData]);
     }
   }, [accessorySelectionOpen]);
-
-  // Fetch room groups for the selected home
-  const { data: roomGroupsData, loading: roomGroupsLoading, refetch: refetchRoomGroups } = useQuery<{ roomGroups: StoredEntity[] }>(
-    GET_ROOM_GROUPS,
-    {
-      skip: !selectedHomeId,
-      variables: { homeId: selectedHomeId },
-      fetchPolicy: 'cache-first',
-      nextFetchPolicy: 'cache-first',
-    }
-  );
-
-  // Parse room groups into a usable format
-  const roomGroups = useMemo(() => {
-    if (!roomGroupsData?.roomGroups) return [];
-    return roomGroupsData.roomGroups.map((entity) => {
-      const data: RoomGroupData = entity.dataJson ? JSON.parse(entity.dataJson) : { name: 'Room Group', roomIds: [] };
-      const roomIds = data.roomIds || [];
-      return {
-        id: entity.id,
-        entityId: entity.entityId,
-        name: data.name,
-        roomIds,
-        roomCount: roomIds.length,
-      };
-    });
-  }, [roomGroupsData]);
-
-  // Resolve the selected room group id to its data. Null when nothing is
-  // selected or the id is stale (deleted group, old URL) — content rendering
-  // branches on this, so an unresolvable id gracefully shows the home view.
-  const selectedRoomGroup = useMemo(() => {
-    if (!selectedRoomGroupId) return null;
-    return roomGroups.find(g => g.entityId === selectedRoomGroupId) ?? null;
-  }, [roomGroups, selectedRoomGroupId]);
-
-  // Compute set of room IDs that are in any room group (for filtering from main list)
-  const roomIdsInGroups = useMemo(() => {
-    const ids = new Set<string>();
-    for (const group of roomGroups) {
-      for (const roomId of group.roomIds) {
-        // Normalize the ID for comparison
-        ids.add(roomId.toLowerCase().replace(/-/g, ''));
-      }
-    }
-    return ids;
-  }, [roomGroups]);
-
-  // Delete room group mutation
-  const [deleteRoomGroupMutation] = useMutation(DELETE_ROOM_GROUP);
-
-  const handleDeleteRoomGroup = useCallback(async () => {
-    if (!sidebarDeletingRoomGroup) return;
-    try {
-      await deleteRoomGroupMutation({
-        variables: { groupId: sidebarDeletingRoomGroup.groupId },
-      });
-      toast.success('Room group deleted');
-      if (selectedRoomGroupId === sidebarDeletingRoomGroup.groupId) {
-        setSelectedRoomGroupId(null);
-        updateUrlParams({ roomGroup: null });
-      }
-      setSidebarDeletingRoomGroup(null);
-      refetchRoomGroups();
-    } catch (err) {
-      console.error('Failed to delete room group:', err);
-      toast.error('Failed to delete room group');
-    }
-  }, [sidebarDeletingRoomGroup, deleteRoomGroupMutation, refetchRoomGroups, selectedRoomGroupId, updateUrlParams]);
-
-  // Update room group mutation (for reordering rooms within a group)
-  const [updateRoomGroupMutation] = useMutation(UPDATE_ROOM_GROUP);
-
-  const handleUpdateRoomGroupRooms = useCallback(async (groupId: string, newRoomIds: string[]) => {
-    try {
-      await updateRoomGroupMutation({
-        variables: { groupId, roomIds: newRoomIds },
-      });
-      refetchRoomGroups();
-    } catch (err) {
-      console.error('Failed to update room group:', err);
-      toast.error('Failed to update room group');
-    }
-  }, [updateRoomGroupMutation, refetchRoomGroups]);
-
-  // Scroll the sidebar so a just-expanded group's rooms are visible. Runs after
-  // the AnimatedCollapse height transition (200ms) so the revealed rooms have
-  // their final height; block:'nearest' scrolls the room list's own scroller
-  // just enough to bring them into view.
-  const scrollRoomGroupIntoView = useCallback((groupEntityId: string) => {
-    window.setTimeout(() => {
-      // Both the mobile sheet and desktop sidebar render the group; the hidden
-      // one has no layout box, so scrollIntoView on it is a no-op.
-      document.querySelectorAll(`[data-room-group-entity-id="${window.CSS.escape(groupEntityId)}"]`).forEach((el) => {
-        el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      });
-    }, 230);
-  }, []);
-
-  // Toggle room group expansion
-  const toggleRoomGroupExpanded = useCallback((groupId: string) => {
-    if (!expandedRoomGroups.has(groupId)) {
-      scrollRoomGroupIntoView(groupId);
-    }
-    setExpandedRoomGroups((prev) => {
-      const next = new Set(prev);
-      if (next.has(groupId)) {
-        next.delete(groupId);
-      } else {
-        next.add(groupId);
-      }
-      return next;
-    });
-  }, [expandedRoomGroups, scrollRoomGroupIntoView]);
-
-  // Select a room group: show its rooms in the main content area and expand it
-  // in the sidebar. Clicking the already-selected group toggles expansion,
-  // mirroring how re-clicking the selected home toggles its room list.
-  const handleSelectRoomGroup = useCallback((groupEntityId: string) => {
-    if (selectedRoomGroupId === groupEntityId && selectedRoomId === null) {
-      toggleRoomGroupExpanded(groupEntityId);
-      return;
-    }
-    setSelectedRoomGroupId(groupEntityId);
-    setSelectedRoomId(null);
-    localStorage.removeItem('homecast-selected-room');
-    setExpandedRoomGroups((prev) => {
-      if (prev.has(groupEntityId)) return prev;
-      const next = new Set(prev);
-      next.add(groupEntityId);
-      return next;
-    });
-    scrollRoomGroupIntoView(groupEntityId);
-    updateUrlParams({ room: null, roomGroup: groupEntityId });
-    if (pendingHomeId) {
-      debouncedSaveLastView({ type: 'home', homeId: pendingHomeId });
-    }
-  }, [selectedRoomGroupId, selectedRoomId, toggleRoomGroupExpanded, scrollRoomGroupIntoView, updateUrlParams, pendingHomeId, debouncedSaveLastView]);
 
   // Combined accessories data - use relay data
   const accessoriesData = relayAccessoriesData ? { accessories: relayAccessoriesData } : null;
@@ -4423,11 +3897,11 @@ const Dashboard = () => {
   );
 
   // What the left-edge swipe does (see `useEdgeSwipeOpen` above): out of a
-  // room, group or collection to the whole home.
+  // room or collection to the whole home.
   useEffect(() => {
     edgeSwipeBackRef.current = () => {
       if (!selectedHomeId) return;
-      if (selectedRoomId || selectedRoomGroupId || selectedCollectionId) {
+      if (selectedRoomId || selectedCollectionId) {
         handleSelectHome(selectedHomeId);
       }
     };
@@ -4764,12 +4238,6 @@ const Dashboard = () => {
     return counts;
   }, [accountType, accessories]);
 
-  // Room IDs that have at least one allowed accessory (for free plan room group filtering)
-  const allowedRoomIds = useMemo(() => {
-    if (!filteredAccessoryCountByRoom) return null;
-    return new Set(filteredAccessoryCountByRoom.keys());
-  }, [filteredAccessoryCountByRoom]);
-
   /*
    * Hidden rooms come back as soon as the hold takes, not when you let go.
    *
@@ -4784,94 +4252,41 @@ const Dashboard = () => {
    */
   const revealHiddenRooms = showHiddenItems || editMode;
 
-  // Filter hidden rooms when not in edit mode, and exclude rooms that are in room groups.
+  // Filter hidden rooms when not in edit mode.
   // This feeds the sidebar tree only, so it asks the `menu` surface.
   const visibleRooms = useMemo(() => {
     if (!selectedHomeId) return sortedRooms;
     return sortedRooms.filter(r => {
       // Exclude rooms hidden from the menu
       if (isRoomHidden(selectedHomeId, r.id)) return false;
-      // Exclude rooms that are in a room group
-      const normalizedId = r.id.toLowerCase().replace(/-/g, '');
-      if (roomIdsInGroups.has(normalizedId)) return false;
       // Hide rooms with no filtered accessories on free plan
       if (filteredAccessoryCountByRoom && !filteredAccessoryCountByRoom.has(r.id)) return false;
       return true;
     });
-  }, [sortedRooms, selectedHomeId, isRoomHidden, roomIdsInGroups, filteredAccessoryCountByRoom]);
+  }, [sortedRooms, selectedHomeId, isRoomHidden, filteredAccessoryCountByRoom]);
 
   // Optimistic state for sidebar order (for smooth drag-and-drop)
   const [optimisticSidebarOrder, setOptimisticSidebarOrder] = useState<string[] | null>(null);
-  // Optimistic state for room group room orders (groupEntityId -> roomIds)
-  const [optimisticGroupRoomOrders, setOptimisticGroupRoomOrders] = useState<Record<string, string[]>>({});
 
-  // Create combined sidebar items (rooms + room groups + rooms inside groups) for unified sorting
-  // Build sidebar as a tree structure (rooms and room groups with children)
+  // The sidebar's rooms, in the home's saved order.
   const sidebarTree = useMemo((): TreeItem[] => {
-    // Build lookup maps for fast access
     const roomMap = new Map(visibleRooms.map(r => [r.id, r]));
-    const allRoomsMap = new Map(rooms.map(r => [r.id.toLowerCase().replace(/-/g, ''), r]));
-    const groupMap = new Map(roomGroups.map(g => [`room-group-${g.entityId}`, g]));
 
-    // Use optimistic order if available, otherwise use saved order
+    // Use optimistic order if available, otherwise use saved order. A saved
+    // order can still name a room group (`room-group-…`) from before they were
+    // retired; nothing resolves it, so it is skipped.
     const savedOrder = optimisticSidebarOrder || homeLayout?.roomOrder || [];
-
-    // Helper to get room IDs for a group (uses optimistic order if available)
-    const getGroupRoomIds = (group: typeof roomGroups[0]) => {
-      return optimisticGroupRoomOrders[group.entityId] || group.roomIds;
-    };
-
-    // Helper to build children for a room group, filtering out empty rooms on free plan
-    const buildGroupChildren = (group: typeof roomGroups[0]): TreeItem[] => {
-      const children: TreeItem[] = [];
-      for (const roomId of getGroupRoomIds(group)) {
-        const normalizedId = roomId.toLowerCase().replace(/-/g, '');
-        const room = allRoomsMap.get(normalizedId);
-        if (!room) continue;
-        // On free plan, skip rooms with no included accessories
-        if (allowedRoomIds && !allowedRoomIds.has(room.id)) continue;
-        children.push({
-          id: room.id,
-          type: 'room',
-          data: room,
-          children: [],
-        });
-      }
-      return children;
-    };
 
     const items: TreeItem[] = [];
     const usedIds = new Set<string>();
 
-    // First, add items in saved order
+    // First, add rooms in saved order
     for (const id of savedOrder) {
       if (usedIds.has(id)) continue;
-
-      if (id.startsWith('room-group-')) {
-        const group = groupMap.get(id);
-        if (group) {
-          const children = buildGroupChildren(group);
-          // Hide empty room groups on free plan
-          if (allowedRoomIds && children.length === 0) continue;
-          items.push({
-            id,
-            type: 'roomGroup',
-            data: group,
-            children,
-          });
-          usedIds.add(id);
-        }
-      } else if (!id.startsWith('in-group-')) {
-        const room = roomMap.get(id);
-        if (room) {
-          items.push({
-            id: room.id,
-            type: 'room',
-            data: room,
-            children: [],
-          });
-          usedIds.add(room.id);
-        }
+      const room = roomMap.get(id);
+      if (room) {
+        items.push({ id: room.id, type: 'room', data: room, children: [] });
+        usedIds.add(room.id);
       }
     }
 
@@ -4880,29 +4295,7 @@ const Dashboard = () => {
       .filter(r => !usedIds.has(r.id))
       .sort((a, b) => a.name.localeCompare(b.name));
     for (const room of remainingRooms) {
-      items.push({
-        id: room.id,
-        type: 'room',
-        data: room,
-        children: [],
-      });
-    }
-
-    // Add any remaining room groups not in saved order (at the end)
-    for (const group of roomGroups) {
-      const id = `room-group-${group.entityId}`;
-      if (!usedIds.has(id)) {
-        const children = buildGroupChildren(group);
-        // Hide empty room groups on free plan
-        if (allowedRoomIds && children.length === 0) continue;
-        items.push({
-          id,
-          type: 'roomGroup',
-          data: group,
-          children,
-        });
-        usedIds.add(id);
-      }
+      items.push({ id: room.id, type: 'room', data: room, children: [] });
     }
 
     /**
@@ -4917,31 +4310,12 @@ const Dashboard = () => {
       hiddenRoomsOf(homeLayout?.visibility),
       revealHiddenRooms,
     );
-  }, [visibleRooms, rooms, roomGroups, homeLayout?.roomOrder, homeLayout?.visibility, revealHiddenRooms, optimisticSidebarOrder, optimisticGroupRoomOrders, allowedRoomIds]);
+  }, [visibleRooms, homeLayout?.roomOrder, homeLayout?.visibility, revealHiddenRooms, optimisticSidebarOrder]);
 
-  // Get root-level sortable IDs (rooms and room groups at top level)
-  const sidebarRootIds = useMemo(() => {
+  // The sortable ids: every room in the list
+  const sidebarSortableIds = useMemo(() => {
     return sidebarTree.map(item => item.id);
   }, [sidebarTree]);
-
-  // Get room IDs for a specific group (for in-group dragging)
-  const getGroupRoomIds = useCallback((groupEntityId: string) => {
-    const group = sidebarTree.find(item => item.id === `room-group-${groupEntityId}`);
-    if (group?.type === 'roomGroup') {
-      return group.children.map(child => child.id);
-    }
-    return [];
-  }, [sidebarTree]);
-
-  // Get sortable IDs based on current drag context
-  const sidebarSortableIds = useMemo(() => {
-    if (sidebarDragGroupContext) {
-      // Dragging within a group - only that group's rooms are sortable
-      return getGroupRoomIds(sidebarDragGroupContext);
-    }
-    // Dragging at root level - root items are sortable
-    return sidebarRootIds;
-  }, [sidebarDragGroupContext, sidebarRootIds, getGroupRoomIds]);
 
   // Clear optimistic state when layout updates from server
   useEffect(() => {
@@ -4950,104 +4324,41 @@ const Dashboard = () => {
     }
   }, [homeLayout?.roomOrder]);
 
-  // Clear optimistic group room orders when roomGroups updates from server
-  useEffect(() => {
-    setOptimisticGroupRoomOrders({});
-  }, [roomGroups]);
-
-  // Helper to get group by entityId
-  const getGroupByEntityId = useCallback((entityId: string) => {
-    return roomGroups.find(g => g.entityId === entityId);
-  }, [roomGroups]);
-
-  // Handle sidebar drag start - determine drag context (within group or at root)
   const handleSidebarDragStart = useCallback((event: DragStartEvent) => {
-    const activeId = String(event.active.id);
-    setSidebarActiveId(activeId);
+    setSidebarActiveId(String(event.active.id));
     beginLift();
+  }, [beginLift]);
 
-    // Check if this item is inside a group
-    for (const item of sidebarTree) {
-      if (item.type === 'roomGroup') {
-        const group = item.data as { entityId: string };
-        if (item.children.some(child => child.id === activeId)) {
-          // Dragging a room inside a group
-          setSidebarDragGroupContext(group.entityId);
-          return;
-        }
-      }
-    }
-    // Dragging at root level
-    setSidebarDragGroupContext(null);
-  }, [sidebarTree]);
-
-  // Handle sidebar drag end - simple reordering within context
+  // Handle sidebar drag end - reorder the rooms
   const handleSidebarDragEnd = useCallback(async (event: DragEndEvent) => {
     const { active, over } = event;
-
-    // Reset state
-    const groupContext = sidebarDragGroupContext;
     setSidebarActiveId(null);
-    setSidebarDragGroupContext(null);
     endLift();
 
     if (!over || active.id === over.id || !selectedHomeId) return;
 
-    const activeId = String(active.id);
-    const overId = String(over.id);
+    const rootIds = sidebarTree.map(item => item.id);
+    const oldIndex = rootIds.indexOf(String(active.id));
+    const newIndex = rootIds.indexOf(String(over.id));
 
-    if (groupContext) {
-      // Reordering within a group
-      const group = roomGroups.find(g => g.entityId === groupContext);
-      if (!group) return;
-
-      const roomIds = optimisticGroupRoomOrders[groupContext] || group.roomIds;
-      const normalizedActiveId = activeId.toLowerCase().replace(/-/g, '');
-      const normalizedOverId = overId.toLowerCase().replace(/-/g, '');
-
-      const oldIndex = roomIds.findIndex(id => id.toLowerCase().replace(/-/g, '') === normalizedActiveId);
-      const newIndex = roomIds.findIndex(id => id.toLowerCase().replace(/-/g, '') === normalizedOverId);
-
-      if (oldIndex !== -1 && newIndex !== -1 && oldIndex !== newIndex) {
-        const newRoomIds = arrayMove(roomIds, oldIndex, newIndex);
-        setOptimisticGroupRoomOrders(prev => ({ ...prev, [groupContext]: newRoomIds }));
-        handleUpdateRoomGroupRooms(groupContext, newRoomIds);
-      }
-    } else {
-      // Reordering at root level
-      const rootIds = sidebarTree.map(item => item.id);
-      const oldIndex = rootIds.indexOf(activeId);
-      const newIndex = rootIds.indexOf(overId);
-
-      if (oldIndex !== -1 && newIndex !== -1 && oldIndex !== newIndex) {
-        const newOrder = arrayMove(rootIds, oldIndex, newIndex);
-        setOptimisticSidebarOrder(newOrder);
-        await updateHomeLayout(prev => ({ ...prev, roomOrder: newOrder }));
-      }
+    if (oldIndex !== -1 && newIndex !== -1 && oldIndex !== newIndex) {
+      const newOrder = arrayMove(rootIds, oldIndex, newIndex);
+      setOptimisticSidebarOrder(newOrder);
+      await updateHomeLayout(prev => ({ ...prev, roomOrder: newOrder }));
     }
-  }, [sidebarDragGroupContext, sidebarTree, selectedHomeId, updateHomeLayout, handleUpdateRoomGroupRooms, optimisticGroupRoomOrders, roomGroups]);
+  }, [sidebarTree, selectedHomeId, updateHomeLayout, endLift]);
 
   // Clear state on drag cancel
   const handleSidebarDragCancel = useCallback(() => {
     setSidebarActiveId(null);
-    setSidebarDragGroupContext(null);
     endLift();
   }, [endLift]);
 
-  // Parse collection payload to get groups for sidebar
+  // The selected collection's contents
   const collectionPayload = useMemo((): CollectionPayload => {
-    if (!selectedCollection) return { groups: [], items: [] };
+    if (!selectedCollection) return { items: [] };
     return parseCollectionPayload(selectedCollection.payload);
   }, [selectedCollection]);
-
-  // Count items per group for display
-  const collectionGroupItemCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const group of collectionPayload.groups) {
-      counts[group.id] = collectionPayload.items.filter(item => item.group_id === group.id).length;
-    }
-    return counts;
-  }, [collectionPayload]);
 
   // Derived values for search prioritization
   const selectedRoomName = useMemo(() => {
@@ -5062,94 +4373,15 @@ const Dashboard = () => {
       if (item.accessory_id) ids.add(item.accessory_id);
       if (item.service_group_id) ids.add(item.service_group_id);
     }
+    // And what is in each room it holds, now.
+    const roomIds = roomIdsOf(collectionPayload.items);
+    if (roomIds.size > 0) {
+      for (const accessory of allAccessoriesData ?? []) {
+        if (roomIds.has(sameId(accessory.roomId))) ids.add(accessory.id);
+      }
+    }
     return ids.size > 0 ? ids : null;
-  }, [selectedCollectionId, collectionPayload.items]);
-
-  // Handle collection group drag end (reorder groups)
-  const handleCollectionGroupDragEnd = useCallback(async (event: DragEndEvent) => {
-    const { active, over } = event;
-    endLift();
-    if (!over || active.id === over.id || !selectedCollection) return;
-
-    const groups = collectionPayload.groups;
-    const oldIndex = groups.findIndex(g => g.id === active.id);
-    const newIndex = groups.findIndex(g => g.id === over.id);
-
-    if (oldIndex === -1 || newIndex === -1) return;
-
-    const newGroups = arrayMove(groups, oldIndex, newIndex);
-    const newPayload: CollectionPayload = {
-      ...collectionPayload,
-      groups: newGroups,
-    };
-
-    // Optimistically update the selected collection
-    const updatedCollection = {
-      ...selectedCollection,
-      payload: JSON.stringify(newPayload),
-    };
-    setSelectedCollection(updatedCollection);
-
-    // Save to backend
-    try {
-      await updateCollectionMutation({
-        variables: {
-          collectionId: selectedCollection.id,
-          payload: JSON.stringify(newPayload),
-        },
-      });
-    } catch {
-      // Revert on failure
-      setSelectedCollection(selectedCollection);
-      toast.error('Failed to reorder groups');
-    }
-  }, [selectedCollection, collectionPayload, updateCollectionMutation]);
-
-  // Handle sidebar group rename
-  const handleSidebarGroupRename = useCallback(async (newName: string) => {
-    if (!selectedCollection || !sidebarRenamingGroup || !newName.trim()) return;
-    const updatedGroups = collectionPayload.groups.map(g =>
-      g.id === sidebarRenamingGroup.id ? { ...g, name: newName.trim() } : g
-    );
-    const newPayload = { ...collectionPayload, groups: updatedGroups };
-    try {
-      const result = await updateCollectionMutation({
-        variables: { collectionId: selectedCollection.id, payload: JSON.stringify(newPayload) },
-      });
-      if (result.data?.updateCollection) {
-        setSelectedCollection(result.data.updateCollection);
-        toast.success('Group renamed');
-      }
-    } catch {
-      toast.error('Failed to rename group');
-    }
-    setSidebarRenamingGroup(null);
-  }, [selectedCollection, sidebarRenamingGroup, collectionPayload, updateCollectionMutation]);
-
-  // Handle sidebar group delete
-  const handleSidebarGroupDelete = useCallback(async () => {
-    if (!selectedCollection || !sidebarDeletingGroupId) return;
-    const updatedGroups = collectionPayload.groups.filter(g => g.id !== sidebarDeletingGroupId);
-    const updatedItems = collectionPayload.items.map(item =>
-      item.group_id === sidebarDeletingGroupId ? { ...item, group_id: undefined } : item
-    );
-    const newPayload = { ...collectionPayload, groups: updatedGroups, items: updatedItems };
-    try {
-      const result = await updateCollectionMutation({
-        variables: { collectionId: selectedCollection.id, payload: JSON.stringify(newPayload) },
-      });
-      if (result.data?.updateCollection) {
-        setSelectedCollection(result.data.updateCollection);
-        if (selectedCollectionGroupId === sidebarDeletingGroupId) {
-          handleSelectCollectionGroup(null);
-        }
-        toast.success('Group deleted');
-      }
-    } catch {
-      toast.error('Failed to delete group');
-    }
-    setSidebarDeletingGroupId(null);
-  }, [selectedCollection, sidebarDeletingGroupId, collectionPayload, selectedCollectionGroupId, updateCollectionMutation]);
+  }, [selectedCollectionId, collectionPayload.items, allAccessoriesData]);
 
   // Handle sidebar collection rename
   const handleSidebarCollectionRename = useCallback(async (newName: string) => {
@@ -5761,21 +4993,11 @@ const Dashboard = () => {
     const visibleRoomIds = new Set(visibleRooms.map(r => r.id));
     const normalizeRoomId = (id: string) => id.toLowerCase().replace(/-/g, '');
 
-    // When a room group is selected, restrict the view to its rooms
-    const groupRoomIds = selectedRoomGroup && !selectedRoomId
-      ? new Set(selectedRoomGroup.roomIds.map(normalizeRoomId))
-      : null;
-
     const entries = selectedRoomId
       ? Object.entries(accessoriesByRoom).filter(([name, accs]) =>
           rooms.some(room => room.id === selectedRoomId && room.name === name) || accs.some(a => a.roomId === selectedRoomId)
         )
       : Object.entries(accessoriesByRoom).filter(([roomName]) => {
-          if (groupRoomIds) {
-            // Room group view: only the group's rooms (no home-level shelf)
-            const room = rooms.find(r => r.name === roomName);
-            return room ? groupRoomIds.has(normalizeRoomId(room.id)) : false;
-          }
           if (roomName === HOME_LEVEL_ROOM || roomName === SCENES_ROW) return true;
           // Filter by visible rooms
           const room = rooms.find(r => r.name === roomName);
@@ -5785,10 +5007,8 @@ const Dashboard = () => {
     // Create a map from room name to room ID for ordering
     const roomNameToId = new Map(rooms.map(r => [r.name, r.id]));
 
-    // Sort by the group's own room order when viewing a group, else sortedRooms order
-    const orderMap = groupRoomIds
-      ? new Map(selectedRoomGroup!.roomIds.map((id, idx) => [normalizeRoomId(id), idx]))
-      : new Map(visibleRooms.map((r, idx) => [normalizeRoomId(r.id), idx]));
+    // Sort by sortedRooms order
+    const orderMap = new Map(visibleRooms.map((r, idx) => [normalizeRoomId(r.id), idx]));
 
     // Sort rooms and accessories within each room by category, then apply custom device order
     return entries
@@ -5831,7 +5051,7 @@ const Dashboard = () => {
         return [roomName, sorted];
       });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedRoomId, selectedRoomGroup, accessoriesByRoom, rooms, sortedRooms, getAccessoryCategory, CATEGORY_ORDER, selectedHomeId, isRoomHidden, homeLayout, revealHiddenRooms, visibility, visibilityVersion]);
+  }, [selectedRoomId, accessoriesByRoom, rooms, sortedRooms, getAccessoryCategory, CATEGORY_ORDER, selectedHomeId, isRoomHidden, homeLayout, revealHiddenRooms, visibility, visibilityVersion]);
 
   // Every visible accessory in the current view — what the summary row reads.
   // Memoised because both the Status pill and AreaSummary aggregate over it.
@@ -5852,9 +5072,9 @@ const Dashboard = () => {
     [accessories]
   );
 
-  // Whole home: no room and no room group drilled into. The actions, scenes,
-  // automations and stats pills are home-level, so they only show here.
-  const isWholeHomeView = !!selectedHomeId && !selectedRoomId && !selectedRoomGroup;
+  // Whole home: no room drilled into. The actions, scenes, automations and
+  // stats pills are home-level, so they only show here.
+  const isWholeHomeView = !!selectedHomeId && !selectedRoomId;
 
   // Where "Open in Analytics" lands from the Status row's analytics button.
   // A room view names its room, the same way that room's own menu does;
@@ -5873,11 +5093,10 @@ const Dashboard = () => {
 
   // What the Status row is summarising, for the analytics dialog's title.
   const statusAreaName = useMemo(() => {
-    if (selectedRoomGroup) return selectedRoomGroup.name;
     const room = rooms.find(r => r.id === selectedRoomId);
     if (room) return room.name;
     return homes.find(h => h.id === selectedHomeId)?.name;
-  }, [selectedRoomGroup, rooms, selectedRoomId, homes, selectedHomeId]);
+  }, [rooms, selectedRoomId, homes, selectedHomeId]);
 
   // Which summary-row pills this home shows. Stored as a hidden-list in the
   // home layout blob, so a home that predates the setting shows all four.
@@ -5953,37 +5172,6 @@ const Dashboard = () => {
   }, [updateHomeLayout]);
 
 
-
-  // Check if accessory is an info-only device (bridge, range extender, sensors, etc.)
-  const isInfoDevice = (accessory: HomeKitAccessory): boolean => {
-    if (accessory.camera?.snapshot || accessory.camera?.stream) return false;
-    const category = accessory.category?.toLowerCase() || '';
-    const hiddenCategories = ['bridge', 'range extender', 'rangeextender'];
-    if (hiddenCategories.includes(category)) return true;
-    // Service types that are info/sensor-only (no user-controllable actions)
-    const infoOnlyServices = [
-      'motion_sensor',
-      'temperature_sensor',
-      'light_sensor',
-      'smoke_sensor',
-      'carbon_monoxide_sensor',
-      'contact_sensor',
-      'leak_sensor',
-      'occupancy_sensor',
-      'humidity_sensor',
-      'air_quality_sensor',
-      'stateless_programmable_switch',
-      'battery',
-      'label',
-      'accessory_information',
-      'protocol_information',
-    ];
-    // Check if device has any controllable (non-info-only) services
-    const hasControllableService = (accessory.services || []).some(
-      s => s.serviceType && !infoOnlyServices.includes(s.serviceType)
-    );
-    return !hasControllableService;
-  };
 
   // Filter accessories based on hideInfoDevices setting and user visibility preferences
   const filterAccessories = useCallback((accs: HomeKitAccessory[], contextId: string): HomeKitAccessory[] => {
@@ -6455,19 +5643,11 @@ const Dashboard = () => {
   // Average top-row color from image backgrounds (for iOS 26 Liquid Glass tinting)
   const [bgImageTopColor, setBgImageTopColor] = useState<string | null>(null);
 
-  // Compute effective background: collectionGroup > collection > room > home (with inheritance)
+  // Compute effective background: collection > room > home (with inheritance)
   // NOTE: This hook MUST be before early returns to satisfy React's Rules of Hooks
   const effectiveBackground = useMemo((): BackgroundSettings | null => {
     // When viewing a collection
     if (selectedCollectionId) {
-      // If group is selected but still loading, don't fall through yet
-      if (selectedCollectionGroupId && collectionGroupLayoutLoading) {
-        return prevBackgroundRef.current;
-      }
-      // Collection group background takes precedence
-      if (selectedCollectionGroupId && collectionGroupLayout?.background && collectionGroupLayout.background.type !== 'none') {
-        return collectionGroupLayout.background;
-      }
       // If collection is still loading, don't fall through yet
       if (collectionLayoutLoading) {
         return prevBackgroundRef.current;
@@ -6487,15 +5667,6 @@ const Dashboard = () => {
     if (selectedRoomId && roomLayout?.background && roomLayout.background.type !== 'none') {
       return roomLayout.background;
     }
-    // Room group background when viewing a group (rooms take precedence above)
-    if (!selectedRoomId && selectedRoomGroup) {
-      if (selectedRoomGroupLayoutLoading) {
-        return prevBackgroundRef.current;
-      }
-      if (selectedRoomGroupLayout?.background && selectedRoomGroupLayout.background.type !== 'none') {
-        return selectedRoomGroupLayout.background;
-      }
-    }
     // If home layout is still loading, hold previous background
     if (selectedHomeId && homeLayoutLoading) {
       return prevBackgroundRef.current;
@@ -6506,11 +5677,11 @@ const Dashboard = () => {
     }
     return null;
   }, [
-    selectedRoomId, selectedHomeId, selectedCollectionId, selectedCollectionGroupId, selectedRoomGroup,
-    roomLayout?.background, homeLayout?.background, collectionLayout?.background, collectionGroupLayout?.background, selectedRoomGroupLayout?.background,
+    selectedRoomId, selectedHomeId, selectedCollectionId,
+    roomLayout?.background, homeLayout?.background, collectionLayout?.background,
     // Use raw JSON strings as stable dependencies - these change whenever any property changes
-    roomLayoutJson, homeLayoutJson, collectionLayoutJson, collectionGroupLayoutJson, selectedRoomGroupLayoutJson,
-    homeLayoutLoading, roomLayoutLoading, collectionLayoutLoading, collectionGroupLayoutLoading, selectedRoomGroupLayoutLoading
+    roomLayoutJson, homeLayoutJson, collectionLayoutJson,
+    homeLayoutLoading, roomLayoutLoading, collectionLayoutLoading,
   ]);
 
   // Update previous background ref after computing (for next render)
@@ -6522,15 +5693,13 @@ const Dashboard = () => {
 
   // Clear the saved background override when navigation changes
   // Use a ref to track previous values and only clear on actual navigation
-  const prevNavRef = useRef({ selectedRoomId, selectedHomeId, selectedCollectionId, selectedCollectionGroupId, selectedRoomGroupId });
+  const prevNavRef = useRef({ selectedRoomId, selectedHomeId, selectedCollectionId });
   useEffect(() => {
     const prev = prevNavRef.current;
     const hasNavigated =
       prev.selectedRoomId !== selectedRoomId ||
       prev.selectedHomeId !== selectedHomeId ||
-      prev.selectedCollectionId !== selectedCollectionId ||
-      prev.selectedCollectionGroupId !== selectedCollectionGroupId ||
-      prev.selectedRoomGroupId !== selectedRoomGroupId;
+      prev.selectedCollectionId !== selectedCollectionId;
 
     if (hasNavigated) {
       setSavedBackgroundOverride(null);
@@ -6541,14 +5710,14 @@ const Dashboard = () => {
       // left the canvas tint (and Safari's bars, which follow it) on the grey
       // "pending" colour for as long as you stayed in that room.
     }
-    prevNavRef.current = { selectedRoomId, selectedHomeId, selectedCollectionId, selectedCollectionGroupId, selectedRoomGroupId };
-  }, [selectedRoomId, selectedHomeId, selectedCollectionId, selectedCollectionGroupId, selectedRoomGroupId]);
+    prevNavRef.current = { selectedRoomId, selectedHomeId, selectedCollectionId };
+  }, [selectedRoomId, selectedHomeId, selectedCollectionId]);
 
   // Use override if set, otherwise use computed effective background
   const activeBackground = savedBackgroundOverride ?? effectiveBackground;
 
   // Current entity ID for auto backgrounds
-  const currentEntityId = selectedCollectionGroupId || selectedCollectionId || selectedRoomId || selectedRoomGroup?.entityId || selectedHomeId || undefined;
+  const currentEntityId = selectedCollectionId || selectedRoomId || selectedHomeId || undefined;
 
   // Compute the actual displayed background (including auto backgrounds) for dark mode detection
   const displayedBackground = useMemo(() => {
@@ -6654,11 +5823,10 @@ const Dashboard = () => {
   const agentView = useMemo(() => describeAgentView({
     homeName: statusHomeName,
     roomName: selectedRoomId ? selectedRoomName : null,
-    roomGroupName: selectedRoomGroup?.name,
     collectionName: selectedCollectionId ? selectedCollection?.name : null,
     automations: automationsView,
     analyticsOpen,
-  }), [statusHomeName, selectedRoomId, selectedRoomName, selectedRoomGroup, selectedCollectionId, selectedCollection, automationsView, analyticsOpen]);
+  }), [statusHomeName, selectedRoomId, selectedRoomName, selectedCollectionId, selectedCollection, automationsView, analyticsOpen]);
   // The demo is there to be looked at, so Agent is open wherever it has a
   // column of its own, and out of the way where it would cover the home.
   useEffect(() => {
@@ -6822,21 +5990,8 @@ const Dashboard = () => {
       if (targetId === selectedCollectionId) {
         refetchCollectionLayout();
       }
-    } else if (backgroundSettingsTarget.type === 'collectionGroup') {
-      await saveBgGroupLayout(targetId, {
-        ...bgTargetGroupLayout,
-        background: settings,
-      });
-      if (targetId === selectedCollectionGroupId) {
-        refetchCollectionGroupLayout();
-      }
-    } else if (backgroundSettingsTarget.type === 'roomGroup') {
-      await saveBgRoomGroupLayout(targetId, {
-        ...bgTargetRoomGroupLayout,
-        background: settings,
-      });
     }
-  }, [backgroundSettingsTarget, bgTargetRoomLayout, bgTargetHomeLayout, bgTargetCollectionLayout, bgTargetGroupLayout, bgTargetRoomGroupLayout, saveBgRoomLayout, saveBgHomeLayout, saveBgCollectionLayout, saveBgGroupLayout, saveBgRoomGroupLayout, selectedRoomId, selectedHomeId, selectedCollectionId, selectedCollectionGroupId, refetchRoomLayout, refetchHomeLayout, refetchCollectionLayout, refetchCollectionGroupLayout]);
+  }, [backgroundSettingsTarget, bgTargetRoomLayout, bgTargetHomeLayout, bgTargetCollectionLayout, saveBgRoomLayout, saveBgHomeLayout, saveBgCollectionLayout, selectedRoomId, selectedHomeId, selectedCollectionId, refetchRoomLayout, refetchHomeLayout, refetchCollectionLayout]);
 
   // Handle saving background to all homes
   const handleSaveBackgroundToAllHomes = useCallback(async (settings: BackgroundSettings) => {
@@ -6871,29 +6026,9 @@ const Dashboard = () => {
     }
   }, [allCollections, saveBgCollectionLayout, selectedCollectionId, refetchCollectionLayout]);
 
-  // Handle saving background to all groups in current collection
-  const handleSaveBackgroundToAllGroups = useCallback(async (settings: BackgroundSettings) => {
-    const groups = collectionPayload.groups || [];
-    for (const group of groups) {
-      await saveBgGroupLayout(group.id, { background: settings });
-    }
-    // Refetch current group layout if viewing one
-    if (selectedCollectionGroupId) {
-      refetchCollectionGroupLayout();
-    }
-  }, [collectionPayload.groups, saveBgGroupLayout, selectedCollectionGroupId, refetchCollectionGroupLayout]);
-
   // Handler for opening background settings from context menu
   const openBackgroundSettingsFromContext = useCallback(() => {
-    if (selectedCollectionId && selectedCollectionGroupId) {
-      const group = collectionPayload.groups.find(g => g.id === selectedCollectionGroupId);
-      setBackgroundSettingsTarget({
-        type: 'collectionGroup',
-        id: selectedCollectionGroupId,
-        name: group?.name || 'Group',
-        parentId: selectedCollectionId,
-      });
-    } else if (selectedCollectionId) {
+    if (selectedCollectionId) {
       const collection = selectedCollection;
       setBackgroundSettingsTarget({
         type: 'collection',
@@ -6918,7 +6053,7 @@ const Dashboard = () => {
       return; // No entity selected
     }
     setBackgroundSettingsOpen(true);
-  }, [selectedCollectionId, selectedCollectionGroupId, selectedRoomId, selectedHomeId, collectionPayload.groups, selectedCollection, rooms, homes]);
+  }, [selectedCollectionId, selectedRoomId, selectedHomeId, selectedCollection, rooms, homes]);
 
   const selectedHome = homes.find(h => h.id === selectedHomeId);
 
@@ -7413,31 +6548,7 @@ const Dashboard = () => {
   const refreshItem: OverflowItem = { id: 'refresh', label: 'Refresh', icon: RotateCw, symbol: 'arrow.clockwise', onSelect: refreshAll, disabled: refreshing, spin: refreshing };
   const overflowSections: OverflowSection[] = [];
 
-  if (selectedCollectionId && selectedCollectionGroupId && hasContentAccess) {
-    overflowSections.push({
-      id: 'group',
-      title: collectionPayload.groups.find(g => g.id === selectedCollectionGroupId)?.name || 'Group',
-      items: [
-        { id: 'group-share', label: 'Share', icon: Share, symbol: 'square.and.arrow.up', tour: 'share-menu-item', onSelect: () => {
-          const collection = allCollections.find(c => c.id === selectedCollectionId);
-          const collectionPayloadForGroup = collection ? parseCollectionPayload(collection.payload) : { groups: [], items: [] };
-          const group = collectionPayloadForGroup.groups.find(g => g.id === selectedCollectionGroupId);
-          if (group) setSidebarShareGroup({ collectionId: selectedCollectionId, groupId: selectedCollectionGroupId, groupName: group.name });
-        } },
-        { id: 'group-select', label: 'Select Accessories', icon: Plus, symbol: 'plus', onSelect: () => setCollectionAddItemsOpen(true) },
-        { id: 'group-background', label: 'Background', icon: ImageIcon, symbol: 'photo', tour: 'background-menu-item', onSelect: () => {
-          const group = collectionPayload.groups.find(g => g.id === selectedCollectionGroupId);
-          setBackgroundSettingsTarget({ type: 'collectionGroup', id: selectedCollectionGroupId!, name: group?.name || 'Group', parentId: selectedCollectionId });
-          setBackgroundSettingsOpen(true);
-        } },
-        { id: 'group-rename', label: 'Rename', icon: Pencil, symbol: 'pencil', onSelect: () => {
-          const group = collectionPayload.groups.find(g => g.id === selectedCollectionGroupId);
-          if (group) setSidebarRenamingGroup({ id: group.id, name: group.name });
-        } },
-        { id: 'group-delete', label: 'Delete', icon: Trash2, symbol: 'trash', destructive: true, onSelect: () => setSidebarDeletingGroupId(selectedCollectionGroupId!) },
-      ],
-    });
-  } else if (selectedCollectionId && hasContentAccess) {
+  if (selectedCollectionId && hasContentAccess) {
     overflowSections.push({
       id: 'collection',
       title: selectedCollection?.name || 'Collection',
@@ -7446,8 +6557,9 @@ const Dashboard = () => {
           const collection = allCollections.find(c => c.id === selectedCollectionId);
           if (collection) setSidebarShareCollection(collection);
         } },
-        { id: 'collection-select', label: 'Select Accessories', icon: Plus, symbol: 'plus', onSelect: () => setCollectionAddItemsOpen(true) },
-        { id: 'collection-group', label: 'Add Group', icon: FolderPlus, symbol: 'folder.badge.plus', onSelect: () => setCollectionAddingGroup(true) },
+        // What the picker adds: whole rooms, which follow what is in them,
+        // as well as single accessories.
+        { id: 'collection-select', label: ADD_TO_COLLECTION_LABEL, icon: Plus, symbol: 'plus', onSelect: () => setCollectionAddItemsOpen(true) },
         { id: 'collection-background', label: 'Background', icon: ImageIcon, symbol: 'photo', tour: 'background-menu-item', onSelect: () => {
           setBackgroundSettingsTarget({ type: 'collection', id: selectedCollectionId, name: selectedCollection?.name || 'Collection' });
           setBackgroundSettingsOpen(true);
@@ -7538,11 +6650,6 @@ const Dashboard = () => {
         case 'scene':
           dashboardScenes.createScene();
           break;
-        case 'room-group': {
-          const home = homes.find(h => h.id === selectedHomeId);
-          if (home) { setCreateRoomGroupHome(home); setCreateRoomGroupDialogOpen(true); }
-          break;
-        }
         case 'collection':
           setCreateCollectionOpen(true);
           break;
@@ -7629,22 +6736,21 @@ const Dashboard = () => {
     const item = id === 'refresh' && section.title ? refreshItem : section.items.find(i => i.id === id);
     item?.onSelect();
   };
-  // The big text at the top of the native header: the room, room group or
-  // collection being viewed. Empty on the home view, where the home name is
-  // the large text and hands over to the bar's title on scroll.
+  // The big text at the top of the native header: the room or collection
+  // being viewed. Empty on the home view, where the home name is the large
+  // text and hands over to the bar's title on scroll.
   const nativeHeading = selectedCollectionId
-    ? ((selectedCollectionGroupId && collectionPayload.groups.find(g => g.id === selectedCollectionGroupId)?.name) || selectedCollection?.name || '')
-    : (selectedRoomId || selectedRoomGroupId) ? (statusAreaName ?? '') : automationsView ? 'Automations' : '';
+    ? (selectedCollection?.name || '')
+    : selectedRoomId ? (statusAreaName ?? '') : automationsView ? 'Automations' : '';
 
   // What the native bar should look like: light-on-dark whenever the page is.
   const nativeAppearance: 'dark' | 'light' = isDarkBackground ? 'dark' : 'light';
 
   // What the native ☰ menu offers (parob/homecast-cloud#120). Homes are not
-  // here — the title menu has them — so this is the current home's rooms and
-  // room groups, then the collections. The web drawer stays one item away for
-  // everything it does that a menu cannot (reorder, hide, create).
-  const normalizeRoomId = (id: string) => id.toLowerCase().replace(/-/g, '');
-  const onWholeHome = !selectedRoomId && !selectedRoomGroupId && !selectedCollectionId;
+  // here — the title menu has them — so this is the current home's rooms,
+  // then the collections. The web drawer stays one item away for everything
+  // it does that a menu cannot (reorder, hide, create).
+  const onWholeHome = !selectedRoomId && !selectedCollectionId;
   // `icon` is for the web rendering of the same menu (mobile web has no
   // native bar); it is a function, so JSON drops it on the way to native.
   type NavItem = NativeHeaderNavItem & { icon?: React.ComponentType<{ className?: string }>; children?: NavItem[] };
@@ -7663,21 +6769,6 @@ const Dashboard = () => {
       // On a share link only, as in the left menu; signed in it is in ⋯.
       ...(automationsAmongRooms ? [{ id: 'automations', label: 'Automations', symbol: 'bolt.badge.clock', icon: Zap, selected: automationsView }] : []),
     ];
-    for (const group of roomGroups) {
-      const members = group.roomIds
-        .map((rid) => rooms.find((r) => normalizeRoomId(r.id) === normalizeRoomId(rid)))
-        .filter((r): r is NonNullable<typeof r> => !!r);
-      roomItems.push({
-        id: `roomgroup:${group.entityId}`,
-        label: group.name,
-        symbol: 'square.3.layers.3d',
-        icon: Layers,
-        children: [
-          { id: `roomgroup:${group.entityId}`, label: 'All', symbol: 'square.3.layers.3d', icon: Layers, selected: !selectedCollectionId && selectedRoomGroupId === group.entityId && !selectedRoomId },
-          ...members.map(roomItem),
-        ],
-      });
-    }
     roomItems.push(...visibleRooms.map(roomItem));
     nativeNavigation.push({ id: 'rooms', items: roomItems });
   }
@@ -7685,34 +6776,18 @@ const Dashboard = () => {
     nativeNavigation.push({
       id: 'collections',
       title: 'Collections',
-      items: allCollections.map((collection) => {
-        const groups = parseCollectionPayload(collection.payload).groups;
-        const selectedHere = selectedCollectionId === collection.id;
-        if (groups.length === 0) {
-          return { id: `collection:${collection.id}`, label: collection.name, symbol: 'folder', icon: Folder, selected: selectedHere };
-        }
-        return {
-          id: `collection:${collection.id}`,
-          label: collection.name,
-          symbol: 'folder',
-          icon: Folder,
-          children: [
-            { id: `collection:${collection.id}`, label: 'All', symbol: 'folder', icon: Folder, selected: selectedHere && !selectedCollectionGroupId },
-            ...groups.map((group) => ({
-              id: `collectiongroup:${collection.id}/${group.id}`,
-              label: group.name,
-              symbol: 'rectangle.3.group',
-              icon: Layers,
-              selected: selectedHere && selectedCollectionGroupId === group.id,
-            })),
-          ],
-        };
-      }),
+      items: allCollections.map((collection) => ({
+        id: `collection:${collection.id}`,
+        label: collection.name,
+        symbol: 'folder',
+        icon: Folder,
+        selected: selectedCollectionId === collection.id,
+      })),
     });
   }
   // Mobile web has no native bar and, now, no ☰: the home name in the page
   // heading carries the same menu the native title does — homes first, then
-  // this home's rooms and groups, then the collections.
+  // this home's rooms, then the collections.
   // The left menu hidden on a desktop: the column is gone, the header grows a
   // ☰ that brings it back, and the page's name becomes the switcher the way
   // it is on a phone, so changing room does not mean opening the menu first.
@@ -7971,22 +7046,9 @@ const Dashboard = () => {
         if (selectedCollectionId && selectedHomeId) handleSelectHome(selectedHomeId);
         handleSelectRoom(rest);
         break;
-      case 'roomgroup':
-        if (selectedCollectionId && selectedHomeId) handleSelectHome(selectedHomeId);
-        handleSelectRoomGroup(rest);
-        break;
       case 'collection': {
         const collection = allCollections.find((c) => c.id === rest);
         if (collection) handleSelectCollection(collection);
-        break;
-      }
-      case 'collectiongroup': {
-        const [collectionId, groupId] = rest.split('/');
-        const collection = allCollections.find((c) => c.id === collectionId);
-        if (collection) {
-          handleSelectCollection(collection);
-          handleSelectCollectionGroup(groupId);
-        }
         break;
       }
       case 'menu':
@@ -8213,7 +7275,7 @@ const Dashboard = () => {
               <BackgroundImage
                 placement="sticky"
                 settings={activeBackground}
-                entityId={selectedCollectionGroupId || selectedCollectionId || selectedRoomId || selectedHomeId || undefined}
+                entityId={selectedCollectionId || selectedRoomId || selectedHomeId || undefined}
                 autoBackgroundsEnabled={autoBackgrounds}
                 onVisibleImageChange={setWallpaperImage}
                 onLuminanceChange={setBgImageLuminance}
@@ -8242,7 +7304,7 @@ const Dashboard = () => {
               />
               <BackgroundImage
                 settings={activeBackground}
-                entityId={selectedCollectionGroupId || selectedCollectionId || selectedRoomId || selectedHomeId || undefined}
+                entityId={selectedCollectionId || selectedRoomId || selectedHomeId || undefined}
                 autoBackgroundsEnabled={autoBackgrounds}
                 onVisibleImageChange={setWallpaperImage}
                 onLuminanceChange={setBgImageLuminance}
@@ -8422,7 +7484,7 @@ const Dashboard = () => {
                                     home={home}
                                     tourId={homeIdx === 0 ? 'sidebar-home-item' : undefined}
                                     isSelected={pendingHomeId === home.id}
-                                    hasSelectedChild={(selectedRoomId !== null || selectedRoomGroupId !== null || automationsView) && pendingHomeId === home.id}
+                                    hasSelectedChild={(selectedRoomId !== null || automationsView) && pendingHomeId === home.id}
                                     hideAccessoryCounts={hideAccessoryCounts}
                                     onSelect={() => {
                                       // handleSelectHome already does all three cases: a
@@ -8483,114 +7545,30 @@ const Dashboard = () => {
                                             strategy={verticalListSortingStrategy}
                                           >
                                             {sidebarTree.map((item) => {
-                                              if (item.type === 'roomGroup') {
-                                                const group = item.data as { id: string; entityId: string; name: string; roomIds: string[]; roomCount: number };
-                                                const isExpanded = expandedRoomGroups.has(group.entityId);
-
-                                                return (
-                                                  <div key={item.id} className="mt-1 first:mt-0">
-                                                    <SortableRoomGroupItem
-                                                      id={item.id}
-                                                      disableContextMenu={isTouchDevice}
-                                                      group={group}
-                                                      isExpanded={isExpanded}
-                                                      isSelected={selectedRoomGroupId === group.entityId && selectedRoomId === null}
-                                                      hasSelectedChild={selectedRoomId !== null && group.roomIds.includes(selectedRoomId)}
-                                                      onSelect={() => {
-                                                        // handleSelectRoomGroup collapses the group when it is
-                                                        // already selected. Closing on that too made the one
-                                                        // gesture meaning "show me less of this" end the browse,
-                                                        // and hid the rooms on the way out. Only a group with no
-                                                        // rooms is somewhere you were actually heading.
-                                                        handleSelectRoomGroup(group.entityId);
-                                                        if (group.roomIds.length === 0) setSidebarOpen(false);
-                                                      }}
-                                                      onEdit={() => {
-                                                        setEditingRoomGroup({
-                                                          groupId: group.entityId,
-                                                          groupName: group.name,
-                                                          roomIds: group.roomIds,
-                                                          homeId: selectedHomeId!,
-                                                        });
-                                                        setSidebarOpen(false);
-                                                      }}
-                                                      onShare={canShare ? () => {
-                                                        setSidebarShareRoomGroup({
-                                                          groupId: group.entityId,
-                                                          groupName: group.name,
-                                                          homeId: selectedHomeId!,
-                                                        });
-                                                        setSidebarOpen(false);
-                                                      } : undefined}
-                                                      onDelete={() => {
-                                                        setSidebarDeletingRoomGroup({
-                                                          groupId: group.entityId,
-                                                          groupName: group.name,
-                                                        });
-                                                        setSidebarOpen(false);
-                                                      }}
-                                                      onBackgroundSettings={() => { setBackgroundSettingsTarget({ type: 'roomGroup', id: group.entityId, name: group.name }); setBackgroundSettingsOpen(true); setSidebarOpen(false); }}
-                                                      hideAccessoryCounts={hideAccessoryCounts}
-                                                      isDarkBackground={isDarkBackground}
-                                                      editMode={editMode}
-                                                    >
-                                                      {/* Rooms inside the group */}
-                                                      <AnimatedCollapse open={isExpanded} disableTransition={!!sidebarActiveId}>
-                                                        <div className="ml-4 pt-1 space-y-1">
-                                                          {item.children.map((child) => {
-                                                            const room = child.data as HomeKitRoom;
-                                                            return (
-                                                              <SortableGroupRoomItem
-                                                                disableContextMenu={isTouchDevice}
-                                                                key={child.id}
-                                                                id={child.id}
-                                                                room={room}
-                                                                isSelected={selectedRoomId === room.id}
-                                                                hideAccessoryCounts={hideAccessoryCounts}
-                                                                editMode={editMode}
-                                                                onSelect={() => {
-                                                                  handleSelectRoom(room.id);
-                                                                  setSidebarOpen(false);
-                                                                }}
-                                                                onBackgroundSettings={() => { setBackgroundSettingsTarget({ type: 'room', id: room.id, name: room.name }); setBackgroundSettingsOpen(true); setSidebarOpen(false); }}
-                                                              />
-                                                            );
-                                                          })}
-                                                        </div>
-                                                      </AnimatedCollapse>
-                                                    </SortableRoomGroupItem>
-                                                  </div>
-                                                );
-                                              } else {
-                                                // Root-level room
-                                                const room = item.data as HomeKitRoom;
-                                                // Disable pointer events if we're dragging inside a group
-                                                const disablePointer = sidebarActiveId !== null && sidebarDragGroupContext !== null;
-                                                return (
-                                                  <div
-                                                    key={item.id}
-                                                    className="mt-1 first:mt-0"
-                                                    style={{ pointerEvents: disablePointer ? 'none' : undefined }}
-                                                  >
-                                                    <SortableRoomItem
-                                                      touchMode={isTouchDevice}
-                                                      room={room}
-                                                      isSelected={selectedRoomId === room.id}
-                                                      hideAccessoryCounts={hideAccessoryCounts}
-                                                      onSelect={() => {
-                                                        handleSelectRoom(room.id);
-                                                        setSidebarOpen(false);
-                                                      }}
-                                                      isHiddenUi={selectedHomeId ? isRoomHiddenState(selectedHomeId, room.id) : false}
-                                                      onToggleVisibility={() => selectedHomeId && toggleRoomVisibility(selectedHomeId, room.id)}
-                                                      pinTab={selectedHomeId ? { type: 'room', id: room.id, name: room.name, homeId: selectedHomeId } : undefined}
-                                                      isDarkBackground={isDarkBackground}
-                                                      disableContextMenu={isTouchDevice}
-                                                      editMode={editMode}
-                                                    />
-                                                  </div>
-                                                );
-                                              }
+                                              const room = item.data;
+                                              return (
+                                                <div
+                                                  key={item.id}
+                                                  className="mt-1 first:mt-0"
+                                                >
+                                                  <SortableRoomItem
+                                                    touchMode={isTouchDevice}
+                                                    room={room}
+                                                    isSelected={selectedRoomId === room.id}
+                                                    hideAccessoryCounts={hideAccessoryCounts}
+                                                    onSelect={() => {
+                                                      handleSelectRoom(room.id);
+                                                      setSidebarOpen(false);
+                                                    }}
+                                                    isHiddenUi={selectedHomeId ? isRoomHiddenState(selectedHomeId, room.id) : false}
+                                                    onToggleVisibility={() => selectedHomeId && toggleRoomVisibility(selectedHomeId, room.id)}
+                                                    pinTab={selectedHomeId ? { type: 'room', id: room.id, name: room.name, homeId: selectedHomeId } : undefined}
+                                                    isDarkBackground={isDarkBackground}
+                                                    disableContextMenu={isTouchDevice}
+                                                    editMode={editMode}
+                                                  />
+                                                </div>
+                                              );
                                             })}
                                           </SortableContext>
                                           </div>
@@ -8609,7 +7587,7 @@ const Dashboard = () => {
                                       ? 'bg-primary text-primary-foreground'
                                       : isDarkBackground ? 'text-white hover:bg-white/10' : 'hover:bg-muted'
                                   }`}
-                                  onClick={() => { setSelectedEnrollmentId(enrollment.id); setSelectedHomeId(null); setSelectedCollection(null); setSelectedCollectionId(null); updateUrlParams({ collection: null, home: null, room: null, roomGroup: null, enrollment: enrollment.id }); setSidebarOpen(false); }}
+                                  onClick={() => { setSelectedEnrollmentId(enrollment.id); setSelectedHomeId(null); setSelectedCollection(null); setSelectedCollectionId(null); updateUrlParams({ collection: null, home: null, room: null, enrollment: enrollment.id }); setSidebarOpen(false); }}
                                 >
                                   <House className="h-4 w-4" />
                                   <span className="flex-1 truncate">{enrollment.homeName}</span>
@@ -8631,67 +7609,20 @@ const Dashboard = () => {
                       showWhenEmpty={tutorialDemoActive}
                       selectedId={selectedCollectionId}
                       onSelect={(collection) => {
-                        // The id guard here existed to keep handleSelectCollection off
-                        // its toggle branch, because toggling and closing together just
-                        // hid the groups. Now that a collection with groups does not
-                        // close, re-tapping can collapse it like everything else.
                         handleSelectCollection(collection);
-                        const groups = collection ? parseCollectionPayload(collection.payload).groups : [];
-                        if (groups.length === 0) setSidebarOpen(false);
+                        setSidebarOpen(false);
                       }}
+                      onCreated={openPickerForNewCollection}
                       onLoadFromUrl={(collection) => setSelectedCollection(collection)}
 
 
                       onRefetchReady={(refetch) => { refetchCollectionsRef.current = refetch; }}
                       onLoadingChange={setCollectionsLoading}
-                      groups={collectionPayload.groups}
-                      selectedGroupId={selectedCollectionGroupId}
-                      onGroupSelect={(groupId) => { handleSelectCollectionGroup(groupId); setSidebarOpen(false); }}
-                      groupItemCounts={collectionGroupItemCounts}
                       hideAccessoryCounts={hideAccessoryCounts}
-                      groupsExpanded={sidebarGroupsExpanded}
                       pinTabFor={(collection) => ({ type: 'collection', id: collection.id, name: collection.name })}
                       isDarkBackground={isDarkBackground}
                       touchMode={isTouchDevice}
                       editMode={editMode}
-                      groupsContent={collectionPayload.groups.length > 0 ? (
-                        <DndContext
-                          sensors={activeSensors}
-                          collisionDetection={closestCenter}
-                          onDragStart={beginLift}
-                          onDragEnd={handleCollectionGroupDragEnd}
-                          onDragCancel={endLift}
-                        >
-                          <SortableContext
-                            items={collectionPayload.groups.map(g => g.id)}
-                            strategy={verticalListSortingStrategy}
-                          >
-                            {collectionPayload.groups.map((group) => (
-                              <SortableGroupItem
-                                key={group.id}
-                                group={group}
-                                isSelected={selectedCollectionGroupId === group.id}
-                                onSelect={() => { handleSelectCollectionGroup(group.id); setSidebarOpen(false); }}
-                                accessoryCount={collectionGroupItemCounts[group.id] || 0}
-                                hideAccessoryCounts={hideAccessoryCounts}
-                                onShare={selectedCollection ? () => { setSidebarShareGroup({ collectionId: selectedCollection.id, groupId: group.id, groupName: group.name }); setSidebarOpen(false); } : undefined}
-                                onSelectAccessories={() => { handleSelectCollectionGroup(group.id); setCollectionAddItemsOpen(true); setSidebarOpen(false); }}
-                                onRename={() => { setSidebarRenamingGroup({ id: group.id, name: group.name }); setSidebarOpen(false); }}
-                                onDelete={() => { setSidebarDeletingGroupId(group.id); setSidebarOpen(false); }}
-                                onBackgroundSettings={() => {
-                                  setBackgroundSettingsTarget({ type: 'collectionGroup', id: group.id, name: group.name, parentId: selectedCollection?.id });
-                                  setBackgroundSettingsOpen(true);
-                                  setSidebarOpen(false);
-                                }}
-                                pinTab={selectedCollection ? { type: 'collectionGroup', id: group.id, name: group.name, collectionId: selectedCollection.id } : undefined}
-                                isDarkBackground={isDarkBackground}
-                                disableContextMenu={isTouchDevice}
-                                editMode={editMode}
-                              />
-                            ))}
-                          </SortableContext>
-                        </DndContext>
-                      ) : undefined}
                     />
                     </div>
                     </div>
@@ -8911,7 +7842,6 @@ const Dashboard = () => {
           selectedHomeId={selectedHomeId}
           selectedRoomId={selectedRoomId}
           selectedCollectionId={selectedCollectionId}
-          selectedCollectionGroupId={selectedCollectionGroupId}
           onSelectHome={(homeId) => handleSelectHome(homeId)}
           onSelectRoom={(homeId, roomId) => {
             if (homeId !== selectedHomeId) {
@@ -8922,13 +7852,6 @@ const Dashboard = () => {
           onSelectCollection={(collectionId) => {
             const coll = allCollections.find(c => c.id === collectionId);
             if (coll) handleSelectCollection(coll);
-          }}
-          onSelectCollectionGroup={(collectionId, groupId) => {
-            const coll = allCollections.find(c => c.id === collectionId);
-            if (coll) {
-              handleSelectCollection(coll);
-              handleSelectCollectionGroup(groupId);
-            }
           }}
           onActivate={activatePinnedTab}
           renderControl={renderPinnedControl}
@@ -9067,7 +7990,7 @@ const Dashboard = () => {
                               home={home}
                               tourId={homeIdx === 0 ? 'sidebar-home-item' : undefined}
                               isSelected={pendingHomeId === home.id}
-                              hasSelectedChild={(selectedRoomId !== null || selectedRoomGroupId !== null || automationsView) && pendingHomeId === home.id}
+                              hasSelectedChild={(selectedRoomId !== null || automationsView) && pendingHomeId === home.id}
                               hideAccessoryCounts={hideAccessoryCounts}
                               onSelect={() => {
                                 handleSelectHome(home.id);
@@ -9121,96 +8044,27 @@ const Dashboard = () => {
                                       strategy={verticalListSortingStrategy}
                                     >
                                       {sidebarTree.map((item) => {
-                                        if (item.type === 'roomGroup') {
-                                          const group = item.data as { id: string; entityId: string; name: string; roomIds: string[]; roomCount: number };
-                                          const isExpanded = expandedRoomGroups.has(group.entityId);
-
-                                          return (
-                                            <div key={item.id} className="mt-1 first:mt-0">
-                                              <SortableRoomGroupItem
-                                                id={item.id}
-                                                disableContextMenu={isTouchDevice}
-                                                group={group}
-                                                isExpanded={isExpanded}
-                                                isSelected={selectedRoomGroupId === group.entityId && selectedRoomId === null}
-                                                hasSelectedChild={selectedRoomId !== null && group.roomIds.includes(selectedRoomId)}
-                                                onSelect={() => handleSelectRoomGroup(group.entityId)}
-                                                onEdit={() => {
-                                                  setEditingRoomGroup({
-                                                    groupId: group.entityId,
-                                                    groupName: group.name,
-                                                    roomIds: group.roomIds,
-                                                    homeId: selectedHomeId!,
-                                                  });
-                                                }}
-                                                onShare={canShare ? () => {
-                                                  setSidebarShareRoomGroup({
-                                                    groupId: group.entityId,
-                                                    groupName: group.name,
-                                                    homeId: selectedHomeId!,
-                                                  });
-                                                } : undefined}
-                                                onDelete={() => {
-                                                  setSidebarDeletingRoomGroup({
-                                                    groupId: group.entityId,
-                                                    groupName: group.name,
-                                                  });
-                                                }}
-                                                onBackgroundSettings={() => { setBackgroundSettingsTarget({ type: 'roomGroup', id: group.entityId, name: group.name }); setBackgroundSettingsOpen(true); }}
-                                                hideAccessoryCounts={hideAccessoryCounts}
-                                                isDarkBackground={isDarkBackground}
-                                                editMode={editMode}
-                                              >
-                                                {/* Rooms inside the group */}
-                                                <AnimatedCollapse open={isExpanded} disableTransition={!!sidebarActiveId}>
-                                                  <div className="ml-4 pt-1 space-y-1">
-                                                    {item.children.map((child) => {
-                                                      const room = child.data as HomeKitRoom;
-                                                      return (
-                                                        <SortableGroupRoomItem
-                                                          disableContextMenu={isTouchDevice}
-                                                          key={child.id}
-                                                          editMode={editMode}
-                                                          id={child.id}
-                                                          room={room}
-                                                          isSelected={selectedRoomId === room.id}
-                                                          hideAccessoryCounts={hideAccessoryCounts}
-                                                          onSelect={() => handleSelectRoom(room.id)}
-                                                          onBackgroundSettings={() => { setBackgroundSettingsTarget({ type: 'room', id: room.id, name: room.name }); setBackgroundSettingsOpen(true); }}
-                                                        />
-                                                      );
-                                                    })}
-                                                  </div>
-                                                </AnimatedCollapse>
-                                              </SortableRoomGroupItem>
-                                            </div>
-                                          );
-                                        } else {
-                                          // Root-level room
-                                          const room = item.data as HomeKitRoom;
-                                          const disablePointer = sidebarActiveId !== null && sidebarDragGroupContext !== null;
-                                          return (
-                                            <div
-                                              key={item.id}
-                                              className="mt-1 first:mt-0"
-                                              style={{ pointerEvents: disablePointer ? 'none' : undefined }}
-                                            >
-                                              <SortableRoomItem
-                                                touchMode={isTouchDevice}
-                                                room={room}
-                                                isSelected={selectedRoomId === room.id}
-                                                hideAccessoryCounts={hideAccessoryCounts}
-                                                onSelect={() => handleSelectRoom(room.id)}
-                                                isHiddenUi={selectedHomeId ? isRoomHiddenState(selectedHomeId, room.id) : false}
-                                                onToggleVisibility={() => selectedHomeId && toggleRoomVisibility(selectedHomeId, room.id)}
-                                                pinTab={selectedHomeId ? { type: 'room', id: room.id, name: room.name, homeId: selectedHomeId } : undefined}
-                                                isDarkBackground={isDarkBackground}
-                                                disableContextMenu={isTouchDevice}
-                                                editMode={editMode}
-                                              />
-                                            </div>
-                                          );
-                                        }
+                                        const room = item.data;
+                                        return (
+                                          <div
+                                            key={item.id}
+                                            className="mt-1 first:mt-0"
+                                          >
+                                            <SortableRoomItem
+                                              touchMode={isTouchDevice}
+                                              room={room}
+                                              isSelected={selectedRoomId === room.id}
+                                              hideAccessoryCounts={hideAccessoryCounts}
+                                              onSelect={() => handleSelectRoom(room.id)}
+                                              isHiddenUi={selectedHomeId ? isRoomHiddenState(selectedHomeId, room.id) : false}
+                                              onToggleVisibility={() => selectedHomeId && toggleRoomVisibility(selectedHomeId, room.id)}
+                                              pinTab={selectedHomeId ? { type: 'room', id: room.id, name: room.name, homeId: selectedHomeId } : undefined}
+                                              isDarkBackground={isDarkBackground}
+                                              disableContextMenu={isTouchDevice}
+                                              editMode={editMode}
+                                            />
+                                          </div>
+                                        );
                                       })}
                                     </SortableContext>
                                     </div>
@@ -9229,7 +8083,7 @@ const Dashboard = () => {
                                 ? 'bg-primary text-primary-foreground'
                                 : isDarkBackground ? 'text-white hover:bg-white/10' : 'hover:bg-muted'
                             }`}
-                            onClick={() => { setSelectedEnrollmentId(enrollment.id); setSelectedHomeId(null); setSelectedCollection(null); setSelectedCollectionId(null); updateUrlParams({ collection: null, home: null, room: null, roomGroup: null, enrollment: enrollment.id }); }}
+                            onClick={() => { setSelectedEnrollmentId(enrollment.id); setSelectedHomeId(null); setSelectedCollection(null); setSelectedCollectionId(null); updateUrlParams({ collection: null, home: null, room: null, enrollment: enrollment.id }); }}
                           >
                             <House className="h-4 w-4" />
                             <span className="flex-1 truncate">{enrollment.homeName}</span>
@@ -9251,56 +8105,15 @@ const Dashboard = () => {
                 showWhenEmpty={tutorialDemoActive}
                 selectedId={selectedCollectionId}
                 onSelect={handleSelectCollection}
+                onCreated={openPickerForNewCollection}
                 onLoadFromUrl={(collection) => setSelectedCollection(collection)}
                 onRefetchReady={(refetch) => { refetchCollectionsRef.current = refetch; }}
                 onLoadingChange={setCollectionsLoading}
-                groups={collectionPayload.groups}
-                selectedGroupId={selectedCollectionGroupId}
-                onGroupSelect={handleSelectCollectionGroup}
-                groupItemCounts={collectionGroupItemCounts}
                 hideAccessoryCounts={hideAccessoryCounts}
-                groupsExpanded={sidebarGroupsExpanded}
                 pinTabFor={(collection) => ({ type: 'collection', id: collection.id, name: collection.name })}
                 isDarkBackground={isDarkBackground}
                 touchMode={isTouchDevice}
                 editMode={editMode}
-                groupsContent={collectionPayload.groups.length > 0 ? (
-                  <DndContext
-                    sensors={activeSensors}
-                    collisionDetection={closestCenter}
-                    onDragStart={beginLift}
-                    onDragEnd={handleCollectionGroupDragEnd}
-                    onDragCancel={endLift}
-                  >
-                    <SortableContext
-                      items={collectionPayload.groups.map(g => g.id)}
-                      strategy={verticalListSortingStrategy}
-                    >
-                      {collectionPayload.groups.map((group) => (
-                        <SortableGroupItem
-                          key={group.id}
-                          group={group}
-                          isSelected={selectedCollectionGroupId === group.id}
-                          onSelect={() => handleSelectCollectionGroup(group.id)}
-                          accessoryCount={collectionGroupItemCounts[group.id] || 0}
-                          hideAccessoryCounts={hideAccessoryCounts}
-                          onShare={selectedCollection ? () => setSidebarShareGroup({ collectionId: selectedCollection.id, groupId: group.id, groupName: group.name }) : undefined}
-                          onSelectAccessories={() => { handleSelectCollectionGroup(group.id); setCollectionAddItemsOpen(true); }}
-                          onRename={() => setSidebarRenamingGroup({ id: group.id, name: group.name })}
-                          onDelete={() => setSidebarDeletingGroupId(group.id)}
-                          onBackgroundSettings={() => {
-                            setBackgroundSettingsTarget({ type: 'collectionGroup', id: group.id, name: group.name, parentId: selectedCollection?.id });
-                            setBackgroundSettingsOpen(true);
-                          }}
-                          pinTab={selectedCollection ? { type: 'collectionGroup', id: group.id, name: group.name, collectionId: selectedCollection.id } : undefined}
-                          isDarkBackground={isDarkBackground}
-                          disableContextMenu={isTouchDevice}
-                          editMode={editMode}
-                        />
-                      ))}
-                    </SortableContext>
-                  </DndContext>
-                ) : undefined}
               />
               </div>
             </div>
@@ -9433,11 +8246,9 @@ const Dashboard = () => {
                   collectionItemOrder={collectionItemOrder}
                   onSaveItemOrder={handleSaveCollectionItemOrder}
                   hideAccessoryCounts={hideAccessoryCounts}
-                  addingGroup={collectionAddingGroup}
-                  onAddingGroupChange={setCollectionAddingGroup}
+                  hideInfoDevices={hideInfoDevices}
                   addItemsOpen={collectionAddItemsOpen}
                   onAddItemsOpenChange={setCollectionAddItemsOpen}
-                  selectedGroupId={selectedCollectionGroupId}
                   onToggle={handleToggle}
                   onSlider={handleSlider}
                   onSetValue={writeCharacteristic}
@@ -9659,9 +8470,7 @@ const Dashboard = () => {
                     <p className={`text-center ${isDarkBackground ? "text-white/70" : "text-muted-foreground"}`}>
                       {selectedRoomId
                         ? 'No accessories in this room.'
-                        : selectedRoomGroup
-                          ? 'No accessories in this room group.'
-                          : 'Select a home to view accessories.'}
+                        : 'Select a home to view accessories.'}
                     </p>
                   </CardContent>
                 </Card>
@@ -9673,9 +8482,9 @@ const Dashboard = () => {
                    ran, every widget's backdrop-blur sampled nothing and the tiles
                    rendered as a flat tint over an unfiltered wallpaper, then
                    snapped to glass the instant the animation finished. The key
-                   stays: remounting on home/group/room change is what resets
+                   stays: remounting on home/room change is what resets
                    widget state. */
-                <div key={`${selectedHomeId}-${selectedRoomGroup?.entityId || 'all'}-${selectedRoomId || 'all'}`}>
+                <div key={`${selectedHomeId}-${selectedRoomId || 'all'}`}>
                 {/* Header with title. Under the iOS native header the bar's
                     large title IS this heading, so it is not drawn twice — but
                     the connection badge inside it is still what the native dot
@@ -9708,7 +8517,6 @@ const Dashboard = () => {
                 <h2 ref={headingRef} className={`font-bold ${largeHeading ? 'mt-[6px] mb-[5.5px] text-[34px] leading-[41px] tracking-tight pl-1' : 'mb-[4px] text-base truncate'} ${nativeHeaderActive && isMobile ? 'hidden' : ''} ${isDarkBackground ? 'text-white' : 'text-muted-foreground'}`}>
                   {selectedRoomId ? (
                     (() => {
-                      const parentGroup = roomGroups.find(g => g.roomIds.some(rid => rid.toLowerCase().replace(/-/g, '') === selectedRoomId.toLowerCase().replace(/-/g, '')));
                       const currentRoom = rooms.find(r => r.id === selectedRoomId);
                       const roomName = currentRoom?.name || 'Room';
                       return (
@@ -9719,36 +8527,12 @@ const Dashboard = () => {
                           ) : (
                             <span className="opacity-60">Home</span>
                           )}
-                          {crumbSeparator(!parentGroup)}
-                          {parentGroup && (
-                            <>
-                              <button
-                                type="button"
-                                className={BREADCRUMB_LINK_CLASS}
-                                onClick={() => handleSelectRoomGroup(parentGroup.entityId)}
-                              >
-                                {parentGroup.name}
-                              </button>
-                              {crumbSeparator(true)}
-                            </>
-                          )}
+                          {crumbSeparator(true)}
                           </span>
                           {pageTitle(roomName)}
                         </>
                       );
                     })()
-                  ) : selectedRoomGroup ? (
-                    <>
-                      <span className={crumbsClass}>
-                      {selectedHomeId ? (
-                        renderHomeTitle(homes.find(h => h.id === selectedHomeId)?.name || 'Home', BREADCRUMB_LINK_CLASS, () => handleSelectHome(selectedHomeId))
-                      ) : (
-                        <span className="opacity-60">Home</span>
-                      )}
-                      {crumbSeparator(true)}
-                      </span>
-                      {pageTitle(selectedRoomGroup.name)}
-                    </>
                   ) : (
                     renderHomeTitle(homes.find(h => h.id === selectedHomeId)?.name || 'Home')
                   )}
@@ -10445,6 +9229,7 @@ const Dashboard = () => {
           void refetchAllCollections();
           void refetchCollectionsRef.current?.();
           handleSelectCollection(collection);
+          openPickerForNewCollection(collection);
         }}
       />
 
@@ -10534,18 +9319,6 @@ const Dashboard = () => {
                       .map(h => ({ id: h.id, name: h.name }))}
                     roomOrder={effectiveAnalyticsHome === selectedHomeId
                       ? sortedRooms.map(r => r.name)
-                      : undefined}
-                    // Room groups address rooms by id; the analytics tree
-                    // keys them by name, because a series only knows which
-                    // room it was in. Resolve here, where both are to hand.
-                    roomGroups={effectiveAnalyticsHome === selectedHomeId
-                      ? roomGroups.map(g => ({
-                        id: g.id,
-                        name: g.name,
-                        roomNames: g.roomIds
-                          .map(id => sortedRooms.find(r => r.id === id)?.name)
-                          .filter((n): n is string => !!n),
-                      }))
                       : undefined}
                     onSelectHome={(id) => { setAnalyticsHomeId(id); analyticsGoTo({ level: 'home' }); }}
                     accessories={scopedAccessories}
@@ -10846,50 +9619,6 @@ const Dashboard = () => {
         </DialogContent>
       </Dialog>
 
-      {/* Sidebar Group Rename Dialog */}
-      <Dialog open={!!sidebarRenamingGroup} onOpenChange={(open) => !open && setSidebarRenamingGroup(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Rename Group</DialogTitle>
-          </DialogHeader>
-          <form onSubmit={(e) => {
-            e.preventDefault();
-            const formData = new FormData(e.currentTarget);
-            handleSidebarGroupRename(formData.get('name') as string);
-          }}>
-            <input
-              name="name"
-              type="text"
-              defaultValue={sidebarRenamingGroup?.name || ''}
-              className="w-full px-3 py-2 border rounded-md bg-background"
-              autoFocus
-            />
-            <div className="flex justify-end gap-2 mt-4">
-              <Button type="button" variant="outline" onClick={() => setSidebarRenamingGroup(null)}>Cancel</Button>
-              <Button type="submit">Rename</Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* Sidebar Group Delete Dialog */}
-      <AlertDialog open={!!sidebarDeletingGroupId} onOpenChange={(open) => !open && setSidebarDeletingGroupId(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete group?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This will delete the group. Accessories in this group will be moved to ungrouped.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleSidebarGroupDelete} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
       {/* Sidebar Collection Rename Dialog */}
       <Dialog open={!!sidebarRenamingCollection} onOpenChange={(open) => !open && setSidebarRenamingCollection(null)}>
         <DialogContent>
@@ -10922,7 +9651,7 @@ const Dashboard = () => {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete collection?</AlertDialogTitle>
             <AlertDialogDescription>
-              This will permanently delete "{sidebarDeletingCollection?.name}" and all its groups.
+              This will permanently delete "{sidebarDeletingCollection?.name}".
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -10947,32 +9676,12 @@ const Dashboard = () => {
           }}
           onViewAllSharedItems={() => openSettingsTo('sharing')}
           allAccessories={allAccessoriesData && sidebarShareCollection.payload ? (() => {
+            // What the link shares: single accessories, and everything in the
+            // rooms it holds.
             const p = parseCollectionPayload(sidebarShareCollection.payload);
             const itemIds = new Set(p.items.map(i => i.accessory_id).filter(Boolean));
-            return allAccessoriesData.filter(a => itemIds.has(a.id));
-          })() : undefined}
-          developerMode={developerMode}
-        />
-      )}
-
-      {/* Sidebar Collection Group Share Dialog */}
-      {sidebarShareGroup && (
-        <ShareDialog
-          entityType="collection_group"
-          entityId={sidebarShareGroup.groupId}
-          entityName={sidebarShareGroup.groupName}
-          homeId={sidebarShareGroup.collectionId}
-          open={!!sidebarShareGroup}
-          onOpenChange={(open) => !open && setSidebarShareGroup(null)}
-          onViewAllSharedItems={() => openSettingsTo('sharing')}
-          allAccessories={allAccessoriesData ? (() => {
-            const col = allCollections.find(c => c.id === sidebarShareGroup.collectionId);
-            if (!col) return undefined;
-            const p = parseCollectionPayload(col.payload);
-            const itemIds = new Set(
-              p.items.filter(i => i.group_id === sidebarShareGroup.groupId).map(i => i.accessory_id).filter(Boolean)
-            );
-            return allAccessoriesData.filter(a => itemIds.has(a.id));
+            const roomIds = roomIdsOf(p.items);
+            return allAccessoriesData.filter(a => itemIds.has(a.id) || roomIds.has(sameId(a.roomId)));
           })() : undefined}
           developerMode={developerMode}
         />
@@ -11081,72 +9790,6 @@ const Dashboard = () => {
                 if (target) await helperAccessories.remove(target.id);
               }}
             >
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {/* Create Room Group Dialog */}
-      {createRoomGroupHome && (
-        <CreateRoomGroupDialog
-          open={createRoomGroupDialogOpen}
-          onOpenChange={setCreateRoomGroupDialogOpen}
-          homeId={createRoomGroupHome.id}
-          homeName={createRoomGroupHome.name}
-          allowedRoomIds={allowedRoomIds}
-          onCreated={() => {
-            // Room group created successfully
-            setCreateRoomGroupDialogOpen(false);
-            setCreateRoomGroupHome(null);
-            refetchRoomGroups();
-          }}
-        />
-      )}
-
-      {/* Edit Room Group Dialog */}
-      {editingRoomGroup && (
-        <EditRoomGroupDialog
-          open={!!editingRoomGroup}
-          onOpenChange={(open) => !open && setEditingRoomGroup(null)}
-          homeId={editingRoomGroup.homeId}
-          groupId={editingRoomGroup.groupId}
-          groupName={editingRoomGroup.groupName}
-          roomIds={editingRoomGroup.roomIds}
-          allowedRoomIds={allowedRoomIds}
-          onUpdated={() => {
-            setEditingRoomGroup(null);
-            refetchRoomGroups();
-          }}
-        />
-      )}
-
-      {/* Sidebar Room Group Share Dialog */}
-      {sidebarShareRoomGroup && (
-        <ShareDialog
-          entityType="room_group"
-          entityId={sidebarShareRoomGroup.groupId}
-          entityName={sidebarShareRoomGroup.groupName}
-          homeId={sidebarShareRoomGroup.homeId}
-          open={!!sidebarShareRoomGroup}
-          onOpenChange={(open) => !open && setSidebarShareRoomGroup(null)}
-          onViewAllSharedItems={() => openSettingsTo('sharing')}
-          developerMode={developerMode}
-        />
-      )}
-
-      {/* Sidebar Room Group Delete Dialog */}
-      <AlertDialog open={!!sidebarDeletingRoomGroup} onOpenChange={(open) => !open && setSidebarDeletingRoomGroup(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete room group?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This will permanently delete "{sidebarDeletingRoomGroup?.groupName}". This action cannot be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDeleteRoomGroup} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
               Delete
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -11298,19 +9941,14 @@ const Dashboard = () => {
             ? bgTargetHomeLayout?.background
             : backgroundSettingsTarget?.type === 'collection'
             ? bgTargetCollectionLayout?.background
-            : backgroundSettingsTarget?.type === 'collectionGroup'
-            ? bgTargetGroupLayout?.background
-            : backgroundSettingsTarget?.type === 'roomGroup'
-            ? bgTargetRoomGroupLayout?.background
             : undefined
         }
         onSave={handleSaveBackgroundSettings}
         onSaveToAllHomes={homes.length > 1 ? handleSaveBackgroundToAllHomes : undefined}
         onSaveToAllRooms={rooms.length > 1 ? handleSaveBackgroundToAllRooms : undefined}
         onSaveToAllCollections={allCollections.length > 1 ? handleSaveBackgroundToAllCollections : undefined}
-        onSaveToAllGroups={collectionPayload.groups?.length > 1 ? handleSaveBackgroundToAllGroups : undefined}
         entityName={backgroundSettingsTarget?.name}
-        entityType={backgroundSettingsTarget?.type === 'collectionGroup' || backgroundSettingsTarget?.type === 'roomGroup' ? 'roomGroup' : backgroundSettingsTarget?.type}
+        entityType={backgroundSettingsTarget?.type}
         autoBackgroundsEnabled={autoBackgrounds}
         entityId={backgroundSettingsTarget?.id}
       />

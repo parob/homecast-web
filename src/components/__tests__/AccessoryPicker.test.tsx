@@ -249,3 +249,47 @@ describe('AccessoryPicker row geometry', () => {
     }
   });
 });
+
+describe('AccessoryPicker offering whole rooms (collections)', () => {
+  const ROOMS = [
+    { id: 'ROOM-K', name: 'Kitchen', homeId: HOME_A, homeName: 'Main House' },
+    { id: 'ROOM-H', name: 'Hallway', homeId: HOME_A, homeName: 'Main House' },
+  ];
+  // One home, so rows say what they are without naming it.
+  const oneHome = [KITCHEN_LAMP, KITCHEN_SPOT, HALL_SENSOR, LOOSE_LAMP];
+
+  it('lists rooms first, each saying it follows what is in it, and accessories by kind and room', async () => {
+    renderPicker({ accessories: oneHome, rooms: ROOMS, selectedRoomIds: new Set(), onToggleRoom: () => {} });
+    const kitchen = (await screen.findAllByTestId('picker-room'))[0];
+    expect(kitchen.textContent).toContain('Kitchen');
+    expect(kitchen.textContent).toContain("Room · follows what's in it");
+    const porch = screen.getByText('Porch Lamp').closest('button')!;
+    expect(porch.textContent).toContain('Accessory · Hallway');
+    // A room is checked by its id in any shape.
+    cleanup();
+    renderPicker({ accessories: oneHome, rooms: ROOMS, selectedRoomIds: new Set(['room-k']), onToggleRoom: () => {} });
+    expect(await screen.findByText(/1 selected/)).toBeTruthy();
+  });
+
+  it('hands back the room that was tapped', async () => {
+    const onToggleRoom = vi.fn();
+    renderPicker({ accessories: oneHome, rooms: ROOMS, selectedRoomIds: new Set(), onToggleRoom });
+    fireEvent.click((await screen.findAllByTestId('picker-room'))[1]);
+    expect(onToggleRoom).toHaveBeenCalledWith(ROOMS[1]);
+  });
+
+  it('finds a room by name, and leaves rooms out while a type is chosen', async () => {
+    renderPicker({ accessories: oneHome, rooms: ROOMS, selectedRoomIds: new Set(), onToggleRoom: () => {} });
+    fireEvent.change(screen.getByPlaceholderText('Search rooms & accessories...'), { target: { value: 'Hallway' } });
+    await waitFor(() => expect(screen.getAllByTestId('picker-room').map(r => r.textContent)).toEqual([expect.stringContaining('Hallway')]));
+    fireEvent.change(screen.getByPlaceholderText('Search rooms & accessories...'), { target: { value: '' } });
+    await chooseFilter('All Types', 'Lights');
+    await waitFor(() => expect(screen.queryAllByTestId('picker-room')).toHaveLength(0));
+  });
+
+  it('offers no rooms where no room handler is given', async () => {
+    renderPicker({ rooms: ROOMS });
+    await screen.findByText('Kitchen Lights');
+    expect(screen.queryAllByTestId('picker-room')).toHaveLength(0);
+  });
+});

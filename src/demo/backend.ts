@@ -80,7 +80,6 @@ function parsed<T>(value: unknown, otherwise: T): T {
 // is then the sandbox's own, so a thing created here is there on the next read.
 const rows = <T>(value: readonly T[]): Json[] => copy(value) as unknown as Json[];
 const collections = rows(COLLECTIONS);
-const roomGroups: Json[] = [];
 const scenes = rows(SCENES.map((scene) => ({ actionCount: 4, actions: [], actionSetType: 'userDefined', automationName: null, ...scene })));
 const homekitAutomations = rows(MOCK_HOMEKIT_AUTOMATIONS).map((row) => homekitAutomation({}, row));
 const virtualAccessories = rows(MOCK_VIRTUAL_ACCESSORIES);
@@ -127,9 +126,9 @@ function layoutRow(key: string) {
   };
 }
 
-/** A collection or room group keeps its layout on its own row, as the server stores it. */
+/** A collection keeps its layout on its own row, as the server stores it. */
 const layoutOwner = (entityType: unknown, entityId: unknown) =>
-  [...collections, ...roomGroups].find((row) => row.entityType === entityType && sameId(row.entityId, entityId));
+  collections.find((row) => row.entityType === entityType && sameId(row.entityId, entityId));
 
 /**
  * An accessory as a relay lists it: every field there, the ones that do not
@@ -368,7 +367,7 @@ export function demoGraphQL(opName: string | null | undefined, variables?: Json)
     case 'GetStoredEntities':
       // The home view bulk-fetches rows here and writes them into its cache
       // itself, so a layout has to come back from this query as well.
-      return { storedEntities: [...collections, ...roomGroups, ...Object.keys(layouts).map(layoutRow)].filter((row) => !variables?.entityType || row.entityType === variables.entityType) };
+      return { storedEntities: [...collections, ...Object.keys(layouts).map(layoutRow)].filter((row) => !variables?.entityType || row.entityType === variables.entityType) };
     case 'GetStoredEntityLayout': {
       const owner = layoutOwner(variables?.entityType, variables?.entityId);
       if (owner) return { storedEntityLayout: owner.layoutJson ? { ...owner, __typename: 'StoredEntityLayout' } : null };
@@ -388,8 +387,6 @@ export function demoGraphQL(opName: string | null | undefined, variables?: Json)
     }
     case 'GetPendingInvitations':
       return { pendingInvitations: [] };
-    case 'GetRoomGroups':
-      return { roomGroups: roomGroups.filter((group) => !variables?.homeId || sameId(group.parentId, variables.homeId)) };
     case 'GetHomeMembers':
       return { homeMembers: members.filter((member) => !variables?.homeId || sameId(member.homeId, variables.homeId)) };
     case 'GetCachedHomes':
@@ -491,7 +488,7 @@ function collectionAnswer(row: Json): Json {
   return { id: row.entityId, name: data.name ?? '', payload: row.dataJson, createdAt: row.updatedAt };
 }
 
-/** A row as the server stores a home's own things: an automation, a virtual accessory, a room group. */
+/** A row as the server stores a home's own things: an automation, a virtual accessory. */
 function storedRow(entityType: string, entityId: string, homeId: unknown, data: Json): Json {
   return {
     __typename: 'StoredEntity', id: `se-${entityId}`, entityType, entityId, parentId: homeId ?? HOME_ID,
@@ -706,7 +703,7 @@ function demoChange(opName: string, v: Json): Json | undefined {
       return { deleteVirtualAccessory: remove(virtualAccessories, (row) => sameId(row.entityId, v.accessoryId)) };
     }
 
-    // ── Collections and room groups ──
+    // ── Collections ──
     case 'CreateCollection': {
       const entityId = newId('collection');
       const row = { ...storedRow('collection', entityId, null, { name: v.name }), parentId: null };
@@ -725,20 +722,6 @@ function demoChange(opName: string, v: Json): Json | undefined {
     }
     case 'DeleteCollection':
       return { deleteCollection: remove(collections, (row) => sameId(row.entityId, v.collectionId) || sameId(row.id, v.collectionId)) };
-    case 'CreateRoomGroup': {
-      const row = storedRow('room_group', newId('room-group'), v.homeId, { name: v.name, roomIds: v.roomIds ?? [] });
-      roomGroups.push(row);
-      return { createRoomGroup: row };
-    }
-    case 'UpdateRoomGroup': {
-      const row = roomGroups.find((item) => sameId(item.entityId, v.groupId) || sameId(item.id, v.groupId));
-      if (!row) return { updateRoomGroup: null };
-      const before = parsed<Json>(row.dataJson, {});
-      Object.assign(row, { dataJson: JSON.stringify({ ...before, name: v.name ?? before.name, roomIds: v.roomIds ?? before.roomIds }), updatedAt: stamp() });
-      return { updateRoomGroup: row };
-    }
-    case 'DeleteRoomGroup':
-      return { deleteRoomGroup: remove(roomGroups, (row) => sameId(row.entityId, v.groupId) || sameId(row.id, v.groupId)) };
 
     // ── Sharing ──
     case 'CreateEntityAccess': {

@@ -53,9 +53,11 @@ test.describe('Create, from the top-right menu', () => {
 
     await page.getByRole('menuitem', { name: 'Create', exact: true }).click();
     const chooser = page.getByTestId('create-dialog');
-    await expect(chooser.getByRole('button')).toContainText([
-      'Automation', 'Scene', 'Room Group', 'Virtual Accessory',
+    // Four: a collection holds whole rooms now, so there is no Room Group.
+    await expect(chooser.locator('[data-testid^="create-"]')).toHaveText([
+      /Automation/, /Scene/, /Collection/, /Virtual Accessory/,
     ]);
+    await expect(chooser.getByTestId('create-room-group')).toHaveCount(0);
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(OUT, `${label}-2-chooser.png`) });
   });
@@ -81,8 +83,7 @@ test.describe('Create, from the top-right menu', () => {
     // Scene lands on the Add a scene sheet: make your own, or pick from the
     // ones Homecast built — the same sheet the Scenes heading's plus opens.
     ['scene', /Add a scene/],
-    ['room-group', /Room Group/],
-    ['collection', /Collection/],
+    ['collection', /New Collection/],
     ['virtual-accessory', /virtual accessory/i],
   ] as const) {
     test(`${id} opens its own dialog`, async ({ page }, testInfo) => {

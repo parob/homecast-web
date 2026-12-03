@@ -51,11 +51,9 @@ describe("Agent's column beside the page", () => {
 });
 
 describe('what the person has open, as Agent is told it', () => {
-  it('is the room, the group of rooms, the automations or the home they are on', () => {
+  it('is the room, the automations or the home they are on', () => {
     expect(describeAgentView({ homeName: 'George Street', roomName: 'Kitchen' }))
       .toEqual({ page: 'room', home: 'George Street', area: 'Kitchen' });
-    expect(describeAgentView({ homeName: 'George Street', roomGroupName: 'Upstairs', roomName: 'Kitchen' }))
-      .toEqual({ page: 'room_group', home: 'George Street', area: 'Upstairs' });
     expect(describeAgentView({ homeName: 'George Street', automations: true }))
       .toEqual({ page: 'automations', home: 'George Street' });
     expect(describeAgentView({ homeName: 'George Street' })).toEqual({ page: 'home', home: 'George Street' });
