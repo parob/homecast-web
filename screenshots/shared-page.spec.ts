@@ -195,20 +195,21 @@ test('home, can control', async ({ page }, info) => {
   expectOnlyTheShare(seen);
 });
 
-/** The switch on the tile with this name. */
-const switchOn = (page: Page, name: string) =>
-  page.locator(`:has-text("${name}"):has([role="switch"])`).filter({ visible: true }).last().getByRole('switch');
+/** The Off | On on the tile with this name. */
+const powerOf = (page: Page, name: string) =>
+  page.locator(`:has-text("${name}"):has([aria-pressed])`).filter({ visible: true }).last();
+const word = (page: Page, name: string, which: 'Off' | 'On') =>
+  powerOf(page, name).getByRole('button', { name: which, exact: true });
 
 test('a tile on a link that can control writes through the share', async ({ page }) => {
   const seen = await openShare(page, HOME);
-  const fan = switchOn(page, 'Ceiling Fan');
-  await expect(fan).toHaveAttribute('aria-checked', 'true');
-  await fan.click();
+  await expect(word(page, 'Ceiling Fan', 'On')).toHaveAttribute('aria-pressed', 'true');
+  await word(page, 'Ceiling Fan', 'Off').click();
   await expect.poll(() => seen.writes.length).toBe(1);
   expect(seen.writes[0]).toMatchObject({
     op: 'PublicEntitySetCharacteristic', shareHash: 'demo-share', accessoryId: 'acc-br-fan', passcode: null,
   });
-  await expect(fan).toHaveAttribute('aria-checked', 'false');
+  await expect(word(page, 'Ceiling Fan', 'Off')).toHaveAttribute('aria-pressed', 'true');
   expectOnlyTheShare(seen);
 });
 
@@ -224,7 +225,7 @@ test('view only, then unlocked with the passcode', async ({ page }, info) => {
   await page.screenshot({ path: shot(`share-view-${info.project.name}.png`) });
 
   // Nothing is sent for a tile a view-only link cannot control.
-  await switchOn(page, 'Ceiling Fan').click({ force: true });
+  await word(page, 'Ceiling Fan', 'Off').click({ force: true });
   await page.waitForTimeout(600);
   expect(seen.writes).toEqual([]);
 
@@ -239,7 +240,7 @@ test('view only, then unlocked with the passcode', async ({ page }, info) => {
   await expect(label(page)).toContainText('Can control', { timeout: 15000 });
   await expect(label(page).getByRole('button', { name: 'Unlock' })).toHaveCount(0);
 
-  await switchOn(page, 'Ceiling Fan').click();
+  await word(page, 'Ceiling Fan', 'Off').click();
   await expect.poll(() => seen.writes.length).toBe(1);
   expect(seen.writes[0]).toMatchObject({ accessoryId: 'acc-br-fan', passcode: 'letmein' });
   expectOnlyTheShare(seen);

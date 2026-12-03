@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { setupMocks } from './mocks';
 
 const TOPIC = 'homecast/test-home-1111/bedroom-2222/bedroom-lights-3333';
@@ -52,41 +52,49 @@ test.beforeEach(async ({ page }) => {
     `,
   }));
   await page.goto('/mqtt?topic=' + encodeURIComponent(TOPIC));
-  await expect(inspector(page).getByRole('switch')).toHaveAttribute('aria-checked', 'true');
+  await isOn(inspector(page));
 });
 
+/**
+ * The widget's own Off | On (the first in the inspector — member rows carry
+ * their own). Off picked means off, On picked means on.
+ */
+const word = (panel: Locator, which: 'Off' | 'On') => panel.getByRole('button', { name: which, exact: true }).first();
+const isOff = (panel: Locator) => expect(word(panel, 'Off')).toHaveAttribute('aria-pressed', 'true');
+const isOn = (panel: Locator) => expect(word(panel, 'On')).toHaveAttribute('aria-pressed', 'true');
+
 test('holds a group off through delayed and partial state until confirmation', async ({ page }, testInfo) => {
-  const panel = inspector(page), toggle = panel.getByRole('switch');
-  await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  const panel = inspector(page);
+  await word(panel, 'Off').click();
+  await isOff(panel);
   await expect(panel.getByRole('status')).toHaveText('Updating…');
   await state(page, { on: false }, MEMBER); // one member finishing is not group confirmation
   await state(page, { on: true, brightness: 60 }); // intermediate aggregate
   await state(page, { on: false, brightness: 60 }, TOPIC, true); // old retained snapshot
-  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await isOff(panel);
   await expect(panel.getByRole('status')).toHaveText('Updating…');
   await expect(panel.locator('[aria-busy="true"]')).toHaveCount(2); // controls and icon ring
   await page.screenshot({ path: testInfo.outputPath('mqtt-pending.png') });
   await state(page, { on: false, brightness: 60 });
   await expect(panel.getByRole('status')).toHaveCount(0);
-  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await isOff(panel);
   expect(await page.evaluate(() => (window as unknown as { mqttTest: Broker }).mqttTest.writes))
     .toEqual([{ topic: TOPIC + '/set', payload: '{"on":false}' }]);
 });
 
 test('keeps the latest toggle and reports a publish failure', async ({ page }) => {
-  const panel = inspector(page), toggle = panel.getByRole('switch');
-  await toggle.click();
-  await toggle.click();
+  const panel = inspector(page);
+  await word(panel, 'Off').click();
+  await word(panel, 'On').click();
   await state(page, { on: false });
-  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await isOn(panel);
   await expect(panel.getByRole('status')).toHaveText('Updating…');
   await state(page, { on: true });
   await expect(panel.getByRole('status')).toHaveCount(0);
   await page.evaluate(() => { (window as unknown as { mqttTest: Broker }).mqttTest.failNext = true; });
-  await toggle.click();
+  await word(panel, 'Off').click();
   await expect(panel.getByRole('alert')).toContainText('Could not send the change');
-  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await isOn(panel);
 });
 
 test('JSON publishes wait for every field, then time out visibly', async ({ page, isMobile }) => {
@@ -103,5 +111,5 @@ test('JSON publishes wait for every field, then time out visibly', async ({ page
   await expect(panel.getByRole('status')).toHaveCount(0);
   await expect(panel.locator('textarea')).toHaveValue(/"brightness": 60/);
   if (isMobile) await panel.getByRole('tab', { name: 'Control' }).click();
-  await expect(panel.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+  await isOff(panel);
 });
