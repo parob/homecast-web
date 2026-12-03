@@ -1,3 +1,4 @@
+import { cn } from '@/lib/utils';
 import { Eye, EyeOff, Info, Pencil, Play, Trash2 } from 'lucide-react';
 import {
   ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel,
@@ -131,7 +132,8 @@ export function SceneCard({
   // the mode flips *during* a drag, on the press that started it, and swapping
   // element trees at that moment would remount the node dnd-kit is tracking.
   const editable = (
-    <div className="relative" data-scene-card>
+    // Full height as a Scenes-row button, so a row of them is one height.
+    <div className={cn('relative', pill && 'h-full')} data-scene-card>
       {tileNode}
       {/* The fallback only: it says what the Unhide badge would have said, for
           a card that has no badge — a shared home or a view-only member. See

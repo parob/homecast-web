@@ -153,13 +153,13 @@ describe('tiles are inert while editing', () => {
     expect(props.onExpandToggle).toHaveBeenCalled();
   });
 
-  it('takes its switch away, so a mis-grab cannot toggle the accessory', () => {
+  it('takes its Off | On away, so a mis-grab cannot toggle the accessory', () => {
     renderTile();
-    expect(screen.queryAllByRole('switch').length).toBeGreaterThan(0);
+    expect(screen.queryAllByRole('button', { name: 'On' }).length).toBeGreaterThan(0);
     cleanup();
 
     renderTile({ editMode: true, onHide: vi.fn() });
-    expect(screen.queryAllByRole('switch')).toHaveLength(0);
+    expect(screen.queryAllByRole('button', { name: 'On' })).toHaveLength(0);
   });
 });
 
@@ -257,13 +257,14 @@ describe('service groups are inert while editing too', () => {
     render(<ServiceGroupWidget {...(props as unknown as Parameters<typeof ServiceGroupWidget>[0])} />);
   }
 
-  it('shows its switch normally', () => {
+  it('shows its Off | On normally', () => {
     renderGroup();
-    expect(screen.queryAllByRole('switch').length).toBeGreaterThan(0);
+    expect(screen.queryAllByRole('button', { name: 'On' }).length).toBeGreaterThan(0);
   });
 
-  it('takes the switch away entirely while editing, not merely disables it', () => {
+  it('takes Off | On away entirely while editing, not merely disables it', () => {
     renderGroup({ editMode: true, onHide: vi.fn() });
+    expect(screen.queryAllByRole('button', { name: 'On' })).toHaveLength(0);
     expect(screen.queryAllByRole('switch')).toHaveLength(0);
   });
 

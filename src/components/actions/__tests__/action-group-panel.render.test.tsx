@@ -180,7 +180,8 @@ describe('the shortcut panel', () => {
     // one control in two places, so a press in either aborts a run in flight
     // from the other.
     const { onToggle, action } = renderPanel([dimmable('a', true), dimmable('b', true)]);
-    fireEvent.click(screen.getByRole('switch'));
+    // Both on, so Off is the press that changes it.
+    fireEvent.click(screen.getByRole('button', { name: 'Off' }));
     expect(onToggle).toHaveBeenCalledWith(action, false);
   });
 });

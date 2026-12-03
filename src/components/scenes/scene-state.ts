@@ -19,7 +19,6 @@ import {
 import { charLabel } from '@/components/automations/format';
 import { canonicalCharacteristic } from '@/lib/characteristic-aliases';
 import { NEUTRAL_SCENE_STYLE, type SceneStyle } from '@/lib/scene-style';
-import { isBuiltInScene } from '@/lib/scenes';
 import type { HomeActionWrite } from '@/components/actions/catalog';
 
 export interface SceneActionData {
@@ -253,15 +252,6 @@ export function defaultSceneStyle(scene: HomeKitScene | null | undefined, access
     if (kinds.has('lock')) return { icon: 'lock', color: 'zinc' };
   }
   return NEUTRAL_SCENE_STYLE;
-}
-
-/** Where a scene came from, for the line under its name in the details sheet. */
-export function sceneOrigin(scene: HomeKitScene, roomName: string | null | undefined): string {
-  const parts = ['Apple Home scene'];
-  if (scene.automationName) parts.push(`used by “${scene.automationName}”`);
-  else if (isBuiltInScene(scene)) parts.push('built in');
-  parts.push(roomName || 'whole home');
-  return parts.join(' · ');
 }
 
 const POWER_TYPES = ['on', 'power_state', 'active'];

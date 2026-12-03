@@ -109,12 +109,15 @@ for (const grouped of [true]) {
   });
 }
 
-test('an accessory dropped on the home shelf lands where it was let go', async ({ page }, info) => {
+// All lights sat on the home shelf beside Home Mode; it is a scene in the
+// Scenes row now, under its short name, and Home Mode is alone on the shelf.
+// The drag this guards is the on/off scene's card, which is not SceneCard.
+test('an on/off scene dropped in the Scenes row lands where it was let go', async ({ page }, info) => {
   test.skip(info.project.name !== 'screenshots', 'Mouse drag');
   overrideSettings({ groupByRoom: true, compactMode: false });
   await open(page);
 
-  const run = await dropAndTrace(page, 'Home Mode', 'All lights');
+  const run = await dropAndTrace(page, 'Lights', 'Good Morning');
 
   expect(Math.abs(run.landed - run.slot)).toBeLessThan(8);
   expect(strays(run)).toEqual([]);

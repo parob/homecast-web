@@ -68,7 +68,9 @@ test('scene location changes the grid without changing its targets', async ({ pa
   // A press on the tile runs the scene now. Its editor is behind the dots:
   // details first, Edit one step further in.
   await page.getByRole('button', { name: `${sceneName} details`, exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Edit', exact: true }).click();
+  // Edit is in the sheet's ⋯, beside its close button.
+  await page.getByRole('dialog').getByRole('button', { name: `More for ${sceneName}` }).click();
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
   await page.getByLabel('Scene location').click();
   await page.getByRole('option', { name: 'Bedroom', exact: true }).click();
   // Placement is saved with the rest of the scene, in one write, not on change.

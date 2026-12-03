@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useContext, useMemo, useLayoutEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { TriStateToggle } from '@/components/ui/tri-state-toggle';
+import { PowerSegments } from '@/components/ui/power-segments';
 import { isOn as isPowerOn, triState, powerCountDescription } from '@/components/widgets/shared/powerState';
 import { Slider } from '@/components/ui/slider';
 import { AnimatedCollapse } from '@/components/ui/animated-collapse';
@@ -709,9 +709,8 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                     onClick={(e) => e.stopPropagation()}
                     onPointerDown={(e) => e.stopPropagation()}
                   >
-                    <TriStateToggle
+                    <PowerSegments
                       state={groupState}
-                      wide
                       onCheckedChange={onToggle}
                       disabled={effectiveDisabled}
                       className="shrink-0"
@@ -785,9 +784,8 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                 onClick={(e) => e.stopPropagation()}
                 onPointerDown={(e) => e.stopPropagation()}
               >
-                <TriStateToggle
+                <PowerSegments
                   state={groupState}
-                  wide
                   onCheckedChange={onToggle}
                   disabled={effectiveDisabled}
                   className="shrink-0"
@@ -934,11 +932,11 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                         )}
                       </div>
                       {!isBlind && powerCharType && onAccessoryToggle && (
-                        <TriStateToggle
+                        <PowerSegments
                           state={accIsOn ? 'on' : 'off'}
                           onCheckedChange={() => onAccessoryToggle(accessory.id, powerCharType!, accIsOn)}
                           disabled={effectiveDisabled || !accessory.isReachable}
-                          className="scale-75"
+                          size="compact"
                           label={getDisplayName(accessory.name, accessory.roomName)}
                           checkedColorClass={iconStyle === 'colourful' && iconColor ? iconColor.switchBg : undefined}
                         />
@@ -1048,9 +1046,8 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
               onClick={(e) => e.stopPropagation()}
               onPointerDown={(e) => e.stopPropagation()}
             >
-              <TriStateToggle
+              <PowerSegments
                 state={groupState}
-                wide
                 onCheckedChange={onToggle}
                 disabled={effectiveDisabled}
                 className="shrink-0"

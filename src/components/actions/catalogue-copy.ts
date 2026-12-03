@@ -71,3 +71,95 @@ export const HOME_ACTION_ABOUT: Record<HomeActionId, string> = {
   security: 'Arms the alarm, or disarms it if armed. It always asks first.',
   'everything-off': 'Turns off every light, fan, switch and outlet. Leaves blinds, locks and the alarm alone.',
 };
+
+/**
+ * The words a one-way scene's sheet uses for what its next press does.
+ *
+ * The sheet splits the scene's accessories into the ones the press would
+ * change and the ones already there, and says so in its own verb: "Will lock"
+ * and "Already locked", not one "Includes" list with a switch on every row —
+ * a switch beside "Off" read as the light's own switch, and nobody could tell
+ * it meant "in this scene" (Rob, 2026-12-03).
+ *
+ * `turningOn` is the action's own direction, for the two that can go either
+ * way (blinds, the alarm). A two-way scene (lights, fans, switches) has no
+ * press direction and is one list instead: see `HOME_ACTION_TWO_WAY_HEADING`.
+ */
+export interface HomeActionSheetWords {
+  /** Heading over what the next press changes: "Will turn off". */
+  will: string;
+  /** Heading over the rest: "Already off". */
+  already: string;
+  /** The verb on the button: "Turn off". */
+  verb: string;
+  /** Said instead of a button when there is nothing to do. */
+  done: string;
+}
+
+export function homeActionSheetWords(id: HomeActionId, turningOn?: boolean): HomeActionSheetWords {
+  switch (id) {
+    case 'locks':
+      return { will: 'Will lock', already: 'Already locked', verb: 'Lock', done: 'Everything is already locked' };
+    case 'blinds':
+      return turningOn
+        ? { will: 'Will open', already: 'Already open', verb: 'Open', done: 'Every blind is already open' }
+        : { will: 'Will close', already: 'Already closed', verb: 'Close', done: 'Every blind is already closed' };
+    case 'security':
+      return turningOn
+        ? { will: 'Will arm', already: 'Already armed', verb: 'Arm', done: 'Already armed' }
+        : { will: 'Will disarm', already: 'Already disarmed', verb: 'Disarm', done: 'Already disarmed' };
+    case 'climate-off':
+      return { will: 'Will turn off', already: 'Already off', verb: 'Turn off', done: 'Heating and cooling are already off' };
+    default:
+      return { will: 'Will turn off', already: 'Already off', verb: 'Turn off', done: 'Everything is already off' };
+  }
+}
+
+/**
+ * A two-way scene's one list. It was split into On and Off, but every row now
+ * carries the accessory's own switch, which says that — and a row that jumped
+ * between the halves under the finger that had just switched it was worse.
+ */
+export const HOME_ACTION_TWO_WAY_HEADING = 'In this scene';
+
+/**
+ * An on/off scene's state, short enough for a phone's Scenes-row button:
+ * "4/5 on", where a tile has room for "4 of 5 on". The ends follow the
+ * toggle's own state, which already forgives members that cannot answer.
+ */
+export function homeActionCountShort(state: 'on' | 'off' | 'mixed', onCount: number, total: number): string {
+  if (state === 'off') return 'All off';
+  if (state === 'on') return 'All on';
+  return `${onCount}/${total} on`;
+}
+
+const NOUNS: Record<string, [string, string]> = {
+  lightbulb: ['light', 'lights'],
+  fan: ['fan', 'fans'],
+  switch: ['switch', 'switches'],
+  outlet: ['outlet', 'outlets'],
+  window_covering: ['blind', 'blinds'],
+  lock: ['door', 'doors'],
+  thermostat: ['thermostat', 'thermostats'],
+  heater_cooler: ['heater', 'heaters'],
+  security_system: ['alarm', 'alarms'],
+};
+
+/**
+ * The button: the verb, how many, and what they are — "Turn off 3 lights",
+ * "Lock 1 door", "Close 2 blinds". The noun is the accessories' own kind when
+ * they share one, and "accessories" when they do not (Everything off over a
+ * light and a fan). Read from service types, never from names.
+ */
+export function homeActionPressLabel(
+  id: HomeActionId,
+  turningOn: boolean | undefined,
+  changing: ReadonlyArray<{ serviceType: string | null }>,
+): string {
+  const { verb } = homeActionSheetWords(id, turningOn);
+  const n = changing.length;
+  const kinds = new Set(changing.map(m => m.serviceType ?? ''));
+  const [one, many] = kinds.size === 1 && NOUNS[[...kinds][0]] ? NOUNS[[...kinds][0]] : ['accessory', 'accessories'];
+  if (id === 'security' && n === 1) return `${verb} the alarm`;
+  return `${verb} ${n} ${n === 1 ? one : many}`;
+}

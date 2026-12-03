@@ -91,9 +91,9 @@ import { VirtualAccessoryEditProvider } from '@/components/widgets/VirtualAccess
 
 /**
  * Bucket name for accessories that belong to the home rather than to a room.
- * Rendered as Whole home — with the two-way Homecast scenes (All lights, All
- * fans), which are switches for the whole home too — but internally it still
- * needs a unique name because rooms are grouped by name. The NUL prefix is what stops it
+ * Rendered as Whole home — accessories only; every scene with no room, the
+ * two-way Homecast ones (All lights, All fans) included, is in the Scenes row
+ * — but internally it still needs a unique name because rooms are grouped by name. The NUL prefix is what stops it
  * colliding with a real room someone actually named "home-level", so it has to
  * stay in memory: see HOME_LEVEL_CONTEXT_ID for the form that gets stored, and
  * lib/room-container for how the shelf is marked in the DOM (never by this name).
@@ -138,8 +138,6 @@ const HOME_LEVEL_CONTEXT_ID = 'home-level';
  */
 const SCENES_CONTEXT_ID = 'scenes';
 
-/** A scene card that belongs in Whole home rather than the Scenes row: a switch, not a run. */
-const isWholeHomeCard = (card: SceneGridCard) => card.kind === 'action' && !!card.action.toggle;
 
 /**
  * Ancestor crumbs in the title bar. They keep the dimmed weight of the plain
@@ -5326,6 +5324,12 @@ const Dashboard = () => {
     }
   }, [updateCharacteristicInCache, selectedHomeId, accessories, isViewOnly, accessoryName]);
 
+  /** For the rows of a scene's sheet: the same two writes a tile makes. */
+  const accessoryWriters = useMemo(
+    () => ({ onToggle: handleToggle, onWrite: writeCharacteristic }),
+    [handleToggle, writeCharacteristic],
+  );
+
   /** The numeric-only face of writeCharacteristic, kept for existing callers. */
   const handleSlider = useCallback(
     (accessoryId: string, characteristicType: string, value: number) =>
@@ -5848,6 +5852,8 @@ const Dashboard = () => {
     // After a scene runs, the tiles under it are moved to what it set: the
     // relay cannot report that itself. See useSceneCards.
     updateCharacteristicInCache,
+    // A scene's sheet works the accessories it lists, through the tiles' own writes.
+    accessoryWriters,
     layoutEdit: layoutEditState, revealHidden: editingSidebar || showHiddenItems,
     onToggleActionHidden: selectedHomeId && !isViewOnly ? handleToggleHomeActionHidden : undefined,
     onToggleSceneHidden: selectedHomeId && !isViewOnly ? handleToggleSceneHidden : undefined,
@@ -5856,7 +5862,7 @@ const Dashboard = () => {
 
   const renderSharedDragOverlay = useCallback((activeId: string) => {
     const sceneCard = dashboardScenes.cards.find(card => cardKey(card) === activeId);
-    if (sceneCard) return <div className="opacity-90">{dashboardScenes.renderCard(sceneCard, { pill: !sceneCard.roomId && !isWholeHomeCard(sceneCard) })}</div>;
+    if (sceneCard) return <div className="opacity-90">{dashboardScenes.renderCard(sceneCard, { pill: !sceneCard.roomId })}</div>;
     if (activeId.startsWith('group-')) {
       const group = serviceGroups.find(g => `group-${g.id}` === activeId);
       if (!group) return null;
@@ -8608,9 +8614,12 @@ const Dashboard = () => {
                       .filter(group => !selectedHomeId || !isGroupHidden(selectedHomeId, group.id, contextId));
                     const ungrouped = roomAccessories.filter(accessory => !groupedAccessoryIds.has(accessory.id));
                     const displayAccessories = filterAccessories(ungrouped, contextId);
-                    // A card with no room is the home's: a switch (All lights)
-                    // under Whole home, anything you run in the Scenes row.
-                    const homeSection = (card: SceneGridCard) => isWholeHomeCard(card) ? HOME_LEVEL_ROOM : SCENES_ROW;
+                    // A scene with no room is the home's, and goes in the Scenes
+                    // row — All lights with the rest. It sat under Whole home for a
+                    // day as "a switch, not a run"; asked, they are scenes, and
+                    // should look and feel like the others (Rob, 2026-12-04).
+                    // Whole home keeps the accessories that have no room.
+                    const homeSection = (_card: SceneGridCard) => SCENES_ROW;
                     const roomSceneCards = dashboardScenes.cards.filter(card => {
                       if (!groupByRoom) return filteredRooms.some(([name]) => card.roomId
                         ? rooms.find(r => r.id === card.roomId)?.name === name : name === homeSection(card));
@@ -8678,7 +8687,11 @@ const Dashboard = () => {
                           (homecast-cloud#259), so the helpers go unheaded. */}
                       {/* Nor a heading that only repeats the page's name, as a link to one
                           room would otherwise carry. */}
-                      {groupByRoom && !selectedRoomId && !(roomName === SCENES_ROW && roomSceneCards.length === 0) && !(shareIsOnePlace && roomName === share?.name) && (() => {
+                      {/* Nor one over the accessories that belong to no room —
+                          virtual accessories, mostly. "Whole home" named them
+                          as if they were a place (Rob, 2026-12-04); they sit
+                          under the Scenes row, unheaded, as they once did. */}
+                      {groupByRoom && !selectedRoomId && roomName !== HOME_LEVEL_ROOM && !(roomName === SCENES_ROW && roomSceneCards.length === 0) && !(shareIsOnePlace && roomName === share?.name) && (() => {
                         // A hidden room only reaches here while hidden things are
                         // being shown, and it comes last — see filteredRooms.
                         const roomHidden = !!(room && selectedHomeId && isRoomHiddenState(selectedHomeId, room.id));
@@ -8715,7 +8728,7 @@ const Dashboard = () => {
                               // the same trap for grid items.
                               className={`min-w-0 truncate text-sm font-semibold selectable text-left transition-opacity hover:opacity-100 ${roomHidden ? 'opacity-40' : ''} ${isDarkBackground ? 'text-white/70 hover:text-white' : 'text-muted-foreground/70 hover:text-muted-foreground'}`}
                             >
-                              {roomName === SCENES_ROW ? 'Scenes' : roomName === HOME_LEVEL_ROOM ? 'Whole home' : roomName}
+                              {roomName === SCENES_ROW ? 'Scenes' : roomName}
                               {/* Helper accessories are tiles in this room too, so a
                                   count that excluded them read as wrong beside them. */}
                               {!hideAccessoryCounts && ` (${roomAccessories.length + roomSceneCards.length})`}
@@ -8816,8 +8829,11 @@ const Dashboard = () => {
                         // A hidden room on show in Edit is dimmed as a whole,
                         // tiles and all, as the mockups draw it — not only its name.
                         className={(roomRevealed ? 'opacity-50 ' : '') + (
+                          // The Scenes row is stretched, unlike the tile grids: a
+                          // row of buttons is one height, so one with a count
+                          // under its name does not stand taller than its neighbour.
                           isScenesRow
-                            ? 'grid items-start gap-2 grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(210px,1fr))]'
+                            ? 'grid items-stretch gap-2 grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(210px,1fr))]'
                             : layoutMode === 'masonry' && !compactMode && !isMobile
                             ? ''
                             : compactMode
@@ -8829,7 +8845,7 @@ const Dashboard = () => {
                         {orderedItems.map((item) => {
                           if (item.type === 'scene') return (
                             <SortableItem key={cardKey(item.data)} id={cardKey(item.data)} disabled={isViewOnly}>
-                              <DragHandleArea>{dashboardScenes.renderCard(item.data, { pill: isScenesRow })}</DragHandleArea>
+                              <DragHandleArea className={isScenesRow ? 'h-full' : undefined}>{dashboardScenes.renderCard(item.data, { pill: isScenesRow })}</DragHandleArea>
                             </SortableItem>
                           );
                           if (item.type === 'group') {

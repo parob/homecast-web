@@ -9,12 +9,14 @@ import {
 import { PinTabMenuItem } from '@/components/shared/PinTabMenuItem';
 import { TileEditActions, HiddenLabel } from '@/components/shared/EditActions';
 import { getIconColor, type IconStyle } from '@/components/widgets/iconColors';
-import { TriStateToggle } from '@/components/ui/tri-state-toggle';
+import { PowerSegments } from '@/components/ui/power-segments';
 import { SceneTile } from '@/components/scenes/SceneTile';
 import { SCENE_PRESS_RUNS } from '@/components/scenes/scene-press';
 import { HOME_ACTION_NAMES, type HomeAction } from './catalog';
 import { ACTION_ICONS } from './icons';
 import { runningSubtitle } from './running-subtitle';
+import { homeActionCountShort } from './catalogue-copy';
+import { cn } from '@/lib/utils';
 
 /**
  * One Homecast scene.
@@ -98,7 +100,9 @@ export function ActionCard({
   // a group tile follows. Read from the action itself, not from `toggle`,
   // which is withheld while editing and must not make the tile blink. A
   // one-way scene is never lit — see the note above.
-  const lit = !!action.toggle && action.toggle.state !== 'off';
+  // A button in the Scenes row is never lit, whatever it is — the same as an
+  // Apple Home scene's button beside it; a two-way one's switch says its state.
+  const lit = !pill && !!action.toggle && action.toggle.state !== 'off';
 
   const [panelOpen, setPanelOpen] = useState(false);
   /**
@@ -112,7 +116,9 @@ export function ActionCard({
    * `inert` covers the rest — editing (a mis-grab on the way to a drag must not
    * open anything), view-only, and a disabled card.
    */
-  const canExpand = !!renderPanel && !!toggle && !inert;
+  // A button in the Scenes row opens its details like every scene beside it;
+  // only a full-size tile opens the group panel.
+  const canExpand = !pill && !!renderPanel && !!toggle && !inert;
   // Entering Edit Layout under an open panel takes the panel away; leaving must
   // not bring it back. Without this the flag survives the mode and the panel
   // reappeared on its own the moment editing ended.
@@ -122,6 +128,9 @@ export function ActionCard({
   // details are the right-click menu's.
   const pressRuns = pill && SCENE_PRESS_RUNS && !toggle;
   const openDetails = onDetails && !pressRuns ? () => { setPanelOpen(false); onDetails(action); } : undefined;
+  // A two-way scene as a button: the switch in its corner acts, a press on it
+  // opens its details — exactly the rule of the ▶ beside it on the others.
+  const twoWayButton = pill && !!toggle && !!openDetails;
 
   const tileNode = (
     <SceneTile
@@ -137,12 +146,20 @@ export function ActionCard({
       // switch's thumb follows the catalog, which follows the accessories,
       // which do not change until the relay confirms.
       pendingKey={actionKey(action.id)}
-      title={action.label}
+      // As a Scenes-row button, an on/off scene goes by its short name —
+      // "Lights" — so it fits one line with the count on the next and the
+      // button stays the height of the scenes beside it. Off | On and the
+      // count already say it is every light.
+      title={pill && toggle ? HOME_ACTION_NAMES[action.id] : action.label}
       // While it runs the subtitle carries what is happening instead of the
       // state: the state it describes is mid-change and about to be wrong. See
       // running-subtitle.ts for why it counts seconds rather than accessories.
-      subtitle={running ? runningSubtitle(runningTextOf(action), elapsed) : action.subtitle}
+      subtitle={running
+        ? runningSubtitle(runningTextOf(action), elapsed)
+        : pill && toggle ? homeActionCountShort(toggle.state, toggle.onCount, toggle.total) : action.subtitle}
       subtitleLive={running}
+      // An on/off scene says how many are on, even as a Scenes-row button.
+      pillSubtitle={!!toggle}
       // The arithmetic the subtitle no longer carries. Native title rather than
       // a Radix tooltip: this card is a press target on touch, and Radix closes
       // on pointerdown, so a tooltip here would fight the thing it sits on.
@@ -153,28 +170,32 @@ export function ActionCard({
       // The tile opens: the panel on a two-way scene, the details sheet on a
       // one-way one — or, where there is no sheet to open (a pinned tab), it
       // runs, as it always has there.
-      onPress={toggle
-        ? (canExpand ? () => setPanelOpen(true) : undefined)
-        : openDetails ?? (() => onPress(action))}
+      onPress={twoWayButton
+        ? openDetails
+        : toggle
+          ? (canExpand ? () => setPanelOpen(true) : undefined)
+          : openDetails ?? (() => onPress(action))}
       // Named for what the press does, not for the card — the label beside it
       // already says "All lights", and a button announced as "All lights"
       // twice says nothing about where it goes.
-      pressLabel={toggle
-        ? (canExpand ? `${HOME_ACTION_NAMES[action.id]} controls` : undefined)
-        : openDetails ? `${HOME_ACTION_NAMES[action.id]} details` : undefined}
+      pressLabel={twoWayButton || (!toggle && openDetails)
+        ? `${HOME_ACTION_NAMES[action.id]} details`
+        : toggle && canExpand ? `${HOME_ACTION_NAMES[action.id]} controls` : undefined}
       expanded={toggle && canExpand ? panelOpen : undefined}
       // Opening the details is never barred but by editing; running is barred
       // by everything `inert` names, and then the play button is simply gone.
-      inert={toggle ? !canExpand : openDetails ? editMode : inert}
+      inert={twoWayButton ? editMode : toggle ? !canExpand : openDetails ? editMode : inert}
       onRun={!toggle && !inert && !pressRuns ? () => onPress(action) : undefined}
       runLabel={`Run ${HOME_ACTION_NAMES[action.id]}`}
       control={toggle ? (
-        // No spinner swap here, and the thumb does NOT move on its own — a
+        // No spinner swap here, and the picked word does NOT move on its own — a
         // two-way scene always supplies an AbortSignal, which skips the
         // optimistic pass, so nothing moves until the relay confirms.
-        <TriStateToggle
+        <PowerSegments
           state={toggle.state}
-          wide
+          // Smaller on a Scenes-row button: a phone's button has room for
+          // little beside its name.
+          size={pill ? 'compact' : 'default'}
           onCheckedChange={(next) => { if (!inert) onRun(action, next); }}
           disabled={inert}
           // No description: the subtitle beside it already reads "1 of 2 on".
@@ -198,7 +219,8 @@ export function ActionCard({
   // the mode flips mid-drag, and swapping element trees at that moment would
   // remount the card dnd-kit is tracking. See SceneCard.
   const editable = (
-    <div className="relative" data-scene-card>
+    // Full height as a Scenes-row button, so a row of them is one height.
+    <div className={cn('relative', pill && 'h-full')} data-scene-card>
       {tileNode}
       {/* The fallback only — see SceneCard and homecast-cloud#160. */}
       {isHidden && !unhideOffered && <HiddenLabel />}

@@ -98,10 +98,11 @@ test.describe('The demo home', () => {
     // A control works, on the sandbox's state only.
     const tile = page.locator('[aria-roledescription="sortable"]', { has: page.getByText('Ceiling Light', { exact: true }) }).first();
     await tile.scrollIntoViewIfNeeded();
-    const power = tile.getByRole('switch');
-    const before = await power.getAttribute('aria-checked');
-    await power.click();
-    await expect(power).not.toHaveAttribute('aria-checked', before!);
+    // Its Off | On: press the word it is not at, and that word becomes picked.
+    const on = tile.getByRole('button', { name: 'On', exact: true });
+    const wasOn = (await on.getAttribute('aria-pressed')) === 'true';
+    await tile.getByRole('button', { name: wasOn ? 'Off' : 'On', exact: true }).click();
+    await expect(on).toHaveAttribute('aria-pressed', wasOn ? 'false' : 'true');
     await page.waitForTimeout(500);
     expect(toServer, 'the demo reached the server or a relay').toEqual([]);
 
