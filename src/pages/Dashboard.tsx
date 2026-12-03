@@ -11090,12 +11090,25 @@ const Dashboard = () => {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Admin Panel Dialog - Nearly Full Screen */}
+      {/* Admin Panel Dialog — nearly full screen on a desktop, and the whole
+          screen on a phone, the way Settings is: a 24px inset there was a
+          frame of wallpaper round a page that needs every pixel. Full-bleed,
+          it is what sits under the status bar, so it owns the theme colour,
+          and its header and content clear the safe areas themselves. */}
       <Dialog open={isAdminRoute && !!_cloud} onOpenChange={(open) => !open && navigate('/portal')}>
         <DialogContent
           ref={adminDialogRef}
-          className="!max-w-[calc(100vw-48px)] !w-[calc(100vw-48px)] p-0 flex flex-col overflow-hidden"
-          style={{
+          ownsThemeColor={isMobile}
+          // Focus the panel, not its first control (the ☰), which drew a ring
+          // nobody asked for — what Settings does too.
+          onOpenAutoFocus={e => { e.preventDefault(); (e.currentTarget as HTMLElement | null)?.focus(); }}
+          className={cn(
+            'p-0 flex flex-col overflow-hidden',
+            isMobile
+              ? '!h-[100dvh] !max-h-[100dvh] !w-[100vw] !max-w-[100vw] !rounded-none border-0'
+              : '!max-w-[calc(100vw-48px)] !w-[calc(100vw-48px)]',
+          )}
+          style={isMobile ? { zIndex: 10010 } : {
             zIndex: 10010,
             height: 'calc(100vh - 48px - var(--safe-area-top, 0px) - var(--safe-area-bottom, 0px))',
             maxHeight: 'calc(100vh - 48px - var(--safe-area-top, 0px) - var(--safe-area-bottom, 0px))',
@@ -11116,7 +11129,10 @@ const Dashboard = () => {
                       <AdminSidebar onNavigate={() => setAdminSidebarOpen(false)} />
                     </SheetContent>
                   </Sheet>
-                  <div className="flex items-center gap-3 border-b border-border px-4 py-3">
+                  <div
+                    className="flex items-center gap-3 border-b border-border px-4 pb-3"
+                    style={{ paddingTop: 'calc(var(--safe-area-top, 0px) + var(--mac-app-inset, 0px) + 0.75rem)' }}
+                  >
                     <Button variant="ghost" size="icon" onClick={() => setAdminSidebarOpen(true)}>
                       <Menu className="h-5 w-5" />
                     </Button>
@@ -11132,7 +11148,7 @@ const Dashboard = () => {
                   inset 16px, which read as a rendering fault. The dense admin
                   tables scroll in their own overflow-x-auto wrappers, so they
                   don't depend on this pane being edge-to-edge. */}
-              <main className={cn("flex-1 min-h-0 overflow-auto", isMobile ? "p-4" : "p-6")}>
+              <main className={cn("flex-1 min-h-0 overflow-auto", isMobile ? "p-4 pb-[calc(1rem+var(--safe-area-bottom,0px))]" : "p-6")}>
                 {adminSubPath === '/' && <AdminDashboard />}
                 {adminSubPath.startsWith('/analytics') && <AdminAnalytics />}
                 {adminSubPath === '/users' && <AdminUsers />}
