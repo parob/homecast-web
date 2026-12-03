@@ -87,12 +87,29 @@ describe('describeRun', () => {
     expect(run.status).toBe('error');
     expect(run.error).toBe('Step 2 failed');
     expect(run.triggered_by).toEqual({ triggerType: 'time', at: '23:00' });
-    expect(run.steps[1]).toEqual({ kind: 'action', what: 'Set Hall Lights off', result: 'executed', duration_ms: 310 });
+    // Each step names its id, so an answer can point at the step that failed —
+    // the id get_hc_automations shows and {{ nodes.<id> }} uses.
+    expect(run.steps[1]).toEqual({ id: 'a1', kind: 'action', what: 'Set Hall Lights off', result: 'executed', duration_ms: 310 });
     expect(run.steps[2]).toEqual({
-      kind: 'action', what: 'Set Bedroom Blinds closed', result: 'error', error: 'No response after 10s',
+      id: 'a2', kind: 'action', what: 'Set Bedroom Blinds closed', result: 'error', error: 'No response after 10s',
     });
     expect(JSON.stringify(run).length).toBeLessThan(1000);
     expect(JSON.stringify(run)).not.toContain('secret');
+  });
+
+  it('keeps the simple values a step produced, so an Agent answer can be read back', () => {
+    const run = describeRun(trace('t3', '2026-11-30T23:00:00Z', {
+      steps: [{
+        index: 0, type: 'action', nodeId: 'check', nodeType: 'agent', nodeSummary: 'Ask Agent',
+        result: 'executed', parentNodeId: 'branch', branch: 'then',
+        output: { text: 'All quiet downstairs.', ok: true, body: { nested: 'dropped' }, long: 'z'.repeat(900) },
+      }],
+    })) as { steps: Array<Record<string, any>> };
+    expect(run.steps[0]).toMatchObject({ id: 'check', parent: 'branch', branch: 'then' });
+    expect(run.steps[0].output.text).toBe('All quiet downstairs.');
+    expect(run.steps[0].output.ok).toBe(true);
+    expect(run.steps[0].output.body).toBeUndefined();
+    expect(run.steps[0].output.long.length).toBeLessThan(510);
   });
 
   it('says why a run never started', () => {

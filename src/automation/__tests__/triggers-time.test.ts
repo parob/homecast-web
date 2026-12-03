@@ -232,6 +232,18 @@ describe('event and system triggers', () => {
 
     expect(fired).toHaveLength(1);
   });
+
+  it('hands a webhook call\'s body on as the trigger\'s payload', () => {
+    register({ id: 't1', type: 'webhook', webhookId: 'hook-123' });
+
+    manager.handleEvent('webhook.hook-123', { method: 'POST', body: { pressed: true } });
+
+    expect(fired[0]).toMatchObject({
+      triggerType: 'webhook',
+      webhookPayload: { pressed: true },
+      eventData: { method: 'POST', body: { pressed: true } },
+    });
+  });
 });
 
 describe('template triggers', () => {

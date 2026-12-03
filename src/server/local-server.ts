@@ -13,6 +13,7 @@ import { communityRequest, recordCommunityActivity, setCommunityClientCount } fr
 import { isCommunity } from '../lib/config';
 import { handleGraphQL } from './local-graphql';
 import { handleREST } from './local-rest';
+import { webhookIdFromPath } from '../lib/automation-webhook';
 
 // Type for the protocol messages (same as cloud WebSocket protocol)
 interface ProtocolMessage {
@@ -253,6 +254,26 @@ export function initLocalServer(): void {
         action: 'httpResponse', clientId,
         response: JSON.stringify({ error: 'Server not configured. Set up the relay first.' }),
       });
+      return;
+    }
+
+    // A webhook trigger's address. Its unguessable id is the credential — the
+    // services that call webhooks cannot log in — so it is answered ahead of
+    // the login gate below, and nothing else under /rest/ is.
+    if (webhookIdFromPath(httpPath)) {
+      try {
+        const { handleWebhookRequest } = await import('./local-hc-automations');
+        const result = await handleWebhookRequest(request);
+        win.webkit?.messageHandlers?.localServer?.postMessage({
+          action: 'httpResponse', clientId,
+          response: JSON.stringify(result),
+        });
+      } catch (e: any) {
+        win.webkit?.messageHandlers?.localServer?.postMessage({
+          action: 'httpResponse', clientId,
+          response: JSON.stringify({ error: e.message || 'Internal error' }),
+        });
+      }
       return;
     }
 

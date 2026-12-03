@@ -217,7 +217,7 @@ describe('MCP endpoint (handleMCP)', () => {
     expect(response.result.capabilities).toHaveProperty('tools');
   });
 
-  it('responds to tools/list with exactly 20 tools matching cloud', async () => {
+  it('responds to tools/list with exactly 23 tools matching cloud', async () => {
     const response = JSON.parse(await handleMCP(JSON.stringify({
       jsonrpc: '2.0',
       id: 2,
@@ -227,7 +227,7 @@ describe('MCP endpoint (handleMCP)', () => {
     expect(response.jsonrpc).toBe('2.0');
     expect(response.id).toBe(2);
     const tools = response.result.tools;
-    expect(tools).toHaveLength(20);
+    expect(tools).toHaveLength(23);
 
     const toolNames = tools.map((t: any) => t.name).sort();
     expect(toolNames).toEqual([
@@ -241,10 +241,13 @@ describe('MCP endpoint (handleMCP)', () => {
       'delete_virtual_accessory',
       'get_automations',
       'get_hc_automation_runs',
+      'get_hc_automation_versions',
       'get_hc_automations',
       'get_history',
       'get_state',
       'query_history',
+      'restore_hc_automation_version',
+      'run_hc_automation',
       'run_scene',
       'set_state',
       'update_automation',
@@ -270,7 +273,8 @@ describe('MCP endpoint (handleMCP)', () => {
     for (const name of ['create_automation', 'get_automations', 'update_automation', 'delete_automation']) {
       expect(byName(name)).toMatch(/HomeKit/);
     }
-    for (const name of ['create_hc_automation', 'get_hc_automations', 'update_hc_automation', 'delete_hc_automation']) {
+    for (const name of ['create_hc_automation', 'get_hc_automations', 'update_hc_automation', 'delete_hc_automation',
+      'run_hc_automation', 'get_hc_automation_versions', 'restore_hc_automation_version']) {
       expect(byName(name)).toMatch(/HOMECAST|Homecast/);
     }
 
@@ -279,6 +283,17 @@ describe('MCP endpoint (handleMCP)', () => {
     expect(byName('create_automation')).toContain('create_hc_automation');
     expect(byName('create_hc_automation')).toMatch(/above|below/);
     expect(byName('create_virtual_accessory')).toContain('create_hc_automation');
+  });
+
+  // Must match the cloud's READ_ONLY_TOOLS / DESTRUCTIVE_TOOLS (test_mcp_alignment.py).
+  it('annotates the run, versions and restore tools as the cloud does', async () => {
+    const response = JSON.parse(await handleMCP(JSON.stringify({ jsonrpc: '2.0', id: 15, method: 'tools/list' })));
+    const tool = (n: string) => response.result.tools.find((t: any) => t.name === n);
+    expect(tool('get_hc_automation_versions').annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+    expect(tool('run_hc_automation').annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
+    expect(tool('restore_hc_automation_version').annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
+    expect(tool('restore_hc_automation_version').inputSchema.required).toEqual(['home', 'id', 'version']);
+    expect(tool('get_hc_automations').inputSchema.properties).toHaveProperty('filter_by_name');
   });
 
   it('delete_scene requires home/name and is destructive', async () => {

@@ -11,6 +11,7 @@ import { executeHomeKitAction } from '../relay/local-handler';
 import { executeHomeKitWrite } from './homekit-write';
 import { communityRequest } from './connection';
 import { randomUUID } from '../lib/uuid';
+import { relayPublicOrigin } from '../lib/automation-webhook';
 
 interface GraphQLRequest {
   operationName?: string;
@@ -353,25 +354,11 @@ function toStoredVirtualAccessory(h: { id: string; homeId: string; data: string;
  * `window.location.origin` on the relay is `http://localhost:5656`, which
  * means "this device" on whatever device reads it — so a link built from it
  * works only on the Mac that generated it and is useless to the person it was
- * sent to. Only the server knows the answer, and it reports it on /health.
- *
- * Cached because share links are generated in a handful of places and the
- * answer does not change while the process is up. Falls back to the page
- * origin, which is right for every non-relay caller.
+ * sent to. The same question a webhook trigger's address asks, answered once in
+ * lib/automation-webhook.
  */
-let shareOriginCache: string | null = null;
 async function shareOrigin(): Promise<string> {
-  if (shareOriginCache) return shareOriginCache;
-  const fallback = typeof window !== 'undefined' ? window.location.origin : '';
-  try {
-    const resp = await fetch('/health', { signal: AbortSignal.timeout(3000) });
-    const d = await resp.json();
-    const first = Array.isArray(d?.addresses) ? d.addresses.find((a: unknown) => typeof a === 'string') : null;
-    shareOriginCache = first || (d?.lanAddress ? `http://${d.lanAddress}:${d.port || 5656}` : fallback);
-  } catch {
-    shareOriginCache = fallback;
-  }
-  return shareOriginCache;
+  return relayPublicOrigin();
 }
 
 

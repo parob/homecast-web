@@ -10,9 +10,11 @@
  *   - create_scene / update_scene / delete_scene: Manage scenes
  *   - get_automations: List HomeKit automations
  *   - create_automation / update_automation / delete_automation: Manage HomeKit automations
- *   - get_hc_automations: List Homecast-engine automations
+ *   - get_hc_automations: List Homecast-engine automations, every step in full
  *   - get_hc_automation_runs: What one Homecast automation did, and why a run stopped
  *   - create_hc_automation / update_hc_automation / delete_hc_automation: Manage them
+ *   - run_hc_automation: Run one now, as the editor's Test does
+ *   - get_hc_automation_versions / restore_hc_automation_version: Its saved versions
  *   - create_virtual_accessory / update_virtual_accessory / delete_virtual_accessory
  *
  * The two automation engines are different products — see local-hc-automations.ts
@@ -39,6 +41,9 @@ import {
   handleCreateHcAutomation,
   handleUpdateHcAutomation,
   handleDeleteHcAutomation,
+  handleRunHcAutomation,
+  handleGetHcAutomationVersions,
+  handleRestoreHcAutomationVersion,
   handleCreateVirtualAccessory,
   handleUpdateVirtualAccessory,
   handleDeleteVirtualAccessory,
@@ -473,19 +478,19 @@ const TOOLS = [
   {
     name: 'get_hc_automations',
     description:
-      'List HOMECAST automations (the Homecast engine, NOT HomeKit — see create_hc_automation for which is which). ' +
-      'Returns {home_key: [automation], _meta}. Each has id, name, enabled, mode, triggers, conditions, actions, ' +
-      'last_triggered and trigger_count, in exactly the format create_hc_automation/update_hc_automation accept, ' +
-      'so you can copy one, edit it and send it back. ' +
-      'editable_via_mcp=false means the automation uses nodes this grammar has no words for (built in the app\'s ' +
-      'visual editor — code nodes, HTTP requests, branching): it can still be renamed, enabled/disabled or deleted, ' +
-      'but resending its triggers/actions would lose those nodes, and any part we could not read is marked ' +
-      '_unsupported. ' +
+      'List HOMECAST automations (the Homecast engine, NOT HomeKit — see create_hc_automation for which is ' +
+      'which). Narrow by home and/or by automation name (substring, any case).\n\n' +
+      'Returns {home_key: [automation], _meta}. Each automation has id, name, description, enabled, mode, ' +
+      'triggers, conditions, actions, last_triggered, trigger_count and updated_at. Every step comes back ' +
+      'in full, with its id, in exactly the form create_hc_automation and update_hc_automation accept: copy ' +
+      'one, change what you need and send it back, and nothing you did not change is lost. A webhook ' +
+      'trigger carries its url.\n\n' +
       'For HomeKit-native automations use get_automations instead.',
     inputSchema: {
       type: 'object',
       properties: {
         filter_by_home: { type: 'string', description: 'Filter by home name substring' },
+        filter_by_name: { type: 'string', description: 'Filter by automation name substring' },
       },
     },
     annotations: { readOnlyHint: true, openWorldHint: true, destructiveHint: false },
@@ -493,16 +498,18 @@ const TOOLS = [
   {
     name: 'get_hc_automation_runs',
     description:
-      'Recent runs of one HOMECAST automation, newest first: when it ran, what triggered it, each step it took and ' +
-      'how that step ended. Use this to answer "why didn\'t it run?", "why did it stop?" and "what turned that on?" ' +
-      'with what actually happened rather than a guess. ' +
-      'home is the home key and id is the automation\'s id (or its exact name), both from get_hc_automations. ' +
-      'limit is 1 to 20, default 5. ' +
-      'A run with blocked_reason never started: "disabled", "rate_limit", or "mode_single"/"mode_queued" (it was ' +
-      'already running). A step whose result is "error" or "timeout" is where a run stopped, and its error says why. ' +
-      'An empty list means it has not run since history began for it; the most recent 100 runs are kept. ' +
-      'Only Homecast-engine automations keep a run record. HomeKit-native automations (get_automations) and changes ' +
-      'made by hand or in Apple Home leave none, so their cause cannot be looked up here.',
+      'Recent runs of one HOMECAST automation, newest first: when it ran, what triggered it, each step it ' +
+      'took (with the step\'s id), how that step ended and what it produced. Use this to answer "why didn\'t ' +
+      'it run?", "why did it stop?" and "what turned that on?" with what actually happened rather than a ' +
+      'guess.\n\n' +
+      'home is the home key and id is the automation\'s id (or its exact name), both from ' +
+      'get_hc_automations. limit is 1 to 20, default 5.\n\n' +
+      'A run with blocked_reason never started: "disabled", "rate_limit", or "mode_single"/"mode_queued" ' +
+      '(it was already running). A step whose result is "error" or "timeout" is where a run stopped, and ' +
+      'its error says why. An empty list means it has not run since history began for it; the most recent ' +
+      '100 runs are kept.\n\n' +
+      'Only Homecast-engine automations keep a run record. HomeKit-native automations (get_automations) and ' +
+      'changes made by hand or in Apple Home leave none, so their cause cannot be looked up here.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -517,51 +524,88 @@ const TOOLS = [
   {
     name: 'create_hc_automation',
     description:
-      'Create a HOMECAST automation. Homecast has TWO separate automation engines and this is the more capable one — ' +
-      'pick deliberately: ' +
+      'Create a HOMECAST automation. Homecast has TWO separate automation engines and this is the more ' +
+      'capable one — pick deliberately.\n\n' +
       'HOMECAST (this tool) runs in the Homecast engine on the relay Mac. It supports numeric thresholds ' +
-      '(above/below), AND/OR/NOT condition trees, delays, notifications and virtual accessories, and it does NOT ' +
-      'need the relay\'s Apple ID to have edit access in Apple Home. It only runs while the relay Mac is awake and ' +
-      'Homecast is running. ' +
-      'HOMEKIT (create_automation) runs on the Apple home hub, so it keeps working when the Mac is off — but it can ' +
-      'only test equality (never "above 65"), cannot store state, cannot see virtual accessories, and needs edit ' +
-      'permission. ' +
-      'DEFAULT TO THIS TOOL unless the automation must survive the Mac being off, or the user asked for it to appear ' +
-      'in the Apple Home app. ' +
-      'Call get_state first for home/accessory slug keys and property names — same vocabulary throughout. ' +
-      'TRIGGERS (array, at least one; ANY firing runs the automation): ' +
-      '{"type":"device","accessory":"<slug>","characteristic":"<prop>","to":<v>,"from":<v> (optional),' +
-      '"for":<seconds or {minutes}> (optional, must hold that long)} — or "service_group":"<id>" for a group | ' +
-      '{"type":"virtual","virtual":"<slug>","to":<v>} — fire on a stored value changing; omit "characteristic" ' +
-      '(a virtual carries exactly one, decided by its type, and we fill it in), add above/below for a threshold | ' +
-      '{"type":"numeric","accessory":"<slug>","characteristic":"relative_humidity","above":65,"below":<n>,"for":<...>} ' +
-      '— THE THRESHOLD TRIGGER HomeKit cannot do; above/below at least one | ' +
-      '{"type":"time","at":"07:30","weekdays":[1,2,3,4,5] (optional, 0=Sun)} | ' +
-      '{"type":"sun","event":"sunrise"|"sunset","offset":<seconds or {minutes:-30}> (optional)} | ' +
-      '{"type":"webhook","webhook_id":"<id>"}. ' +
-      'CONDITIONS (optional array, ALL must pass; nest {"operator":"or"|"not","conditions":[...]} for other logic): ' +
-      '{"type":"device","accessory":"<slug>","characteristic":"<prop>","value":<v>} | ' +
-      '{"type":"numeric","accessory":"<slug>","characteristic":"<prop>","above":<n>,"below":<n>} | ' +
-      '{"type":"virtual","virtual":"<slug>","equals":<v>} (or above/below) — read a stored value | ' +
+      '(above/below), AND/OR/NOT condition trees, branches, loops, waits, delays, notifications, HTTP ' +
+      'requests, code, Homecast Agent steps and virtual accessories, and it does NOT need the relay\'s Apple ' +
+      'ID to have edit access in Apple Home. It only runs while the relay Mac is awake and Homecast is ' +
+      'running.\n\n' +
+      'HOMEKIT (create_automation) runs on the Apple home hub, so it keeps working when the Mac is off — ' +
+      'but it can only test equality (never "above 65"), cannot store state, cannot see virtual ' +
+      'accessories, and needs edit permission.\n\n' +
+      'DEFAULT TO THIS TOOL unless the automation must survive the Mac being off, or the user asked for it ' +
+      'to appear in the Apple Home app. Build what was asked with the steps below rather than reporting it ' +
+      'as impossible.\n\n' +
+      'Call get_state first for home, accessory and group keys and property names — same vocabulary ' +
+      'throughout. Accessories, groups and virtual accessories may be named by key or by name; an unknown ' +
+      'or ambiguous one is refused with the candidates. Durations are seconds or ' +
+      '{"hours":..,"minutes":..,"seconds":..}.\n\n' +
+      'EVERY STEP (trigger, condition or action) may carry "id" (your own short name for it: letters, ' +
+      'digits, _ or -, unique in the automation), "enabled":false (kept but skipped) and "note". Actions ' +
+      'may also carry "alias" (a title), "on_error" ("stop", "continue" or "retry"), "max_retries" and ' +
+      '"retry_delay_ms".\n\n' +
+      'TRIGGERS (a list, at least one; ANY of them firing runs the automation): ' +
+      '{"type":"device","accessory":"<key>","characteristic":"<prop>","to":<v>,"from":<v>,"for":<duration>} ' +
+      '— "service_group":"<key>" in place of "accessory" for a group | {"type":"numeric", same target and ' +
+      'characteristic, "above":<n>,"below":<n>,"for":<duration>} — the threshold trigger HomeKit cannot do ' +
+      '| {"type":"virtual","virtual":"<key>","to":<v>} (or "above"/"below") — a virtual accessory\'s value ' +
+      'changing; no characteristic needed | {"type":"time","at":"07:30","weekdays":[1,2,3,4,5]} (0 is ' +
+      'Sunday) | {"type":"interval","hours":"/2","minutes":"0"} — "/n" every n, "*" every one, a number at ' +
+      'that value | {"type":"sun","event":"sunrise"|"sunset","offset":<duration>} — negative for before, ' +
+      'e.g. {"minutes":-30} | {"type":"webhook"} — runs when its URL is called; the id and URL are made for ' +
+      'you and returned | ' +
+      '{"type":"availability","accessory":"<key>","to":"unavailable"|"available","for":<duration>} | ' +
+      '{"type":"event","event_type":"automation.error"} — another automation failed (or any event type) | ' +
+      '{"type":"system","event":"relay_connected"|"relay_disconnected"|"automation_reloaded"} | ' +
+      '{"type":"template","expression":"<expression>","for":<duration>}.\n\n' +
+      'CONDITIONS (a list, ALL of which must pass; {"operator":"and"|"or"|"not","conditions":[...]} nests ' +
+      'anywhere, and a list holding just one block is that block): ' +
+      '{"type":"device","accessory":"<key>","characteristic":"<prop>","value":<v>} | ' +
+      '{"type":"numeric","accessory":"<key>","characteristic":"<prop>","above":<n>,"below":<n>} | ' +
+      '{"type":"virtual","virtual":"<key>","equals":<v>} (or "above"/"below") | ' +
       '{"type":"time","after":"09:00","before":"21:00","weekdays":[...]} | ' +
-      '{"type":"sun","after":"sunset","before":"sunrise"} | ' +
-      '{"type":"template","expression":"<expression>"}. ' +
-      'ACTIONS (array, at least one, run in order): ' +
-      '{"type":"device","accessory":"<slug>", plus any of on, brightness, hue, saturation, color_temp, active, ' +
-      'heat_target, cool_target, hvac_mode, lock_target, alarm_target, speed, volume, mute, target} — same ' +
-      'vocabulary as set_state; several properties in one action is fine | ' +
-      '{"type":"virtual","virtual":"<slug>","operation":"set","value":<v>} — operations: set, turn_on, turn_off, ' +
-      'toggle, increment, decrement, reset, start, pause, resume, cancel, finish | ' +
-      '{"type":"scene","scene":"<name>"} | {"type":"delay","seconds":300} | ' +
-      '{"type":"notify","message":"...","title":"..." (optional)} | ' +
-      '{"type":"agent","prompt":"<what to check or do>","access":"read" (default) or "control"} — asks ' +
-      'Homecast Agent part-way through the run and hands its answer to later steps; Homecast Cloud only, it never ' +
-      'unlocks, opens, disarms, deletes or runs scenes, and it spends from the account\'s daily Agent allowance. ' +
-      'To remember state between runs (e.g. "a dry cycle is already running"), create a virtual accessory with ' +
-      'create_virtual_accessory, then read it in a condition and set it in an action. ' +
-      'Names are free-form — the HomeKit trailing-punctuation rule does not apply here. ' +
-      'Returns {home, automation, message}; automation.id identifies it for update/delete. ' +
-      'The result is a normal automation in the app\'s visual editor, laid out automatically and fully editable.',
+      '{"type":"sun","after":"sunset","before":"sunrise","after_offset":<duration>,"before_offset":<duration>} ' +
+      '| {"type":"template","expression":"<expression>"} | {"type":"trigger","trigger":"<trigger id>"} — ' +
+      'which trigger fired.\n\n' +
+      'ACTIONS (a list, at least one, run in order; the blocks nest freely): ' +
+      '{"type":"device","accessory":"<key>" or "service_group":"<key>", plus any of on, brightness, hue, ' +
+      'saturation, color_temp, active, heat_target, cool_target, hvac_mode, lock_target, alarm_target, ' +
+      'speed, volume, mute, target} — same vocabulary as set_state | ' +
+      '{"type":"virtual","virtual":"<key>","operation":"set","value":<v>} — operations set, turn_on, ' +
+      'turn_off, toggle, increment, decrement, reset, start, pause, resume, cancel, finish (optional ' +
+      '"duration", "step") | {"type":"scene","scene":"<name>"} | {"type":"delay","seconds":300} | ' +
+      '{"type":"notify","message":"...","title":"...","icon":"<icon name or https ' +
+      'URL>","icon_color":"<colour>"} | {"type":"agent","prompt":"<what to check or do>","access":"read" ' +
+      '(default) or "control"} — asks Homecast Agent part-way through the run; Homecast Cloud only; it ' +
+      'never unlocks, opens, disarms, deletes or runs scenes, and it spends from the account\'s daily Agent ' +
+      'allowance | ' +
+      '{"type":"http","url":"...","method":"GET"|"POST"|"PUT"|"DELETE","headers":{...},"body":...,"auth":{"type":"bearer","token":"..."}} ' +
+      '| {"type":"code","code":"return input.value * 2","timeout":5000} — JavaScript; what it returns is ' +
+      'the step\'s result | {"type":"if","conditions":[...],"then":[...],"else":[...]} | ' +
+      '{"type":"choose","choices":[{"conditions":[...],"actions":[...]}],"default":[...]} — the first path ' +
+      'whose conditions pass | {"type":"parallel","branches":[[...],[...]]} | ' +
+      '{"type":"repeat","mode":"count","count":3,"actions":[...]} — or "mode":"while" / "until" with ' +
+      '"while" / "until" conditions, or "for_each" with "items":[...] | {"type":"wait","trigger":<a ' +
+      'trigger, as above>,"timeout":<duration>,"continue_on_timeout":true,"on_timeout":[...]} — pause until ' +
+      'it happens | {"type":"wait_template","expression":"<expression>", the same timeout fields} | ' +
+      '{"type":"variables","variables":{"name":<v>}} | {"type":"stop","reason":"...","error":false} | ' +
+      '{"type":"call","automation":"<id or name>","variables":{...}} — runs another Homecast automation | ' +
+      '{"type":"toggle_automation","automation":"<id or ' +
+      'name>","action":"enable"|"disable"|"toggle"|"trigger"} | ' +
+      '{"type":"event","event_type":"...","event_data":{...}} | ' +
+      '{"type":"merge","mode":"append"|"combine"|"wait_all","inputs":["<step id>",...]}.\n\n' +
+      'USING EARLIER STEPS: text and values take {{ expressions }}. Give a step an "id" to use what it ' +
+      'produced later: {{ nodes.<id>.data.text }} is an Agent step\'s answer, {{ nodes.<id>.data.body }} an ' +
+      'HTTP response\'s body, {{ nodes.<id>.data.result }} a code step\'s return value; an id with "-" in it ' +
+      'is written nodes[\'<id>\']. {{ trigger.to_value }} is the value that fired it, {{ ' +
+      'trigger.webhook_payload }} a webhook call\'s body, {{ variables.<name> }} a variable.\n\n' +
+      'To remember state between runs (e.g. "a dry cycle is already running"), create a virtual accessory ' +
+      'with create_virtual_accessory, then read it in a condition and set it in an action. Names are ' +
+      'free-form — the HomeKit trailing-punctuation rule does not apply here.\n\n' +
+      'Returns {home, automation, message}: automation is exactly what get_hc_automations returns for it, ' +
+      'with every step\'s id and any webhook\'s url. Check it with run_hc_automation. It opens in the app\'s ' +
+      'visual editor, laid out automatically.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -574,7 +618,7 @@ const TOOLS = [
         },
         conditions: {
           type: 'array',
-          description: 'Optional conditions that must ALL pass (nest a block for or/not)',
+          description: 'Optional conditions that must ALL pass (a list holding one block is that block)',
           items: { type: 'object' },
         },
         actions: {
@@ -596,14 +640,17 @@ const TOOLS = [
   {
     name: 'update_hc_automation',
     description:
-      'Update a HOMECAST automation (NOT a HomeKit one — use update_automation for those). ' +
-      'Provide home and id from get_hc_automations, plus any of name, triggers, conditions, actions, enabled, mode, ' +
-      'description. Formats are exactly create_hc_automation\'s. ' +
-      'enabled=true/false alone enables or disables it without resending the definition — the usual way to pause one. ' +
-      'Supplying triggers or actions REPLACES that whole list, so send the complete set (get_hc_automations returns ' +
-      'it in the right shape to edit and send back). The id is stable across updates, unlike HomeKit automations. ' +
-      'Automations marked editable_via_mcp=false use editor-only nodes: changing their triggers/actions here would ' +
-      'drop those nodes, so restrict yourself to name/enabled/description unless the user accepts the loss.',
+      'Update a HOMECAST automation (NOT a HomeKit one — use update_automation for those). Provide home and ' +
+      'id from get_hc_automations, plus any of name, triggers, conditions, actions, enabled, mode, ' +
+      'description. Formats are exactly create_hc_automation\'s.\n\n' +
+      'enabled=true/false alone enables or disables it without resending the definition — the usual way to ' +
+      'pause one.\n\n' +
+      'Supplying triggers, conditions or actions REPLACES that whole list, so send the complete list: take ' +
+      'it from get_hc_automations, change what you need and send it back with the ids its steps came with. ' +
+      'Steps keep their ids, a webhook trigger keeps its URL, and a step sent without an id gets a new one. ' +
+      'The automation\'s own id never changes. The version it replaces is kept: get_hc_automation_versions ' +
+      'lists them and restore_hc_automation_version undoes a change.\n\n' +
+      'Returns {home, automation, message}: automation is exactly what get_hc_automations returns for it.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -624,9 +671,10 @@ const TOOLS = [
   {
     name: 'delete_hc_automation',
     description:
-      'Permanently delete a HOMECAST automation (get id from get_hc_automations). This cannot be undone. ' +
-      'To temporarily stop one, use update_hc_automation with enabled=false instead. ' +
-      'For HomeKit-native automations use delete_automation.',
+      'Permanently delete a HOMECAST automation (get id from get_hc_automations). This cannot be undone. To ' +
+      'temporarily stop one, use update_hc_automation with enabled=false instead. For HomeKit-native ' +
+      'automations use delete_automation.\n\n' +
+      'Returns {home, deleted: {id, name}, message}.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -638,29 +686,89 @@ const TOOLS = [
     annotations: { readOnlyHint: false, openWorldHint: true, destructiveHint: true },
   },
   {
+    name: 'run_hc_automation',
+    description:
+      'Run a HOMECAST automation once, now, as if its trigger had fired — the same test the app\'s editor ' +
+      'runs — and report what happened. Provide home and id (or exact name) from get_hc_automations; ' +
+      'trigger is the id of the trigger to run it as (default: its first).\n\n' +
+      'Its conditions are checked and then its actions really run: accessories change and notifications are ' +
+      'sent, so say so before testing something with effects.\n\n' +
+      'Returns {home, automation, run, message}. run has status, any error, and every step it took: its id, ' +
+      'what it was, its result ("executed", "passed", "failed", "skipped", "error" or "timeout"), any ' +
+      'error, and what it produced. A run still going after a minute carries on; run is then null, and ' +
+      'get_hc_automation_runs shows how it ended.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        home: { type: 'string', description: 'Home key (e.g., "my_home_0bf8")' },
+        id: { type: 'string', description: 'Automation id (or exact name) from get_hc_automations' },
+        trigger: { type: 'string', description: 'Optional: the id of the trigger to run it as (default: its first)' },
+      },
+      required: ['home', 'id'],
+    },
+    annotations: { readOnlyHint: false, openWorldHint: true, destructiveHint: false },
+  },
+  {
+    name: 'get_hc_automation_versions',
+    description:
+      'The saved versions of a HOMECAST automation, newest first. Each time it is changed — in the app, by ' +
+      'update_hc_automation or by a restore — the version it replaced is kept (the most recent 50). Provide ' +
+      'home and id (or exact name) from get_hc_automations.\n\n' +
+      'Each version has its number, when it was saved, its name, whether it was enabled, and how many ' +
+      'triggers, conditions and actions it had. Give version to see that one in full, in ' +
+      'get_hc_automations\' form. Put one back with restore_hc_automation_version.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        home: { type: 'string', description: 'Home key' },
+        id: { type: 'string', description: 'Automation id (or exact name) from get_hc_automations' },
+        version: { type: 'number', description: 'Optional: one version number, to see it in full' },
+      },
+      required: ['home', 'id'],
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true, destructiveHint: false },
+  },
+  {
+    name: 'restore_hc_automation_version',
+    description:
+      'Put a HOMECAST automation back to one of its saved versions (version from ' +
+      'get_hc_automation_versions). The version it replaces is kept first, so a restore can itself be ' +
+      'undone.\n\n' +
+      'Returns {home, automation, restored_version, message}: automation is the restored automation as ' +
+      'get_hc_automations returns it.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        home: { type: 'string', description: 'Home key' },
+        id: { type: 'string', description: 'Automation id (or exact name) from get_hc_automations' },
+        version: { type: 'number', description: 'Version number from get_hc_automation_versions' },
+      },
+      required: ['home', 'id', 'version'],
+    },
+    annotations: { readOnlyHint: false, openWorldHint: true, destructiveHint: false },
+  },
+  {
     name: 'create_virtual_accessory',
     description:
-      'Create a virtual accessory — a value the home remembers, which HomeKit has nowhere to store. ' +
-      'Use one whenever an automation needs memory: whether a cycle is already running, what mode the house is in, ' +
-      'how many times something happened, or a setpoint to restore later. ' +
-      'It appears in get_state alongside real devices, is writable with set_state, and can be read in a Homecast ' +
-      'automation condition and written by a Homecast automation action. ' +
-      'HomeKit CANNOT see it: it will not resolve in create_automation, so an automation that depends on one must be ' +
-      'a Homecast automation (create_hc_automation). ' +
-      'TYPES and their extra fields: ' +
-      '"switch" — on/off, optional initial (boolean) | ' +
-      '"mode" — a named choice; REQUIRES options (e.g. ["Idle","Running","Cancelled"]), optional initial (defaults ' +
-      'to the first option) | ' +
-      '"number" — a setting; REQUIRES min and max, optional step (default 1), unit, initial | ' +
-      '"counter" — a tally; optional initial, step, min, max | ' +
-      '"timer" — idle/active/paused; optional duration (seconds or {minutes}) | ' +
-      '"text" — free text; optional initial | ' +
-      '"date" — a date and time; optional initial (ISO 8601). ' +
-      'ROOM is optional and names the room it sits in, so it appears with that room\'s accessories in the app. ' +
-      'Give the room it belongs with — a dry cycle for Bedroom 1 belongs in Bedroom 1 — and leave it out only ' +
-      'for something genuinely house-wide, which sits at the top of the home instead. Unlike a real accessory ' +
-      'it can be moved freely afterwards, with update_virtual_accessory. ' +
-      'Returns {home, virtual_accessory:{id, slug, name, type, room}, message} — use the slug to reference it.',
+      'Create a virtual accessory — a value the home remembers, which HomeKit has nowhere to store.\n\n' +
+      'Use one whenever an automation needs memory: whether a cycle is already running, what mode the house ' +
+      'is in, how many times something happened, or a setpoint to restore later. It appears in get_state ' +
+      'alongside real devices, is writable with set_state, and can be read in a Homecast automation ' +
+      'condition and written by a Homecast automation action.\n\n' +
+      'HomeKit CANNOT see it: it will not resolve in create_automation, so an automation that depends on ' +
+      'one must be a Homecast automation (create_hc_automation).\n\n' +
+      'TYPES and their extra fields: "switch" — on/off, optional initial (true/false) | "mode" — a named ' +
+      'choice; REQUIRES options (e.g. ["Idle","Running","Cancelled"]), optional initial (defaults to the ' +
+      'first option) | "number" — a setting; REQUIRES min and max, optional step (default 1), unit, initial ' +
+      '| "counter" — a tally; optional initial, step, min, max | "timer" — idle/active/paused; optional ' +
+      'duration ({"hours":..,"minutes":..,"seconds":..}) | "text" — free text; optional initial | "date" — ' +
+      'a date and time; optional initial (ISO 8601).\n\n' +
+      'ROOM is optional and names the room it sits in, so it appears with that room\'s accessories in the ' +
+      'app. Give the room it belongs with — a dry cycle for Bedroom 1 belongs in Bedroom 1 — and leave it ' +
+      'out only for something genuinely house-wide, which sits at the top of the home instead. Unlike a ' +
+      'real accessory it can be moved freely afterwards, with update_virtual_accessory.\n\n' +
+      'Returns {home, virtual_accessory: {id, slug, name, type, room}, message} — use the slug to reference ' +
+      'it.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -675,12 +783,12 @@ const TOOLS = [
           description: 'Required for type "mode" — the named choices',
           items: { type: 'string' },
         },
-        initial: { description: 'Starting value (type depends on the accessory type)' },
+        initial: { type: 'string', description: 'Starting value, as text ("true", "5", "Idle")' },
         min: { type: 'number', description: 'Required for type "number"' },
         max: { type: 'number', description: 'Required for type "number"' },
         step: { type: 'number', description: 'Increment for number/counter' },
         unit: { type: 'string', description: 'Display unit for number (e.g. "°C")' },
-        duration: { description: 'Default duration for a timer (seconds or {hours, minutes, seconds})' },
+        duration: { type: 'object', description: 'Default duration for a timer: {hours, minutes, seconds}' },
         controllable: { type: 'boolean', description: 'Whether a person can change it from the dashboard (default true)' },
         icon: { type: 'string', description: 'Optional icon slug' },
         room: { type: 'string', description: 'Room name to place it in (omit for the top of the home)' },
@@ -692,20 +800,22 @@ const TOOLS = [
   {
     name: 'update_virtual_accessory',
     description:
-      'Change a virtual accessory\'s DEFINITION — its name, which room it sits in, or the settings that shape ' +
-      'it (a mode\'s options, a number\'s min/max/step/unit, a counter\'s step, a timer\'s duration, the icon, ' +
-      'whether it is controllable from the dashboard). Provide home and id (slug or id from get_state) plus ' +
-      'only the fields you are changing. ' +
+      'Change a virtual accessory\'s DEFINITION — its name, which room it sits in, or the settings that ' +
+      'shape it (a mode\'s options, a number\'s min/max/step/unit, a counter\'s step, a timer\'s duration, the ' +
+      'icon, whether it is controllable from the dashboard). Provide home and id (slug or id from ' +
+      'get_state) plus only the fields you are changing.\n\n' +
       'ROOM moves it: name a room to put it there, pass an empty string to move it to the top of the home ' +
-      'above the rooms, or omit it to leave it where it is. A virtual accessory is ours rather than HomeKit\'s, ' +
-      'so it can be moved as often as you like — a real accessory cannot. ' +
-      'This does NOT change its current value — use set_state for that, exactly as you would for a real device. ' +
-      'The type cannot be changed: a mode is not a counter, and the stored value would not survive. Delete and ' +
-      'recreate instead. ' +
-      'Changing a mode\'s options replaces the whole list; if the option it starts on is no longer in it, the ' +
-      'start value moves to the first option so it cannot be left in a state nothing can select or match. ' +
-      'Automations referencing the accessory keep working — they resolve it by id, not by name — but a rename ' +
-      'changes its slug, so re-read get_state before referring to it again.',
+      'above the rooms, or omit it to leave it where it is. A virtual accessory is ours rather than ' +
+      'HomeKit\'s, so it can be moved as often as you like — a real accessory cannot.\n\n' +
+      'This does NOT change its current value — use set_state for that, exactly as you would for a real ' +
+      'device.\n\n' +
+      'The type cannot be changed: a mode is not a counter, and the stored value would not survive. Delete ' +
+      'and recreate instead.\n\n' +
+      'Changing a mode\'s options replaces the whole list; if the option it starts on is no longer in it, ' +
+      'the start value moves to the first option so it cannot be left in a state nothing can select or ' +
+      'match.\n\n' +
+      'Automations referencing the accessory keep working — they resolve it by id, not by name — but a ' +
+      'rename changes its slug, so re-read get_state before referring to it again.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -717,12 +827,12 @@ const TOOLS = [
           description: 'Replacement choices for a "mode" accessory',
           items: { type: 'string' },
         },
-        initial: { description: 'New starting value (not the current value — use set_state for that)' },
+        initial: { type: 'string', description: 'New starting value, as text (not the current value — use set_state for that)' },
         min: { type: 'number' },
         max: { type: 'number' },
         step: { type: 'number' },
         unit: { type: 'string' },
-        duration: { description: 'New default duration for a timer (seconds or {hours, minutes, seconds})' },
+        duration: { type: 'object', description: 'New default duration for a timer: {hours, minutes, seconds}' },
         controllable: { type: 'boolean' },
         icon: { type: 'string' },
         room: { type: 'string', description: 'Room to move it to; "" moves it to the top of the home' },
@@ -734,8 +844,9 @@ const TOOLS = [
   {
     name: 'delete_virtual_accessory',
     description:
-      'Permanently delete a virtual accessory (slug or id from get_state). This cannot be undone, and any Homecast ' +
-      'automation still referencing it will fail to resolve it — check get_hc_automations first.',
+      'Permanently delete a virtual accessory (slug or id from get_state). This cannot be undone, and any ' +
+      'Homecast automation still referencing it will fail to resolve it — check get_hc_automations first.\n\n' +
+      'Returns {home, deleted: {id, name}, message}.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1029,7 +1140,10 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<un
     // --- Homecast engine automations ---
 
     case 'get_hc_automations': {
-      return await handleGetHcAutomations(args.filter_by_home as string | undefined);
+      return await handleGetHcAutomations(
+        args.filter_by_home as string | undefined,
+        args.filter_by_name as string | undefined,
+      );
     }
 
     case 'get_hc_automation_runs': {
@@ -1082,6 +1196,26 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<un
         throw new Error("'home' and 'id' are required");
       }
       return await handleDeleteHcAutomation({ home, id });
+    }
+
+    case 'run_hc_automation': {
+      const { home, id, trigger } = args as { home?: string; id?: string; trigger?: string };
+      if (!home || !id) throw new Error("'home' and 'id' are required");
+      return await handleRunHcAutomation({ home, id, trigger });
+    }
+
+    case 'get_hc_automation_versions': {
+      const { home, id, version } = args as { home?: string; id?: string; version?: number };
+      if (!home || !id) throw new Error("'home' and 'id' are required");
+      return await handleGetHcAutomationVersions({ home, id, version });
+    }
+
+    case 'restore_hc_automation_version': {
+      const { home, id, version } = args as { home?: string; id?: string; version?: number };
+      if (!home || !id || version === undefined || version === null) {
+        throw new Error("'home', 'id' and 'version' are required");
+      }
+      return await handleRestoreHcAutomationVersion({ home, id, version });
     }
 
     case 'create_virtual_accessory': {

@@ -14,6 +14,7 @@ import {
 } from '../server/local-activity';
 import { describeError } from '../lib/describe-error';
 import { canonicalCharacteristic, nativeStateTree } from '../lib/characteristic-aliases';
+import { isWebhookId, webhookEventType } from '../lib/automation-webhook';
 import { bumpTelemetry } from '../server/local-telemetry';
 
 /** Distinguishes requests started within the same millisecond. */
@@ -676,6 +677,26 @@ async function executeHomeKitActionInner(
         throw Object.assign(new Error('Automation not found'), { code: ErrorCode.UNKNOWN_ACTION });
       }
       return { trace };
+    }
+
+    // A webhook trigger's address was called. The cloud sends this as a
+    // request, not the one-way `automation.webhook_trigger` message, because a
+    // request crosses pods and is acknowledged — a one-way message only ever
+    // reached a relay on the pod that received the call.
+    case 'automation.webhook_trigger': {
+      const { webhookId, method, query, body } = payload as {
+        webhookId?: string; method?: string; query?: Record<string, unknown>; body?: unknown;
+      };
+      if (!isWebhookId(webhookId)) {
+        throw Object.assign(new Error('Invalid webhook id'), { code: ErrorCode.INVALID_REQUEST });
+      }
+      const { getAutomationEngine } = await import('../automation');
+      const engine = getAutomationEngine();
+      if (!engine) {
+        throw Object.assign(new Error('Automation engine not running'), { code: ErrorCode.UNKNOWN_ACTION });
+      }
+      engine.fireEvent(webhookEventType(webhookId), { webhookId, method, query, body });
+      return { fired: true };
     }
 
     // Automation config sync.

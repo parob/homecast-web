@@ -3,6 +3,7 @@
 
 import type { AutomationEngine } from '../engine/AutomationEngine';
 import type { ExecutionTrace } from '../types/execution';
+import { webhookEventType } from '../../lib/automation-webhook';
 
 /** Interface for the WebSocket connection used by the sync manager */
 export interface SyncTransport {
@@ -84,7 +85,7 @@ export class AutomationSyncManager {
   private handleWebhookTrigger(payload: Record<string, unknown>): void {
     const webhookId = payload.webhookId as string | undefined;
     if (webhookId) {
-      this.engine.fireEvent(`webhook.${webhookId}`, payload);
+      this.engine.fireEvent(webhookEventType(webhookId), payload);
     }
   }
 
