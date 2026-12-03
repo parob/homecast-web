@@ -9,8 +9,7 @@
  *
  * The ids are the features and `members`, in the order the page shows them.
  * "Home Screen" used to be one of them — a single switch for Homecast scenes —
- * and is not any more: it is a display preference, so it is set on Display with
- * the others, one row per home.
+ * and is not any more: Settings no longer carries that switch at all.
  *
  * It is a leaf on purpose — no React, no Apollo, no `window`. The one impure
  * input it needs (`isMQTTAvailable()`, which pokes at `window.webkit`) is

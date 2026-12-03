@@ -93,7 +93,7 @@ const Terms = () => {
                   (Settings → Apple ID → Subscriptions on iOS, or System Settings → [your name] → Media &amp; Purchases → Subscriptions on macOS). Cancellation takes effect at the end of the current paid period; access continues until then.
                 </p>
                 <p className="text-muted-foreground leading-relaxed mb-3">
-                  <strong>Web subscribers:</strong> manage or cancel from Settings → Plan → Manage Subscription
+                  <strong>Web subscribers:</strong> manage or cancel from Settings → Account → Plan → Manage Subscription
                   inside the Homecast web portal, which opens the Stripe customer portal where
                   you can update payment, view invoices, or cancel.
                 </p>

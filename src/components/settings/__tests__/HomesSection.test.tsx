@@ -89,12 +89,12 @@ describe('Settings → Homes', () => {
     expect(within(header).getByRole('button', { name: 'Add a home' })).toBeTruthy();
   });
 
-  it('lists a cloud relay home once, as the home, with how it is connected', () => {
+  it('lists a Homecast Cloud home once, as the home, with how it is connected', () => {
     state.enrollments = [enrollment()];
     renderHomes([home()]);
     expect(screen.getAllByTestId('home-list-row')).toHaveLength(1);
     const row = rowFor('County Hall');
-    expect(within(row).getByText('Cloud relay')).toBeTruthy();
+    expect(within(row).getByText('Homecast Cloud')).toBeTruthy();
     // What the old enrolment card said about who runs it is still on the row.
     expect(within(row).getByText('relay-eu-3@homecast.example')).toBeTruthy();
     expect(within(row).getByText('Primary')).toBeTruthy();
@@ -134,11 +134,10 @@ describe('Settings → Homes', () => {
     ];
     renderHomes([home()]);
     const row = rowFor('County Hall');
-    // A word on the row, the dashboard's whole sentence on hover. The row
-    // already says which home, so the sentence's "County Hall" is not repeated.
+    // A word on the row — the same word the home's page uses.
     const status = within(row).getByTestId('home-list-status');
     expect(status.textContent).toBe('Checking…');
-    expect(status.getAttribute('title')).toBe('Checking the route to County Hall…');
+    expect(status.getAttribute('title')).toBe('Checking…');
     expect(within(row).getByTestId('home-members-line').textContent).toBe('Sam · 1 invited');
   });
 
@@ -162,7 +161,7 @@ describe('Settings → Homes', () => {
     const row = within(shared).getByTestId('home-list-row');
     expect(within(row).getByText("Mum's Flat")).toBeTruthy();
     expect(within(row).getByText('Control')).toBeTruthy();
-    expect(within(row).getByText('Self-hosted relay')).toBeTruthy();
+    expect(within(row).getByText("The owner's Mac")).toBeTruthy();
     expect(within(row).getByText('Owned by mum@example.com')).toBeTruthy();
     // Not yours to move, and not yours to list the people of.
     expect(within(row).queryByText('Move to cloud')).toBeNull();
@@ -188,8 +187,8 @@ describe('Settings → Homes', () => {
     state.enrollments = [enrollment({ homeName: 'Beach House' })];
     renderHomes([]);
     const row = rowFor('Beach House');
-    expect(within(row).getByText('Cloud relay')).toBeTruthy();
-    expect(within(row).getByText(/has not reported this home yet/)).toBeTruthy();
+    expect(within(row).getByText('Homecast Cloud')).toBeTruthy();
+    expect(within(row).getByText(/has not heard from this home yet/)).toBeTruthy();
     expect(within(row).queryByRole('button', { name: 'Beach House' })).toBeNull();
   });
 
@@ -198,7 +197,7 @@ describe('Settings → Homes', () => {
     renderHomes([home()]);
     const row = rowFor('County Hall');
     expect(within(row).queryByText('Your Mac')).toBeNull();
-    expect(within(row).queryByText('Cloud relay')).toBeNull();
+    expect(within(row).queryByText('Homecast Cloud')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Move to cloud' })).toBeNull();
   });
 

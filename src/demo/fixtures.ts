@@ -277,7 +277,7 @@ export const HOMES = [
 ];
 
 // Shape must match GET_CACHED_HOMES in src/lib/graphql/queries.ts — the app reads
-// `id` (SharedItemsSection groups by it), not `homeId`.
+// `id` (Settings' share links group by it), not `homeId`.
 export const CACHED_HOMES = [
   {
     id: HOME_ID,

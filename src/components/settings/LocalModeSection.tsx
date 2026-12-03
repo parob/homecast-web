@@ -1,4 +1,4 @@
-// Settings → App → Local Mode.
+// Settings → Advanced → Local Mode.
 //
 // Three states rather than a switch, because "automatic" is genuinely a
 // different intent from "on": most people want the rescue to happen without

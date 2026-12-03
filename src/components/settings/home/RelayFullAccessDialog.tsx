@@ -1,7 +1,7 @@
 /**
  * How to let Homecast edit a home's scenes and automations.
  *
- * Opened from the "Apple Home access" fact on a home's page. Short on purpose:
+ * Opened from the "Can add and edit accessories" row on a home's page. Short on purpose:
  * one sentence on what it gives, then the four taps. It used to open on a
  * sparkle icon, a title naming the mechanism ("Give the relay Full access"),
  * two paragraphs and a boxed, upper-case "In the Apple Home app" — for a

@@ -2,8 +2,8 @@ import {
   useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode,
 } from 'react';
 import {
-  Bell, ChevronLeft, ChevronRight, Cloud, CreditCard, Globe, Home as HomeIcon, Laptop, Monitor,
-  Plug, Router, Share2, Smartphone, User, X,
+  Bell, ChevronLeft, ChevronRight, Cloud, CreditCard, Home as HomeIcon, Laptop,
+  Plug, Router, Type, User, Wrench, X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -27,35 +27,34 @@ import { config, isCommunity } from '@/lib/config';
 import { canManageHome, visibleHomeSettingsSections } from '@/lib/home-settings-sections';
 import { isMQTTAvailable } from '@/lib/mqtt-bridge';
 import { FREE_PLAN_NAME, PAID_PLAN_NAME, isPaidPlan } from '@/lib/plan';
-import { isInNativeAppShell, thisDeviceNoun } from '@/lib/platform';
 import {
-  DEFAULT_SETTINGS_TAB, SETTINGS_PAGE_META, deviceGroupLabel, resolveSettingsTab, settingsNav,
-  visibleSettingsTabs,
-  type AnySettingsTab, type SettingsNavFlags, type SettingsNavGroup, type SettingsTab as SettingsPage,
+  DEFAULT_SETTINGS_TAB, SETTINGS_PAGE_META, SETTINGS_PARENT, isSubTab, resolveSettingsTab, settingsNav,
+  settingsPageLabel, topTabOf, visibleSettingsTabs, visibleSubTabs,
+  type AnySettingsTab, type SettingsNavFlags, type SettingsTab as SettingsPage,
 } from '@/lib/settings-nav';
 import type { TabBarMode } from '@/lib/tab-bar-mode';
 import { invalidateHomeKitCache } from '@/hooks/useHomeKitData';
 import { isLocalCapable } from '@/native/homekit-bridge';
 
 import { AccountSection } from './AccountSection';
-import { AppSection } from './AppSection';
+import { AdvancedSection, type AdvancedPageLink } from './AdvancedSection';
+import { AppearanceSection } from './AppearanceSection';
 import { CommunityRelaySection } from './CommunityRelaySection';
-import { DisplaySection } from './DisplaySection';
 import { HomeDetailView } from './HomeDetailView';
 import { HomesSection } from './HomesSection';
 import { IntegrationsSection } from './IntegrationsSection';
 import { NotificationsSection } from './NotificationsSection';
 import { SettingsSearch } from './SettingsSearch';
-import { SharedItemsSection } from './SharedItemsSection';
+import { ShareLinkPage } from './ShareLinks';
 import {
   SettingsGroup, SettingsLayoutProvider, SettingsPageHeader, SettingsSwitchRow, type SettingsLayout,
 } from './kit';
 
 /**
  * A page Settings can be opened on. Includes the ids of pages that have since
- * been folded into others (`api-access`, `webhooks`, `local-mode`), because
- * links and older callers still carry them — they resolve to where the thing
- * now lives.
+ * been folded into others (`display`, `sharing`, `app`, `api-access`,
+ * `webhooks`, `local-mode`), because links and older callers still carry them
+ * — they resolve to where the thing now lives.
  */
 export type SettingsTab = AnySettingsTab;
 
@@ -96,7 +95,9 @@ export interface SettingsDialogProps {
   showSmartDeals: boolean;
   settingsData: GetSettingsResponse | undefined;
   saveSettings: (updates: Partial<UserSettingsData>, settingName: string) => Promise<boolean>;
-  // Display
+  // Display. Only text size, compact tiles and automatic backgrounds are
+  // offered (Appearance); the rest are fixed at their defaults where stored
+  // settings are read, and stay in the props because the dashboard passes them.
   hideInfoDevices: boolean;
   toggleHideInfoDevices: (value: boolean) => void;
   hideAccessoryCounts: boolean;
@@ -158,13 +159,14 @@ type CloudPane = ComponentType<Record<string, unknown>> & {
 type IconType = ComponentType<{ className?: string }>;
 
 interface Selection {
+  /** The page showing: one of the rail's, or one that opens from inside one. */
   tab: SettingsPage;
   /** Within Homes: the home whose page is open. Null is the list. */
   homeId: string | null;
   /**
-   * Within any other page: one of its own items whose page is open (a share,
-   * on Sharing). Null is the page itself. Held here rather than by the page so
-   * the phone's bar can name it and step back from it to the page.
+   * Within Homes: a share link whose page is open — one of the home's, or,
+   * with no home, a collection's from the list. Held here rather than by the
+   * page so the phone's bar can name it and step back from it.
    */
   item: { key: string; title: string } | null;
   /** A group on the page to scroll to. */
@@ -172,28 +174,6 @@ interface Selection {
   /** Bumped on every navigation, so going to the same anchor twice scrolls twice. */
   nonce: number;
 }
-
-type DeviceKind = Parameters<typeof deviceGroupLabel>[0];
-
-function deviceKind(isInMacApp: boolean, isInMobileApp: boolean): DeviceKind {
-  const w = window as Window & { isHomecastAndroidApp?: boolean };
-  if (w.isHomecastAndroidApp) return 'android';
-  if (!isInMacApp && !isInMobileApp && !isInNativeAppShell()) return 'browser';
-  const noun = thisDeviceNoun();
-  if (noun === 'Mac' || isInMacApp) return 'mac';
-  if (noun === 'iPhone') return 'iphone';
-  if (noun === 'iPad') return 'ipad';
-  return 'other';
-}
-
-const DEVICE_ICON: Record<DeviceKind, IconType> = {
-  mac: Laptop,
-  iphone: Smartphone,
-  ipad: Smartphone,
-  android: Smartphone,
-  browser: Globe,
-  other: Monitor,
-};
 
 function planName(accountType: string): string | null {
   if (accountType === 'free') return FREE_PLAN_NAME;
@@ -209,15 +189,16 @@ function initialsOf(name: string | null | undefined, email: string): string {
 /**
  * Settings.
  *
- * One catalog (`lib/settings-nav`) drives the desktop rail, the phone's index
- * and search, so the three cannot disagree about what exists. Every page is
- * built from the same kit and draws its own header; this file only decides
- * which page is showing and hands it what it needs.
+ * The homes, then four pages about you: Appearance, Notifications, Account and
+ * Advanced. One catalog (`lib/settings-nav`) drives the desktop rail, the
+ * phone's index and search, so the three cannot disagree about what exists.
+ * Every page is built from the same kit and draws its own header; this file
+ * only decides which page is showing and hands it what it needs.
  *
  * Two layouts. A desktop gets a rail beside the page, with every home listed in
- * it — a home is the thing people come here for, and it used to be two clicks
- * down. A phone gets a full-screen push stack: index → page → (a home, or a
- * page's own item such as one share).
+ * it — a home is the thing people come here for. A phone gets a full-screen
+ * push stack: index → page → (a home, or a page inside the page: Plan,
+ * Integrations, Agent, the relay page) → (a share link).
  */
 export function SettingsDialog(props: SettingsDialogProps) {
   const {
@@ -233,15 +214,16 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const SelfHostedRelaySection = (cloud?.SelfHostedRelaySection ?? null) as unknown as CloudPane | null;
   const AgentSection = (cloud?.AgentSection ?? null) as unknown as CloudPane | null;
 
-  // Cloud only shows Relay on a Mac that can relay to Homecast. In Community
-  // every device has one: the relay Mac's own details, or the relay this
-  // device is connected to.
-  const relayPage = isCommunity ? true : isRelayCapable() && !!SelfHostedRelaySection;
+  // Cloud only has a relay page on a Mac that can relay to Homecast. In
+  // Community every device has one: the relay Mac's own details, or the relay
+  // this device is connected to.
+  const relayMac = isRelayCapable();
+  const relayPage = isCommunity ? true : relayMac && !!SelfHostedRelaySection;
   const agentAvailable = !isCommunity && !!props.agentAvailable && !!AgentSection;
   const planPage = !!PlanSection;
   const flags = useMemo<SettingsNavFlags>(
-    () => ({ isCommunity, developerMode, agentAvailable, relayPage, planPage }),
-    [developerMode, agentAvailable, relayPage, planPage],
+    () => ({ isCommunity, developerMode, agentAvailable, relayPage, planPage, relayMac }),
+    [developerMode, agentAvailable, relayPage, planPage, relayMac],
   );
   const flagsRef = useRef(flags);
   flagsRef.current = flags;
@@ -309,7 +291,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
       tab: resolved.tab,
       homeId: resolved.tab === 'homes' ? target?.homeId ?? null : null,
       // Only for the page that was asked for: an item is that page's own.
-      item: resolved.tab === tab && resolved.tab !== 'homes' ? target?.item ?? null : null,
+      item: resolved.tab === tab ? target?.item ?? null : null,
       anchor: resolved.tab === tab ? target?.anchor : resolved.anchor,
       nonce: prev.nonce + 1,
     }));
@@ -318,6 +300,16 @@ export function SettingsDialog(props: SettingsDialogProps) {
     searchActive.current = false;
   }, []);
   const layout = useMemo<SettingsLayout>(() => ({ phone, navigate }), [phone, navigate]);
+  // A page inside another knows its way back: the header's breadcrumb on a
+  // desktop reads it, so the cloud package's pages say where they are too.
+  const parentTab = isSubTab(sel.tab) ? SETTINGS_PARENT[sel.tab] : null;
+  const pageLayout = useMemo<SettingsLayout>(
+    () => (parentTab
+      ? { ...layout, parent: { label: SETTINGS_PAGE_META[parentTab].label, go: () => navigate(parentTab) } }
+      : layout),
+    [layout, parentTab, navigate],
+  );
+  const pageLabel = (tab: SettingsPage) => settingsPageLabel(tab, flags);
 
   // Top of the page on arrival, or the group that was asked for. Pages mount
   // lazily and several fetch before they have groups to show, so the anchor is
@@ -384,27 +376,43 @@ export function SettingsDialog(props: SettingsDialogProps) {
       })()
     : null;
 
-  const kind = deviceKind(isInMacApp, isInMobileApp);
   const plan = isCommunity ? null : planName(props.accountType);
   const iconFor = (tab: SettingsPage): IconType => {
     switch (tab) {
       case 'homes': return HomeIcon;
-      case 'display': return Monitor;
+      case 'appearance': return Type;
       case 'notifications': return Bell;
-      case 'agent': return AgentIcon as IconType;
-      case 'sharing': return Share2;
-      case 'integrations': return Plug;
-      case 'plan': return CreditCard;
       case 'account': return User;
-      case 'self-hosted-relay': return isCommunity ? Router : Cloud;
-      case 'app': return DEVICE_ICON[kind];
+      case 'advanced': return Wrench;
+      case 'plan': return CreditCard;
+      case 'integrations': return Plug;
+      case 'agent': return AgentIcon as IconType;
+      case 'self-hosted-relay': return relayMac ? Laptop : Router;
     }
   };
-  const groupLabel = (group: SettingsNavGroup) => group.label ?? deviceGroupLabel(kind);
+
+  // The pages that open from Advanced, as rows on it.
+  const advancedPages: AdvancedPageLink[] = visibleSubTabs(flags)
+    .filter(tab => SETTINGS_PARENT[tab] === 'advanced')
+    .map(tab => ({ id: tab, label: pageLabel(tab), icon: iconFor(tab), onOpen: () => navigate(tab) }));
+
+  // Back from a share link: to the home it is one of, or to All homes.
+  const backFromLink = () => (selectedHome ? navigate('homes', { homeId: selectedHome.id }) : navigate('homes'));
 
   const renderPage = (): ReactNode => {
     switch (sel.tab) {
       case 'homes':
+        if (sel.item) {
+          return (
+            <ShareLinkPage
+              key={sel.item.key}
+              linkKey={sel.item.key}
+              home={selectedHome ? { id: selectedHome.id, name: selectedHome.name } : null}
+              developerMode={developerMode}
+              onUnresolved={backFromLink}
+            />
+          );
+        }
         if (selectedHome) {
           return (
             <HomeDetailView
@@ -416,6 +424,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
               sections={homeSections}
               cloudManaged={isCloudManagedHome(selectedHome, props.accountType)}
               onBack={() => navigate('homes')}
+              onOpenShare={(key, title) => navigate('homes', { homeId: selectedHome.id, item: { key, title } })}
               onCloudRelayRemoved={() => {
                 navigate('homes');
                 // The homes list is served from the client-side HomeKit cache —
@@ -438,57 +447,55 @@ export function SettingsDialog(props: SettingsDialogProps) {
             cloudSignupsAvailable={props.cloudSignupsAvailable}
             developerMode={developerMode}
             onSelectHome={homeId => navigate('homes', { homeId })}
+            onOpenShare={(key, title) => navigate('homes', { item: { key, title } })}
           />
         );
-      case 'display':
+      case 'appearance':
         return (
-          <div className="space-y-6">
-            <SettingsPageHeader
-              title={SETTINGS_PAGE_META.display.label}
-              description={SETTINGS_PAGE_META.display.description}
-            />
-            <DisplaySection
-              hideInfoDevices={props.hideInfoDevices}
-              toggleHideInfoDevices={props.toggleHideInfoDevices}
-              hideAccessoryCounts={props.hideAccessoryCounts}
-              toggleHideAccessoryCounts={props.toggleHideAccessoryCounts}
-              groupByRoom={props.groupByRoom}
-              toggleGroupByRoom={props.toggleGroupByRoom}
-              showHomeStatus={props.showHomeStatus}
-              toggleShowHomeStatus={props.toggleShowHomeStatus}
-              homes={props.homes}
-              layoutMode={props.layoutMode}
-              changeLayoutMode={props.changeLayoutMode}
-              fullWidth={props.fullWidth}
-              toggleFullWidth={props.toggleFullWidth}
-              compactMode={props.compactMode}
-              toggleCompactMode={props.toggleCompactMode}
-              tabBarMode={props.tabBarMode}
-              changeTabBarMode={props.changeTabBarMode}
-              fontSize={props.fontSize}
-              changeFontSize={props.changeFontSize}
-              iconStyle={props.iconStyle}
-              changeIconStyle={props.changeIconStyle}
-              autoBackgrounds={props.autoBackgrounds}
-              toggleAutoBackgrounds={props.toggleAutoBackgrounds}
-              settingSaveError={props.settingSaveError}
-              isInMacApp={isInMacApp}
-              isInMobileApp={isInMobileApp}
-            />
-          </div>
+          <AppearanceSection
+            fontSize={props.fontSize}
+            changeFontSize={props.changeFontSize}
+            compactMode={props.compactMode}
+            toggleCompactMode={props.toggleCompactMode}
+            autoBackgrounds={props.autoBackgrounds}
+            toggleAutoBackgrounds={props.toggleAutoBackgrounds}
+            settingSaveError={props.settingSaveError}
+          />
         );
       case 'notifications':
         return <NotificationsSection homes={props.homes} />;
-      case 'agent':
-        return AgentSection ? (
-          <AgentSection onUpgrade={props.accountType === 'free' ? () => navigate('plan') : undefined} />
-        ) : null;
-      case 'sharing':
+      case 'account':
         return (
-          <SharedItemsSection
+          <AccountSection
+            userEmail={props.userEmail}
+            logout={props.logout}
+            resetAndUninstall={props.resetAndUninstall}
+            plan={flags.planPage && !isCommunity ? { name: plan } : null}
+          />
+        );
+      case 'advanced':
+        return (
+          <AdvancedSection
+            pages={advancedPages}
             developerMode={developerMode}
-            openKey={sel.item?.key ?? null}
-            onOpen={(key, title) => navigate('sharing', key ? { item: { key, title: title ?? '' } } : undefined)}
+            toggleDeveloperMode={props.toggleDeveloperMode}
+            sendActivityLogs={props.sendActivityLogs}
+            toggleSendActivityLogs={props.toggleSendActivityLogs}
+            settingSaveError={props.settingSaveError}
+            serverVersion={props.serverVersion}
+            onReplayTutorial={props.onReplayTutorial}
+            onReplaySetup={props.onReplaySetup}
+            showLaunchAtLogin={isInMacApp && props.launchAtLoginSupported}
+            launchAtLogin={props.launchAtLogin}
+            setLaunchAtLogin={props.setLaunchAtLogin}
+            // Local Mode needs no configuring — it takes over when the relay
+            // can't serve and steps back when it can. Its controls only exist
+            // to override that, so they sit behind Developer Mode. Gated on
+            // isLocalCapable() rather than isRelayCapable(): the device that
+            // most needs this is an iPhone, which is deliberately not
+            // relay-capable.
+            showLocalMode={developerMode && isLocalCapable() && !isCommunity}
+            resetAndUninstall={props.resetAndUninstall}
           />
         );
       case 'integrations':
@@ -500,6 +507,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
             developerMode={developerMode}
           />
         );
+      case 'agent':
+        return AgentSection ? (
+          <AgentSection onUpgrade={props.accountType === 'free' ? () => navigate('plan') : undefined} />
+        ) : null;
       case 'plan':
         if (!PlanSection) return null;
         return (
@@ -555,14 +566,6 @@ export function SettingsDialog(props: SettingsDialogProps) {
             )}
           </div>
         );
-      case 'account':
-        return (
-          <AccountSection
-            userEmail={props.userEmail}
-            logout={props.logout}
-            resetAndUninstall={props.resetAndUninstall}
-          />
-        );
       case 'self-hosted-relay':
         if (isCommunity) return <CommunityRelaySection copyToClipboard={props.copyToClipboard} />;
         // Not just "is the component present" — the nav already requires a
@@ -579,32 +582,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
             <SelfHostedRelaySection accountType={props.accountType} />
           </div>
         );
-      case 'app':
-        return (
-          <AppSection
-            developerMode={developerMode}
-            toggleDeveloperMode={props.toggleDeveloperMode}
-            sendActivityLogs={props.sendActivityLogs}
-            toggleSendActivityLogs={props.toggleSendActivityLogs}
-            settingSaveError={props.settingSaveError}
-            serverVersion={props.serverVersion}
-            onReplayTutorial={props.onReplayTutorial}
-            onReplaySetup={props.onReplaySetup}
-            showLaunchAtLogin={isInMacApp && props.launchAtLoginSupported}
-            launchAtLogin={props.launchAtLogin}
-            setLaunchAtLogin={props.setLaunchAtLogin}
-            // Local Mode needs no configuring — it takes over when the relay
-            // can't serve and steps back when it can. Its controls only exist
-            // to override that, so they sit behind Developer Mode. Gated on
-            // isLocalCapable() rather than isRelayCapable(): the device that
-            // most needs this is an iPhone, which is deliberately not
-            // relay-capable.
-            showLocalMode={developerMode && isLocalCapable() && !isCommunity}
-            resetAndUninstall={props.resetAndUninstall}
-          />
-        );
     }
   };
+
+  const page = <SettingsLayoutProvider value={pageLayout}>{renderPage()}</SettingsLayoutProvider>;
 
   const pickSearchResult = (entry: { tab: SettingsPage; anchor?: string }) =>
     navigate(entry.tab, { anchor: entry.anchor });
@@ -643,7 +624,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
           {groups.map(group => (
             <div key={group.id}>
               <p className="px-[1.125rem] pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80">
-                {groupLabel(group)}
+                {group.label}
               </p>
               {group.items.map(item => {
                 const Icon = iconFor(item.id);
@@ -684,7 +665,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
                     </div>
                   );
                 }
-                const active = sel.tab === item.id;
+                // A page inside another lights its parent: Plan is part of
+                // Account, Integrations part of Advanced.
+                const active = topTabOf(sel.tab) === item.id;
                 return (
                   <button
                     key={item.id}
@@ -695,9 +678,6 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   >
                     <Icon className="h-4 w-4 shrink-0" />
                     <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                    {item.id === 'plan' && plan && (
-                      <span className="shrink-0 text-[11px] font-normal text-muted-foreground">{plan}</span>
-                    )}
                   </button>
                 );
               })}
@@ -705,22 +685,24 @@ export function SettingsDialog(props: SettingsDialogProps) {
           ))}
         </nav>
         <div ref={contentRef} className="min-w-0 flex-1 overflow-y-auto" data-testid="settings-page">
-          <div className="p-5 lg:p-6">{renderPage()}</div>
+          <div className="p-5 lg:p-6">{page}</div>
         </div>
       </div>
     </>
   );
 
-  // ---- Phone: index → page → (a home, or a share) ----------------------------
+  // ---- Phone: index → page → (a home, or a page inside one) → (a link) -----
 
-  // Three levels, and back always steps up exactly one: an item to its page,
-  // a page to the index.
-  const phoneTitle = selectedHome ? selectedHome.name : sel.item?.title || SETTINGS_PAGE_META[sel.tab].label;
-  const phoneBack = selectedHome
-    ? { label: SETTINGS_PAGE_META.homes.label, go: () => navigate('homes') }
-    : sel.item
-      ? { label: SETTINGS_PAGE_META[sel.tab].label, go: () => navigate(sel.tab) }
-      : { label: 'Settings', go: () => setPhoneIndex(true) };
+  // Back always steps up exactly one: a link to its home (or to Homes), a home
+  // to Homes, a page inside another to that page, a page to the index.
+  const phoneTitle = sel.item?.title || (selectedHome ? selectedHome.name : pageLabel(sel.tab));
+  const phoneBack = sel.item
+    ? { label: selectedHome ? selectedHome.name : SETTINGS_PAGE_META.homes.label, go: backFromLink }
+    : selectedHome
+      ? { label: SETTINGS_PAGE_META.homes.label, go: () => navigate('homes') }
+      : parentTab
+        ? { label: SETTINGS_PAGE_META[parentTab].label, go: () => navigate(parentTab) }
+        : { label: 'Settings', go: () => setPhoneIndex(true) };
 
   const indexRow = (key: string, icon: ReactNode, label: ReactNode, value: ReactNode, onClick: () => void) => (
     <button
@@ -739,10 +721,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
 
   const indexValue = (tab: SettingsPage): ReactNode => {
     switch (tab) {
-      case 'display': return `${props.fontSize.charAt(0).toUpperCase()}${props.fontSize.slice(1)} text`;
+      case 'appearance': return `${props.fontSize.charAt(0).toUpperCase()}${props.fontSize.slice(1)} text`;
       case 'notifications': return <NotificationsSummary />;
-      case 'plan': return plan;
-      case 'app': return (window as Window & { homecastAppVersion?: string }).homecastAppVersion
+      case 'account': return flags.planPage ? plan : null;
+      case 'advanced': return (window as Window & { homecastAppVersion?: string }).homecastAppVersion
         ?? appVersionLabel(window)
         ?? (config.version !== 'dev' ? config.version : null);
       default: return null;
@@ -779,7 +761,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
           {groups.map(group => (
             <div key={group.id}>
               <p className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80">
-                {groupLabel(group)}
+                {group.label}
               </p>
               <div className="divide-y divide-border/70 overflow-hidden rounded-xl border bg-card">
                 {group.items.flatMap(item => {
@@ -850,7 +832,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
       <div ref={contentRef} className="min-h-0 flex-1 overflow-y-auto" data-testid="settings-page">
         {phoneIndex
           ? phoneIndexView
-          : <div className="px-4 pb-[calc(1.5rem+var(--safe-area-bottom,0px))] pt-2">{renderPage()}</div>}
+          : <div className="px-4 pb-[calc(1.5rem+var(--safe-area-bottom,0px))] pt-2">{page}</div>}
       </div>
     </>
   );
@@ -876,7 +858,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
         )}
         style={{ zIndex: 10010 }}
       >
-        <DialogDescription className="sr-only">Homes, preferences, access, account and this device</DialogDescription>
+        <DialogDescription className="sr-only">Your homes, appearance, notifications, account and advanced settings</DialogDescription>
         <SettingsLayoutProvider value={layout}>
           {/* The phone sheet keeps the dialog's own opaque background and adds
               no tint of its own: a translucent sheet lets the dashboard show

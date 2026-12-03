@@ -83,7 +83,7 @@ const Support = () => {
                   </li>
                   <li>
                     <strong className="text-foreground">Bought on homecast.cloud:</strong>{' '}
-                    manage or cancel it in Settings → Plan → Manage Subscription, or email us.
+                    manage or cancel it in Settings → Account → Plan → Manage Subscription, or email us.
                   </li>
                 </ul>
               </div>

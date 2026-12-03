@@ -156,11 +156,23 @@ async function gotoMyHome(page: Page, roomName?: string) {
 }
 
 /**
+ * Pages that open from inside a rail page rather than from the rail itself:
+ * the rail page to click, then the row on it that opens the page.
+ */
+const INNER_PAGES: Record<string, { rail: string; row: string }> = {
+  Integrations: { rail: 'Advanced', row: '[data-testid="advanced-page-integrations"]' },
+  Agent: { rail: 'Advanced', row: '[data-testid="advanced-page-agent"]' },
+  'This Mac': { rail: 'Advanced', row: '[data-testid="advanced-page-self-hosted-relay"]' },
+  Plan: { rail: 'Account', row: '[data-testid="account-plan-row"]' },
+};
+
+/**
  * Open the settings dialog from the dashboard, optionally on a specific page
- * (by its label in the rail) and scrolled to one of that page's groups.
+ * (by its label in the rail, or for a page inside one — Integrations, Agent,
+ * This Mac, Plan — by its own name) and scrolled to one of that page's groups.
  *
- * API access and webhooks are groups on Integrations now, not pages of their
- * own, and both need Developer Mode.
+ * API access and webhooks are groups on Integrations, which opens from
+ * Advanced, and both need Developer Mode.
  */
 async function openSettings(page: Page, tabLabel?: string, group?: string) {
   const menuTrigger = page.locator('[data-tour="header-menu"]').first();
@@ -169,8 +181,13 @@ async function openSettings(page: Page, tabLabel?: string, group?: string) {
   await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
   await page.waitForTimeout(500);
   if (tabLabel) {
-    await page.locator('[role="dialog"] nav button', { hasText: tabLabel }).first().click({ force: true });
+    const inner = INNER_PAGES[tabLabel];
+    await page.locator('[role="dialog"] nav button', { hasText: inner?.rail ?? tabLabel }).first().click({ force: true });
     await page.waitForTimeout(400);
+    if (inner) {
+      await page.locator(`[role="dialog"] ${inner.row}`).first().click({ force: true });
+      await page.waitForTimeout(400);
+    }
   }
   if (group) {
     const target = page.locator(`[role="dialog"] [data-settings-group="${group}"]`).first();
@@ -373,26 +390,26 @@ test.describe('Dashboard screenshots', () => {
     // for AI assistants is now captured via the OAuth consent test above.
   });
 
-  test('shared items list — shared items dialog', async ({ page }) => {
-    await openSettings(page, 'Sharing');
-    // Asserted, not guarded: a crash into the error boundary leaves no
+  test('shared items list — a home\'s people and share links', async ({ page }) => {
+    // Sharing is no longer a page: a home's links are on its page, under its
+    // people. Asserted, not guarded: a crash into the error boundary leaves no
     // [role="dialog"], and an `if (isVisible())` here would skip the capture
-    // and still report a pass. That is how a broken CACHED_HOMES fixture went
-    // unnoticed — both of these captured nothing for as long as it was wrong.
+    // and still report a pass.
+    await openSettings(page, 'My Home');
     const dialog = page.locator('[role="dialog"]').first();
     await expect(dialog).toBeVisible();
+    const links = dialog.locator('[data-settings-group="links"]');
+    await expect(links).toBeVisible();
+    await dialog.locator('[data-settings-group="people"]').first().evaluate(el => el.scrollIntoView({ block: 'start' }));
     await prepareDialogScreenshot(page);
     await dialog.screenshot({ path: img('shared-items-list.png'), omitBackground: true });
   });
 
-  test('shared items apps — authorized apps tab', async ({ page }) => {
-    await openSettings(page, 'Sharing');
-    const appsTab = page.getByRole('tab', { name: /Authorized Apps/i });
-    await expect(appsTab).toBeVisible();
-    await appsTab.click();
-    await page.waitForTimeout(500);
+  test('shared items apps — connected apps on Integrations', async ({ page }) => {
+    await openSettings(page, 'Integrations', 'connected-apps');
     const dialog = page.locator('[role="dialog"]').first();
     await expect(dialog).toBeVisible();
+    await expect(dialog.locator('[data-settings-group="connected-apps"]')).toBeVisible();
     await prepareDialogScreenshot(page);
     await dialog.screenshot({ path: img('shared-items-apps.png'), omitBackground: true });
   });
@@ -861,7 +878,7 @@ test.describe('App Store screenshots', () => {
   test.describe('dialogs', () => {
     test.use({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
 
-  // 6 — Settings dialog (Display tab — community builds have no Plan content)
+  // 6 — Settings dialog (Appearance — community builds have no Plan content)
   test('appstore 06 — Settings', async ({ page }) => {
     overrideSettings(BASE_SETTINGS);
     overrideEntityLayouts({
@@ -869,7 +886,7 @@ test.describe('App Store screenshots', () => {
     });
     await setupMocks(page);
     await gotoMyHome(page);
-    await openSettings(page, 'Display');
+    await openSettings(page, 'Appearance');
     await page.screenshot({ path: appStoreImg('06-settings.png') });
   });
 

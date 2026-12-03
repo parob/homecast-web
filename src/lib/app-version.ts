@@ -1,7 +1,7 @@
 /**
  * The native app's version, as one line.
  *
- * Three places print it — the ⋮ menu footer, Settings → App → About and
+ * Three places print it — the ⋮ menu footer, Settings → Advanced → About and
  * the staging banner — and until this existed each assembled its own, which is
  * how the build number went missing from all three at once. The Swift shell
  * injects three globals:

@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 //
-// App gathers what used to trail off the end of Account (startup, tutorial,
-// developer tools, version), Local Mode's own page, and — in Community — the
-// "about" half of the page that sat in the Plan slot. Pinned: each of those is
-// still here, under a heading, behind the gate it always had.
+// Advanced is the pages most people never open (Integrations, Agent, the relay
+// page) as rows, and the small things as groups: developer tools, Local Mode,
+// startup, the tutorial, the version — what the App page held — and, in
+// Community, the "about" half of the page that sat in the Plan slot. Pinned:
+// each of those is still here, under a heading, behind the gate it always had.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -21,13 +22,15 @@ vi.mock('@/native/homekit-bridge', () => ({
 vi.mock('@/lib/request-log', () => ({ isRequestPanelEnabled: () => false, setRequestPanelEnabled: vi.fn() }));
 vi.mock('../LocalModeSection', () => ({ LocalModeGroup: () => <section data-settings-group="local-mode" /> }));
 
-import { AppSection } from '../AppSection';
+import { Plug } from 'lucide-react';
+import { AdvancedSection, type AdvancedPageLink } from '../AdvancedSection';
 import { setRequestPanelEnabled } from '@/lib/request-log';
 
 function renderApp(over: Record<string, unknown> = {}) {
   const noop = vi.fn();
   return render(
-    <AppSection
+    <AdvancedSection
+      pages={[]}
       developerMode={false}
       toggleDeveloperMode={noop}
       sendActivityLogs={false}
@@ -50,7 +53,32 @@ const group = (id: string) => document.querySelector(`[data-settings-group="${id
 beforeEach(() => { Object.assign(state, { community: false, relayCapable: false }); });
 afterEach(cleanup);
 
-describe('AppSection', () => {
+describe('AdvancedSection', () => {
+  it('lists the pages that open from it, each opening its own', () => {
+    const onOpen = vi.fn();
+    const pages: AdvancedPageLink[] = [
+      { id: 'integrations', label: 'Integrations', icon: Plug, onOpen },
+      { id: 'self-hosted-relay', label: 'This Mac', icon: Plug, onOpen: vi.fn() },
+    ];
+    renderApp({ pages });
+    expect(screen.getByRole('heading', { name: 'Advanced' })).toBeTruthy();
+    const rows = within(group('pages')!).getAllByRole('button');
+    expect(rows.map(r => r.textContent)).toEqual(['Integrations', 'This Mac']);
+    fireEvent.click(screen.getByTestId('advanced-page-integrations'));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it('has no group of pages when there are none to open', () => {
+    renderApp();
+    expect(group('pages')).toBeNull();
+  });
+
+  it('puts Developer Mode before startup and help, as the first group after the pages', () => {
+    renderApp();
+    const ids = Array.from(document.querySelectorAll('[data-settings-group]')).map(el => el.getAttribute('data-settings-group'));
+    expect(ids).toEqual(['developer', 'startup', 'help', 'about']);
+  });
+
   it('puts each setting under its heading', () => {
     renderApp();
     expect(within(group('startup')!).getByText('Open at Login')).toBeTruthy();

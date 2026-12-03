@@ -651,10 +651,30 @@ export const DEVICE_SETTING_KEYS: readonly (keyof DeviceDisplaySettings)[] = [
   'fontSize', 'autoBackgrounds', 'fullWidth', 'showHomeStatus', 'tabBarMode', 'pinnedTabs', 'lastView',
 ] as const;
 
+/**
+ * Display settings Settings no longer offers, each held at its default.
+ *
+ * Appearance keeps the three that change how everything looks (text size,
+ * compact tiles, automatic backgrounds). Of the people who had saved display
+ * settings, almost nobody had moved these six off their defaults, so they are
+ * fixed rather than offered. A value someone saved earlier is read as the
+ * default here — the one place stored display settings are read — so nothing
+ * that consumes them needs to know the switches went, and the next save
+ * writes the default back.
+ */
+export const FIXED_DEVICE_SETTINGS = {
+  tabBarMode: 'regular',
+  groupByRoom: true,
+  hideAccessoryCounts: true,
+  showHomeStatus: true,
+  hideInfoDevices: true,
+  fullWidth: true,
+} as const satisfies DeviceDisplaySettings;
+
 // Get display settings for a specific device, falling back to legacy flat fields
 export function getDeviceSettings(settings: UserSettingsData, deviceId: string): DeviceDisplaySettings {
   const deviceSettings = settings.devices?.[deviceId];
-  if (deviceSettings) return deviceSettings;
+  if (deviceSettings) return { ...deviceSettings, ...FIXED_DEVICE_SETTINGS };
 
   // Migration fallback: read from flat fields (old format before per-device support)
   const legacy: DeviceDisplaySettings = {};
@@ -663,7 +683,7 @@ export function getDeviceSettings(settings: UserSettingsData, deviceId: string):
       (legacy as any)[key] = (settings as any)[key];
     }
   }
-  return legacy;
+  return { ...legacy, ...FIXED_DEVICE_SETTINGS };
 }
 
 // User Settings - stored as JSON blob, frontend controls schema

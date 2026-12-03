@@ -16,7 +16,7 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { LogOut, Trash2, Plus, X, Key, Loader2 } from 'lucide-react';
+import { ChevronRight, CreditCard, LogOut, Trash2, Plus, X, Key, Loader2 } from 'lucide-react';
 import { config, isCommunity } from '@/lib/config';
 import { thisDeviceNoun } from '@/lib/platform';
 import { SETTINGS_PAGE_META } from '@/lib/settings-nav';
@@ -24,7 +24,7 @@ import { toast } from 'sonner';
 import { isRelayCapable } from '@/native/homekit-bridge';
 import { DeleteAccountSection } from './DeleteAccountSection';
 import { AccountDetailsSection } from './AccountDetailsSection';
-import { SettingsGroup, SettingsPageHeader, SettingsRow } from './kit';
+import { SettingsGroup, SettingsPageHeader, SettingsRow, useSettingsLayout } from './kit';
 
 interface CommunityUser {
   id: string;
@@ -37,6 +37,12 @@ interface AccountSectionProps {
   userEmail: string | undefined;
   logout: () => void;
   resetAndUninstall?: () => Promise<void>;
+  /**
+   * The plan, when this build can show one: its name for the row, which opens
+   * the Plan page. Absent in Community and in a build without the cloud
+   * package, where there is no plan page to open.
+   */
+  plan?: { name: string | null } | null;
 }
 
 /**
@@ -79,19 +85,22 @@ async function communityGraphQL(operationName: string, variables: Record<string,
 }
 
 /**
- * Settings → Account: who is signed in, and the ways out.
+ * Settings → Account: who is signed in, what they are on, and the ways out.
  *
  * Three different accounts share this page, and it shows the one this session
  * has:
- *  - Cloud — your Homecast account: profile, sign out, delete.
+ *  - Cloud — your Homecast account: name and password, the plan, sign out,
+ *    delete. The plan is one row that opens its page: what it includes, the
+ *    comparison and the billing buttons are a page of their own, drawn by the
+ *    cloud package, and would bury Sign Out under them here.
  *  - A Community relay Mac — the relay's own sign-in: whether it asks for one,
  *    who may use it, and wiping the Mac.
  *  - A Community client — the account it signed in to its relay with.
  *
- * It used to end in startup, tutorial, developer and version rows as well.
- * None of those is about an account; they are on App now.
+ * Startup, tutorial, developer and version rows are on Advanced.
  */
-export function AccountSection({ userEmail, logout, resetAndUninstall }: AccountSectionProps) {
+export function AccountSection({ userEmail, logout, resetAndUninstall, plan }: AccountSectionProps) {
+  const { navigate } = useSettingsLayout();
   const onRelayMac = isCommunity && isRelayCapable();
   const noun = thisDeviceNoun();
   const thisDevice = noun === 'device' ? 'this device' : `this ${noun}`;
@@ -120,6 +129,23 @@ export function AccountSection({ userEmail, logout, resetAndUninstall }: Account
         ) : (
           <AccountDetailsSection email={userEmail} />
         )
+      )}
+
+      {plan && !isCommunity && (
+        <SettingsGroup title={SETTINGS_PAGE_META.plan.label} id="plan">
+          <SettingsRow
+            leading={(
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground" aria-hidden="true">
+                <CreditCard className="h-4 w-4" />
+              </span>
+            )}
+            title={plan.name ?? SETTINGS_PAGE_META.plan.label}
+            description="Billing, and what it includes"
+            control={<ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
+            onClick={() => navigate('plan')}
+            testId="account-plan-row"
+          />
+        </SettingsGroup>
       )}
 
       {onRelayMac ? (

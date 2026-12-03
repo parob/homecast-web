@@ -32,7 +32,7 @@ import { cn } from '@/lib/utils';
 import type { HomeMemberStatus } from '@/lib/graphql/types';
 import { buildMemberRows, MEMBER_STATUS_LABELS, type HomeMemberRow } from '@/lib/home-members';
 import { useHomeMembers } from './useHomeMembers';
-import { SettingsGroup, useSettingsLayout } from '@/components/settings/kit';
+import { SettingsGroup } from '@/components/settings/kit';
 
 /**
  * Who can use a home, and the controls to change that.
@@ -89,15 +89,11 @@ interface HomeMembersProps {
   ownerEmail?: string | null;
   /**
    * `settings-group` draws the list as the People group of a home's Settings
-   * page — the kit's heading, card and rows, with the way on to Sharing.
-   * `standalone` (the default) is the self-contained block a dialog embeds.
+   * page — the kit's heading, card and rows; the home's share links follow it
+   * there. `standalone` (the default) is the self-contained block a dialog
+   * embeds.
    */
   layout?: 'standalone' | 'settings-group';
-  /**
-   * `settings-group` only: end with the line pointing on to Sharing. Off on
-   * Sharing itself, where it would be a link to the page you are on.
-   */
-  sharingLink?: boolean;
 }
 
 /** Up to two letters to stand for someone: their names' initials, or their email's first. */
@@ -112,9 +108,8 @@ function initials(display: string): string {
  * dialog's own label row and a bare "+", so the same list read as two
  * different features depending on where you met it.
  */
-export function HomeMembers({ homeId, homeName, ownerEmail, layout = 'standalone', sharingLink = true }: HomeMembersProps) {
+export function HomeMembers({ homeId, homeName, ownerEmail, layout = 'standalone' }: HomeMembersProps) {
   const { user } = useAuth();
-  const { navigate } = useSettingsLayout();
   const {
     members, loading, error, refetch,
     invite, inviting, changeRole, updatingRole, remove, removing,
@@ -329,13 +324,6 @@ export function HomeMembers({ homeId, homeName, ownerEmail, layout = 'standalone
           {loadingRow}
           {errorRow}
           {onlyYou && <p className="px-4 py-3 text-xs text-muted-foreground">{onlyYouText}</p>}
-          {sharingLink && (
-            <div className="flex min-h-[2.75rem] items-center px-4 py-2.5 text-xs">
-              <button type="button" className="font-medium text-primary hover:underline" onClick={() => navigate('sharing')}>
-                See links in Sharing
-              </button>
-            </div>
-          )}
         </SettingsGroup>
         {dialogs}
       </div>

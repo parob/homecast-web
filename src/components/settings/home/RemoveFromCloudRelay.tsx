@@ -58,10 +58,10 @@ export function RemoveFromCloudRelay({
     setRemovingRelay(true);
     try {
       await cancelEnrollment({ variables: { enrollmentId: cloudEnrollment.id } });
-      toast.success(`${home.name} removed from cloud relay`);
+      toast.success(`${home.name} removed from Homecast Cloud`);
       onRemoved?.();
     } catch {
-      toast.error('Failed to remove home from cloud relay');
+      toast.error('Failed to remove home from Homecast Cloud');
     } finally {
       setRemovingRelay(false);
     }
@@ -78,7 +78,7 @@ export function RemoveFromCloudRelay({
       </AlertDialogTrigger>
       <AlertDialogContent style={{ zIndex: 10050 }}>
         <AlertDialogHeader>
-          <AlertDialogTitle>Remove "{home.name}" from the cloud relay?</AlertDialogTitle>
+          <AlertDialogTitle>Remove "{home.name}" from Homecast Cloud?</AlertDialogTitle>
           <AlertDialogDescription asChild>
             <div className="space-y-2">
               <p>
@@ -88,7 +88,7 @@ export function RemoveFromCloudRelay({
               </p>
               {cloudEnrollment?.inviteEmail && (
                 <p>
-                  We recommend also removing the relay from your home: in the Apple Home app,
+                  We recommend also removing Homecast from your home: in the Apple Home app,
                   open <strong>Home Settings</strong>, tap{' '}
                   <strong className="font-mono text-xs">{cloudEnrollment.inviteEmail}</strong>{' '}
                   and choose <strong>Remove</strong>.
@@ -113,7 +113,7 @@ export function RemoveFromCloudRelay({
   return (
     <SettingsGroup id="remove" title="Remove">
       <SettingsRow
-        title="Remove this home from the cloud relay"
+        title="Remove from Homecast Cloud"
         info="Remote access, the API and Homecast automations stop for this home. Your Apple Home itself is untouched, and you can re-enroll at any time."
         control={phone ? undefined : dialog}
       >

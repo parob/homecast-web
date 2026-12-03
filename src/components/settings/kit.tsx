@@ -1,9 +1,9 @@
 import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
-import { Info } from 'lucide-react';
+import { ChevronRight, Info } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Switch } from '@/components/ui/switch';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import type { SettingsTab } from '@/lib/settings-nav';
+import type { AnySettingsTab } from '@/lib/settings-nav';
 
 /**
  * The parts every Settings page is built from.
@@ -101,10 +101,18 @@ export interface SettingsLayout {
   phone: boolean;
   /**
    * Go to another page, optionally to a group on it, to one home, or to one
-   * of the page's own items (a share on Sharing). An item carries its title,
-   * because the dialog's bar names it on a phone and only the page knows it.
+   * of the page's own items (a share link, on a home). An item carries its
+   * title, because the dialog's bar names it on a phone and only the page
+   * knows it. Takes the old page ids too: they resolve to where things went.
    */
-  navigate: (tab: SettingsTab, target?: SettingsTarget) => void;
+  navigate: (tab: AnySettingsTab, target?: SettingsTarget) => void;
+  /**
+   * The page this one opens from, for a page inside another (Plan inside
+   * Account, Integrations inside Advanced). A desktop page header draws it as
+   * the breadcrumb, so a page that does not know where it is shown — the
+   * cloud package's — still says how to get back.
+   */
+  parent?: { label: string; go: () => void };
 }
 
 export interface SettingsTarget {
@@ -129,7 +137,7 @@ export function useSettingsLayout(): SettingsLayout {
  * Hall · 14 accessories"), which stays visible; `description` is an
  * explanation, which does not.
  */
-export function SettingsPageHeader({ title, description, subtitle, actions, breadcrumb, badges }: {
+export function SettingsPageHeader({ title, description, subtitle, actions, breadcrumb: given, badges }: {
   title: ReactNode;
   description?: ReactNode;
   subtitle?: ReactNode;
@@ -137,7 +145,14 @@ export function SettingsPageHeader({ title, description, subtitle, actions, brea
   breadcrumb?: ReactNode;
   badges?: ReactNode;
 }) {
-  const { phone } = useSettingsLayout();
+  const { phone, parent } = useSettingsLayout();
+  const breadcrumb = given ?? (parent && (
+    <span className="inline-flex min-w-0 items-center gap-1">
+      <button type="button" onClick={parent.go} className="hover:text-foreground hover:underline">{parent.label}</button>
+      <ChevronRight className="h-3 w-3 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 break-words">{title}</span>
+    </span>
+  ));
   if (phone) {
     // The bar above names the page, and the index row led here: what the
     // page is for is not repeated on a phone.

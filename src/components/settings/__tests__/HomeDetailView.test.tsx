@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 //
-// One home's page. It is four groups in a fixed order — is it working, who has
-// it, what it does, and the one way out — built from the same rows as every
-// other Settings page. Guarded here is the shape: which groups a home gets,
-// that the chips and the breadcrumb go where they say, and that the switch
-// which moved to Display has not been left behind.
+// One home's page. It is four parts in a fixed order — is it working, who has
+// it (and the links into it), what it does, and the one way out — built from
+// the same rows as every other Settings page. Guarded here is the shape: which
+// groups a home gets, that the chips and the breadcrumb go where they say, and
+// that the Homecast scenes switch has not come back.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { HomeKitHome } from '@/lib/graphql/types';
@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   enrollments: [] as unknown[],
   refetch: vi.fn(() => Promise.resolve()),
   homes: [] as unknown[],
+  shares: [] as unknown[],
 }));
 
 vi.mock('@/lib/config', () => ({ isCommunity: false, config: { apiBase: 'https://api.test', graphqlUrl: 'https://api.test/' } }));
@@ -37,6 +38,8 @@ vi.mock('@apollo/client/react', () => ({
           homeMembers: [{ email: 'sam@example.com', name: 'Sam Carter', role: 'control', status: 'active', isPending: false }],
           historyStorageStats: { enabled: true, sharedAnalyticsEnabled: false, seriesCount: 128, sampleRows: 1204331, estBytes: 40055603 },
           homeCamerasEnabled: true, homeMqttEnabled: false, homeMqttBrokers: [], hcAutomations: [],
+          mySharedEntities: state.shares,
+          cachedHomes: [{ id: 'HOME-A', name: 'County Hall', role: 'owner' }],
         },
         loading: false,
         refetch: state.refetch,
@@ -59,6 +62,7 @@ const ACTIVE = {
 
 const navigate = vi.fn();
 const onBack = vi.fn();
+const onOpenShare = vi.fn();
 
 function renderHome({ over = {}, developerMode = false, phone = false }: { over?: Partial<HomeKitHome>; developerMode?: boolean; phone?: boolean } = {}) {
   const h = { ...home, ...over };
@@ -74,6 +78,7 @@ function renderHome({ over = {}, developerMode = false, phone = false }: { over?
         })}
         cloudManaged
         onBack={onBack}
+        onOpenShare={onOpenShare}
       />
     </SettingsLayoutProvider>,
   );
@@ -82,7 +87,7 @@ function renderHome({ over = {}, developerMode = false, phone = false }: { over?
 const groupIds = () => [...document.querySelectorAll('[data-settings-group]')].map(el => el.getAttribute('data-settings-group'));
 const group = (id: string) => document.querySelector(`[data-settings-group="${id}"]`) as HTMLElement;
 
-beforeEach(() => { state.enrollments = []; state.homes = []; navigate.mockClear(); onBack.mockClear(); });
+beforeEach(() => { state.enrollments = []; state.homes = []; state.shares = []; navigate.mockClear(); onBack.mockClear(); onOpenShare.mockClear(); });
 afterEach(cleanup);
 
 describe('Settings → Homes → a home', () => {
@@ -127,11 +132,13 @@ describe('Settings → Homes → a home', () => {
     expect(scrolled).toHaveBeenCalled();
   });
 
-  it('keeps the facts about the home in Connection', () => {
+  it('keeps the facts about the home in Connection, in plain words', () => {
     renderHome({ developerMode: true });
     const connection = within(group('connection'));
-    expect(connection.getByText('Apple Home access')).toBeTruthy();
-    expect(connection.getByText('Control and edit')).toBeTruthy();
+    expect(connection.getByText('Connected through')).toBeTruthy();
+    expect(connection.getByTestId('home-connected-through').textContent).toBe('Homecast Cloud');
+    expect(connection.getByText('Can add and edit accessories')).toBeTruthy();
+    expect(connection.getByTestId('home-can-edit').textContent).toBe('Yes');
     expect(connection.getByText('42')).toBeTruthy();
     expect(connection.getByText('9')).toBeTruthy();
     expect(connection.getByText('HOME-A')).toBeTruthy();
@@ -142,15 +149,27 @@ describe('Settings → Homes → a home', () => {
     expect(within(group('connection')).queryByText('HOME-A')).toBeNull();
   });
 
-  it('lists the home’s people with the way on to Sharing', () => {
+  it('lists the home’s people, with no way on to a Sharing page that is gone', () => {
     renderHome();
     const people = within(group('people'));
     expect(people.getByText('Sam Carter')).toBeTruthy();
     expect(people.getByText('sam@example.com')).toBeTruthy();
     expect(people.getByRole('button', { name: /Invite/ })).toBeTruthy();
     expect(people.getByRole('button', { name: 'Remove Sam Carter' })).toBeTruthy();
-    fireEvent.click(people.getByRole('button', { name: 'See links in Sharing' }));
-    expect(navigate).toHaveBeenCalledWith('sharing');
+    expect(screen.queryByText(/Sharing/)).toBeNull();
+  });
+
+  it('lists the home’s share links under its people, each opening its own page', () => {
+    state.shares = [{
+      id: 'a1', entityType: 'room', entityId: 'ROOM-1', entityName: 'Kitchen', homeId: 'HOME-A',
+      accessType: 'public', role: 'view', name: null, accessSchedule: null,
+    }];
+    renderHome();
+    expect(groupIds()).toEqual(['connection', 'people', 'links', 'features']);
+    const links = within(group('links'));
+    expect(links.getByText('Share links')).toBeTruthy();
+    fireEvent.click(links.getByText('Kitchen'));
+    expect(onOpenShare).toHaveBeenCalledWith('room-ROOM-1', 'Kitchen');
   });
 
   it('gives each feature a group of its own: analytics and its two dependents, cameras, notifications', () => {
@@ -195,7 +214,7 @@ describe('Settings → Homes → a home', () => {
     expect(mqtt.getByRole('button', { name: 'Add a custom MQTT broker' })).toBeTruthy();
   });
 
-  it('no longer carries the Homecast scenes switch, which is set on Display', () => {
+  it('carries no Homecast scenes switch', () => {
     renderHome({ developerMode: true });
     expect(screen.queryByText('Homecast scenes')).toBeNull();
     expect(document.querySelector('[data-home-section="home-screen"]')).toBeNull();
@@ -205,9 +224,9 @@ describe('Settings → Homes → a home', () => {
     state.enrollments = [ACTIVE];
     renderHome();
     const remove = within(group('remove'));
-    expect(remove.getByText('Remove this home from the cloud relay')).toBeTruthy();
+    expect(remove.getByText('Remove from Homecast Cloud')).toBeTruthy();
     fireEvent.click(remove.getByRole('button', { name: 'Remove…' }));
-    expect(screen.getByText('Remove "County Hall" from the cloud relay?')).toBeTruthy();
+    expect(screen.getByText('Remove "County Hall" from Homecast Cloud?')).toBeTruthy();
     expect(screen.getByText('relay-eu-3@homecast.example')).toBeTruthy();
   });
 

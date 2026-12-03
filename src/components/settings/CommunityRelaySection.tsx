@@ -2,14 +2,15 @@ import { useEffect, useState } from 'react';
 import { Copy, ExternalLink } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { getRelayAddress, isClientMode } from '@/lib/config';
-import { SETTINGS_PAGE_META } from '@/lib/settings-nav';
+import { settingsPageLabel } from '@/lib/settings-nav';
 import { isRelayCapable } from '@/native/homekit-bridge';
 import { ExternalAnchor } from './ExternalAnchor';
 import { RelayInfoCard } from './RelayInfoCard';
 import { SettingsGroup, SettingsPageHeader, SettingsRow } from './kit';
 
 /**
- * Settings → Relay, in Community.
+ * Settings → Advanced → the relay page, in Community: "This Mac" on the
+ * relay itself, "Relay" anywhere else.
  *
  * On the relay Mac: what it is called and the address your other devices open.
  * On anything else: the relay this device is connected to, and how.
@@ -87,7 +88,7 @@ export function CommunityRelaySection({ copyToClipboard }: { copyToClipboard: (t
   return (
     <div className="space-y-6" data-testid="community-relay-settings">
       <SettingsPageHeader
-        title={SETTINGS_PAGE_META['self-hosted-relay'].label}
+        title={settingsPageLabel('self-hosted-relay', { isCommunity: true, relayMac: onRelay })}
         description={onRelay
           ? 'This Mac is the relay: it serves your Apple Home to your other devices.'
           : 'The relay this device is connected to, and how.'}
