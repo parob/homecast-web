@@ -12,6 +12,7 @@ import { useQuery, useLazyQuery, useMutation, useApolloClient } from '@apollo/cl
 import {
   DndContext,
   closestCenter,
+  type CollisionDetection,
   pointerWithin,
   rectIntersection,
   KeyboardSensor,
@@ -5648,6 +5649,22 @@ const Dashboard = () => {
   }>>(new Map());
 
   /**
+   * closestCenter, over the tiles before the grids that hold them.
+   *
+   * Every grid is a droppable too (DraggableGrid's container), and its centre
+   * competes with its own tiles'. In a big grid it is far from all of them and
+   * never wins; in a small one — Whole home, a room with four tiles — it sits
+   * among them and wins outright, so the drag lands on the grid, nothing
+   * reorders, and the tile goes back. A grid only matters when there is no
+   * tile to land on, and a drag across grids is refused anyway.
+   */
+  const tilesFirstCollision = useCallback<CollisionDetection>((args) => {
+    const grids = dragContainersRef.current;
+    const tiles = args.droppableContainers.filter(c => !grids.has(String(c.id)));
+    return closestCenter(tiles.length ? { ...args, droppableContainers: tiles } : args);
+  }, []);
+
+  /**
    * A drag that may cross rooms.
    *
    * Reordering within a grid behaves exactly as before. Moving BETWEEN grids is
@@ -9728,7 +9745,7 @@ const Dashboard = () => {
                 <SceneGridSizing>
                 <DndContext
                   sensors={activeSensors}
-                  collisionDetection={closestCenter}
+                  collisionDetection={tilesFirstCollision}
                   onDragStart={(e) => { setActiveDragId(String(e.active.id)); beginLift(); }}
                   onDragOver={handleSharedDragOver}
                   onDragEnd={(e) => { handleSharedDragEnd(e); setActiveDragId(null); endLift(); }}

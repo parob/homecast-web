@@ -1,3 +1,4 @@
+import { isShare } from '@/share/mode';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { sceneRoom } from '@/lib/scene-rooms';
 import { useQuery, useMutation } from '@apollo/client/react';
@@ -23,7 +24,7 @@ import { DraggableGrid } from '@/components/shared/DraggableGrid';
 import { SortableItem } from '@/components/shared/SortableItem';
 import { DragHandleArea } from '@/components/shared/DragHandleArea';
 import {
-  isHomeActionVisible, isSceneVisible, withHomeActionExclusion,
+  isSummarySectionVisible, isHomeActionVisible, isSceneVisible, withHomeActionExclusion,
   type HomeActionId, type HomeActionExclusions,
 } from '@/lib/summary-sections';
 import { homeCardKey, applyHomeCardOrder } from '@/lib/home-cards';
@@ -89,8 +90,11 @@ function visibleActions(
   showHidden = false,
 ) {
   // There used to be a per-home switch for the whole kind (the `actions`
-  // summary section). It is gone: one you do not use is hidden in Edit, like
-  // anything else, so a home that had switched them all off sees them again.
+  // summary section), and it is gone from Settings: one you do not use is
+  // hidden in Edit, like anything else. A share link's page still sets the
+  // flag (share/household.ts) — a link holder gets no Homecast scenes — so it
+  // is read there and nowhere else, where nothing could turn it back off.
+  if (isShare && !isSummarySectionVisible(layout, 'actions')) return [];
   return deriveHomeActions(accessories, layout?.actionExclusions)
     .filter(a => showHidden || isHomeActionVisible(layout, a.id));
 }
