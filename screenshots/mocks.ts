@@ -589,17 +589,12 @@ export async function waitForDashboard(page: Page, timeout = 20000) {
 /**
  * Go to the home's Automations page.
  *
- * It is a page of the home, reached the way a room is: its row in the left
- * menu where there is one, or the menu on the page's name on a phone. It used
- * to be a dialog behind the ⋯ menu, and seven specs each knew how to open that.
+ * It is a page of the home, opened from the ⋯ menu at every width. (A share
+ * link has no ⋯ menu and keeps a row among the rooms; shared-page.spec.ts has
+ * its own opener for that.)
  */
 export async function openAutomationsPage(page: Page) {
-  const row = page.getByTestId('sidebar-automations').filter({ visible: true }).first();
-  if (await row.count()) {
-    await row.click();
-  } else {
-    await page.locator('[data-tour="home-selector"]').filter({ visible: true }).first().click();
-    await page.getByRole('menuitem', { name: 'Automations', exact: true }).click();
-  }
+  await page.locator('[data-tour="header-menu"]').filter({ visible: true }).first().click({ force: true });
+  await page.getByRole('menuitem', { name: 'Automations', exact: true }).click();
   await page.getByTestId('automations-page').waitFor({ state: 'visible' });
 }

@@ -490,9 +490,10 @@ interface SortableRoomItemProps {
 }
 
 /**
- * A page of the home that is not a room — today, Automations. It sits in the
- * home's list above the rooms and looks like one, but it is fixed: nothing to
- * reorder, hide, share or pin, so it carries no drag handle and no menu.
+ * A page of the home that is not a room — today, Automations, and only on a
+ * share link, which has no ⋯ menu to open it from. It sits in the home's list
+ * above the rooms and looks like one, but it is fixed: nothing to reorder,
+ * hide, share or pin, so it carries no drag handle and no menu.
  */
 const SidebarPageRow: React.FC<{
   icon: React.ComponentType<{ className?: string }>;
@@ -1339,6 +1340,12 @@ const Dashboard = () => {
   // read-only, see AutomationsSection. A narrower link has none: an automation
   // reaches across every room, so a room has no honest subset of them.
   const automationsOffered = !share || share.kind === 'home';
+  // Where the page is reached from. Signed in, it is an item in the ⋯ menu:
+  // the left menu and the phone's menu on the page's name are the rooms, and
+  // Automations sitting among them read as one more room. A share link has no
+  // ⋯ menu (its capsule says "Shared" instead), so there the row stays where
+  // the rooms are — the only route to the page a link holder has.
+  const automationsAmongRooms = automationsOffered && !!share;
   // A link to one place — a room, an accessory, a group — has nowhere else to
   // go: no left menu, and no switcher on its name.
   const shareIsOnePlace = !!share && share.roomCount <= 1 && !automationsOffered;
@@ -2424,10 +2431,12 @@ const Dashboard = () => {
     return urlGroup ? new Set([urlGroup]) : new Set();
   });
 
-  // A page of the home that is not a room. Automations is one: it sits in the
-  // home's list in the left menu and in the phone's dropdown, and fills the
-  // main area the way a room does. It used to be a dialog opened from the ⋯
-  // menu, which put a whole section of the product behind a popup.
+  // A page of the home that is not a room. Automations is one: it fills the
+  // main area the way a room does, and is opened from the ⋯ menu (on a share
+  // link, from the row among the rooms — see `automationsAmongRooms`). It was
+  // first a dialog behind ⋯, which put a whole section of the product behind
+  // a popup, then a row in the left menu, where it read as one more room. The
+  // ⋯ item now opens the page, so it is neither.
   //
   // Kept beside the room and room-group selection rather than folded into
   // them: those are ids of things HomeKit or the user made, this is a fixed
@@ -7569,8 +7578,6 @@ const Dashboard = () => {
     // Create Scene, Add Room Group and Add Accessory, which were three of the
     // seven things this menu led with — and it is the first way to start an
     // automation that does not go through the list of existing ones.
-    // Automations is not here: it is a page of the home, in the left menu and
-    // the phone's dropdown beside the rooms, not something this menu opens.
     section?.items.unshift(
       { id: 'home-create', label: 'Create', icon: Plus, symbol: 'plus', onSelect: () => setCreateOpen(true) },
     );
@@ -7608,6 +7615,13 @@ const Dashboard = () => {
   };
 
   const generalItems: OverflowItem[] = [];
+  // The home's Automations page. Here, not in the home's titled section, so it
+  // is one tap from a room as well as from the home: automations belong to the
+  // whole home, and a room's section would read as that room's automations.
+  // It goes to a page, as a room does — not a dialog over the dashboard.
+  if (automationsOffered && selectedHomeId && !selectedCollectionId && hasContentAccess) {
+    generalItems.push({ id: 'automations', label: 'Automations', icon: Zap, symbol: 'bolt.badge.clock', tour: 'automations-menu-item', onSelect: openAutomations });
+  }
   // Touch reveals hidden things by entering Edit Layout, which shows them
   // automatically. The Mac has no edit mode, so without this the only way
   // to find something you had hidden is to already know it is there and
@@ -7715,9 +7729,8 @@ const Dashboard = () => {
   if (selectedHomeId && hasContentAccess) {
     const roomItems: NavItem[] = [
       { id: 'home', label: 'All Rooms', symbol: 'house', icon: House, selected: onWholeHome && !automationsView },
-      // A page of the home, listed with its rooms — the same row the left
-      // menu shows above them.
-      ...(automationsOffered ? [{ id: 'automations', label: 'Automations', symbol: 'bolt.badge.clock', icon: Zap, selected: automationsView }] : []),
+      // On a share link only, as in the left menu; signed in it is in ⋯.
+      ...(automationsAmongRooms ? [{ id: 'automations', label: 'Automations', symbol: 'bolt.badge.clock', icon: Zap, selected: automationsView }] : []),
     ];
     for (const group of roomGroups) {
       const members = group.roomIds
@@ -8501,7 +8514,7 @@ const Dashboard = () => {
                                   >
                                   <AnimatedCollapse open={pendingHomeId === home.id && selectedHomeId === home.id && sidebarRoomsExpanded}>
                                     <div className="ml-2 pt-1 scroll-clip">
-                                      {automationsOffered && (
+                                      {automationsAmongRooms && (
                                       <SidebarPageRow
                                         icon={Zap}
                                         label="Automations"
@@ -9129,7 +9142,7 @@ const Dashboard = () => {
                             {/* Rooms nested under selected home */}
                             <AnimatedCollapse open={pendingHomeId === home.id && selectedHomeId === home.id && sidebarRoomsExpanded}>
                               <div className="ml-2 pt-1 scroll-clip">
-                                {automationsOffered && (
+                                {automationsAmongRooms && (
                                 <SidebarPageRow
                                   icon={Zap}
                                   label="Automations"

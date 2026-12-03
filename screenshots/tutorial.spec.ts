@@ -47,7 +47,7 @@ test.describe('Tutorial Spotlight Tour', () => {
       ['Share homes, rooms, or accessories', phone ? 'header-menu' : 'widget-area'],
       ['Then choose Share', phone ? 'share-menu-item' : 'sidebar-home-share-item'],
       ['Collections', phone ? 'home-navigation-menu' : 'sidebar-collections'],
-      ['Automations', phone ? 'home-navigation-menu' : 'sidebar-automations'],
+      ['Automations', 'automations-menu-item'],
       ['Settings & More', 'header-menu'],
     ];
     for (const [title, target] of steps) {
@@ -63,6 +63,7 @@ test.describe('Tutorial Spotlight Tour', () => {
     await expect(card(page)).toHaveCount(0);
     await expect(page.locator('[data-tour="home-navigation-menu"]')).toHaveCount(0);
     await expect(page.locator('[data-tour="sidebar-home-share-item"]')).toHaveCount(0);
+    await expect(page.locator('[data-tour="automations-menu-item"]')).toHaveCount(0);
   });
 
   test('Previous step returns to the welcome card', async ({ page }) => {

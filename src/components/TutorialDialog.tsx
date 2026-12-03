@@ -101,11 +101,11 @@ const STEPS: TourStep[] = [
     position: 'right',
   },
   {
-    target: 'sidebar-automations',
-    openTrigger: 'sidebar-menu',
+    target: 'automations-menu-item',
+    openTriggers: [{ target: 'header-menu' }],
     title: 'Automations',
-    description: 'Automations run your accessories on a trigger — time of day, a sensor changing state, a webhook, or sunrise/sunset. Choose Automations under your home to see them and create one.',
-    position: 'right',
+    description: 'Automations run your accessories on a trigger — time of day, a sensor changing state, a webhook, or sunrise/sunset. Choose Automations in this menu to see them and create one.',
+    position: 'left',
   },
   {
     target: 'header-menu',
@@ -179,15 +179,9 @@ export function TutorialDialog({ open, onOpenChange, onComplete, onDemoActiveCha
       description: 'Collections combine accessories from different rooms. Find them in the home name’s menu, below the rooms.',
       mobileDescription: undefined,
     };
-    // Automations is a page of the home, so on a phone it is in the same menu
-    // as the rooms.
-    if (isMobile && index === 6) return {
-      ...item,
-      target: 'home-navigation-menu',
-      openTrigger: 'home-selector',
-      description: 'Automations run your accessories on a trigger — time of day, a sensor changing state, a webhook, or sunrise/sunset. Find them in the home name’s menu, with the rooms.',
-      position: 'bottom',
-    };
+    // Automations is in the ⋯ menu at every width; a phone has no room beside
+    // the menu for the card, so it goes below.
+    if (isMobile && index === 6) return { ...item, position: 'bottom' };
     return item;
   }), [isMobile, touchMode]);
   const cardRef = useRef<HTMLDivElement | null>(null);
