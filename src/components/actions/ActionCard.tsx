@@ -202,6 +202,7 @@ export function ActionCard({
       {/* The fallback only — see SceneCard and homecast-cloud#160. */}
       {isHidden && !unhideOffered && <HiddenLabel />}
       <TileEditActions
+        compact={pill}
         visible={!!(editMode && homeId && onToggleHidden)}
         action={homeId && onToggleHidden
           ? { kind: 'hide', isHidden: !!isHidden, onToggle: onToggleHidden, name: HOME_ACTION_NAMES[action.id] }

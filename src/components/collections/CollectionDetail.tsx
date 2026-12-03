@@ -1061,6 +1061,7 @@ export function CollectionDetail({
                       <span className="-my-0.5 ml-auto shrink-0">
                         <EditActionButton
                           size="tile"
+                          icon="remove"
                           label="Remove"
                           ariaLabel={`Remove ${room.name} from ${collection.name}`}
                           onClick={() => removeRoom(room.roomId)}

@@ -570,7 +570,7 @@ const SortableRoomItem: React.FC<SortableRoomItemProps> = ({ room, isSelected, h
           {...attributes}
           {...listeners}
           onClick={(e) => { e.stopPropagation(); onSelect(); }}
-          className={`relative flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors overflow-visible ${isDragging ? 'cursor-grabbing' : ''} ${contentOpacity} ${showEditBadge ? 'pr-20' : ''} ${
+          className={`relative flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors overflow-visible ${isDragging ? 'cursor-grabbing' : ''} ${contentOpacity} ${showEditBadge ? (isHiddenUi ? 'pr-24' : 'pr-20') : ''} ${
             isDarkBackground
               ? `${isSelected ? 'bg-primary text-primary-foreground' : 'text-white hover:bg-white/10'}`
               : `${isSelected ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`
@@ -695,7 +695,7 @@ const SortableHomeItem: React.FC<SortableHomeItemProps> = ({ home, isSelected, h
           {...listeners}
           onClick={(e) => { e.stopPropagation(); onSelect(); }}
           disabled={isLoading}
-          className={`relative flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors overflow-visible ${isDragging ? 'cursor-grabbing' : ''} ${contentOpacity} ${showEditBadge ? 'pr-20' : ''} ${
+          className={`relative flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors overflow-visible ${isDragging ? 'cursor-grabbing' : ''} ${contentOpacity} ${showEditBadge ? (isHiddenUi ? 'pr-24' : 'pr-20') : ''} ${
             isDarkBackground
               ? `${hasSelectedChild ? 'text-white bg-white/10' : isSelected ? 'bg-primary text-primary-foreground' : 'text-white hover:bg-white/10'}`
               : `${hasSelectedChild ? 'bg-muted' : isSelected ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`
@@ -7838,11 +7838,20 @@ const Dashboard = () => {
           full-width bar touch uses: nothing here needs a hold explained, and
           a band across the window would cover the left menu you are also
           arranging. Same test id and the same Done, so either is "the bar". */}
+      {/* Centred on the header's own row — in the Mac app that row starts below
+          the traffic lights (MAC_TITLE_BAR_INSET) and is 56px tall; in a
+          browser it is the 80px row at the top. Placed at a fixed 12px it sat
+          in the Mac's title bar, over the drag area, above the controls it
+          belongs beside. `no-drag`, so Done is a button there and not a
+          handle for the window. */}
       {!isTouchDevice && hasContentAccess && !isShare && (
         <div
-          className={`fixed left-1/2 top-3 z-[10002] -translate-x-1/2 safe-area-top transition-[transform,opacity] duration-base ease-standard ${
+          className={`fixed left-1/2 z-[10002] flex -translate-x-1/2 items-center no-drag transition-[transform,opacity] duration-base ease-standard ${
+            isInMacApp ? 'h-[max(3.5rem,56px)]' : 'h-[80px] safe-area-top'
+          } ${
             editMode ? 'translate-y-0 opacity-100' : '-translate-y-[calc(100%+24px)] opacity-0 pointer-events-none'
           }`}
+          style={{ top: isInMacApp ? MAC_TITLE_BAR_INSET : 0 }}
           aria-hidden={!editMode}
           {...(editMode ? {} : INERT)}
           data-testid="edit-layout-bar"
@@ -8730,6 +8739,7 @@ const Dashboard = () => {
                               <span className="-my-0.5 shrink-0">
                                 <EditActionButton
                                   size="tile"
+                                  icon={roomHidden ? 'show' : 'hide'}
                                   label={roomHidden ? 'Unhide' : 'Hide'}
                                   ariaLabel={`${roomHidden ? 'Unhide' : 'Hide'} ${roomName}`}
                                   onClick={() => toggleRoomVisibility(selectedHomeId!, room!.id)}
@@ -8804,7 +8814,9 @@ const Dashboard = () => {
                         // One set of column widths for every text size: the
                         // narrower set existed for the 14px setting, and the
                         // smallest is now 16px — which always took these.
-                        className={
+                        // A hidden room on show in Edit is dimmed as a whole,
+                        // tiles and all, as the mockups draw it — not only its name.
+                        className={(roomRevealed ? 'opacity-50 ' : '') + (
                           isScenesRow
                             ? 'grid items-start gap-2 grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(210px,1fr))]'
                             : layoutMode === 'masonry' && !compactMode && !isMobile
@@ -8812,7 +8824,7 @@ const Dashboard = () => {
                             : compactMode
                               ? 'grid items-start gap-2 grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))]'
                               : 'grid items-start gap-4 grid-cols-[repeat(auto-fill,minmax(320px,1fr))]'
-                        }
+                        )}
                       >
                         {/* Unified rendering of groups and accessories - interleaved based on order */}
                         {orderedItems.map((item) => {
