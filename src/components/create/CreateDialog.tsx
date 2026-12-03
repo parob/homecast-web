@@ -1,4 +1,4 @@
-import { Blocks, ChevronRight, Folder, Layers, Sparkles, Zap } from 'lucide-react';
+import { Blocks, ChevronRight, Folder, Sparkles, Zap } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -14,7 +14,7 @@ import { CREATE_OPTION_META, type CreateOptionId } from '@/lib/create-options';
  * A dialog rather than a submenu, for two reasons. The iOS native bar draws
  * this menu as a `UIMenu` from a flat list, so a submenu would exist on the web
  * and nowhere else. And a row here has room to say what the thing *is* — a
- * menu label never told anyone what a room group or a virtual accessory was.
+ * menu label never told anyone what a collection or a virtual accessory was.
  *
  * It only chooses. Each option opens the dialog that already made that thing.
  */
@@ -22,7 +22,6 @@ import { CREATE_OPTION_META, type CreateOptionId } from '@/lib/create-options';
 const ICONS: Record<CreateOptionId, typeof Zap> = {
   automation: Zap,
   scene: Sparkles,
-  'room-group': Layers,
   collection: Folder,
   'virtual-accessory': Blocks,
 };

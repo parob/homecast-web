@@ -2,29 +2,14 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useQuery } from '@apollo/client/react';
 import { GET_COLLECTIONS } from '@/lib/graphql/queries';
 import { cn } from '@/lib/utils';
-import type { GetCollectionsResponse, Collection, CollectionGroup } from '@/lib/graphql/types';
+import type { GetCollectionsResponse, Collection } from '@/lib/graphql/types';
 import { parseCollectionPayload } from '@/lib/graphql/types';
+import { collectionCountLabel } from '@/lib/collection-items';
 import { CreateCollectionDialog } from './CreateCollectionDialog';
 import { Button } from '@/components/ui/button';
-import { Plus, Folder, Loader2, Layers, Pencil, Trash2, FolderPlus, Share2, ImageIcon } from 'lucide-react';
+import { Plus, Folder, Loader2 } from 'lucide-react';
 import { RowEditActions } from '@/components/shared/EditActions';
-import { PinTabMenuItem } from '@/components/shared/PinTabMenuItem';
 import type { PinnedTab } from '@/lib/pinned-tabs';
-import { AnimatedCollapse } from '@/components/ui/animated-collapse';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-  DropdownMenuSeparator,
-} from '@/components/ui/dropdown-menu';
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuTrigger,
-  ContextMenuSeparator,
-} from '@/components/ui/context-menu';
 import {
   DndContext,
   closestCenter,
@@ -49,7 +34,6 @@ import { LIFT_DELAY_IDLE, LIFT_DELAY_EDITING } from '@/lib/long-press';
 interface SortableCollectionItemProps {
   collection: Collection;
   isSelected: boolean;
-  hasSelectedChild?: boolean;
   onSelect: () => void;
   /** Present when this collection may be pinned (phone, in Edit). */
   pinTab?: PinnedTab;
@@ -57,20 +41,17 @@ interface SortableCollectionItemProps {
   dragDisabled?: boolean;
   editMode?: boolean;
   hideAccessoryCounts?: boolean;
-  children?: React.ReactNode;
 }
 
 const SortableCollectionItem: React.FC<SortableCollectionItemProps> = ({
   collection,
   isSelected,
-  hasSelectedChild,
   onSelect,
   pinTab,
   isDarkBackground,
   dragDisabled,
   editMode,
   hideAccessoryCounts,
-  children,
 }) => {
   const {
     attributes,
@@ -98,19 +79,20 @@ const SortableCollectionItem: React.FC<SortableCollectionItemProps> = ({
         onClick={(e) => { e.stopPropagation(); onSelect(); }}
         className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors ${isDragging ? 'cursor-grabbing' : ''} ${editMode && pinTab ? 'pr-8' : ''} ${
           isDarkBackground
-            ? `text-white ${hasSelectedChild ? 'bg-white/10' : isSelected ? 'bg-white/20' : 'hover:bg-white/10'}`
-            : `${hasSelectedChild ? 'bg-muted' : isSelected ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`
+            ? `text-white ${isSelected ? 'bg-white/20' : 'hover:bg-white/10'}`
+            : `${isSelected ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`
         }`}
       >
         <Folder className="h-4 w-4" />
         <span className="flex-1 truncate font-semibold">{collection.name}</span>
+        {/* "3 rooms" for a collection of rooms, else how many things it holds */}
         {!editMode && !hideAccessoryCounts && (
-          <span className={`text-xs ${
+          <span data-testid="collection-count" className={`text-xs ${
             isDarkBackground
               ? 'text-white/70'
-              : isSelected && !hasSelectedChild ? 'text-primary-foreground/70' : 'text-muted-foreground'
+              : isSelected ? 'text-primary-foreground/70' : 'text-muted-foreground'
           }`}>
-            {parseCollectionPayload(collection.payload).items.length}
+            {collectionCountLabel(parseCollectionPayload(collection.payload).items)}
           </span>
         )}
       </button>
@@ -126,42 +108,24 @@ const SortableCollectionItem: React.FC<SortableCollectionItemProps> = ({
     </div>
   );
 
-  // No right-click menu. Everything it held — Share, Select Accessories,
-  // Create Group, Rename, Delete, Background — is about the collection, and is
-  // in ⋯ once you open it: the left menu is for getting around.
-  return (
-    <div>
-      {buttonContent}
-      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
-      <div onClick={(e) => e.stopPropagation()}>
-        {children}
-      </div>
-    </div>
-  );
+  // No right-click menu. Everything it held — Share, Add Rooms & Accessories,
+  // Rename, Delete, Background — is about the collection, and is in ⋯ once you
+  // open it: the left menu is for getting around.
+  return buttonContent;
 };
 
 interface CollectionListProps {
   selectedId?: string | null;
   onSelect: (collection: Collection | null) => void;
+  /** A collection was just made here (after it has been selected). */
+  onCreated?: (collection: Collection) => void;
   onLoadFromUrl?: (collection: Collection) => void;
   /** Called with refetch function on mount */
   onRefetchReady?: (refetch: () => Promise<void>) => void;
   /** Called when loading state changes */
   onLoadingChange?: (loading: boolean) => void;
-  /** Groups to display under the selected collection */
-  groups?: CollectionGroup[];
-  /** Currently selected group ID */
-  selectedGroupId?: string | null;
-  /** Callback when a group is selected */
-  onGroupSelect?: (groupId: string) => void;
-  /** Map of group ID to item count */
-  groupItemCounts?: Record<string, number>;
   /** Whether to hide accessory counts */
   hideAccessoryCounts?: boolean;
-  /** Content to render for groups (for drag-and-drop support) */
-  groupsContent?: React.ReactNode;
-  /** Whether the groups section is expanded (for toggle support) */
-  groupsExpanded?: boolean;
   /** Callback when collections are reordered */
   onReorder?: (collectionIds: string[]) => void;
   /** Whether the background is dark (for light text mode) */
@@ -183,7 +147,7 @@ interface CollectionListProps {
   showWhenEmpty?: boolean;
 }
 
-export function CollectionList({ selectedId, onSelect, onLoadFromUrl, onRefetchReady, onLoadingChange, groups, selectedGroupId, onGroupSelect, groupItemCounts, hideAccessoryCounts, groupsContent, groupsExpanded = true, onReorder, isDarkBackground, dragDisabled, touchMode, editMode, pinTabFor, showWhenEmpty }: CollectionListProps) {
+export function CollectionList({ selectedId, onSelect, onCreated, onLoadFromUrl, onRefetchReady, onLoadingChange, hideAccessoryCounts, onReorder, isDarkBackground, dragDisabled, touchMode, editMode, pinTabFor, showWhenEmpty }: CollectionListProps) {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [loadedFromUrl, setLoadedFromUrl] = useState(false);
   const [isRefetching, setIsRefetching] = useState(false);
@@ -282,8 +246,6 @@ export function CollectionList({ selectedId, onSelect, onLoadFromUrl, onRefetchR
     }
   }, [selectedId]);
 
-  const hasGroups = groups && groups.length > 0;
-
   const handleDragStart = (event: DragStartEvent) => {
     setDraggingCollectionId(event.active.id as string);
     beginLift?.();
@@ -367,43 +329,13 @@ export function CollectionList({ selectedId, onSelect, onLoadFromUrl, onRefetchR
                       key={collection.id}
                       collection={collection}
                       isSelected={selectedId === collection.id}
-                      hasSelectedChild={selectedId === collection.id && selectedGroupId !== null}
                       onSelect={() => onSelect(collection)}
                       pinTab={pinTabFor?.(collection)}
                       isDarkBackground={isDarkBackground}
                       dragDisabled={dragDisabled}
                       editMode={editMode}
                       hideAccessoryCounts={hideAccessoryCounts}
-                    >
-                    {/* Groups nested under selected collection */}
-                    <AnimatedCollapse open={selectedId === collection.id && hasGroups && groupsExpanded}>
-                      <div className="ml-2 space-y-1 pt-1">
-                        {groupsContent || (groups || []).map((group) => (
-                          <button
-                            key={group.id}
-                            onClick={(e) => { e.stopPropagation(); onGroupSelect?.(group.id); }}
-                            className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors ${
-                              isDarkBackground
-                                ? `text-white ${selectedGroupId === group.id ? 'bg-white/20' : 'hover:bg-white/10'}`
-                                : `${selectedGroupId === group.id ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`
-                            }`}
-                          >
-                            <Layers className="h-4 w-4" />
-                            <span className="flex-1 truncate">{group.name}</span>
-                            {!hideAccessoryCounts && (
-                              <span className={`text-xs ${
-                                isDarkBackground
-                                  ? 'text-white/70'
-                                  : selectedGroupId === group.id ? 'text-primary-foreground/70' : 'text-muted-foreground'
-                              }`}>
-                                {groupItemCounts?.[group.id] || 0}
-                              </span>
-                            )}
-                          </button>
-                        ))}
-                      </div>
-                    </AnimatedCollapse>
-                    </SortableCollectionItem>
+                    />
                 ))}
               </div>
             </SortableContext>
@@ -418,6 +350,7 @@ export function CollectionList({ selectedId, onSelect, onLoadFromUrl, onRefetchR
         onCreated={(collection) => {
           refetch();
           onSelect(collection);
+          onCreated?.(collection);
         }}
       />
     </>

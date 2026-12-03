@@ -45,13 +45,13 @@ export function parseAddress(params: URLSearchParams): AnalyticsAddress {
 
   const accessory = params.get('accessory');
   const group = params.get('group');
-  const roomGroup = params.get('roomGroup');
   const room = params.get('room');
   // A link from before places replaced categories: honoured as the room it named.
   const preset = params.get('preset');
   if (accessory) address.scope = { level: 'accessory', accessoryId: accessory };
   else if (group) address.scope = { level: 'group', groupId: group };
-  else if (roomGroup) address.scope = { level: 'roomGroup', groupId: roomGroup };
+  // `roomGroup=` named a room group, which no longer exist: such a link opens
+  // on the home rather than nowhere.
   else if (room) address.scope = { level: 'room', room };
   else if (preset?.startsWith('climate:')) address.scope = { level: 'room', room: preset.slice('climate:'.length) };
 
@@ -86,7 +86,6 @@ export function addressParams(address: AnalyticsAddress): Record<string, string>
   if (scope.level === 'room' && scope.room) params.room = scope.room;
   if (scope.level === 'accessory') params.accessory = scope.accessoryId;
   if (scope.level === 'group') params.group = scope.groupId;
-  if (scope.level === 'roomGroup') params.roomGroup = scope.groupId;
   if (address.measure) params.measure = address.measure;
   const window = address.window;
   if (window) {

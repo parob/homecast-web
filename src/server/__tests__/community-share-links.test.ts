@@ -29,7 +29,6 @@ vi.mock('@/server/local-db', () => ({
   getUsers: vi.fn(async () => []),
   getAutomations: vi.fn(async () => []),
   getCollections: vi.fn(async () => []),
-  getRoomGroups: vi.fn(async () => []),
 }));
 
 vi.mock('@/relay/local-handler', () => ({ executeHomeKitAction: vi.fn(async () => null) }));

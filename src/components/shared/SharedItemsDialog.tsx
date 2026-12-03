@@ -4,7 +4,7 @@ import { GET_MY_SHARED_ENTITIES, GET_AUTHORIZED_APPS, GET_CACHED_HOMES } from '@
 import { REVOKE_AUTHORIZED_APP, UPDATE_AUTHORIZED_APP } from '@/lib/graphql/mutations';
 import type {
   GetMySharedEntitiesResponse,
-  EntityType,
+  SharedEntityType,
   GetAuthorizedAppsResponse,
   AuthorizedAppInfo,
   RevokeAuthorizedAppResponse,
@@ -54,7 +54,7 @@ import {
 import { ShareDialog } from './ShareDialog';
 
 // Entity type to icon mapping
-const ENTITY_TYPE_ICONS: Record<EntityType, typeof Folder> = {
+const ENTITY_TYPE_ICONS: Record<SharedEntityType, typeof Folder> = {
   collection: Folder,
   collection_group: Layers,
   room: DoorClosed,
@@ -65,7 +65,7 @@ const ENTITY_TYPE_ICONS: Record<EntityType, typeof Folder> = {
 };
 
 // Entity type to color mapping
-const ENTITY_TYPE_COLORS: Record<EntityType, string> = {
+const ENTITY_TYPE_COLORS: Record<SharedEntityType, string> = {
   collection: 'bg-blue-500/10 text-blue-600',
   collection_group: 'bg-purple-500/10 text-purple-600',
   room: 'bg-amber-500/10 text-amber-600',
@@ -89,7 +89,7 @@ interface SharedItemsDialogProps {
 }
 
 interface SelectedEntity {
-  entityType: EntityType;
+  entityType: SharedEntityType;
   entityId: string;
   entityName: string;
 }
@@ -231,7 +231,7 @@ export function SharedItemsDialog({ open, onOpenChange }: SharedItemsDialogProps
     });
     return acc;
   }, {} as Record<string, {
-    entityType: EntityType;
+    entityType: SharedEntityType;
     entityId: string;
     entityName?: string | null;
     accessEntries: Array<{

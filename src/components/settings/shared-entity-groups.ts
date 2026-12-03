@@ -18,10 +18,10 @@
  *     here is case-insensitive.
  */
 
-import type { EntityType } from '@/lib/graphql/types';
+import type { SharedEntityType } from '@/lib/graphql/types';
 
 export interface SharedEntityLike {
-  entityType: EntityType;
+  entityType: SharedEntityType;
   entityId: string;
   homeId?: string | null;
 }

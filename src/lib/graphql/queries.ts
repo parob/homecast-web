@@ -645,22 +645,6 @@ export const GET_STORED_ENTITY_LAYOUT = gql`
   }
 `;
 
-// --- Room Group Queries ---
-
-export const GET_ROOM_GROUPS = gql`
-  query GetRoomGroups($homeId: String!) {
-    roomGroups(homeId: $homeId) {
-      id
-      entityType
-      entityId
-      parentId
-      dataJson
-      layoutJson
-      updatedAt
-    }
-  }
-`;
-
 // --- Access Token Queries ---
 
 export const GET_ACCESS_TOKENS = gql`

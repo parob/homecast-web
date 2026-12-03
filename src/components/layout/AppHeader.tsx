@@ -30,7 +30,7 @@ interface AppHeaderProps {
    * is on (parob/homecast-cloud#120). Ignored everywhere else.
    */
   nativeTitle?: string;
-  /** The room, room group or collection being viewed; the home when absent. */
+  /** The room or collection being viewed; the home when absent. */
   nativeHeading?: string;
   /** Put `leftBadge` at the start of the row rather than with the right cluster. */
   badgeLeads?: boolean;
@@ -54,7 +54,7 @@ interface AppHeaderProps {
   onNativeMenuAction?: (itemId: string) => void;
   /** Whether the page is drawing light-on-dark, so the bar can match. */
   nativeAppearance?: 'dark' | 'light';
-  /** What the native ☰ menu offers: rooms, room groups, collections. */
+  /** What the native ☰ menu offers: rooms, collections. */
   nativeNavigation?: NativeHeaderNavSection[];
   /** The native ☰ menu picked an item. */
   onNativeNavigate?: (itemId: string) => void;

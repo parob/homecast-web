@@ -274,17 +274,6 @@ function layoutRow(key: string): Json {
   };
 }
 
-function roomGroupRows(): Json[] {
-  const { roomGroups, homeId } = household();
-  return roomGroups.map((group) => ({
-    __typename: 'StoredEntity', id: `share-room_group-${group.id}`, entityType: 'room_group', entityId: group.id,
-    parentId: homeId,
-    dataJson: JSON.stringify({ name: group.name, roomIds: group.roomIds }),
-    layoutJson: JSON.stringify(layouts[`room_group:${group.id}`] ?? group.layout),
-    updatedAt: new Date(0).toISOString(),
-  }));
-}
-
 function layoutKey(entityType: unknown, entityId: unknown): string | null {
   const wanted = `${entityType}:${sameShape(entityId)}`;
   return Object.keys(layouts).find((key) => {
@@ -358,14 +347,10 @@ export function shareGraphQL(opName: string | null | undefined, variables?: Json
       }] };
 
     case 'GetStoredEntities': {
-      const rows = [...Object.keys(layouts).filter((key) => !key.startsWith('room_group:')).map(layoutRow), ...roomGroupRows()];
+      const rows = Object.keys(layouts).map(layoutRow);
       return { storedEntities: rows.filter((row) => !variables?.entityType || row.entityType === variables.entityType) };
     }
     case 'GetStoredEntityLayout': {
-      if (variables?.entityType === 'room_group') {
-        const row = roomGroupRows().find((candidate) => sameShape(candidate.entityId) === sameShape(variables.entityId));
-        return { storedEntityLayout: row ? { ...row, __typename: 'StoredEntityLayout' } : null };
-      }
       const key = layoutKey(variables?.entityType, variables?.entityId);
       return { storedEntityLayout: key ? { ...layoutRow(key), __typename: 'StoredEntityLayout' } : null };
     }
@@ -378,8 +363,6 @@ export function shareGraphQL(opName: string | null | undefined, variables?: Json
       } catch { /* left as it was */ }
       return { updateStoredEntityLayout: { success: true, entity: { ...layoutRow(key), updatedAt: new Date().toISOString() } } };
     }
-    case 'GetRoomGroups':
-      return { roomGroups: roomGroupRows() };
 
     // What an account has and a link does not.
     case 'GetCollections':

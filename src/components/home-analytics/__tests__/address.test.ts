@@ -15,7 +15,8 @@ describe('reading an address', () => {
     expect(read('home=H1&room=Bedroom%202').scope).toEqual({ level: 'room', room: 'Bedroom 2' });
     expect(read('accessory=A1').scope).toEqual({ level: 'accessory', accessoryId: 'A1' });
     expect(read('group=G1').scope).toEqual({ level: 'group', groupId: 'G1' });
-    expect(read('roomGroup=RG1').scope).toEqual({ level: 'roomGroup', groupId: 'RG1' });
+    // Room groups are retired; a link to one opens on the home.
+    expect(read('home=H1&roomGroup=RG1')).toEqual({ homeId: 'H1', scope: { level: 'home' } });
     // The most specific wins when a link names more than one.
     expect(read('room=Kitchen&accessory=A1').scope).toEqual({ level: 'accessory', accessoryId: 'A1' });
   });
@@ -55,7 +56,7 @@ describe('writing an address', () => {
     for (const address of [
       { homeId: 'H1', scope: { level: 'room' as const, room: 'Kitchen' }, window: { rangeMs: 30 * 86_400_000 } },
       { homeId: 'H2', scope: { level: 'accessory' as const, accessoryId: 'A9' }, window: { from: FROM, to: TO } },
-      { scope: { level: 'roomGroup' as const, groupId: 'RG1' }, window: { rangeMs: 6 * 3_600_000 } },
+      { scope: { level: 'group' as const, groupId: 'G1' }, window: { rangeMs: 6 * 3_600_000 } },
     ]) {
       expect(parseAddress(new URLSearchParams(addressParams(address)))).toEqual(address);
     }

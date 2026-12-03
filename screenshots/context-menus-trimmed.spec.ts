@@ -124,10 +124,12 @@ test.describe('everything a row lost is in ⋯', () => {
     await page.screenshot({ path: path.join(OUT, `${phone ? 'phone' : 'desktop'}-4-overflow.png`) });
   });
 
-  test('on a collection: its Share, Select Accessories, Rename and Delete', async ({ page }) => {
+  test('on a collection: its Share, Add Rooms & Accessories, Rename and Delete', async ({ page }) => {
     await openDashboard(page, '/portal?collection=col-bedtime');
     await openOverflow(page);
     const items = await menuItems(page);
-    for (const label of ['Share', 'Select Accessories', 'Rename', 'Delete']) expect(items, items.join(' | ')).toContain(label);
+    for (const label of ['Share', 'Add Rooms & Accessories', 'Rename', 'Delete']) expect(items, items.join(' | ')).toContain(label);
+    // Collections have no groups of their own any more.
+    expect(items).not.toContain('Add Group');
   });
 });

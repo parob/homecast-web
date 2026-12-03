@@ -10,7 +10,8 @@ import { serverConnection } from '../server/connection';
 import { apolloClient } from '../lib/apollo';
 import { resolveWidgetType } from '../components/widgets/resolve-widget-type';
 import type { ResolveWidgetTypeResult } from '../components/widgets/resolve-widget-type';
-import { GET_SETTINGS, GET_COLLECTIONS, GET_STORED_ENTITY_LAYOUT, GET_ROOM_GROUPS } from '../lib/graphql/queries';
+import { GET_SETTINGS, GET_COLLECTIONS, GET_STORED_ENTITY_LAYOUT } from '../lib/graphql/queries';
+import { parseCollectionPayload } from '../lib/graphql/types';
 import { hiddenRoomsOf } from '../lib/room-visibility';
 import { hiddenAccessoriesOf } from '../lib/accessory-visibility';
 import type {
@@ -20,8 +21,6 @@ import type {
   UserSettingsData,
   HomeLayoutData,
   RoomLayoutData,
-  StoredEntity,
-  RoomGroupData,
 } from '../lib/graphql/types';
 
 // Track which entities have been prefetched to avoid redundant requests
@@ -70,23 +69,6 @@ async function prefetchEntityLayouts(homeIds: string[], roomIds: string[]): Prom
     }
   }
 
-  // Prefetch room groups for each home
-  for (const homeId of homeIds) {
-    const key = `roomGroups:${homeId}`;
-    if (!prefetchedEntities.has(key)) {
-      prefetchedEntities.add(key);
-      fetchPromises.push(
-        apolloClient.query<{ roomGroups: StoredEntity[] }>({
-          query: GET_ROOM_GROUPS,
-          variables: { homeId },
-          fetchPolicy: 'network-only',
-        }).catch(() => {
-          prefetchedEntities.delete(key);
-        })
-      );
-    }
-  }
-
   // Also ensure settings are fetched
   if (!prefetchedEntities.has('settings')) {
     prefetchedEntities.add('settings');
@@ -127,7 +109,9 @@ export interface MenuBarSettings {
     hiddenGroups: string[];
     itemOrder: string[];
   }>;
-  // Room groups per home
+  // Room groups per home. Always empty: room groups were retired, and a
+  // collection holds whole rooms instead. Kept because the Mac's menu bar
+  // reads the key.
   roomGroups: Record<string, Array<{
     id: string;
     entityId: string;
@@ -142,8 +126,10 @@ export interface MenuBarSettings {
       homeId: string;
       accessoryId?: string;
       serviceGroupId?: string;
-      groupId?: string;
+      /** A whole room: whatever is in it. */
+      roomId?: string;
     }>;
+    /** Always empty: groups inside collections were retired. Kept for the reader. */
     groups: Array<{
       id: string;
       name: string;
@@ -371,30 +357,6 @@ export function setupMenuBarBridge(): void {
           }
         }
 
-        // Read room groups from cache for each home
-        for (const homeId of homeIds) {
-          try {
-            const roomGroupsData = apolloClient.readQuery<{ roomGroups: StoredEntity[] }>({
-              query: GET_ROOM_GROUPS,
-              variables: { homeId },
-            });
-
-            if (roomGroupsData?.roomGroups) {
-              result.roomGroups[homeId] = roomGroupsData.roomGroups.map((entity) => {
-                const data: RoomGroupData = entity.dataJson ? JSON.parse(entity.dataJson) : { name: 'Room Group', roomIds: [] };
-                return {
-                  id: entity.id,
-                  entityId: entity.entityId,
-                  name: data.name,
-                  roomIds: data.roomIds,
-                };
-              });
-            }
-          } catch {
-            // Room groups not in cache
-          }
-        }
-
         // Trigger async prefetch for any missing data
         // This ensures subsequent calls will have the data
         if (settingsMissing || missingHomeIds.length > 0 || missingRoomIds.length > 0) {
@@ -416,33 +378,16 @@ export function setupMenuBarBridge(): void {
           if (collectionsData?.collections) {
             result.collections = collectionsData.collections.map((collection) => {
               // Parse the payload JSON
-              let items: MenuBarSettings['collections'][0]['items'] = [];
-              let groups: MenuBarSettings['collections'][0]['groups'] = [];
-
-              try {
-                const payload = JSON.parse(collection.payload);
-                // Handle both old array format and new object format
-                if (Array.isArray(payload)) {
-                  items = payload.map((item: { home_id: string; accessory_id?: string; service_group_id?: string }) => ({
-                    homeId: item.home_id,
-                    accessoryId: item.accessory_id,
-                    serviceGroupId: item.service_group_id,
-                  }));
-                } else {
-                  items = (payload.items || []).map((item: { home_id: string; accessory_id?: string; service_group_id?: string; group_id?: string }) => ({
-                    homeId: item.home_id,
-                    accessoryId: item.accessory_id,
-                    serviceGroupId: item.service_group_id,
-                    groupId: item.group_id,
-                  }));
-                  groups = (payload.groups || []).map((g: { id: string; name: string }) => ({
-                    id: g.id,
-                    name: g.name,
-                  }));
-                }
-              } catch {
-                // Invalid payload, use empty arrays
-              }
+              // parseCollectionPayload reads every stored shape and drops
+              // the retired groups, so a collection that had them reads flat.
+              const items: MenuBarSettings['collections'][0]['items'] = parseCollectionPayload(collection.payload).items
+                .map(item => ({
+                  homeId: item.home_id,
+                  accessoryId: item.accessory_id,
+                  serviceGroupId: item.service_group_id,
+                  roomId: item.room_id,
+                }));
+              const groups: MenuBarSettings['collections'][0]['groups'] = [];
 
               return {
                 id: collection.id,

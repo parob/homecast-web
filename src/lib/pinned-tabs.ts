@@ -30,23 +30,26 @@ export interface PinnedTab {
   customIcon?: string;
   /** Required for room, action, scene, accessory and serviceGroup. */
   homeId?: string;
-  /** Required for collectionGroup (navigate to the parent collection first). */
-  collectionId?: string;
 }
 
+/**
+ * What can be pinned. A group inside a collection could be too, until
+ * collections stopped having groups; a stored pin of that retired kind
+ * (`collectionGroup`) is dropped as settings load — see `isPinnableType`.
+ */
 export type PinnedTabType =
-  | 'home' | 'room' | 'collection' | 'collectionGroup'
+  | 'home' | 'room' | 'collection'
   | 'action' | 'scene' | 'accessory' | 'serviceGroup';
 
 /** Everything `pinKey` needs — lets callers key a pin they have not built yet. */
-export type PinTarget = Pick<PinnedTab, 'type' | 'id' | 'homeId' | 'collectionId'>;
+export type PinTarget = Pick<PinnedTab, 'type' | 'id' | 'homeId'>;
 
 export const MAX_PINNED_TABS = 5;
 
 /**
  * Tapping one switches the view. The tab latches "selected" while you are there.
  */
-export const NAV_PIN_TYPES = ['home', 'room', 'collection', 'collectionGroup'] as const;
+export const NAV_PIN_TYPES = ['home', 'room', 'collection'] as const;
 
 /**
  * Nothing fires straight from the bar any more.
@@ -65,6 +68,12 @@ export const RUN_PIN_TYPES = [] as const;
  * Tapping one opens its control panel above the bar. Active only while open.
  */
 export const POPOVER_PIN_TYPES = ['accessory', 'serviceGroup', 'action', 'scene'] as const;
+
+/** Is this a kind of pin the bar still draws? False for a retired kind still in someone's settings. */
+export function isPinnableType(type: string): type is PinnedTabType {
+  return (NAV_PIN_TYPES as readonly string[]).includes(type)
+    || (POPOVER_PIN_TYPES as readonly string[]).includes(type);
+}
 
 export type PinBehaviour = 'navigate' | 'run' | 'popover';
 
@@ -86,12 +95,12 @@ export function pinBehaviour(type: PinnedTabType): PinBehaviour {
  * 2. **The scope segment.** Action ids are a closed eight-value union
  *    (`HomeActionId`), not UUIDs — so "Lights" pinned in two homes collided on
  *    `action-lights`, and unpinning one unpinned both. Scoping by home fixes
- *    that, and hardens `room`/`collectionGroup` for free.
+ *    that, and hardens `room` for free.
  *
  * Derived, never persisted: the stored shape is unchanged, so no migration.
  */
 export function pinKey(target: PinTarget): string {
-  const scope = target.homeId ?? target.collectionId ?? '';
+  const scope = target.homeId ?? '';
   return `${target.type}:${scope}:${target.id}`;
 }
 
@@ -101,14 +110,12 @@ export function samePin(a: PinTarget, b: PinTarget): boolean {
 
 /**
  * How a pin's type reads in the settings list. The raw union value leaks
- * camelCase ("serviceGroup") and says "collectionGroup" for what the rest of
- * the UI calls a room group.
+ * camelCase ("serviceGroup").
  */
 export const PIN_TYPE_LABELS: Record<PinnedTabType, string> = {
   home: 'Home',
   room: 'Room',
   collection: 'Collection',
-  collectionGroup: 'Room group',
   action: 'Homecast scene',
   scene: 'Apple Home scene',
   accessory: 'Accessory',

@@ -395,13 +395,33 @@ export const HOME_MEMBERS = [
 
 // ── Collections ──────────────────────────────────────────────────────────────
 
+// Stored the way the server stores one: its name beside the items it holds. An
+// item is one accessory, or a whole room, which follows what is in it.
+const accessoryItem = (accessoryId: string) => ({ home_id: HOME_ID, home_name: 'My Home', accessory_id: accessoryId });
+const roomItem = (roomId: string, roomName: string) => ({ home_id: HOME_ID, home_name: 'My Home', room_id: roomId, room_name: roomName });
+
 export const COLLECTIONS = [
+  {
+    id: 'collection-3',
+    entityType: 'collection',
+    entityId: 'col-downstairs',
+    parentId: null,
+    dataJson: JSON.stringify({
+      name: 'Downstairs',
+      items: [roomItem(ROOMS.kitchen, 'Kitchen'), roomItem(ROOMS.livingRoom, 'Living Room'), roomItem(ROOMS.frontDoor, 'Front Door')],
+    }),
+    layoutJson: null,
+    updatedAt: '2025-09-12T00:00:00Z',
+  },
   {
     id: 'collection-1',
     entityType: 'collection',
     entityId: 'col-all-lights',
     parentId: null,
-    dataJson: JSON.stringify({ name: 'All Lights', accessoryIds: ['acc-lr-ceiling', 'acc-lr-lamp', 'acc-br-light', 'acc-ki-light', 'acc-gd-light'] }),
+    dataJson: JSON.stringify({
+      name: 'All Lights',
+      items: ['acc-lr-ceiling', 'acc-lr-lamp', 'acc-br-light', 'acc-ki-light', 'acc-gd-light'].map(accessoryItem),
+    }),
     layoutJson: null,
     updatedAt: '2025-09-01T00:00:00Z',
   },
@@ -410,7 +430,10 @@ export const COLLECTIONS = [
     entityType: 'collection',
     entityId: 'col-bedtime',
     parentId: null,
-    dataJson: JSON.stringify({ name: 'Bedtime', accessoryIds: ['acc-br-light', 'acc-br-blinds', 'acc-fd-lock', 'acc-lr-thermo'] }),
+    dataJson: JSON.stringify({
+      name: 'Bedtime',
+      items: ['acc-br-light', 'acc-br-blinds', 'acc-fd-lock', 'acc-lr-thermo'].map(accessoryItem),
+    }),
     layoutJson: null,
     updatedAt: '2025-09-10T00:00:00Z',
   },

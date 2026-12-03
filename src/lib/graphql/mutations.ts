@@ -649,42 +649,6 @@ export const UPDATE_STORED_ENTITY_LAYOUT = gql`
   }
 `;
 
-// --- Room Group Mutations ---
-
-export const CREATE_ROOM_GROUP = gql`
-  mutation CreateRoomGroup($name: String!, $homeId: String!, $roomIds: [String!]!) {
-    createRoomGroup(name: $name, homeId: $homeId, roomIds: $roomIds) {
-      id
-      entityType
-      entityId
-      parentId
-      dataJson
-      layoutJson
-      updatedAt
-    }
-  }
-`;
-
-export const UPDATE_ROOM_GROUP = gql`
-  mutation UpdateRoomGroup($groupId: String!, $name: String, $roomIds: [String!]) {
-    updateRoomGroup(groupId: $groupId, name: $name, roomIds: $roomIds) {
-      id
-      entityType
-      entityId
-      parentId
-      dataJson
-      layoutJson
-      updatedAt
-    }
-  }
-`;
-
-export const DELETE_ROOM_GROUP = gql`
-  mutation DeleteRoomGroup($groupId: String!) {
-    deleteRoomGroup(groupId: $groupId)
-  }
-`;
-
 // --- Access Token Mutations ---
 
 export const CREATE_ACCESS_TOKEN = gql`

@@ -47,8 +47,8 @@ export interface NativeHeaderState {
   /** The home's name — what the compact bar carries. */
   title?: string;
   /**
-   * What the large text at the top says, when it is not the home: the room,
-   * room group or collection being viewed. Absent or equal to `title` means
+   * What the large text at the top says, when it is not the home: the
+   * room or collection being viewed. Absent or equal to `title` means
    * the home view, where the large text is the home name and hands over to
    * the bar's title as you scroll. A distinct heading is a page heading: the
    * bar keeps the home name throughout and the heading simply scrolls away

@@ -3,7 +3,7 @@
 // The problem in one sentence: an entity is live under a *different* UUID in
 // every HomeKit context, so the UUIDs an iPhone sees are not the ones the relay
 // Mac reports, while everything the cloud has stored — layout, custom names,
-// collections, room groups — is keyed by hc_id. Without a map, Local Mode shows
+// collections — is keyed by hc_id. Without a map, Local Mode shows
 // raw HomeKit naming and none of the user's arrangement.
 //
 // The fix is to report this device's topology to the server, which already

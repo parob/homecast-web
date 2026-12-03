@@ -157,14 +157,13 @@ export function agentPaneIsRoomy({ windowRoomy, rowWidth, menuWidth }: {
 export interface AgentViewSource {
   homeName?: string | null;
   roomName?: string | null;
-  roomGroupName?: string | null;
   collectionName?: string | null;
   automations?: boolean;
   analyticsOpen?: boolean;
 }
 
 export interface AgentViewDescription {
-  page: 'home' | 'room' | 'room_group' | 'collection' | 'automations';
+  page: 'home' | 'room' | 'collection' | 'automations';
   home?: string;
   area?: string;
   collection?: string;
@@ -177,7 +176,6 @@ export function describeAgentView(source: AgentViewSource): AgentViewDescription
   if (source.collectionName) return { page: 'collection', collection: source.collectionName, ...analytics };
   if (!home) return undefined;
   if (source.automations) return { page: 'automations', home, ...analytics };
-  if (source.roomGroupName) return { page: 'room_group', home, area: source.roomGroupName, ...analytics };
   if (source.roomName) return { page: 'room', home, area: source.roomName, ...analytics };
   return { page: 'home', home, ...analytics };
 }

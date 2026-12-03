@@ -11,6 +11,8 @@ import { executeHomeKitAction } from '../relay/local-handler';
 import { executeHomeKitWrite } from './homekit-write';
 import { communityRequest } from './connection';
 import { randomUUID } from '../lib/uuid';
+import { parseCollectionPayload } from '../lib/graphql/types';
+import { isRoomItem, roomIdsOf, sameId } from '../lib/collection-items';
 import { relayPublicOrigin } from '../lib/automation-webhook';
 
 interface GraphQLRequest {
@@ -131,22 +133,67 @@ async function resolveShareAccessories(access: any): Promise<{
           }
         }
       } else if (access.entityType === 'collection') {
-        const entities = await db.getStoredEntities();
-        const entity = entities.find(e => e.entityId === access.entityId);
-        if (entity?.data) {
-          try {
-            const parsed = JSON.parse(entity.data);
-            const accessoryIds = parsed.accessoryIds || parsed.items?.map((i: any) => i.accessoryId) || [];
-            const results = await Promise.all(
-              accessoryIds.map((id: string) =>
-                executeHomeKitAction('accessory.get', { accessoryId: id }).catch(() => null)
-              )
-            );
-            accessories = results.filter(Boolean).map((r: any) => r?.accessory).filter(Boolean);
-          } catch {}
-        }
+        ({ accessories, serviceGroups } = await resolveCollection(access.entityId));
       }
   return { accessories, serviceGroups };
+}
+
+/**
+ * What a shared collection holds, asked of HomeKit: its single accessories,
+ * its Apple Home groups with their members, and everything in each whole room
+ * it holds — what is in the room now, not what was there when it was added.
+ * A room's groups come too, as the room's own page draws them, but not their
+ * members in other rooms.
+ *
+ * Collections live in their own store, not among the stored entities; this
+ * used to look for them there and so shared nothing at all.
+ */
+async function resolveCollection(collectionId: string): Promise<{ accessories: any[]; serviceGroups: any[] }> {
+  const collection = (await db.getCollections()).find(c => c.id === collectionId);
+  const items = parseCollectionPayload(collection?.payload ?? '').items;
+  const homeIds = [...new Set(items.map(item => item.home_id).filter(Boolean))];
+  const perHome = await Promise.all(homeIds.map(async (homeId) => {
+    const [accResult, sgResult] = await Promise.all([
+      executeHomeKitAction('accessories.list', { homeId, includeValues: true, includeAll: true }).catch(() => null) as Promise<any>,
+      executeHomeKitAction('serviceGroups.list', { homeId }).catch(() => null) as Promise<any>,
+    ]);
+    return { accessories: accResult?.accessories || [], serviceGroups: sgResult?.serviceGroups || [] };
+  }));
+  const allAccessories: any[] = perHome.flatMap(home => home.accessories);
+  const allGroups: any[] = perHome.flatMap(home => home.serviceGroups);
+
+  const singles = items.filter(item => !isRoomItem(item));
+  const wanted = new Set(singles.filter(item => item.accessory_id).map(item => sameId(item.accessory_id)));
+  const wantedGroups = new Set(singles.filter(item => item.service_group_id).map(item => sameId(item.service_group_id)));
+  const groups = allGroups.filter(group => wantedGroups.has(sameId(group.id)));
+  for (const group of groups) for (const id of group.accessoryIds || []) wanted.add(sameId(id));
+
+  const rooms = roomIdsOf(items);
+  const inRooms = new Set(allAccessories.filter(a => rooms.has(sameId(a.roomId))).map(a => sameId(a.id)));
+  for (const group of allGroups) {
+    if (groups.includes(group)) continue;
+    if ((group.accessoryIds || []).some((id: string) => inRooms.has(sameId(id)))) groups.push(group);
+  }
+  return {
+    accessories: allAccessories.filter(a => wanted.has(sameId(a.id)) || inRooms.has(sameId(a.id))),
+    serviceGroups: groups,
+  };
+}
+
+/**
+ * The saved layouts of the rooms a shared collection holds, keyed by room id:
+ * the owner's order and hidden accessories, which the share page applies.
+ */
+async function collectionRoomLayouts(collectionId: string): Promise<Record<string, unknown> | undefined> {
+  const collection = (await db.getCollections()).find(c => c.id === collectionId);
+  const rooms = roomIdsOf(parseCollectionPayload(collection?.payload ?? '').items);
+  if (rooms.size === 0) return undefined;
+  const out: Record<string, unknown> = {};
+  for (const entity of await db.getStoredEntities('room')) {
+    if (!rooms.has(sameId(entity.entityId)) || !entity.layoutJson) continue;
+    try { out[entity.entityId] = JSON.parse(entity.layoutJson); } catch { /* an unreadable layout hides nothing */ }
+  }
+  return out;
 }
 
 /**
@@ -183,7 +230,7 @@ async function verifyShareAccess(shareHash: unknown, passcode: unknown): Promise
 function shareHomeId(access: any): string | null {
   if (!access) return null;
   if (access.entityType === 'home') return access.entityId ?? null;
-  if (access.entityType === 'collection' || access.entityType === 'collection_group') return null;
+  if (access.entityType === 'collection') return null;
   return access.homeId ?? null;
 }
 
@@ -761,32 +808,6 @@ async function resolveOperation(
         },
       };
     }
-
-    // --- Room Groups ---
-    case 'GetRoomGroups':
-      return { roomGroups: (await db.getRoomGroups()).map(g => ({ ...g, __typename: 'RoomGroup' })) };
-
-    case 'CreateRoomGroup': {
-      const group = await db.createRoomGroup(
-        variables.name as string,
-        variables.homeId as string,
-        variables.roomIds as string[]
-      );
-      return { createRoomGroup: { ...group, __typename: 'RoomGroup' } };
-    }
-
-    case 'UpdateRoomGroup': {
-      const group = await db.updateRoomGroup(
-        variables.groupId as string,
-        variables.name as string | undefined,
-        variables.roomIds as string[] | undefined
-      );
-      return { updateRoomGroup: group ? { ...group, __typename: 'RoomGroup' } : null };
-    }
-
-    case 'DeleteRoomGroup':
-      await db.deleteRoomGroup(variables.groupId as string);
-      return { deleteRoomGroup: { success: true, __typename: 'DeleteResult' } };
 
     // --- HC Automations ---
     // The client documents (HC_AUTOMATIONS / SAVE_HC_AUTOMATION) select the
@@ -1463,6 +1484,20 @@ async function resolveOperation(
         }
       }
 
+      // A collection's page is laid out from its items — which are its single
+      // accessories and which whole rooms — so they go with it, in the shape
+      // the cloud sends.
+      let data: string | null = null;
+      if (baseAccess.entityType === 'collection' && !requiresPasscode) {
+        const collection = (await db.getCollections()).find(c => c.id === baseAccess.entityId);
+        if (collection) {
+          data = JSON.stringify({
+            payload: JSON.stringify(parseCollectionPayload(collection.payload ?? '')),
+            settings_json: null,
+          });
+        }
+      }
+
       return {
         publicEntity: {
           entityType: baseAccess.entityType,
@@ -1471,7 +1506,7 @@ async function resolveOperation(
           role: effectiveRole,
           requiresPasscode,
           canUpgradeWithPasscode,
-          data: null,
+          data,
           // Off unless a passcode-gated share was actually unlocked — a page
           // still asking for a passcode must not advertise Analytics.
           analyticsEnabled: requiresPasscode ? false : await shareAnalyticsEnabled(baseAccess),
@@ -1487,7 +1522,8 @@ async function resolveOperation(
 
       try {
         const { accessories, serviceGroups } = await resolveShareAccessories(access);
-        return { publicEntityAccessories: JSON.stringify({ accessories, serviceGroups, layout: null }) };
+        const rooms = access.entityType === 'collection' ? await collectionRoomLayouts(access.entityId) : undefined;
+        return { publicEntityAccessories: JSON.stringify({ accessories, serviceGroups, layout: rooms ? { rooms } : null }) };
       } catch (e) {
         console.error('[LocalGraphQL] Failed to fetch accessories for shared entity:', e);
         return { publicEntityAccessories: '[]' };

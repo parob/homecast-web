@@ -1,18 +1,18 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { useMutation } from '@apollo/client/react';
-import { SET_SERVICE_GROUP } from '@/lib/graphql/queries';
-import { UPDATE_COLLECTION, DELETE_COLLECTION } from '@/lib/graphql/mutations';
+import { useMutation, useQuery } from '@apollo/client/react';
+import { UPDATE_COLLECTION } from '@/lib/graphql/mutations';
+import { GET_STORED_ENTITIES } from '@/lib/graphql/queries';
 import type {
   Collection,
   CollectionItem,
-  CollectionGroup,
   CollectionPayload,
-  GetServiceGroupsResponse,
-  SetServiceGroupResponse,
+  GetStoredEntitiesResponse,
   UpdateCollectionResponse,
   HomeKitAccessory,
+  HomeKitRoom,
   HomeKitServiceGroup,
+  RoomLayoutData,
 } from '@/lib/graphql/types';
 import { useHomes, useAccessoriesForHomes, updateAccessoryCharacteristicInCache, markGroupPendingUpdate, setServiceGroupsInCache, normalizeAccessories } from '@/hooks/useHomeKitData';
 import { trackWrite, accessoryKey, groupKey } from '@/lib/pending-writes';
@@ -23,33 +23,32 @@ import { isRelayCapable } from '@/native/homekit-bridge';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import { useAccessoryUpdates } from '@/hooks/useAccessoryUpdates';
 import { parseCollectionPayload } from '@/lib/graphql/types';
+import {
+  layoutCollection,
+  accessoriesShown,
+  describeItemCount,
+  isRoomItem,
+  roomIdsOf,
+  sameId,
+  toggleRoomItem,
+  type CollectionEntry,
+  type CollectionTile,
+  type PickableRoom,
+} from '@/lib/collection-items';
 import { AccessoryPicker } from '@/components/AccessoryPicker';
 import { ShareDialog } from '@/components/shared/ShareDialog';
+import { EditActionButton } from '@/components/shared/EditActions';
 import {
   Dialog,
   DialogContent,
-  DialogHeader,
+  DialogDescription,
   DialogTitle,
 } from '@/components/ui/dialog';
 import { MasonryGrid } from '@/components/MasonryGrid';
 import { AreaSummary } from '@/components/summary';
 import { ExpandedOverlay } from '@/components/shared/ExpandedOverlay';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { isOn as isPowerOn } from '@/components/widgets/shared/powerState';
-import { SliderControl } from '@/components/widgets/shared/SliderControl';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-  DropdownMenuSub,
-  DropdownMenuSubTrigger,
-  DropdownMenuSubContent,
-  DropdownMenuPortal,
-} from '@/components/ui/dropdown-menu';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -61,45 +60,29 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import {
-  X,
-  Lightbulb,
-  Pencil,
-  MoreVertical,
-  Share2,
-  Copy,
-  Trash2,
+  Folder,
   Loader2,
   Plus,
-  FolderPlus,
-  ArrowRight,
-  RefreshCw,
-  Settings,
+  Trash2,
   WifiOff,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { AccessoryWidget, getPrimaryServiceType } from '@/components/widgets';
+import { AccessoryWidget } from '@/components/widgets';
 import { ServiceGroupWidget } from '@/components/widgets/ServiceGroupWidget';
-import { getIconColor } from '@/components/widgets/iconColors';
 import { SortableItem } from '@/components/shared/SortableItem';
 import { useIsMobile } from '@/hooks/use-mobile';
 import {
   DndContext,
   closestCenter,
-  pointerWithin,
-  rectIntersection,
-  getFirstCollision,
   KeyboardSensor,
   PointerSensor,
   TouchSensor,
   useSensor,
   useSensors,
-  useDroppable,
   DragOverlay,
   MeasuringStrategy,
   type DragEndEvent,
   type DragStartEvent,
-  type DragOverEvent,
-  type CollisionDetection,
 } from '@dnd-kit/core';
 import {
   arrayMove,
@@ -107,7 +90,6 @@ import {
   sortableKeyboardCoordinates,
   rectSortingStrategy,
 } from '@dnd-kit/sortable';
-import { randomUUID } from '@/lib/uuid';
 import { useLayoutEdit } from '@/contexts/LayoutEditContext';
 import { LIFT_DELAY_IDLE, LIFT_DELAY_EDITING } from '@/lib/long-press';
 import { isHomeUnserved } from '@/server/home-serving';
@@ -119,6 +101,9 @@ const measuringConfig = {
     strategy: MeasuringStrategy.BeforeDragging,
   },
 };
+
+/** What the ⋯ item and the empty page's button say: what the picker adds. */
+export const ADD_TO_COLLECTION_LABEL = 'Add Rooms & Accessories';
 
 interface CollectionDetailProps {
   collection: Collection;
@@ -132,13 +117,11 @@ interface CollectionDetailProps {
   collectionItemOrder: Record<string, string[]>;
   onSaveItemOrder: (collectionId: string, order: string[]) => void;
   hideAccessoryCounts: boolean;
-  // Controlled state for toolbar buttons (lifted to parent)
-  addingGroup: boolean;
-  onAddingGroupChange: (adding: boolean) => void;
+  /** The dashboard's "hide info accessories" setting; a room here follows it. */
+  hideInfoDevices?: boolean;
+  // Controlled state for the picker (lifted to parent: the ⋯ menu opens it)
   addItemsOpen: boolean;
   onAddItemsOpenChange: (open: boolean) => void;
-  // Selected group for filtering
-  selectedGroupId: string | null;
   // Accessory control handlers
   onToggle: (accessoryId: string, characteristicType: string, currentValue: boolean) => void;
   onSlider: (accessoryId: string, characteristicType: string, value: number) => void;
@@ -159,73 +142,21 @@ interface CollectionDetailProps {
   developerMode?: boolean;
 }
 
-// SortableItem imported from shared components - same as Dashboard uses
-
-// Droppable group wrapper for cross-group drag-and-drop
-interface DroppableGroupProps {
-  id: string;
-  children: React.ReactNode;
-  isOver?: boolean;
-}
-
-function DroppableGroup({ id, children, isOver }: DroppableGroupProps) {
-  const { setNodeRef, isOver: isDirectlyOver } = useDroppable({ id: `droppable-${id}` });
-  const showHighlight = isOver || isDirectlyOver;
-
-  return (
-    <div
-      ref={setNodeRef}
-      className={`transition-colors rounded-lg p-2 -m-2 min-h-[80px] ${showHighlight ? 'bg-primary/10 ring-2 ring-primary/30' : ''}`}
-    >
-      {children}
-    </div>
-  );
-}
-
-// Custom collision detection that prioritizes droppable groups
-const customCollisionDetection: CollisionDetection = (args) => {
-  // First check if pointer is within any droppable group
-  const pointerCollisions = pointerWithin(args);
-  const droppableCollision = pointerCollisions.find(c =>
-    (c.id as string).startsWith('droppable-')
-  );
-
-  // If we're over a droppable group, prioritize it
-  if (droppableCollision) {
-    // But also check for sortable items to enable reordering
-    const rectCollisions = rectIntersection(args);
-    const sortableCollision = rectCollisions.find(c =>
-      !(c.id as string).startsWith('droppable-')
-    );
-
-    // If there's a sortable collision, return both (sortable first for reordering)
-    if (sortableCollision) {
-      return [sortableCollision, droppableCollision];
-    }
-    return [droppableCollision];
-  }
-
-  // Fall back to closestCenter for normal reordering
-  return closestCenter(args);
-};
+/** The sortable id of a single item: its accessory id, or `sg-<group id>`. */
+const entryId = (entry: CollectionEntry): string =>
+  entry.type === 'serviceGroup' ? `sg-${entry.serviceGroup.id}` : entry.item.accessory_id!;
 
 export function CollectionDetail({
   collection,
-  onBack,
   onUpdate,
   compactMode,
-  onCompactModeChange,
   layoutMode,
-  onRefresh,
-  onSettingsOpen,
   collectionItemOrder,
   onSaveItemOrder,
   hideAccessoryCounts,
-  addingGroup,
-  onAddingGroupChange,
+  hideInfoDevices,
   addItemsOpen,
   onAddItemsOpenChange,
-  selectedGroupId,
   onToggle,
   onSlider,
   onSetValue,
@@ -239,34 +170,17 @@ export function CollectionDetail({
   developerMode,
 }: CollectionDetailProps) {
   const servingVersion = useHomeServingVersion();
-  const [renameDialogOpen, setRenameDialogOpen] = useState(false);
-  const [renameValue, setRenameValue] = useState('');
   const [payload, setPayload] = useState<CollectionPayload>(() => parseCollectionPayload(collection.payload));
-  const [shareDialogOpen, setShareDialogOpen] = useState(false);
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [addGroupDialogOpen, setAddGroupDialogOpen] = useState(false);
-  const [newGroupName, setNewGroupName] = useState('');
-  const [renameGroupDialogOpen, setRenameGroupDialogOpen] = useState(false);
-  const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
-  const [editingGroupName, setEditingGroupName] = useState('');
-  const [deleteGroupDialogOpen, setDeleteGroupDialogOpen] = useState(false);
-  const [deletingGroupId, setDeletingGroupId] = useState<string | null>(null);
   const [removeStaleDialogOpen, setRemoveStaleDialogOpen] = useState(false);
-
-  // Track which group we're adding items to (when clicking from a specific group's empty state)
-  const [addingToGroupId, setAddingToGroupId] = useState<string | null>(null);
 
   // Click-to-expand state (same pattern as Dashboard)
   const [expandedWidgetId, setExpandedWidgetId] = useState<string | null>(null);
   const collapseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Drag state for cross-group drag-and-drop
+  // Drag state (single items only — a room's tiles follow the room's own order)
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [overGroupId, setOverGroupId] = useState<string | null>(null);
-  const [activeDragRect, setActiveDragRect] = useState<{ width: number; height: number } | null>(null);
 
-  // Service groups for collection display (fetched for all homes with service group items)
+  // Apple Home groups of every home this collection draws from
   const [allServiceGroups, setAllServiceGroups] = useState<HomeKitServiceGroup[]>([]);
 
   // Sharing state for individual accessories and service groups
@@ -301,82 +215,102 @@ export function CollectionDetail({
     setExpandedWidgetId(null);
   }, [cancelCollapseTimeout]);
 
-  // Sync payload state when payload changes from external source (e.g., group reordering in sidebar)
+  // Sync payload state when the collection changes from outside
   useEffect(() => {
     setPayload(parseCollectionPayload(collection.payload));
   }, [collection.payload]);
 
   // Reset dialog states only when switching to a different collection
   useEffect(() => {
-    setRenameDialogOpen(false);
     onAddItemsOpenChange(false);
-    setShareDialogOpen(false);
-    setDeleteDialogOpen(false);
-    onAddingGroupChange(false);
-    setAddGroupDialogOpen(false);
-    setRenameGroupDialogOpen(false);
-    setDeleteGroupDialogOpen(false);
-    setEditingGroupId(null);
+    setRemoveStaleDialogOpen(false);
     setExpandedWidgetId(null);
-    setAddingToGroupId(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [collection.id]);
 
   const [updateCollection] = useMutation<UpdateCollectionResponse>(UPDATE_COLLECTION);
-  const [deleteCollection] = useMutation<{ deleteCollection: boolean }>(DELETE_COLLECTION);
-  const [setServiceGroup] = useMutation<SetServiceGroupResponse>(SET_SERVICE_GROUP);
 
-  // Fetch service groups for all homes that have service group items in the collection
+  // The homes whose Apple Home groups this page needs: those holding a group
+  // item, and those holding a room — a room draws its groups as one tile each.
+  const groupHomesKey = useMemo(() => [...new Set(
+    payload.items
+      .filter(item => item.service_group_id || item.room_id)
+      .map(item => item.home_id)
+      .filter(Boolean),
+  )].sort().join(','), [payload.items]);
+
   useEffect(() => {
-    const homeIdsWithGroups = [...new Set(
-      payload.items
-        .filter(item => item.service_group_id)
-        .map(item => item.home_id)
-    )];
-
-    if (homeIdsWithGroups.length === 0) {
+    const homeIds = groupHomesKey ? groupHomesKey.split(',') : [];
+    if (homeIds.length === 0) {
       setAllServiceGroups([]);
       return;
     }
-
-    // Fetch service groups for each home and combine via relay
+    let cancelled = false;
     Promise.all(
-      homeIdsWithGroups.map(homeId =>
+      homeIds.map(homeId =>
         serverConnection.request<{ serviceGroups: HomeKitServiceGroup[] }>('serviceGroups.list', { homeId })
           .then(result => ({ homeId, serviceGroups: result.serviceGroups || [] }))
           .catch(() => ({ homeId, serviceGroups: [] as HomeKitServiceGroup[] }))
       )
     ).then(results => {
+      if (cancelled) return;
       const groups: HomeKitServiceGroup[] = [];
       for (const { homeId, serviceGroups } of results) {
         // Also set in global cache so updates can find them
         setServiceGroupsInCache(homeId, serviceGroups);
-        groups.push(...serviceGroups);
+        groups.push(...serviceGroups.map(group => ({ ...group, homeId: group.homeId ?? homeId })));
       }
       setAllServiceGroups(groups);
     });
-  }, [payload.items]);
+    return () => { cancelled = true; };
+  }, [groupHomesKey]);
 
   // Subscribe to real-time accessory/service group updates (updates the cache
   // so widgets reflect state changes from broadcasts)
   useAccessoryUpdates(null, null);
 
-  // Subscribe to collection updates (browser mode only)
+  // Subscribe to this collection's updates (browser mode only). Each room it
+  // holds is subscribed to as a room as well: what is in a room changes
+  // without the collection changing, and the room scope is the one that
+  // follows it.
+  const roomScopeKey = useMemo(
+    () => payload.items.filter(isRoomItem).map(item => item.room_id!).sort().join(','),
+    [payload.items],
+  );
   const { isConnected: isWebSocketConnected } = useWebSocket();
   useEffect(() => {
     // Don't subscribe if we're the relay (Mac app) or not connected
     if (isRelayCapable() || !isWebSocketConnected) {
       return;
     }
-
-    // Subscribe to this collection
-    serverConnection.subscribeToScopes([{ type: 'collection', id: collection.id }]);
-
+    const scopes = [
+      { type: 'collection' as const, id: collection.id },
+      ...(roomScopeKey ? roomScopeKey.split(',') : []).map(id => ({ type: 'room' as const, id })),
+    ];
+    serverConnection.subscribeToScopes(scopes);
     return () => {
-      // Unsubscribe when leaving the collection
-      serverConnection.unsubscribeFromScopes([{ type: 'collection', id: collection.id }]);
+      serverConnection.unsubscribeFromScopes(scopes);
     };
-  }, [collection.id, isWebSocketConnected]);
+  }, [collection.id, roomScopeKey, isWebSocketConnected]);
+
+  // Saved room layouts — the hidden accessories and order a room's own page
+  // uses. The dashboard has already asked for these; this reads its answer.
+  const { data: roomLayoutsData } = useQuery<GetStoredEntitiesResponse>(GET_STORED_ENTITIES, {
+    variables: { entityType: 'room' },
+    fetchPolicy: 'cache-first',
+  });
+  const roomLayouts = useMemo(() => {
+    const map = new Map<string, RoomLayoutData>();
+    for (const entity of roomLayoutsData?.storedEntities ?? []) {
+      if (entity.entityType !== 'room' || !entity.layoutJson) continue;
+      try {
+        map.set(entity.entityId, JSON.parse(entity.layoutJson) as RoomLayoutData);
+      } catch {
+        // An unreadable layout hides nothing.
+      }
+    }
+    return map;
+  }, [roomLayoutsData]);
 
   // DnD sensors — mirror DraggableGrid pattern (pointer for desktop, touch for iOS edit mode)
   const { beginLift, endLift } = useLayoutEdit();
@@ -444,41 +378,50 @@ export function CollectionDetail({
 
   // Fetch accessories for only the homes in this collection (uses cache for real-time updates)
   const { data: accessoriesData, loading: accessoriesLoading, error: accessoriesError } = useAccessoriesForHomes(collectionHomeIds);
-  const accessories = accessoriesData ?? [];
+  const accessories = useMemo(() => accessoriesData ?? [], [accessoriesData]);
 
-  // Fetch service groups for all homes (for picker when "All Homes" is selected)
+  // Everything the picker offers: every home's rooms, groups and accessories.
   const [allPickerServiceGroups, setAllPickerServiceGroups] = useState<Array<{ group: HomeKitServiceGroup; homeId: string }>>([]);
-  // Fetch all accessories for all homes (for picker)
   const [allPickerAccessories, setAllPickerAccessories] = useState<HomeKitAccessory[]>([]);
+  const [allPickerRooms, setAllPickerRooms] = useState<PickableRoom[]>([]);
   const [allPickerAccessoriesLoading, setAllPickerAccessoriesLoading] = useState(false);
   // Use stable key for homes to avoid re-running effect on reference changes
   const homesKey = homes.map(h => h.id).join(',');
 
-  // Fetch all accessories when picker is open
+  // Fetch all accessories and rooms when the picker is open
   useEffect(() => {
     if (!addItemsOpen) {
       return;
     }
     if (homes.length === 0) {
       setAllPickerAccessories([]);
+      setAllPickerRooms([]);
       return;
     }
+    let cancelled = false;
     setAllPickerAccessoriesLoading(true);
-    // Fetch accessories for each home via relay
     Promise.all(
-      homes.map(home =>
+      homes.map(home => Promise.all([
         serverConnection.request<{ accessories: HomeKitAccessory[] }>('accessories.list', { homeId: home.id, includeValues: true })
           .then(result => normalizeAccessories(result.accessories || []))
-          .catch(() => [])
-      )
+          .catch(() => [] as HomeKitAccessory[]),
+        serverConnection.request<{ rooms: HomeKitRoom[] }>('rooms.list', { homeId: home.id })
+          .then(result => (result.rooms || []).map(room => ({ id: room.id, name: room.name, homeId: home.id, homeName: home.name })))
+          .catch(() => [] as PickableRoom[]),
+      ]))
     ).then(results => {
+      if (cancelled) return;
       const combined: HomeKitAccessory[] = [];
-      for (const accs of results) {
+      const roomList: PickableRoom[] = [];
+      for (const [accs, homeRooms] of results) {
         combined.push(...accs);
+        roomList.push(...homeRooms);
       }
       setAllPickerAccessories(combined);
+      setAllPickerRooms(roomList);
       setAllPickerAccessoriesLoading(false);
     });
+    return () => { cancelled = true; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [addItemsOpen, homesKey]);
 
@@ -488,6 +431,7 @@ export function CollectionDetail({
       setAllPickerServiceGroups([]);
       return;
     }
+    let cancelled = false;
     // Fetch service groups for each home via relay
     Promise.all(
       homes.map(home =>
@@ -496,6 +440,7 @@ export function CollectionDetail({
           .catch(() => ({ homeId: home.id, groups: [] }))
       )
     ).then(results => {
+      if (cancelled) return;
       const combined: Array<{ group: HomeKitServiceGroup; homeId: string }> = [];
       for (const { homeId, groups } of results) {
         // Also set in global cache so updates can find them
@@ -506,6 +451,7 @@ export function CollectionDetail({
       }
       setAllPickerServiceGroups(combined);
     });
+    return () => { cancelled = true; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [addItemsOpen, homesKey]);
 
@@ -530,6 +476,14 @@ export function CollectionDetail({
     if (!includedSet) return []; // Free plan with no selection — show nothing
     return groups.filter(g => g.accessoryIds.some(id => includedSet.has(id)));
   }, [allPickerServiceGroups, includedSet, isFreeFiltered]);
+
+  // Rooms for the picker. On the free plan, only a room holding something it
+  // may show — the rest would add a heading with nothing under it.
+  const pickerRooms = useMemo(() => {
+    if (!isFreeFiltered) return allPickerRooms;
+    const withIncluded = new Set(filteredPickerAccessories.map(a => sameId(a.roomId)));
+    return allPickerRooms.filter(room => withIncluded.has(sameId(room.id)));
+  }, [allPickerRooms, filteredPickerAccessories, isFreeFiltered]);
 
   // Map to get home ID for a service group in the picker
   const serviceGroupHomeMap = useMemo(() => {
@@ -564,151 +518,59 @@ export function CollectionDetail({
     staleHomeIds.forEach(id => set.add(id));
     return set;
   }, [offlineHomeIds, staleHomeIds]);
-  const offlineItemCount = useMemo(() =>
-    payload.items.filter(i => unavailableHomeIds.has(i.home_id)).length,
+  const unavailableItems = useMemo(() =>
+    payload.items.filter(i => unavailableHomeIds.has(i.home_id)),
     [payload.items, unavailableHomeIds]
   );
-  const allItemsOffline = offlineItemCount > 0 && offlineItemCount === payload.items.length;
+  const allItemsOffline = unavailableItems.length > 0 && unavailableItems.length === payload.items.length;
   const hasStaleHomes = staleHomeIds.size > 0;
   // Only stale items are removable — an offline relay's accessories come back on reconnect
-  const staleItemCount = useMemo(() =>
-    payload.items.filter(i => staleHomeIds.has(i.home_id)).length,
+  const staleItems = useMemo(() =>
+    payload.items.filter(i => staleHomeIds.has(i.home_id)),
     [payload.items, staleHomeIds]
   );
+  const staleItemCount = staleItems.length;
   const offlineHomeNames = useMemo(() =>
     [...unavailableHomeIds].map(id => homeNameMap.get(id)).filter(Boolean) as string[],
     [unavailableHomeIds, homeNameMap]
   );
 
-  // Get currently selected accessory IDs and service group IDs
+  // Currently chosen accessories, groups and rooms (for the picker's checks)
   const selectedAccessoryIds = useMemo(() =>
-    new Set(payload.items.filter(i => i.accessory_id).map(i => i.accessory_id!)),
+    new Set(payload.items.filter(i => i.accessory_id && !i.room_id).map(i => i.accessory_id!)),
     [payload.items]
   );
-
   const selectedServiceGroupIds = useMemo(() =>
-    new Set(payload.items.filter(i => i.service_group_id).map(i => i.service_group_id!)),
+    new Set(payload.items.filter(i => i.service_group_id && !i.room_id).map(i => i.service_group_id!)),
     [payload.items]
   );
+  const selectedRoomIds = useMemo(() => roomIdsOf(payload.items), [payload.items]);
 
-  // Get accessories grouped by group_id
-  const accessoriesByGroup = useMemo(() => {
-    const result: Record<string, Array<{ item: CollectionItem; accessory: HomeKitAccessory }>> = {
-      ungrouped: [],
-    };
+  // What the page shows: single items first, then a section per room.
+  const visibleAccessories = useMemo(() => {
+    if (!isFreeFiltered) return accessories;
+    if (!includedSet) return [];
+    return accessories.filter(a => includedSet.has(a.id));
+  }, [accessories, includedSet, isFreeFiltered]);
 
-    // Initialize groups
-    for (const group of payload.groups) {
-      result[group.id] = [];
-    }
+  const layout = useMemo(() => layoutCollection({
+    items: payload.items,
+    accessories: visibleAccessories,
+    serviceGroups: allServiceGroups,
+    roomLayouts,
+    itemOrder: collectionItemOrder[collection.id],
+    hideInfoDevices,
+  }), [payload.items, visibleAccessories, allServiceGroups, roomLayouts, collectionItemOrder, collection.id, hideInfoDevices]);
 
-    // Sort items into groups
-    for (const item of payload.items) {
-      const accessory = accessories.find(a => a.id === item.accessory_id);
-      if (!accessory) continue;
+  // Homes whose accessories have arrived.
+  const homesAnswered = useMemo(() => new Set(accessories.map(a => sameId(a.homeId))), [accessories]);
 
-      const groupId = item.group_id || 'ungrouped';
-      if (!result[groupId]) {
-        result[groupId] = [];
-      }
-      result[groupId].push({ item, accessory });
-    }
-
-    // Apply saved order within each group
-    const savedOrder = collectionItemOrder[collection.id];
-    if (savedOrder && savedOrder.length > 0) {
-      const orderMap = new Map(savedOrder.map((id, idx) => [id, idx]));
-      for (const groupId in result) {
-        result[groupId].sort((a, b) => {
-          const aIdx = orderMap.get(a.item.accessory_id) ?? Infinity;
-          const bIdx = orderMap.get(b.item.accessory_id) ?? Infinity;
-          return aIdx - bIdx;
-        });
-      }
-    }
-
-    return result;
-  }, [payload.items, payload.groups, accessories, collectionItemOrder, collection.id]);
-
-  // Get service groups grouped by group_id (collection groups)
-  const serviceGroupsByGroup = useMemo(() => {
-    const result: Record<string, Array<{ item: CollectionItem; serviceGroup: HomeKitServiceGroup }>> = {
-      ungrouped: [],
-    };
-
-    // Initialize groups
-    for (const group of payload.groups) {
-      result[group.id] = [];
-    }
-
-    // Sort service group items into collection groups
-    for (const item of payload.items) {
-      if (!item.service_group_id) continue;
-      const serviceGroup = allServiceGroups.find(g => g.id === item.service_group_id);
-      if (!serviceGroup) continue;
-
-      const groupId = item.group_id || 'ungrouped';
-      if (!result[groupId]) {
-        result[groupId] = [];
-      }
-      result[groupId].push({ item, serviceGroup });
-    }
-
-    return result;
-  }, [payload.items, payload.groups, allServiceGroups]);
-
-  // Combined items (accessories + service groups) sorted together for intermingling
-  type CombinedItem =
-    | { type: 'accessory'; item: CollectionItem; accessory: HomeKitAccessory }
-    | { type: 'serviceGroup'; item: CollectionItem; serviceGroup: HomeKitServiceGroup };
-
-  const combinedItemsByGroup = useMemo(() => {
-    const result: Record<string, CombinedItem[]> = {
-      ungrouped: [],
-    };
-
-    // Initialize groups
-    for (const group of payload.groups) {
-      result[group.id] = [];
-    }
-
-    // Add accessories
-    for (const entry of accessoriesByGroup.ungrouped || []) {
-      result.ungrouped.push({ type: 'accessory', ...entry });
-    }
-    for (const group of payload.groups) {
-      for (const entry of accessoriesByGroup[group.id] || []) {
-        result[group.id].push({ type: 'accessory', ...entry });
-      }
-    }
-
-    // Add service groups
-    for (const entry of serviceGroupsByGroup.ungrouped || []) {
-      result.ungrouped.push({ type: 'serviceGroup', ...entry });
-    }
-    for (const group of payload.groups) {
-      for (const entry of serviceGroupsByGroup[group.id] || []) {
-        result[group.id].push({ type: 'serviceGroup', ...entry });
-      }
-    }
-
-    // Apply saved order within each group (intermingled)
-    const savedOrder = collectionItemOrder[collection.id];
-    if (savedOrder && savedOrder.length > 0) {
-      const orderMap = new Map(savedOrder.map((id, idx) => [id, idx]));
-      for (const groupId in result) {
-        result[groupId].sort((a, b) => {
-          const aId = a.type === 'accessory' ? a.item.accessory_id : `sg-${a.serviceGroup.id}`;
-          const bId = b.type === 'accessory' ? b.item.accessory_id : `sg-${b.serviceGroup.id}`;
-          const aIdx = orderMap.get(aId!) ?? Infinity;
-          const bIdx = orderMap.get(bId!) ?? Infinity;
-          return aIdx - bIdx;
-        });
-      }
-    }
-
-    return result;
-  }, [accessoriesByGroup, serviceGroupsByGroup, payload.groups, collectionItemOrder, collection.id]);
+  // Two rooms of the same name from different homes are told apart by home.
+  const duplicateRoomNames = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const room of layout.rooms) counts.set(room.name, (counts.get(room.name) ?? 0) + 1);
+    return new Set([...counts].filter(([, n]) => n > 1).map(([name]) => name));
+  }, [layout.rooms]);
 
   // Save payload to backend
   const savePayload = async (newPayload: CollectionPayload) => {
@@ -731,155 +593,66 @@ export function CollectionDetail({
     }
   };
 
-  // Save name change
-  const saveName = async (newName: string) => {
-    if (newName === collection.name) return;
-    try {
-      const result = await updateCollection({
-        variables: {
-          collectionId: collection.id,
-          name: newName,
-        },
-      });
-      if (result.data?.updateCollection) {
-        onUpdate(result.data.updateCollection);
-      } else {
-        toast.error('Failed to update');
-      }
-    } catch {
-      toast.error('Failed to update collection');
-    }
-  };
-
+  // Picker toggles change the local payload; it is saved when the picker closes.
   const toggleAccessory = (accessoryId: string) => {
     let newItems: CollectionItem[];
     if (selectedAccessoryIds.has(accessoryId)) {
-      newItems = payload.items.filter(i => i.accessory_id !== accessoryId);
+      newItems = payload.items.filter(i => i.room_id || i.accessory_id !== accessoryId);
     } else {
       // Look up homeId from picker accessories
       const acc = allPickerAccessories.find(a => a.id === accessoryId);
       const homeId = acc?.homeId || '';
       const homeName = homeId ? homeNameMap.get(homeId) : undefined;
-      // If viewing a specific group or adding to a specific group, add the accessory to that group
-      const newItem: CollectionItem = { home_id: homeId, accessory_id: accessoryId, ...(homeName && { home_name: homeName }) };
-      const targetGroupId = addingToGroupId ?? selectedGroupId;
-      if (targetGroupId) {
-        newItem.group_id = targetGroupId;
-      }
-      newItems = [...payload.items, newItem];
+      newItems = [...payload.items, { home_id: homeId, accessory_id: accessoryId, ...(homeName && { home_name: homeName }) }];
     }
-    const newPayload = { ...payload, items: newItems };
-    setPayload(newPayload);
-    // Don't save immediately - save when dialog closes to allow multi-select
+    setPayload({ ...payload, items: newItems });
   };
 
   const toggleServiceGroup = (groupId: string) => {
     let newItems: CollectionItem[];
     if (selectedServiceGroupIds.has(groupId)) {
-      newItems = payload.items.filter(i => i.service_group_id !== groupId);
+      newItems = payload.items.filter(i => i.room_id || i.service_group_id !== groupId);
     } else {
       // Look up homeId from service group map
       const homeId = serviceGroupHomeMap.get(groupId) || '';
       const homeName = homeId ? homeNameMap.get(homeId) : undefined;
-      // If viewing a specific collection group or adding to a specific group, add the service group to that group
-      const newItem: CollectionItem = { home_id: homeId, service_group_id: groupId, ...(homeName && { home_name: homeName }) };
-      const targetGroupId = addingToGroupId ?? selectedGroupId;
-      if (targetGroupId) {
-        newItem.group_id = targetGroupId;
-      }
-      newItems = [...payload.items, newItem];
+      newItems = [...payload.items, { home_id: homeId, service_group_id: groupId, ...(homeName && { home_name: homeName }) }];
     }
-    const newPayload = { ...payload, items: newItems };
-    setPayload(newPayload);
-    // Don't save immediately - save when dialog closes to allow multi-select
+    setPayload({ ...payload, items: newItems });
+  };
+
+  const toggleRoom = (room: PickableRoom) => {
+    setPayload({ ...payload, items: toggleRoomItem(payload.items, room) });
   };
 
   const removeAccessory = (accessoryId: string) => {
-    const newItems = payload.items.filter(i => i.accessory_id !== accessoryId);
-    const newPayload = { ...payload, items: newItems };
+    const newPayload = { ...payload, items: payload.items.filter(i => i.room_id || i.accessory_id !== accessoryId) };
+    setPayload(newPayload);
+    savePayload(newPayload);
+  };
+
+  const removeServiceGroup = (serviceGroupId: string) => {
+    const newPayload = { ...payload, items: payload.items.filter(i => i.room_id || i.service_group_id !== serviceGroupId) };
+    setPayload(newPayload);
+    savePayload(newPayload);
+  };
+
+  const removeRoom = (roomId: string) => {
+    const key = sameId(roomId);
+    const newPayload = { ...payload, items: payload.items.filter(i => !(isRoomItem(i) && sameId(i.room_id) === key)) };
     setPayload(newPayload);
     savePayload(newPayload);
   };
 
   // Drop every item pointing at a home that no longer exists (stale home IDs)
   const removeStaleItems = async () => {
-    const removed = staleItemCount;
-    const newItems = payload.items.filter(i => !staleHomeIds.has(i.home_id));
-    const newPayload = { ...payload, items: newItems };
+    const removed = describeItemCount(staleItems, 'unavailable');
+    const newPayload = { ...payload, items: payload.items.filter(i => !staleHomeIds.has(i.home_id)) };
     setRemoveStaleDialogOpen(false);
     setPayload(newPayload);
     if (await savePayload(newPayload)) {
-      toast.success(`Removed ${removed} unavailable ${removed === 1 ? 'accessory' : 'accessories'}`);
+      toast.success(`Removed ${removed}`);
     }
-  };
-
-  const removeServiceGroup = (serviceGroupId: string) => {
-    const newItems = payload.items.filter(i => i.service_group_id !== serviceGroupId);
-    const newPayload = { ...payload, items: newItems };
-    setPayload(newPayload);
-    savePayload(newPayload);
-  };
-
-  const moveAccessoryToGroup = (accessoryId: string, groupId: string | undefined) => {
-    const newItems = payload.items.map(item =>
-      item.accessory_id === accessoryId
-        ? { ...item, group_id: groupId }
-        : item
-    );
-    const newPayload = { ...payload, items: newItems };
-    setPayload(newPayload);
-    savePayload(newPayload);
-  };
-
-  const moveServiceGroupToGroup = (serviceGroupId: string, groupId: string | undefined) => {
-    const newItems = payload.items.map(item =>
-      item.service_group_id === serviceGroupId
-        ? { ...item, group_id: groupId }
-        : item
-    );
-    const newPayload = { ...payload, items: newItems };
-    setPayload(newPayload);
-    savePayload(newPayload);
-  };
-
-  const createGroup = () => {
-    if (!newGroupName.trim()) return;
-    const newGroup: CollectionGroup = {
-      id: randomUUID(),
-      name: newGroupName.trim(),
-    };
-    const newPayload = { ...payload, groups: [...payload.groups, newGroup] };
-    setPayload(newPayload);
-    savePayload(newPayload);
-    setNewGroupName('');
-    setAddGroupDialogOpen(false);
-    onAddingGroupChange(false);
-  };
-
-  const deleteGroup = (groupId: string) => {
-    // Move all accessories in this group to ungrouped
-    const newItems = payload.items.map(item =>
-      item.group_id === groupId ? { ...item, group_id: undefined } : item
-    );
-    const newGroups = payload.groups.filter(g => g.id !== groupId);
-    const newPayload = { groups: newGroups, items: newItems };
-    setPayload(newPayload);
-    savePayload(newPayload);
-    setDeleteGroupDialogOpen(false);
-    setDeletingGroupId(null);
-  };
-
-  const renameGroup = (groupId: string, newName: string) => {
-    if (!newName.trim()) return;
-    const newGroups = payload.groups.map(g =>
-      g.id === groupId ? { ...g, name: newName.trim() } : g
-    );
-    const newPayload = { ...payload, groups: newGroups };
-    setPayload(newPayload);
-    savePayload(newPayload);
-    setRenameGroupDialogOpen(false);
-    setEditingGroupId(null);
-    setEditingGroupName('');
   };
 
   // Service group control utilities
@@ -899,34 +672,6 @@ export function CollectionDetail({
       }
       return false;
     });
-  }, [getAccessoriesInServiceGroup]);
-
-  const isServiceGroupLightGroup = useCallback((group: HomeKitServiceGroup) => {
-    const groupAccessories = getAccessoriesInServiceGroup(group);
-    return groupAccessories.some(acc =>
-      acc.services?.some(s => s.serviceType === 'lightbulb') &&
-      acc.services?.some(s => s.characteristics?.some(c => c.characteristicType === 'brightness'))
-    );
-  }, [getAccessoriesInServiceGroup]);
-
-  const getServiceGroupAverageBrightness = useCallback((group: HomeKitServiceGroup) => {
-    const groupAccessories = getAccessoriesInServiceGroup(group);
-    let total = 0;
-    let count = 0;
-    for (const accessory of groupAccessories) {
-      for (const service of accessory.services || []) {
-        for (const char of service.characteristics || []) {
-          if (char.characteristicType === 'brightness') {
-            const value = char.value !== null && char.value !== undefined ? Number(char.value) : null;
-            if (value !== null && !isNaN(value)) {
-              total += value;
-              count++;
-            }
-          }
-        }
-      }
-    }
-    return count > 0 ? Math.round(total / count) : null;
   }, [getAccessoriesInServiceGroup]);
 
   const handleServiceGroupToggle = useCallback(async (group: HomeKitServiceGroup, homeId: string) => {
@@ -953,7 +698,7 @@ export function CollectionDetail({
           value: newValue,
         }),
       );
-    } catch (err) {
+    } catch {
       toast.error('Failed to control group');
       // Revert optimistic update on error
       for (const accessoryId of group.accessoryIds) {
@@ -980,481 +725,146 @@ export function CollectionDetail({
           value,
         }),
       );
-    } catch (err) {
+    } catch {
       toast.error('Failed to control group');
     }
   }, []);
-
-  const handleCopyLink = async () => {
-    const shareUrl = `${window.location.origin}/c/${collection.id}`;
-    await navigator.clipboard.writeText(shareUrl);
-    setCopied(true);
-    toast.success('Link copied');
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  const handleDelete = async () => {
-    try {
-      const result = await deleteCollection({
-        variables: { collectionId: collection.id },
-      });
-      if (result.data?.deleteCollection) {
-        toast.success('Collection deleted');
-        onBack();
-        onUpdate();
-      } else {
-        toast.error('Failed to delete');
-      }
-    } catch {
-      toast.error('Failed to delete');
-    }
-    setDeleteDialogOpen(false);
-  };
 
   // Handle drag start
   const handleDragStart = useCallback((event: DragStartEvent) => {
     setActiveId(event.active.id as string);
     onDragActiveChange?.(true);
     beginLift?.();
-    // Capture the dragged element's dimensions for the placeholder
-    // Use dnd-kit's rect API which is more reliable
-    const initialRect = event.active.rect.current.initial;
-    if (initialRect && initialRect.width > 0 && initialRect.height > 0) {
-      setActiveDragRect({ width: initialRect.width, height: initialRect.height });
-    } else {
-      // Fallback: try to get from the DOM via the ID
-      const activeElement = document.getElementById(String(event.active.id));
-      if (activeElement) {
-        const rect = activeElement.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0) {
-          setActiveDragRect({ width: rect.width, height: rect.height });
-        }
-      }
-    }
-  }, [onDragActiveChange]);
+  }, [onDragActiveChange, beginLift]);
 
-  // Handle drag over (detect which group we're over)
-  const handleDragOver = useCallback((event: DragOverEvent) => {
-    const { over } = event;
-    if (!over) {
-      setOverGroupId(null);
-      return;
-    }
-
-    // Check if over a droppable group container
-    const overId = over.id as string;
-    if (overId.startsWith('droppable-')) {
-      setOverGroupId(overId.replace('droppable-', ''));
-    } else if (overId.startsWith('sg-')) {
-      // Over a service group - find which collection group it belongs to
-      const serviceGroupId = overId.replace('sg-', '');
-      const item = payload.items.find(i => i.service_group_id === serviceGroupId);
-      setOverGroupId(item?.group_id || 'ungrouped');
-    } else {
-      // Over an accessory - find which group it belongs to
-      const item = payload.items.find(i => i.accessory_id === overId);
-      setOverGroupId(item?.group_id || 'ungrouped');
-    }
-  }, [payload.items]);
-
-  // Handle drag end for reordering and cross-group moves
   // A cancelled drag never reaches handleDragEnd, so without this the overlay
   // stays up and — now that a drag can be what turned Edit Layout on — the
   // deferred tidy-up never runs.
   const handleDragCancel = useCallback(() => {
     setActiveId(null);
-    setOverGroupId(null);
-    setActiveDragRect(null);
     onDragActiveChange?.(false);
     endLift?.();
   }, [onDragActiveChange, endLift]);
 
+  const singleIds = useMemo(() => layout.singles.map(entryId), [layout.singles]);
+
+  // Reorder the single items
   const handleDragEnd = useCallback((event: DragEndEvent) => {
     const { active, over } = event;
     setActiveId(null);
-    setOverGroupId(null);
-    setActiveDragRect(null);
     onDragActiveChange?.(false);
     endLift?.();
 
-    if (!over) return;
-
-    const activeItemId = active.id as string;
-    const overId = over.id as string;
-
-    // Check if dragging a service group or an accessory
-    const isServiceGroup = activeItemId.startsWith('sg-');
-    const serviceGroupId = isServiceGroup ? activeItemId.replace('sg-', '') : null;
-
-    // Find the active item
-    const activeItem = isServiceGroup
-      ? payload.items.find(i => i.service_group_id === serviceGroupId)
-      : payload.items.find(i => i.accessory_id === activeItemId);
-    if (!activeItem) return;
-
-    // Determine target group
-    let targetGroupId: string | undefined;
-    if (overId.startsWith('droppable-')) {
-      // Dropped on a group container
-      targetGroupId = overId.replace('droppable-', '');
-      if (targetGroupId === 'ungrouped') targetGroupId = undefined;
-    } else if (overId !== activeItemId) {
-      // Dropped on another item - find that item's group
-      let overItem: CollectionItem | undefined;
-      if (overId.startsWith('sg-')) {
-        const overServiceGroupId = overId.replace('sg-', '');
-        overItem = payload.items.find(i => i.service_group_id === overServiceGroupId);
-      } else {
-        overItem = payload.items.find(i => i.accessory_id === overId);
-      }
-      targetGroupId = overItem?.group_id;
-    } else {
-      // Dropped on itself, no change
-      return;
-    }
-
-    // Check if moving to a different group
-    const currentGroupId = activeItem.group_id;
-    if (targetGroupId !== currentGroupId) {
-      // Move to new group - don't reorder, just move
-      if (isServiceGroup && serviceGroupId) {
-        moveServiceGroupToGroup(serviceGroupId, targetGroupId);
-      } else {
-        moveAccessoryToGroup(activeItemId, targetGroupId);
-      }
-      return;
-    }
-
-    // Only reorder if staying within the same group
-    // Get all IDs in current order (intermingled accessories + service groups)
-    const allIds: string[] = [];
-    // Ungrouped items (intermingled)
-    for (const entry of combinedItemsByGroup.ungrouped || []) {
-      if (entry.type === 'serviceGroup') {
-        allIds.push(`sg-${entry.serviceGroup.id}`);
-      } else if (entry.item.accessory_id) {
-        allIds.push(entry.item.accessory_id);
-      }
-    }
-    // Then each collection group (intermingled)
-    for (const group of payload.groups) {
-      for (const entry of combinedItemsByGroup[group.id] || []) {
-        if (entry.type === 'serviceGroup') {
-          allIds.push(`sg-${entry.serviceGroup.id}`);
-        } else if (entry.item.accessory_id) {
-          allIds.push(entry.item.accessory_id);
-        }
-      }
-    }
-
-    const oldIndex = allIds.indexOf(active.id as string);
-    const newIndex = allIds.indexOf(over.id as string);
-
+    if (!over || active.id === over.id) return;
+    const oldIndex = singleIds.indexOf(active.id as string);
+    const newIndex = singleIds.indexOf(over.id as string);
     if (oldIndex !== -1 && newIndex !== -1 && oldIndex !== newIndex) {
-      const reordered = arrayMove(allIds, oldIndex, newIndex);
-      onSaveItemOrder(collection.id, reordered);
+      onSaveItemOrder(collection.id, arrayMove(singleIds, oldIndex, newIndex));
     }
-  }, [combinedItemsByGroup, payload.groups, payload.items, collection.id, onSaveItemOrder, moveAccessoryToGroup, moveServiceGroupToGroup, onDragActiveChange]);
+  }, [singleIds, collection.id, onSaveItemOrder, onDragActiveChange, endLift]);
 
-  // Get the accessory being dragged for DragOverlay
-  const activeAccessory = useMemo(() => {
-    if (!activeId || activeId.startsWith('sg-')) return null;
-    const item = payload.items.find(i => i.accessory_id === activeId);
-    if (!item) return null;
-    return accessories.find(a => a.id === item.accessory_id);
-  }, [activeId, payload.items, accessories]);
-
-  // Get the service group being dragged for DragOverlay
-  const activeServiceGroup = useMemo(() => {
-    if (!activeId || !activeId.startsWith('sg-')) return null;
-    const serviceGroupId = activeId.replace('sg-', '');
-    return allServiceGroups.find(g => g.id === serviceGroupId);
-  }, [activeId, allServiceGroups]);
-
-  // Get the collection item for the active service group (for home_id)
-  const activeServiceGroupItem = useMemo(() => {
-    if (!activeId || !activeId.startsWith('sg-')) return null;
-    const serviceGroupId = activeId.replace('sg-', '');
-    return payload.items.find(i => i.service_group_id === serviceGroupId);
-  }, [activeId, payload.items]);
-
-  // Get roomName and homeName for active service group (for DragOverlay)
-  const activeServiceGroupRoomName = useMemo(() => {
-    if (!activeServiceGroup) return undefined;
-    const groupAccessories = accessories.filter(a => activeServiceGroup.accessoryIds.includes(a.id));
-    return groupAccessories[0]?.roomName;
-  }, [activeServiceGroup, accessories]);
-
-  const activeServiceGroupHomeName = useMemo(() => {
-    if (!activeServiceGroupItem) return undefined;
-    return homes.find(h => h.id === activeServiceGroupItem.home_id)?.name;
-  }, [activeServiceGroupItem, homes]);
-
-  // Get the group ID of the active (dragged) item
-  const activeItemGroupId = useMemo(() => {
-    if (!activeId) return null;
-    if (activeId.startsWith('sg-')) {
-      const serviceGroupId = activeId.replace('sg-', '');
-      const item = payload.items.find(i => i.service_group_id === serviceGroupId);
-      return item?.group_id || 'ungrouped';
-    }
-    const item = payload.items.find(i => i.accessory_id === activeId);
-    return item?.group_id || 'ungrouped';
-  }, [activeId, payload.items]);
+  // The single item being dragged, for the DragOverlay
+  const activeEntry = useMemo(
+    () => (activeId ? layout.singles.find(entry => entryId(entry) === activeId) ?? null : null),
+    [activeId, layout.singles],
+  );
 
   // Grid classes matching Dashboard
   const gridClassName = compactMode
     ? 'gap-2 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6'
     : 'gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4';
+  const masonry = layoutMode === 'masonry' && !compactMode && !isMobile;
 
-  // Render a group section with combined items (accessories + service groups intermingled)
-  const renderGroupSection = (
-    groupId: string,
-    groupName: string,
-    combinedItems: Array<
-      | { type: 'accessory'; item: CollectionItem; accessory: HomeKitAccessory }
-      | { type: 'serviceGroup'; item: CollectionItem; serviceGroup: HomeKitServiceGroup }
-    >,
-    isUngrouped = false
-  ) => {
-    const totalItems = combinedItems.length;
-
-    // For ungrouped section: skip entirely if empty
-    if (isUngrouped && totalItems === 0) return null;
-
-    // Only highlight group when dragging FROM a different group (not when reordering within same group)
-    const isDraggingFromDifferentGroup = activeId && activeItemGroupId !== null && activeItemGroupId !== groupId;
-    const isGroupOver = isDraggingFromDifferentGroup && overGroupId === groupId;
-
-    // Show placeholder when dragging an item into this group from a different group
-    const showDropPlaceholder = isDraggingFromDifferentGroup && overGroupId === groupId;
-
-    // Whether to show the header (hide "Ungrouped" header)
-    const showHeader = !isUngrouped;
-
-    const content = (
-      <div className={compactMode ? 'space-y-2' : 'space-y-3'}>
-        {/* Group header - hidden for ungrouped */}
-        {showHeader && (
-          <p className={`text-sm font-semibold ${isDarkBackground ? 'text-white/70' : 'text-muted-foreground/70'}`}>
-            {groupName}
-            {!hideAccessoryCounts && totalItems > 0 && ` (${totalItems})`}
-          </p>
-        )}
-
-        {/* Group items */}
-        {totalItems === 0 && !showDropPlaceholder ? (
-          <div className={`rounded-lg border-2 border-dashed p-6 min-h-[100px] flex flex-col items-center justify-center text-center text-sm ${isDarkBackground ? 'bg-black/30 backdrop-blur-xl border-white/20 text-white/70' : 'text-muted-foreground'} ${isGroupOver ? 'border-primary bg-primary/5' : ''}`}>
-            <Button
-              variant="ghost"
-              size="sm"
-              className={`h-6 sm:h-7 px-1.5 sm:px-2 gap-1 sm:gap-1.5 ${isDarkBackground ? 'text-white/70 bg-white/10 hover:bg-white/20' : 'text-muted-foreground bg-muted/40 hover:bg-muted/60'}`}
-              onClick={() => {
-                // Set which group we're adding to (for non-ungrouped groups)
-                if (!isUngrouped) {
-                  setAddingToGroupId(groupId);
-                }
-                onAddItemsOpenChange(true);
-              }}
-            >
-              <Plus className="h-3 w-3" />
-              <span>Select Accessories</span>
-            </Button>
-          </div>
-        ) : (
-          <MasonryGrid
-            enabled={layoutMode === 'masonry' && !compactMode && !isMobile}
-            compact={compactMode}
-            minColumnWidth={290}
-            className={
-              layoutMode === 'masonry' && !compactMode && !isMobile
-                ? ''
-                : `grid items-start ${gridClassName}`
-            }
+  /**
+   * One accessory tile, with the compact view's click-to-expand overlay.
+   *
+   * A single item says where it lives, since it can come from any room of any
+   * home; a tile under a room's heading does not repeat it.
+   */
+  const renderAccessory = (accessory: HomeKitAccessory, expandKey: string, onRemove?: () => void, underRoom = false) => {
+    const isExpanded = expandedWidgetId === expandKey;
+    const shared = {
+      editMode,
+      onSetValue,
+      homeName: getHomeName(accessory.homeId),
+      accessory,
+      onToggle,
+      onSlider,
+      getEffectiveValue,
+      disableTooltip: activeId !== null,
+      onRemove,
+      removeLabel: onRemove ? 'Remove from Collection' : undefined,
+      onShare: accessory.homeId ? () => setShareAccessory({ accessory, homeId: accessory.homeId! }) : undefined,
+      locationSubtitle: underRoom ? undefined : [getHomeName(accessory.homeId), accessory.roomName].filter(Boolean).join(' · '),
+      iconStyle,
+    };
+    return (
+      <div
+        className={`relative ${compactMode ? 'cursor-pointer' : ''}`}
+        onClick={compactMode ? () => handleWidgetClick(expandKey) : undefined}
+        onMouseLeave={compactMode ? handleWidgetMouseLeave : undefined}
+      >
+        <AccessoryWidget {...shared} compact={compactMode} />
+        {compactMode && (
+          <ExpandedOverlay
+            isExpanded={isExpanded}
+            onClose={collapseExpandedWidget}
+            onMouseEnter={cancelCollapseTimeout}
           >
-            {/* Combined items - intermingled accessories and service groups */}
-            {combinedItems.map((entry) => {
-              // Calculate disableTransform for both accessories and service groups
-              // Disable transforms when dragging between groups to prevent swap animations
-              const itemGroupId = entry.item.group_id || 'ungrouped';
-              const isInDifferentGroupFromActive = activeItemGroupId !== null && activeItemGroupId !== itemGroupId;
-              // Disable for source group items when dragging to a different group
-              const isDraggingToOtherGroup = overGroupId !== null && overGroupId !== activeItemGroupId;
-              const isSourceGroupItem = activeItemGroupId === itemGroupId;
-              const disableTransform = isInDifferentGroupFromActive || (isSourceGroupItem && isDraggingToOtherGroup);
-
-              if (entry.type === 'serviceGroup') {
-                const { item, serviceGroup } = entry;
-                const groupAccessories = getAccessoriesInServiceGroup(serviceGroup);
-                const homeId = item.home_id;
-
-                // Get room name from first accessory in group
-                const groupRoomName = groupAccessories[0]?.roomName;
-
-                return (
-                  <SortableItem key={`sg-${serviceGroup.id}`} id={`sg-${serviceGroup.id}`} disableTransform={disableTransform}>
-                    <div>
-                    <ServiceGroupWidget
-                      editMode={editMode}
-                      group={serviceGroup}
-                      accessories={groupAccessories}
-                      compact={compactMode}
-                      homeName={getHomeName(homeId)}
-                      roomName={groupRoomName}
-                      locationSubtitle={[getHomeName(homeId), groupRoomName].filter(Boolean).join(' · ')}
-                      onToggle={() => handleServiceGroupToggle(serviceGroup, homeId)}
-                      onSlider={(charType, value) => handleServiceGroupSlider(serviceGroup, homeId, charType, value)}
-                      onAccessoryToggle={onToggle}
-                      onAccessorySlider={onSlider}
-                      getEffectiveValue={getEffectiveValue}
-                      disableTooltip={!!activeId}
-                      onRemove={() => removeServiceGroup(serviceGroup.id)}
-                      removeLabel={item.group_id ? 'Remove from Group' : 'Remove from Collection'}
-                      onShare={() => setShareServiceGroup({ group: serviceGroup, homeId })}
-                      iconStyle={iconStyle}
-                    />
-                    </div>
-                  </SortableItem>
-                );
-              }
-
-              // Accessory
-              const { item, accessory } = entry;
-              const isExpanded = expandedWidgetId === item.accessory_id;
-
-              return (
-                <SortableItem key={item.accessory_id} id={item.accessory_id} disableTransform={disableTransform}>
-                  <div
-                    className={`relative ${compactMode ? 'cursor-pointer' : ''}`}
-                    onClick={compactMode ? () => handleWidgetClick(item.accessory_id) : undefined}
-                    onMouseLeave={compactMode ? handleWidgetMouseLeave : undefined}
-                  >
-                    <AccessoryWidget
-                                          editMode={editMode}
-                      onSetValue={onSetValue}
-                      homeName={getHomeName(accessory.homeId)}
-                      accessory={accessory}
-                      compact={compactMode}
-                      onToggle={onToggle}
-                      onSlider={onSlider}
-                      getEffectiveValue={getEffectiveValue}
-                      disableTooltip={activeId !== null}
-                      onRemove={() => removeAccessory(item.accessory_id!)}
-                      removeLabel={item.group_id ? 'Remove from Group' : 'Remove from Collection'}
-                      onShare={accessory.homeId ? () => setShareAccessory({ accessory, homeId: accessory.homeId! }) : undefined}
-                      locationSubtitle={[getHomeName(accessory.homeId), accessory.roomName].filter(Boolean).join(' · ')}
-                      iconStyle={iconStyle}
-                    />
-                    {/* Expanded overlay for compact mode */}
-                    {compactMode && (() => {
-                      // Get service type - use category for cameras (primary service is often microphone)
-                      let serviceType = getPrimaryServiceType(accessory);
-                      if (accessory.category?.toLowerCase() === 'camera' || accessory.category?.toLowerCase() === 'ip camera') {
-                        serviceType = 'camera';
-                      }
-                      const iconColor = serviceType ? getIconColor(serviceType) : null;
-                      return (
-                        <ExpandedOverlay
-                          isExpanded={isExpanded}
-                          onClose={collapseExpandedWidget}
-                          onMouseEnter={cancelCollapseTimeout}
-                         
-                        >
-                          <AccessoryWidget
-                                          editMode={editMode}
-                      onSetValue={onSetValue}
-                                          onFinishEditing={collapseExpandedWidget}
-                            homeName={getHomeName(accessory.homeId)}
-                            accessory={accessory}
-                            compact={false}
-                            expanded
-                            onToggle={onToggle}
-                            onSlider={onSlider}
-                            getEffectiveValue={getEffectiveValue}
-                            disableTooltip={activeId !== null}
-                            onRemove={() => removeAccessory(item.accessory_id!)}
-                            removeLabel={item.group_id ? 'Remove from Group' : 'Remove from Collection'}
-                            onShare={accessory.homeId ? () => setShareAccessory({ accessory, homeId: accessory.homeId! }) : undefined}
-                            locationSubtitle={[getHomeName(accessory.homeId), accessory.roomName].filter(Boolean).join(' · ')}
-                            iconStyle={iconStyle}
-                          />
-                        </ExpandedOverlay>
-                      );
-                    })()}
-                  </div>
-                </SortableItem>
-              );
-            })}
-            {/* Placeholder for incoming item when dragging between groups */}
-            {showDropPlaceholder && (
-              <div
-                className="rounded-2xl border-2 border-dashed border-primary/50 bg-primary/5 transition-all duration-200"
-                style={activeDragRect && activeDragRect.width > 0 ? {
-                  width: activeDragRect.width,
-                  height: activeDragRect.height,
-                } : {
-                  // Fallback dimensions if we couldn't capture the original
-                  height: compactMode ? 76 : 120,
-                }}
-              />
-            )}
-          </MasonryGrid>
+            <AccessoryWidget {...shared} compact={false} expanded onFinishEditing={collapseExpandedWidget} />
+          </ExpandedOverlay>
         )}
       </div>
     );
+  };
 
-    // Always wrap in DroppableGroup for cross-group dragging
+  /** One Apple Home group tile. Under a room's heading it does not repeat where it is, either. */
+  const renderServiceGroup = (serviceGroup: HomeKitServiceGroup, homeId: string, onRemove?: () => void, underRoom = false) => {
+    const groupAccessories = getAccessoriesInServiceGroup(serviceGroup);
+    const groupRoomName = groupAccessories[0]?.roomName;
     return (
-      <DroppableGroup key={groupId} id={groupId} isOver={isGroupOver}>
-        {content}
-      </DroppableGroup>
+      <div>
+        <ServiceGroupWidget
+          editMode={editMode}
+          group={serviceGroup}
+          accessories={groupAccessories}
+          compact={compactMode}
+          homeName={getHomeName(homeId)}
+          roomName={groupRoomName}
+          locationSubtitle={underRoom ? undefined : [getHomeName(homeId), groupRoomName].filter(Boolean).join(' · ')}
+          onToggle={() => handleServiceGroupToggle(serviceGroup, homeId)}
+          onSlider={(charType, value) => handleServiceGroupSlider(serviceGroup, homeId, charType, value)}
+          onAccessoryToggle={onToggle}
+          onAccessorySlider={onSlider}
+          getEffectiveValue={getEffectiveValue}
+          disableTooltip={!!activeId}
+          onRemove={onRemove}
+          removeLabel={onRemove ? 'Remove from Collection' : undefined}
+          onShare={() => setShareServiceGroup({ group: serviceGroup, homeId })}
+          iconStyle={iconStyle}
+        />
+      </div>
     );
   };
 
-  // Collect all sortable IDs for DnD context (intermingled accessories + service groups)
-  const allSortableIds = useMemo(() => {
-    const ids: string[] = [];
-    // Ungrouped items (intermingled)
-    for (const entry of combinedItemsByGroup.ungrouped || []) {
-      if (entry.type === 'serviceGroup') {
-        ids.push(`sg-${entry.serviceGroup.id}`);
-      } else if (entry.item.accessory_id) {
-        ids.push(entry.item.accessory_id);
-      }
-    }
-    // Then each collection group (intermingled)
-    for (const group of payload.groups) {
-      for (const entry of combinedItemsByGroup[group.id] || []) {
-        if (entry.type === 'serviceGroup') {
-          ids.push(`sg-${entry.serviceGroup.id}`);
-        } else if (entry.item.accessory_id) {
-          ids.push(entry.item.accessory_id);
-        }
-      }
-    }
-    return ids;
-  }, [combinedItemsByGroup, payload.groups]);
+  const grid = (children: React.ReactNode) => (
+    <MasonryGrid
+      enabled={masonry}
+      compact={compactMode}
+      minColumnWidth={290}
+      className={masonry ? '' : `grid items-start ${gridClassName}`}
+    >
+      {children}
+    </MasonryGrid>
+  );
 
-  // Compute accessories for summary - either all collection accessories or just the selected group
-  const summaryAccessories = useMemo(() => {
-    const result: HomeKitAccessory[] = [];
-    const groups = selectedGroupId !== null
-      ? [selectedGroupId]
-      : ['ungrouped', ...payload.groups.map(g => g.id)];
+  const headingClass = `text-sm font-semibold ${isDarkBackground ? 'text-white/70' : 'text-muted-foreground/70'}`;
 
-    for (const groupId of groups) {
-      for (const entry of combinedItemsByGroup[groupId] || []) {
-        if (entry.type === 'accessory' && entry.accessory) {
-          result.push(entry.accessory);
-        } else if (entry.type === 'serviceGroup') {
-          // Include service group accessories
-          const groupAccessories = getAccessoriesInServiceGroup(entry.serviceGroup);
-          result.push(...groupAccessories);
-        }
-      }
-    }
-    return result;
-  }, [combinedItemsByGroup, payload.groups, selectedGroupId, getAccessoriesInServiceGroup]);
+  // The status row reads everything the page shows, rooms included.
+  const summaryAccessories = useMemo(
+    () => accessoriesShown(layout, getAccessoriesInServiceGroup),
+    [layout, getAccessoriesInServiceGroup],
+  );
 
   // Show loading state while fetching accessories
   if (isLoading) {
@@ -1484,6 +894,9 @@ export function CollectionDetail({
     );
   }
 
+  const unavailableLabel = describeItemCount(unavailableItems);
+  const staleLabel = describeItemCount(staleItems, 'unavailable');
+
   return (
     <>
       <div className="space-y-4">
@@ -1491,30 +904,24 @@ export function CollectionDetail({
         <div className="flex items-center justify-between gap-4 min-h-[28px] sm:min-h-[32px]">
           <div className="flex items-center gap-2 flex-1 min-w-0">
             <h2 className={`text-base font-bold truncate ${isDarkBackground ? 'text-white' : 'text-muted-foreground'}`}>
-              {selectedGroupId !== null ? (
-                <>
-                  <span className="opacity-60">{collection.name}</span>
-                  <span className="mx-2 opacity-40">/</span>
-                  <span>{payload.groups.find(g => g.id === selectedGroupId)?.name || 'Group'}</span>
-                </>
-              ) : (
-                collection.name
-              )}
+              {collection.name}
             </h2>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {/* Add Accessories dialog - triggered from toolbar */}
+            {/* The picker — opened from ⋯ or the empty page */}
             <Dialog open={addItemsOpen} onOpenChange={(open) => {
               if (!open) {
-                // Save any pending changes when dialog closes
+                // Save any pending changes when the picker closes
                 savePayload(payload);
-                setAddingToGroupId(null);
               }
               onAddItemsOpenChange(open);
             }}>
-              <DialogContent className="max-w-[95%] sm:max-w-[500px] max-h-[85vh] flex flex-col p-0 gap-0" onOpenAutoFocus={(e) => e.preventDefault()}>
-                <DialogTitle className="sr-only">Add Items</DialogTitle>
+              <DialogContent className="max-w-[95%] sm:max-w-[500px] max-h-[85vh] flex flex-col p-0 gap-0" data-testid="collection-picker" onOpenAutoFocus={(e) => e.preventDefault()}>
+                <div className="px-4 pt-4 pr-12 shrink-0">
+                  <DialogTitle className="text-base truncate">{collection.name}</DialogTitle>
+                  <DialogDescription className="text-xs">Add whole rooms, or single accessories, from any home.</DialogDescription>
+                </div>
                 <AccessoryPicker
                   accessories={filteredPickerAccessories}
                   homes={homes}
@@ -1525,6 +932,9 @@ export function CollectionDetail({
                   selectedServiceGroupIds={selectedServiceGroupIds}
                   onToggleServiceGroup={toggleServiceGroup}
                   serviceGroupHomeMap={serviceGroupHomeMap}
+                  rooms={pickerRooms}
+                  selectedRoomIds={selectedRoomIds}
+                  onToggleRoom={toggleRoom}
                 />
               </DialogContent>
             </Dialog>
@@ -1554,7 +964,7 @@ export function CollectionDetail({
                 onClick={() => setRemoveStaleDialogOpen(true)}
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                Remove {staleItemCount} unavailable {staleItemCount === 1 ? 'accessory' : 'accessories'}
+                Remove {staleLabel}
               </Button>
             ) : undefined}
           />
@@ -1562,7 +972,7 @@ export function CollectionDetail({
           <div className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm ${isDarkBackground ? 'bg-white/10 border border-white/10' : 'bg-amber-500/10 border border-amber-500/20'}`}>
             <WifiOff className={`h-4 w-4 shrink-0 ${isDarkBackground ? 'text-amber-400' : 'text-amber-500'}`} />
             <span className={`min-w-0 ${isDarkBackground ? 'text-white/70' : 'text-muted-foreground'}`}>
-              {offlineItemCount} {offlineItemCount === 1 ? 'accessory' : 'accessories'} unavailable
+              {unavailableLabel} unavailable
               {hasStaleHomes
                 ? ' — no connected relay serves that home right now'
                 : offlineHomeNames.length > 0
@@ -1584,13 +994,10 @@ export function CollectionDetail({
         )}
 
         {/* Content */}
-        {payload.items.length === 0 && payload.groups.length === 0 ? (
+        {payload.items.length === 0 ? (
           <div className={`rounded-2xl border border-dashed p-8 text-center ${isDarkBackground ? 'bg-black/30 backdrop-blur-xl border-white/20' : 'bg-background/80 backdrop-blur-sm'}`}>
-            <Lightbulb className={`mx-auto h-12 w-12 ${isDarkBackground ? 'text-white/50' : 'text-muted-foreground/50'}`} />
-            <h3 className={`mt-4 text-lg font-medium ${isDarkBackground ? 'text-white' : ''}`}>No accessories in collection</h3>
-            <p className={`mt-2 text-sm mb-4 ${isDarkBackground ? 'text-white/70' : 'text-muted-foreground'}`}>
-              Select accessories to add to this collection.
-            </p>
+            <Folder className={`mx-auto h-12 w-12 ${isDarkBackground ? 'text-white/50' : 'text-muted-foreground/50'}`} />
+            <h3 className={`mt-4 mb-4 text-lg font-medium ${isDarkBackground ? 'text-white' : ''}`}>Nothing here yet</h3>
             <Button
               variant="ghost"
               size="sm"
@@ -1598,277 +1005,88 @@ export function CollectionDetail({
               onClick={() => onAddItemsOpenChange(true)}
             >
               <Plus className="h-3 w-3" />
-              Select Accessories
+              {ADD_TO_COLLECTION_LABEL}
             </Button>
           </div>
-        ) : selectedGroupId !== null ? (
-          // Filtered view - show only selected group's items with drag-and-drop
-          ((combinedItemsByGroup[selectedGroupId] || []).length === 0) ? (
-            // Empty group state
-            <div className={`rounded-lg border-2 border-dashed p-6 min-h-[100px] flex flex-col items-center justify-center text-center text-sm ${isDarkBackground ? 'bg-black/30 backdrop-blur-xl border-white/20 text-white/70' : 'text-muted-foreground'}`}>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-6 sm:h-7 px-1.5 sm:px-2 gap-1 sm:gap-1.5 text-muted-foreground bg-muted/40 hover:bg-muted/60"
-                onClick={() => onAddItemsOpenChange(true)}
-              >
-                <Plus className="h-3 w-3" />
-                <span>Select Accessories</span>
-              </Button>
-            </div>
-          ) : (
-          <div>
-            <DndContext
-              sensors={activeSensors}
-              collisionDetection={customCollisionDetection}
-              onDragStart={handleDragStart}
-              onDragOver={handleDragOver}
-              onDragEnd={handleDragEnd}
-              onDragCancel={handleDragCancel}
-              measuring={measuringConfig}
-            >
-              <SortableContext
-                items={(combinedItemsByGroup[selectedGroupId] || []).map(entry =>
-                  entry.type === 'serviceGroup' ? `sg-${entry.serviceGroup.id}` : entry.item.accessory_id!
-                )}
-                strategy={rectSortingStrategy}
-              >
-                <MasonryGrid
-                enabled={layoutMode === 'masonry' && !compactMode && !isMobile}
-                compact={compactMode}
-                minColumnWidth={290}
-                className={
-                  layoutMode === 'masonry' && !compactMode && !isMobile
-                    ? ''
-                    : `grid items-start ${gridClassName}`
-                }
-              >
-                {/* Combined items - intermingled */}
-                {(combinedItemsByGroup[selectedGroupId] || []).map((entry) => {
-                  if (entry.type === 'serviceGroup') {
-                    const { item, serviceGroup } = entry;
-                    const groupAccessories = getAccessoriesInServiceGroup(serviceGroup);
-                    const homeId = item.home_id;
-                    const groupRoomName = groupAccessories[0]?.roomName;
-                    return (
-                      <SortableItem key={`sg-${serviceGroup.id}`} id={`sg-${serviceGroup.id}`}>
-                        <div>
-                        <ServiceGroupWidget
-                          editMode={editMode}
-                      group={serviceGroup}
-                          accessories={groupAccessories}
-                          compact={compactMode}
-                          homeName={getHomeName(homeId)}
-                          roomName={groupRoomName}
-                          locationSubtitle={[getHomeName(homeId), groupRoomName].filter(Boolean).join(' · ')}
-                          onToggle={() => handleServiceGroupToggle(serviceGroup, homeId)}
-                          onSlider={(charType, value) => handleServiceGroupSlider(serviceGroup, homeId, charType, value)}
-                          onAccessoryToggle={onToggle}
-                          onAccessorySlider={onSlider}
-                          getEffectiveValue={getEffectiveValue}
-                          disableTooltip={!!activeId}
-                          onRemove={() => removeServiceGroup(serviceGroup.id)}
-                          removeLabel="Remove from Group"
-                          onShare={() => setShareServiceGroup({ group: serviceGroup, homeId })}
-                          iconStyle={iconStyle}
-                        />
-                        </div>
-                      </SortableItem>
-                    );
-                  }
-
-                  const { item, accessory } = entry;
-                  const isExpanded = expandedWidgetId === item.accessory_id;
-                  return (
-                    <SortableItem key={item.accessory_id} id={item.accessory_id!}>
-                      <div
-                        className={`relative ${compactMode ? 'cursor-pointer' : ''}`}
-                        onClick={compactMode ? () => handleWidgetClick(item.accessory_id!) : undefined}
-                        onMouseLeave={compactMode ? handleWidgetMouseLeave : undefined}
-                      >
-                        <AccessoryWidget
-                                          editMode={editMode}
-                      onSetValue={onSetValue}
-                          homeName={getHomeName(accessory.homeId)}
-                          accessory={accessory}
-                          compact={compactMode}
-                          onToggle={onToggle}
-                          onSlider={onSlider}
-                          getEffectiveValue={getEffectiveValue}
-                          disableTooltip={activeId !== null}
-                          onRemove={() => removeAccessory(item.accessory_id!)}
-                          removeLabel="Remove from Group"
-                          onShare={accessory.homeId ? () => setShareAccessory({ accessory, homeId: accessory.homeId! }) : undefined}
-                          locationSubtitle={[getHomeName(accessory.homeId), accessory.roomName].filter(Boolean).join(' · ')}
-                          iconStyle={iconStyle}
-                        />
-                        {compactMode && (() => {
-                          // Get service type - use category for cameras (primary service is often microphone)
-                          let serviceType = getPrimaryServiceType(accessory);
-                          if (accessory.category?.toLowerCase() === 'camera' || accessory.category?.toLowerCase() === 'ip camera') {
-                            serviceType = 'camera';
-                          }
-                          const iconColor = serviceType ? getIconColor(serviceType) : null;
-                          return (
-                            <ExpandedOverlay
-                              isExpanded={isExpanded}
-                              onClose={collapseExpandedWidget}
-                              onMouseEnter={cancelCollapseTimeout}
-                             
-                            >
-                              <AccessoryWidget
-                                          editMode={editMode}
-                      onSetValue={onSetValue}
-                                          onFinishEditing={collapseExpandedWidget}
-                                homeName={getHomeName(accessory.homeId)}
-                                accessory={accessory}
-                                compact={false}
-                                expanded
-                                onToggle={onToggle}
-                                onSlider={onSlider}
-                                getEffectiveValue={getEffectiveValue}
-                                disableTooltip={activeId !== null}
-                                onRemove={() => removeAccessory(item.accessory_id!)}
-                                removeLabel="Remove from Group"
-                                onShare={accessory.homeId ? () => setShareAccessory({ accessory, homeId: accessory.homeId! }) : undefined}
-                                locationSubtitle={[getHomeName(accessory.homeId), accessory.roomName].filter(Boolean).join(' · ')}
-                                iconStyle={iconStyle}
-                              />
-                            </ExpandedOverlay>
-                          );
-                        })()}
-                      </div>
-                    </SortableItem>
-                  );
-                })}
-              </MasonryGrid>
-            </SortableContext>
-            {/* Drag overlay portaled to document.body — prevents scroll offset issues */}
-            {createPortal(
-              <DragOverlay>
-                {activeAccessory && (
-                  <div className="relative cursor-grabbing">
-                    <AccessoryWidget
-                                          editMode={editMode}
-                      onSetValue={onSetValue}
-                      homeName={getHomeName(activeAccessory.homeId)}
-                      accessory={activeAccessory}
-                      compact={compactMode}
-                      onToggle={onToggle}
-                      onSlider={onSlider}
-                      getEffectiveValue={getEffectiveValue}
-                      disableTooltip={true}
-                      locationSubtitle={[getHomeName(activeAccessory.homeId), activeAccessory.roomName].filter(Boolean).join(' · ')}
-                      iconStyle={iconStyle}
-                    />
-                  </div>
-                )}
-                {activeServiceGroup && (
-                  <div className="relative cursor-grabbing">
-                    <ServiceGroupWidget
-                      editMode={editMode}
-                      group={activeServiceGroup}
-                      accessories={getAccessoriesInServiceGroup(activeServiceGroup)}
-                      compact={compactMode}
-                      roomName={activeServiceGroupRoomName}
-                      homeName={activeServiceGroupHomeName}
-                      locationSubtitle={[activeServiceGroupHomeName, activeServiceGroupRoomName].filter(Boolean).join(' · ')}
-                      onToggle={() => {}}
-                      onSlider={() => {}}
-                      iconStyle={iconStyle}
-                    />
-                  </div>
-                )}
-              </DragOverlay>,
-              document.body
-            )}
-          </DndContext>
-          </div>
-          )
         ) : (
-          // Content with drag-and-drop - drag widgets by their title
-          <div>
-          <DndContext
-            sensors={activeSensors}
-            collisionDetection={customCollisionDetection}
-            onDragStart={handleDragStart}
-            onDragOver={handleDragOver}
-            onDragEnd={handleDragEnd}
-            onDragCancel={handleDragCancel}
-          >
-            <SortableContext items={allSortableIds} strategy={rectSortingStrategy}>
-              <div className={compactMode ? 'space-y-4' : 'space-y-6'}>
-                {/* Ungrouped items first */}
-                {renderGroupSection('ungrouped', 'Ungrouped', combinedItemsByGroup.ungrouped || [], true)}
-                {/* Then each group */}
-                {payload.groups.map(group =>
-                  renderGroupSection(group.id, group.name, combinedItemsByGroup[group.id] || [])
+          <div className={compactMode ? 'space-y-4' : 'space-y-6'}>
+            {/* Single accessories and groups first, without a heading — drag to arrange */}
+            {layout.singles.length > 0 && (
+              <DndContext
+                sensors={activeSensors}
+                collisionDetection={closestCenter}
+                onDragStart={handleDragStart}
+                onDragEnd={handleDragEnd}
+                onDragCancel={handleDragCancel}
+                measuring={measuringConfig}
+              >
+                <SortableContext items={singleIds} strategy={rectSortingStrategy}>
+                  {grid(layout.singles.map(entry => (
+                    <SortableItem key={entryId(entry)} id={entryId(entry)}>
+                      {entry.type === 'serviceGroup'
+                        ? renderServiceGroup(entry.serviceGroup, entry.item.home_id, () => removeServiceGroup(entry.serviceGroup.id))
+                        : renderAccessory(entry.accessory, entry.item.accessory_id!, () => removeAccessory(entry.item.accessory_id!))}
+                    </SortableItem>
+                  )))}
+                </SortableContext>
+                {/* Drag overlay portaled to document.body — prevents scroll offset issues */}
+                {createPortal(
+                  <DragOverlay>
+                    {activeEntry && (
+                      <div className="relative cursor-grabbing">
+                        {activeEntry.type === 'serviceGroup'
+                          ? renderServiceGroup(activeEntry.serviceGroup, activeEntry.item.home_id)
+                          : renderAccessory(activeEntry.accessory, `drag-${activeEntry.accessory.id}`)}
+                      </div>
+                    )}
+                  </DragOverlay>,
+                  document.body
                 )}
-              </div>
-            </SortableContext>
-            {/* Drag overlay portaled to document.body — prevents scroll offset issues */}
-            {createPortal(
-              <DragOverlay>
-                {activeAccessory && (
-                  <div className="relative cursor-grabbing">
-                    <AccessoryWidget
-                                          editMode={editMode}
-                      onSetValue={onSetValue}
-                      homeName={getHomeName(activeAccessory.homeId)}
-                      accessory={activeAccessory}
-                      compact={compactMode}
-                      onToggle={onToggle}
-                      onSlider={onSlider}
-                      getEffectiveValue={getEffectiveValue}
-                      disableTooltip={true}
-                      locationSubtitle={[getHomeName(activeAccessory.homeId), activeAccessory.roomName].filter(Boolean).join(' · ')}
-                      iconStyle={iconStyle}
-                    />
-                  </div>
-                )}
-                {activeServiceGroup && (
-                  <div className="relative cursor-grabbing">
-                    <ServiceGroupWidget
-                      editMode={editMode}
-                      group={activeServiceGroup}
-                      accessories={getAccessoriesInServiceGroup(activeServiceGroup)}
-                      compact={compactMode}
-                      roomName={activeServiceGroupRoomName}
-                      homeName={activeServiceGroupHomeName}
-                      locationSubtitle={[activeServiceGroupHomeName, activeServiceGroupRoomName].filter(Boolean).join(' · ')}
-                      onToggle={() => {}}
-                      onSlider={() => {}}
-                      iconStyle={iconStyle}
-                    />
-                  </div>
-                )}
-              </DragOverlay>,
-              document.body
+              </DndContext>
             )}
-          </DndContext>
+
+            {/* A section per room, headed by its name, holding what is in it now */}
+            {layout.rooms.map(room => {
+              const homeName = getHomeName(room.homeId) || room.item.home_name;
+              const showHome = duplicateRoomNames.has(room.name) && homeName;
+              return (
+                <section key={room.key} className={compactMode ? 'space-y-2' : 'space-y-3'} data-testid="collection-room-section">
+                  <div className="flex items-center gap-2">
+                    <p className={`min-w-0 truncate ${headingClass}`}>
+                      {room.name}
+                      {showHome && <span className="font-normal opacity-70"> · {homeName}</span>}
+                      {!hideAccessoryCounts && room.tiles.length > 0 && ` (${room.tiles.length})`}
+                    </p>
+                    {editMode && (
+                      <span className="-my-0.5 ml-auto shrink-0">
+                        <EditActionButton
+                          size="tile"
+                          label="Remove"
+                          ariaLabel={`Remove ${room.name} from ${collection.name}`}
+                          onClick={() => removeRoom(room.roomId)}
+                        />
+                      </span>
+                    )}
+                  </div>
+                  {room.tiles.length === 0 ? (
+                    // Only once its home has answered: before that, an empty
+                    // room and one still on its way look the same.
+                    unavailableHomeIds.has(room.homeId) || !homesAnswered.has(sameId(room.homeId)) ? null : (
+                      <p className={`text-sm ${isDarkBackground ? 'text-white/50' : 'text-muted-foreground/60'}`}>No accessories</p>
+                    )
+                  ) : grid(room.tiles.map((tile: CollectionTile) => (
+                    tile.type === 'serviceGroup' ? (
+                      <div key={`sg-${tile.serviceGroup.id}`}>{renderServiceGroup(tile.serviceGroup, room.homeId, undefined, true)}</div>
+                    ) : (
+                      <div key={tile.accessory.id}>{renderAccessory(tile.accessory, `${room.key}:${tile.accessory.id}`, undefined, true)}</div>
+                    )
+                  )))}
+                </section>
+              );
+            })}
           </div>
         )}
       </div>
-
-      {/* Share Dialog for Collection/Group */}
-      <ShareDialog
-        entityType={selectedGroupId !== null ? "collection_group" : "collection"}
-        entityId={selectedGroupId !== null ? selectedGroupId : collection.id}
-        entityName={selectedGroupId !== null ? (payload.groups.find(g => g.id === selectedGroupId)?.name || 'Group') : collection.name}
-        homeId={selectedGroupId !== null ? collection.id : undefined}
-        open={shareDialogOpen}
-        onOpenChange={setShareDialogOpen}
-        onUpdated={onUpdate}
-        allAccessories={
-          accessories.filter(a => {
-            const items = selectedGroupId !== null
-              ? payload.items.filter(i => i.group_id === selectedGroupId)
-              : payload.items;
-            return items.some(i => i.accessory_id === a.id);
-          })
-        }
-        developerMode={developerMode}
-      />
 
       {/* Share Dialog for Accessory */}
       {shareAccessory && (
@@ -1902,180 +1120,12 @@ export function CollectionDetail({
         />
       )}
 
-      {/* Delete Collection Confirmation */}
-      <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete collection?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This will permanently delete this collection and remove access for anyone you've shared it with.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {/* Rename Collection Dialog */}
-      <Dialog open={renameDialogOpen} onOpenChange={(open) => {
-        setRenameDialogOpen(open);
-        if (!open) setRenameValue('');
-      }}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Rename Collection</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4 py-2">
-            <Input
-              value={renameValue}
-              onChange={(e) => setRenameValue(e.target.value)}
-              placeholder="Collection name"
-              autoFocus
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && renameValue.trim()) {
-                  saveName(renameValue.trim());
-                  setRenameDialogOpen(false);
-                  setRenameValue('');
-                }
-              }}
-            />
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => {
-                setRenameDialogOpen(false);
-                setRenameValue('');
-              }}>
-                Cancel
-              </Button>
-              <Button onClick={() => {
-                if (renameValue.trim()) {
-                  saveName(renameValue.trim());
-                  setRenameDialogOpen(false);
-                  setRenameValue('');
-                }
-              }}>
-                Save
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Add Group Dialog */}
-      <Dialog open={addGroupDialogOpen || addingGroup} onOpenChange={(open) => {
-        setAddGroupDialogOpen(open);
-        onAddingGroupChange(open);
-        if (!open) setNewGroupName('');
-      }}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Add Group</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4 py-2">
-            <Input
-              value={newGroupName}
-              onChange={(e) => setNewGroupName(e.target.value)}
-              placeholder="Group name"
-              autoFocus
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && newGroupName.trim()) {
-                  createGroup();
-                }
-              }}
-            />
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => {
-                setAddGroupDialogOpen(false);
-                onAddingGroupChange(false);
-                setNewGroupName('');
-              }}>
-                Cancel
-              </Button>
-              <Button onClick={createGroup} disabled={!newGroupName.trim()}>
-                Add Group
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Rename Group Dialog */}
-      <Dialog open={renameGroupDialogOpen} onOpenChange={(open) => {
-        setRenameGroupDialogOpen(open);
-        if (!open) {
-          setEditingGroupId(null);
-          setEditingGroupName('');
-        }
-      }}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Rename Group</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4 py-2">
-            <Input
-              value={editingGroupName}
-              onChange={(e) => setEditingGroupName(e.target.value)}
-              placeholder="Group name"
-              autoFocus
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && editingGroupName.trim() && editingGroupId) {
-                  renameGroup(editingGroupId, editingGroupName);
-                }
-              }}
-            />
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => {
-                setRenameGroupDialogOpen(false);
-                setEditingGroupId(null);
-                setEditingGroupName('');
-              }}>
-                Cancel
-              </Button>
-              <Button onClick={() => {
-                if (editingGroupName.trim() && editingGroupId) {
-                  renameGroup(editingGroupId, editingGroupName);
-                }
-              }} disabled={!editingGroupName.trim()}>
-                Save
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Delete Group Confirmation */}
-      <AlertDialog open={deleteGroupDialogOpen} onOpenChange={(open) => {
-        setDeleteGroupDialogOpen(open);
-        if (!open) setDeletingGroupId(null);
-      }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete group?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This will delete the group. Accessories in this group will be moved to ungrouped.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => deletingGroupId && deleteGroup(deletingGroupId)}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {/* Remove Unavailable Accessories Confirmation */}
+      {/* Remove Unavailable Items Confirmation */}
       <AlertDialog open={removeStaleDialogOpen} onOpenChange={setRemoveStaleDialogOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Remove {staleItemCount} unavailable {staleItemCount === 1 ? 'accessory' : 'accessories'}?
+              Remove {staleLabel}?
             </AlertDialogTitle>
             <AlertDialogDescription>
               {staleItemCount === 1

@@ -10,16 +10,19 @@ describe('visibleCreateOptions', () => {
     expect(visibleCreateOptions({ isViewOnly: false })).toEqual([
       'automation',
       'scene',
-      'room-group',
       'collection',
       'virtual-accessory',
     ]);
   });
 
+  it('offers no room group: a collection holds whole rooms now', () => {
+    expect(CREATE_OPTION_ORDER as string[]).not.toContain('room-group');
+  });
+
   it('does not offer a scene to a view-only member', () => {
     const visible = visibleCreateOptions({ isViewOnly: true });
     expect(visible).not.toContain('scene');
-    expect(visible).toEqual(['automation', 'room-group', 'collection', 'virtual-accessory']);
+    expect(visible).toEqual(['automation', 'collection', 'virtual-accessory']);
   });
 
   it('has a label and a description for every option', () => {
