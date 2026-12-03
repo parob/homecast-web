@@ -1,7 +1,7 @@
 // Automation Editor - Node Config Panel (right tray)
 // Opens on double-click, has Done/Cancel/Delete buttons
 
-import { useCallback, useMemo, useState, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { VIRTUAL_OPERATIONS } from '@/automation/virtual-accessories/catalogue';
 import type { VirtualAccessoryDefinition } from '@/automation/types/automation';
 import { Button } from '@/components/ui/button';
@@ -34,6 +34,7 @@ import {
 import { methodTakesBody, DEFAULT_API_KEY_HEADER } from '../serialization/http-request';
 import type { EarlierValue } from '../outline/earlier-values';
 import { TemplateField, EarlierValuePicker, type TemplateFieldHandle } from './TemplateField';
+import { isWebhookId, newWebhookId, webhookUrl } from '@/lib/automation-webhook';
 import type { OutlinePath } from '../outline/model';
 import { pathLabel, type LabelContext } from '../outline/labels';
 
@@ -533,23 +534,8 @@ function renderConfigForm(
         );
       }
 
-      case 'webhook': {
-        // Auto-fill webhook ID on first render
-        const webhookId = (config.webhookId as string) || '';
-        return (
-          <>
-            <ConfigField label="Webhook ID">
-              <Input value={webhookId} onChange={(e) => updateConfig('webhookId', e.target.value)} className="h-8 text-xs" />
-            </ConfigField>
-            {webhookId && (
-              <div className="p-2 bg-muted rounded-md">
-                <p className="text-[10px] text-muted-foreground mb-1">Webhook URL:</p>
-                <code className="text-[10px] font-mono break-all">POST /webhook/{webhookId}</code>
-              </div>
-            )}
-          </>
-        );
-      }
+      case 'webhook':
+        return <WebhookAddress webhookId={(config.webhookId as string) || ''} onNewId={(id) => updateConfig('webhookId', id)} />;
 
       case 'error':
         return (
@@ -2237,6 +2223,57 @@ function TemplateTextField({ label, info, value, onChange, earlier, placeholder,
           <EarlierValuePicker values={earlier} onPick={(expression) => field.current?.insert(expression)} />
         </div>
       )}
+    </ConfigField>
+  );
+}
+
+/**
+ * A webhook trigger's address: what another service calls to start it. The id
+ * in it is the only credential, so it is minted, never typed, and one too
+ * short to be safe (from an older editor) is offered a new one.
+ */
+function WebhookAddress({ webhookId, onNewId }: { webhookId: string; onNewId: (id: string) => void }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const strong = isWebhookId(webhookId);
+  useEffect(() => {
+    let live = true;
+    setUrl(null);
+    if (strong) void webhookUrl(webhookId).then((u) => { if (live) setUrl(u); });
+    return () => { live = false; };
+  }, [webhookId, strong]);
+
+  if (!strong) {
+    return (
+      <div className="space-y-2 rounded-lg bg-amber-500/10 p-3 text-sm" data-testid="webhook-weak">
+        <p>{webhookId ? 'This address is too easy to guess, so it is switched off.' : 'It needs a web address.'}</p>
+        <Button size="sm" variant="outline" className="h-8" onClick={() => onNewId(newWebhookId())} data-testid="webhook-new-address">
+          Make a new address
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <ConfigField
+      label="Its web address"
+      info="Call it with POST, GET or PUT from another service. Whatever is sent is there for later steps as “What was sent to the web address”. Anyone with the address can start this automation, so keep it private."
+    >
+      <div className="flex items-center gap-2 rounded-lg bg-muted/60 p-2">
+        <code className="min-w-0 flex-1 break-all text-xs" data-testid="webhook-url">{url ?? 'Working out the address…'}</code>
+        {url && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-8 shrink-0"
+            onClick={() => { void navigator.clipboard?.writeText(url).then(() => toast.success('Address copied')); }}
+            aria-label="Copy the address"
+          >
+            <Copy className="h-3.5 w-3.5" />
+          </Button>
+        )}
+      </div>
+      <Button size="sm" variant="ghost" className="mt-1 h-7 px-0 text-xs text-muted-foreground hover:text-foreground" onClick={() => onNewId(newWebhookId())}>
+        Make a new address (the old one stops working)
+      </Button>
     </ConfigField>
   );
 }

@@ -56,6 +56,9 @@ test.describe('Automation Editor', () => {
     await setupMocks(page);
     await page.goto('/portal');
     await waitForDashboard(page);
+    // The home menu re-renders once as the dashboard settles; reaching for
+    // Automations during that is what flakes.
+    await page.waitForTimeout(500);
   });
 
   test('offers HomeKit and Homecast in the creation dialog', async ({ page }) => {

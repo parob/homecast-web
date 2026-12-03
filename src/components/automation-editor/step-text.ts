@@ -184,7 +184,8 @@ function triggerText(data: FlowNodeData, names: StepNames): StepText {
       };
     }
     case 'webhook':
-      return { kind, title: 'Its webhook is called', detail: config.webhookId ? `Webhook ${config.webhookId}` : undefined };
+      // Never the id: it is what lets anyone start the automation.
+      return { kind, title: 'Its web address is called' };
     case 'error':
       return { kind, title: 'Another automation fails' };
     case 'device_offline': {

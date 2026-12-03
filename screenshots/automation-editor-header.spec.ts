@@ -2,8 +2,10 @@
  * The flow editor's header fits the dialog at every width, and clears the
  * Mac app's title bar when it fills a narrow window.
  *
- * It was one fixed row that needed about 1,100px; narrower, Test, Save and
- * Close went past the dialog's edge and were clipped. Narrower than `sm` the
+ * It folds by measuring itself (useToolbarFit): the last run, then words,
+ * then History and Test into ⋯, then the Homecast label, Save's word and
+ * undo/redo. Before that it was one fixed row, and narrower windows clipped
+ * Test, Save and Close. Narrower than `sm` the
  * editor fills the window, and in the Mac app its header sat under the title
  * bar and its traffic lights — the iPhone's notch was cleared, the Mac's was
  * not.
@@ -30,7 +32,7 @@ async function openEditor(page: Page, width: number, macApp = false) {
   await setupMocks(page);
   await page.goto(`/portal?home=${HOME_ID}`);
   await waitForDashboard(page);
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(800);
   await openAutomationsPage(page);
   await page.getByTestId('automations-page').getByText('Motion Light - Living Room', { exact: true }).first().click();
   await expect(page.getByTestId('automation-toolbar')).toBeVisible();
@@ -56,24 +58,20 @@ test.describe('automation editor header', () => {
       const overflow = await toolbar.evaluate(el => el.scrollWidth - el.clientWidth);
       expect(overflow).toBeLessThanOrEqual(1);
 
-      // Test moves into ⋯ at the narrowest; the rest are always in the row.
-      const testInline = await page.getByTestId('test-automation').isVisible();
-      for (const id of ['save-button', 'close-editor-button', 'open-palette-button', 'automation-enabled', ...(testInline ? ['test-automation'] : [])]) {
+      // Close, the name, the switch, Outline/Flow, ⋯ and Save are always in the row.
+      for (const id of ['save-button', 'close-editor-button', 'automation-enabled', 'view-outline', 'automation-more']) {
         const box = (await page.getByTestId(id).boundingBox())!;
         expect(box, id).toBeTruthy();
         expect(box.x + box.width, `${id} right edge`).toBeLessThanOrEqual(bar.x + bar.width + 0.5);
         expect(box.x, `${id} left edge`).toBeGreaterThanOrEqual(bar.x - 0.5);
       }
 
-      // Runs and Versions are reachable at every width: as buttons, or in ⋯.
-      // Runs, Versions and Test are reachable at every width: in the row, or in ⋯.
-      const runsInline = await page.getByTestId('open-runs-button').count();
-      if (!runsInline || !testInline) {
+      // History and Test are reachable at every width: in the row, or in ⋯.
+      const historyInline = await page.getByTestId('open-history').count();
+      const testInline = await page.getByTestId('test-automation').count();
+      if (!historyInline || !testInline) {
         await page.getByTestId('automation-more').click();
-        if (!runsInline) {
-          await expect(page.getByTestId('menu-open-runs')).toBeVisible();
-          await expect(page.getByTestId('menu-open-versions')).toBeVisible();
-        }
+        if (!historyInline) await expect(page.getByTestId('menu-open-history')).toBeVisible();
         if (!testInline) await expect(page.getByTestId('menu-test-automation')).toBeVisible();
         await page.keyboard.press('Escape');
       }

@@ -2,7 +2,7 @@
 // The kinds of step the editor knows, by the editor's own names. They map to
 // the engine's types in serialization/step-convert.ts.
 
-import { randomUUID } from '../../lib/uuid';
+import { newWebhookId } from '../../lib/automation-webhook';
 
 // ============================================================
 // Node Categories
@@ -309,7 +309,8 @@ export type FlowNodeData = {
 export function createDefaultNodeData(def: NodeDefinition): FlowNodeData {
   // Default config for specific node types
   const defaultConfigs: Record<string, Record<string, unknown>> = {
-    webhook: { webhookId: randomUUID().slice(0, 8) },
+    // The address's only credential: minted, unguessable.
+    webhook: { webhookId: newWebhookId() },
   };
 
   return {
