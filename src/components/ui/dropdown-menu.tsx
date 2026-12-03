@@ -32,6 +32,14 @@ const DropdownMenu = DropdownMenuPrimitive.Root;
  * control's own tint (`--mn-fill0`), and how far the control's edge sits
  * outside the trigger's (`--mn-cover-top`, `--mn-cover-start`, `--mn-cover-end`).
  *
+ * A heading is words, not a control: it has no glass of its own to become
+ * the menu, and morphing out of its text box drew a bare, over-saturated
+ * patch of backdrop where the words had been, then squeezed the corners as the
+ * menu grew — "clipped at the top" and "a bit glitchy" (Rob, 2026-12-03). So
+ * the menu says which it grew from, `data-morph="control"` or `"words"`, and
+ * index.css gives words a plain fade-and-settle instead of the morph. The
+ * close is played on a copy of the menu, which carries the same mark.
+ *
  * Returns the control, marked hidden; the caller unmarks it when the menu
  * has gone.
  */
@@ -40,6 +48,7 @@ function beginMorph(content: HTMLElement): HTMLElement | null {
   if (!trigger) return null;
   const marked = trigger.closest<HTMLElement>('[data-menu-source]');
   const source = marked ?? trigger;
+  content.setAttribute('data-morph', marked ? 'control' : 'words');
   const box = source.getBoundingClientRect();
   const style = getComputedStyle(source);
   const px = (v: string) => parseFloat(v) || 0;
