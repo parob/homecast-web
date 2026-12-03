@@ -186,6 +186,28 @@ test.describe('hidden items on the way into Edit Layout', () => {
 
         const seen: Array<{ at: number; top: number }> = [];
         const t0 = performance.now();
+        // Watch it at a fifth of its speed. The curve moves furthest first, so
+        // about 95% of the 128px happens in the first ~50ms of 260ms — and a
+        // loaded CI runner spaces frames 64–117ms apart, so a sample landing
+        // part way down was luck (it failed main's run for #357, and #359).
+        // Slowing the transition itself keeps the question the same — does the
+        // room move over time, or jump? — and a jump has no transition to slow.
+        // Safe because the app ends the move on the transition's own `finished`
+        // (`playHeightChanges`), not on a timer that a slower run would outlast.
+        // The read of `height` creates the transition now rather than at the
+        // next style recalc, which is when the browser would create it anyway.
+        const slowDown = new MutationObserver(() => {
+          for (const el of Array.from(document.querySelectorAll('[data-room-container]')) as HTMLElement[]) {
+            if (!el.style.transition.startsWith('height')) continue;
+            void getComputedStyle(el).height;
+            for (const animation of el.getAnimations()) {
+              if ('transitionProperty' in animation && animation.transitionProperty === 'height') animation.playbackRate = 0.2;
+            }
+          }
+        });
+        slowDown.observe(document.querySelector('main')!, {
+          attributes: true, attributeFilter: ['style'], subtree: true,
+        });
         // This transition starts during the React commit. A cleanup timer can
         // expire before its first paint on a busy device; make that deterministic.
         const delayPaint = new MutationObserver(() => {
@@ -203,12 +225,15 @@ test.describe('hidden items on the way into Edit Layout', () => {
           const step = () => {
             const t = top();
             if (t !== null) seen.push({ at: Math.round(performance.now() - t0), top: t });
-            if (performance.now() - t0 < 1500) requestAnimationFrame(step);
+            // Long enough for the slowed move (1.3s) to land after the click
+            // and a delayed first paint, so the last sample is where it ends.
+            if (performance.now() - t0 < 2500) requestAnimationFrame(step);
             else resolve();
           };
           requestAnimationFrame(step);
         });
         delayPaint.disconnect();
+        slowDown.disconnect();
         return seen;
       }, delayFirstPaint);
       const tops = frames.map(frame => frame.top);
