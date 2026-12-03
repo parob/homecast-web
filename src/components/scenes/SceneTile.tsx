@@ -198,7 +198,9 @@ export function SceneTile({
               id={titleId}
               title={title}
               className={pill
-                ? 'truncate text-[13px] font-semibold leading-tight'
+                // Two lines before it gives up: a phone's two-column row has
+                // room for little more than a word beside the play button.
+                ? 'line-clamp-2 break-words text-[13px] font-semibold leading-tight'
                 : cn('font-medium break-words', tile ? 'text-xs leading-tight tracking-tight' : 'text-[13px] leading-snug')}
             >
               {title}

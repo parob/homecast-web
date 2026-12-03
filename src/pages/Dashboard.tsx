@@ -9995,7 +9995,7 @@ const Dashboard = () => {
                         // smallest is now 16px — which always took these.
                         className={
                           isScenesRow
-                            ? 'grid items-start gap-2 grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(170px,1fr))]'
+                            ? 'grid items-start gap-2 grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(210px,1fr))]'
                             : layoutMode === 'masonry' && !compactMode && !isMobile
                             ? ''
                             : compactMode
