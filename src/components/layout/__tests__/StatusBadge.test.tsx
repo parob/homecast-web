@@ -4,11 +4,11 @@
 // carried over wholesale from ConnectionBadge.test.tsx, because they are what
 // makes the badge worth having and none of them changed in the merge:
 //
-// It is present at EVERY state, including good. An indicator that appears only
-// when something is wrong cannot be told apart from one that is broken or was
-// never measuring — absence means both "fine" and "nothing is checking", and
-// leaves the user nowhere to look. And presence must not cost attention: at
-// `good` there is no label and no motion.
+// Nothing to say, nothing drawn (Rob, 2026-12-03). It used to be present at
+// every state, a muted dot even at `good`; now a badge appears only with words,
+// and the card is reached from ⋯ → Connection (`ConnectionDialog`) while all is
+// well. The other invariants carried over: once it speaks it is a labelled
+// pill, it moves only while not responding, and it never contradicts itself.
 
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, act, fireEvent } from '@testing-library/react';
@@ -85,7 +85,7 @@ vi.mock('@apollo/client/react', () => ({
   useQuery: () => ({ data: undefined }),
 }));
 
-import { StatusBadge } from '../StatusBadge';
+import { ConnectionDialog, StatusBadge } from '../StatusBadge';
 
 beforeEach(() => {
   mockQuality = 'good';
@@ -102,31 +102,18 @@ afterEach(cleanup);
 const ALL: ConnectionQuality[] = ['good', 'unknown', 'connecting', 'slow', 'stalled', 'offline'];
 
 describe('StatusBadge', () => {
-  it('renders at every state, including good', () => {
+  it('draws nothing while there is nothing to say, and a labelled badge otherwise', () => {
     for (const q of ALL) {
       mockQuality = q;
       const { unmount } = render(<StatusBadge />);
-      expect(screen.getByRole('button')).toBeTruthy();
+      const btn = screen.queryByRole('button');
+      if (q === 'good' || q === 'unknown') {
+        expect(btn).toBeNull();
+      } else {
+        expect(btn!.textContent!.length).toBeGreaterThan(0);
+      }
       unmount();
     }
-  });
-
-  it('says nothing at all when the connection is good', () => {
-    render(<StatusBadge />);
-    expect(screen.getByRole('button').textContent).toBe('');
-  });
-
-  it('still announces the good state to a screen reader', () => {
-    render(<StatusBadge />);
-    expect(screen.getByRole('button').getAttribute('aria-label')).toMatch(/good/i);
-  });
-
-  it('does not label or animate the unknown state', () => {
-    mockQuality = 'unknown';
-    render(<StatusBadge />);
-    const btn = screen.getByRole('button');
-    expect(btn.textContent).toBe('');
-    expect(btn.innerHTML).not.toContain('animate-pulse');
   });
 
   it('speaks up once something is actually wrong', () => {
@@ -146,22 +133,29 @@ describe('StatusBadge', () => {
 });
 
 describe('shape', () => {
-  it('is a circle when there is no label, not a pill', () => {
-    // rounded-full on a 24x16 box is a stadium. Equal height and width is what
-    // makes it round, so the unlabelled state must be square.
-    render(<StatusBadge />);
-    const cls = screen.getByRole('button').className;
-    expect(cls).toContain('w-7');
-    expect(cls).not.toContain('px-2');
-    expect(cls).not.toContain('px-2');
-  });
-
-  it('becomes a pill only once it has something to say', () => {
+  it('is a labelled pill whenever it is drawn', () => {
     mockQuality = 'slow';
     render(<StatusBadge />);
     const cls = screen.getByRole('button').className;
     expect(cls).toContain('px-2');
     expect(cls).not.toContain('w-7');
+  });
+});
+
+describe('⋯ → Connection', () => {
+  it('opens the same card while the badge is quiet', () => {
+    // The route to the card now that a home that works shows no badge.
+    render(<ConnectionDialog open onOpenChange={() => {}} />);
+    expect(screen.queryByRole('button', { name: /connection is good/i })).toBeNull();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.textContent).toContain('Connection');
+    // The card itself, not an empty frame: its verdict is a heading-sized line.
+    expect(dialog.textContent!.length).toBeGreaterThan('Connection'.length);
+  });
+
+  it('renders nothing while closed', () => {
+    render(<ConnectionDialog open={false} onOpenChange={() => {}} />);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 
@@ -205,8 +199,10 @@ describe('the merge', () => {
     mockHomes = [{ id: HOME, name: 'County Hall', isCloudManaged: false }];
     heard(fact({ by: MINI }));
     render(<StatusBadge homeId={HOME} />);
-    expect(screen.getByRole('button').textContent).toBe('');
-    fireEvent.click(screen.getByRole('button'));
+    expect(screen.queryByRole('button')).toBeNull();
+    cleanup();
+    // The duty is still one tap away, from ⋯ → Connection.
+    render(<ConnectionDialog open onOpenChange={() => {}} homeId={HOME} />);
     expect(screen.getByText('This Mac')).toBeTruthy();
     expect(screen.getByText('Standing by')).toBeTruthy();
   });
@@ -218,7 +214,7 @@ describe('the merge', () => {
     mockRelayEnabled = true;
     heard(fact({ by: ME }));
     render(<StatusBadge homeId={HOME} />);
-    expect(screen.getByRole('button').textContent).toBe('');
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('says the relay is offline while the link is perfect, and follows the push', () => {
@@ -227,7 +223,7 @@ describe('the merge', () => {
     render(<StatusBadge homeId={HOME} />);
     expect(screen.getByRole('button').textContent).toBe('Relay offline');
     act(() => { heard(fact({ by: MINI })); });
-    expect(screen.getByRole('button').textContent).toBe('');
+    expect(screen.queryByRole('button')).toBeNull();
   });
 });
 
@@ -289,8 +285,7 @@ describe('the popover in Local Mode (#103, #109)', () => {
 
   it('shows the reliability row only when there is a home and a link', () => {
     heard(fact({ by: MINI }));
-    render(<StatusBadge homeId={HOME} homeName="County Hall" />);
-    fireEvent.click(screen.getByRole('button'));
+    render(<ConnectionDialog open onOpenChange={() => {}} homeId={HOME} homeName="County Hall" />);
     expect(screen.getByText('Reliability')).toBeTruthy();
     cleanup();
     mockQuality = 'offline';
@@ -313,7 +308,8 @@ describe('the Community relay Mac', () => {
     mockRelayEnabled = true;
     mockQuality = 'unknown';
     render(<StatusBadge />);
-    expect(screen.getByRole('button').getAttribute('aria-label')).toMatch(/good/i);
+    // Pinned to good, which is nothing to say — not a "checking" badge.
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('disappears entirely when the relay is switched off too', () => {
@@ -334,8 +330,7 @@ describe('the Community relay Mac', () => {
     mockRelayCapable = true;
     mockRelayEnabled = true;
     mockQuality = 'unknown';
-    render(<StatusBadge />);
-    fireEvent.click(screen.getByRole('button'));
+    render(<ConnectionDialog open onOpenChange={() => {}} />);
     expect(screen.getByText(/Nothing is going through the cloud/i)).toBeTruthy();
   });
 
@@ -343,8 +338,7 @@ describe('the Community relay Mac', () => {
     mockIsCommunity = true;
     mockRelayCapable = true;
     mockRelayEnabled = true;
-    render(<StatusBadge homeName="County Hall" />);
-    fireEvent.click(screen.getByRole('button'));
+    render(<ConnectionDialog open onOpenChange={() => {}} homeName="County Hall" />);
     expect(screen.getByText('County Hall is working')).toBeTruthy();
     // Nothing is broken, so the drawing stays hidden; and Community has no
     // uptime record and no Settings → Relay pane to link to.
@@ -356,8 +350,9 @@ describe('the Community relay Mac', () => {
   it('is still shown in cloud mode on a relay-capable Mac', () => {
     mockIsCommunity = false;
     mockRelayCapable = true;
+    mockQuality = 'offline';
     render(<StatusBadge />);
-    expect(screen.getByRole('button')).toBeTruthy();
+    expect(screen.getByRole('button').textContent).toBe('Offline');
   });
 });
 
@@ -393,7 +388,7 @@ describe('the connection message, which replaced the toasts', () => {
     expect(screen.getByRole('button').textContent).toBe('Reconnected');
 
     act(() => { vi.advanceTimersByTime(RECONNECTED_VISIBLE_MS); });
-    expect(screen.getByRole('button').textContent).toBe('');
+    expect(screen.queryByRole('button')).toBeNull();
     vi.useRealTimers();
   });
 
@@ -401,11 +396,11 @@ describe('the connection message, which replaced the toasts', () => {
     vi.useFakeTimers();
     mockQuality = 'unknown';
     const { rerender } = render(<StatusBadge />);
-    expect(screen.getByRole('button').textContent).toBe('');
+    expect(screen.queryByRole('button')).toBeNull();
 
     mockQuality = 'good';
     act(() => { rerender(<StatusBadge />); });
-    expect(screen.getByRole('button').textContent).toBe('');
+    expect(screen.queryByRole('button')).toBeNull();
     vi.useRealTimers();
   });
 
@@ -451,7 +446,9 @@ describe('one home’s route across the badge, popover and native header', () =>
     mockHomes = [{ id: HOME, name: 'County Hall', isCloudManaged: true }];
     heard(fact({ by: 'cloud-mini', kind: 'cloud' }));
     const { rerender } = render(<StatusBadge homeId={HOME} homeName="County Hall" hasCloudRelayHome />);
-    expect(publish).toHaveBeenLastCalledWith({ statusColor: '#10b981', subtitle: '' });
+    // Nothing to say: no dot on the web, and none drawn natively.
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(publish).toHaveBeenLastCalledWith({ statusColor: null, subtitle: '' });
     act(() => heard(fact({ state: 'waiting', by: null, kind: null, graceEndsAt: new Date(Date.now() + 180000).toISOString() })));
     expect(screen.getByRole('button').textContent).toBe('Waiting for backup');
     expect(publish).toHaveBeenLastCalledWith({ statusColor: '#f59e0b', subtitle: 'Waiting for backup' });
@@ -463,11 +460,14 @@ describe('one home’s route across the badge, popover and native header', () =>
     expect(screen.getByText(/Your backup relay is serving/)).toBeTruthy();
     expect(publish).toHaveBeenLastCalledWith({ statusColor: '#f59e0b', subtitle: 'Standing in' });
     act(() => heard(fact({ by: 'cloud-mini', kind: 'cloud' })));
-    expect(publish).toHaveBeenLastCalledWith({ statusColor: '#10b981', subtitle: '' });
-    // Switching to an unmeasured home must not inherit the previous green dot.
+    expect(publish).toHaveBeenLastCalledWith({ statusColor: null, subtitle: '' });
+    // Quiet again, but its card is open: it stays until closed, rather than
+    // being pulled out from under the person reading it.
+    expect(screen.getByText('County Hall is working')).toBeTruthy();
+    // Switching to an unmeasured home must not inherit the previous verdict.
     rerender(<StatusBadge homeId="other-home" homeName="George Street" hasCloudRelayHome />);
     expect(screen.getByText('Checking the route to George Street…')).toBeTruthy();
-    expect(publish.mock.calls.at(-1)?.[0].statusColor).not.toBe('#10b981');
+    expect(publish.mock.calls.at(-1)?.[0].statusColor).toBeNull();
     publish.mockRestore();
   });
 });

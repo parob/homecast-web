@@ -37,8 +37,11 @@ export type SceneRunState = 'idle' | 'running' | 'failed';
  * A pinned tab has no details to open (`onDetails` absent), so there the whole
  * row runs it too.
  *
- * The tile is lit while the home matches the scene (`active`), which is the
- * only notion of "on" a scene has — see scene-state.ts.
+ * The tile is never lit. "Lit" means something is on, and a scene is not a
+ * thing that is on: while the home matches it (`active`, see scene-state.ts)
+ * the subtitle says "In effect" and the tile stays dark, the same rule a
+ * one-way Homecast scene follows (ActionCard). It used to light up, which made
+ * a "Goodnight" the brightest tile in a dark house.
  */
 export function SceneCard({
   scene, homeId, tile = false, pill = false, iconStyle, editMode, touchMode, style = NEUTRAL_SCENE_STYLE,
@@ -86,7 +89,7 @@ export function SceneCard({
     ? runningSubtitle('Running', elapsed)
     : runState === 'failed'
       ? 'Did not run'
-      : active ? 'On' : summary;
+      : active ? 'In effect' : summary;
 
   // A button in the Scenes row runs on a press (`SCENE_PRESS_RUNS`).
   const pressRuns = pill && SCENE_PRESS_RUNS;
@@ -94,7 +97,7 @@ export function SceneCard({
     <SceneTile
       tile={tile}
       pill={pill}
-      lit={active && !running}
+      lit={false}
       iconStyle={iconStyle}
       colors={sceneColors(style.color)}
       Icon={SCENE_ICONS[style.icon]}

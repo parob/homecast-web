@@ -148,6 +148,8 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
   return (
     <div
       ref={wrapperRef}
+      // Whether the tile is lit — read by tests, and by nothing that styles.
+      data-tile-on={isOn ? 'true' : undefined}
       className={`relative rounded-2xl ${fill ? 'h-full' : 'h-fit'} ${NO_SELECT} ${RECOLOR_TRANSITION} ${borderClass} ${inkClass} ${darkModeClass} ${className}`}
       style={{ contain: 'layout style paint', ['--tw-ring-color' as string]: ringColor, ['--tile-ink' as string]: foregroundColor, ['--tile-secondary' as string]: secondaryColor }}
     >

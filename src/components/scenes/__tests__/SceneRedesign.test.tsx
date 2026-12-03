@@ -211,9 +211,11 @@ describe('what a scene tile says', () => {
     expect(await within(await sceneTile('S1')).findByText('1 light')).toBeTruthy();
   });
 
-  it('reads On while the home is where the scene puts it', async () => {
+  it('reads In effect while the home is where the scene puts it, and stays dark', async () => {
     renderSection([MOVIE], [lampOn]);
-    expect(await within(await sceneTile('S1')).findByText('On')).toBeTruthy();
+    expect(await within(await sceneTile('S1')).findByText('In effect')).toBeTruthy();
+    // Lit means something is on; a scene in effect is not lit.
+    expect((await sceneTile('S1')).closest('[data-tile-on]')).toBeNull();
   });
 
   it('falls back to the action count when the relay sends no actions', async () => {

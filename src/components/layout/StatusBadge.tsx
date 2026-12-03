@@ -24,26 +24,31 @@
  * that hold the detail. Everything that left is still one tap away, on a page
  * that already showed it.
  *
- * ── Present at every state, including good ─────────────────────────────────
+ * ── Nothing to say, nothing drawn ────────────────────────────────────────
  *
- * An indicator that appears only when something is wrong cannot be told apart
- * from one that is broken, or from one that was never measuring: absence means
- * both "fine" and "nothing is checking", and the user has nowhere to look.
- * Showing the healthy state is what makes the degraded state legible *as a
- * change*.
+ * When the home works the normal way there is no badge at all: no dot, no
+ * circle, nothing beside the name. It used to stay as a muted dot in every
+ * state, on the argument that an indicator which appears only when something
+ * is wrong cannot be told apart from one that is broken. Rob chose otherwise on
+ * 2026-12-03: the dot was the loudest thing beside the home's name and it said
+ * that nothing was wrong. A badge appears only with words — "Offline",
+ * "Standing in", "Relay reconnecting" — so its arrival is the news.
  *
- * Being present is not the same as asking for attention. When there is nothing
- * to report this is a single muted dot in a 24×24 circle: no label, no motion,
- * nothing to read. Escalation is carried by colour, label and movement, never
- * by appearing. (`rounded-full` on a non-square box is a stadium, not a circle
- * — equal height and width is what actually makes it round, so the labelled
- * state is the only one that becomes a pill.)
+ * The card is still one tap away while all is well, from **⋯ → Connection**
+ * (`ConnectionDialog`, below), which is on every home and room page rather
+ * than only beside the home's heading where the dot lived. The iOS native bar
+ * follows: it is told `statusColor: null` and draws no dot.
+ *
+ * A badge that goes quiet while its card is open stays until the card is
+ * closed, so "Reconnected" turning into "nothing to say" never pulls the card
+ * out from under someone reading it.
  */
 
 import { useStatusLog } from '@/hooks/useStatusLog';
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { publishHeaderState, statusDotHex } from '@/native/native-header';
 import { useNativeHeaderActive } from '@/hooks/useNativeHeader';
 import { serverConnection } from '@/server/connection';
@@ -56,7 +61,6 @@ import { useWebSocket } from '@/contexts/WebSocketContext';
 import { useLocalMode } from '@/hooks/useLocalMode';
 import { statusPresentation } from '@/lib/status-badge';
 import { buildAnswerCard } from '@/lib/answer-card';
-import { headerDotClass, headerGlassControlClass } from '@/lib/header-chrome';
 import { statusDotButtonClass, statusDotClass } from '@/lib/status-dot';
 import { linkFine } from '@/lib/connection-chain';
 import {
@@ -130,20 +134,22 @@ function linkEvidence(): string | null {
   return null;
 }
 
-export function StatusBadge({
-  inkIsLight,
-  haloStrong,
-  variant = 'control',
-  hasCloudRelayHome = false,
-  homeName,
-  homeId,
-  onOpenReliability,
-  onOpenRelaySettings,
-}: StatusBadgeProps) {
+interface ConnectionStatusInputs {
+  homeId?: string | null;
+  homeName?: string | null;
+  hasCloudRelayHome?: boolean;
+  /** Re-render once a second, for the card's live figures. Only while it is on screen. */
+  live: boolean;
+}
+
+/**
+ * Everything the badge and the Connection dialog say about the home: the dot's
+ * presentation, the card, and which of the two rows to offer. One hook so the
+ * two can never describe the same moment differently.
+ */
+function useConnectionStatus({ homeId, homeName, hasCloudRelayHome = false, live }: ConnectionStatusInputs) {
   const { quality } = useWebSocket();
   const localMode = useLocalMode(homeId);
-  const [open, setOpen] = useState(false);
-  const openTimeRef = useRef(0);
 
   // Everything about the *home* — whether a relay may serve it, which one,
   // whether that is this device — is one fact, read from one store. It used
@@ -163,13 +169,13 @@ export function StatusBadge({
   const relayServing = homeId ? getHomeServing(homeId) : null;
   const unmapped = localMode.identityState === 'unmapped';
 
-  // Re-render the popover's live figures while it is open, and only then.
+  // Re-render the card's live figures while it is open, and only then.
   const [, setTick] = useState(0);
   useEffect(() => {
-    if (!open) return;
+    if (!live) return;
     const t = setInterval(() => setTick(n => n + 1), 1000);
     return () => clearInterval(t);
-  }, [open]);
+  }, [live]);
 
   // The recovery confirmation, which used to be the "Reconnected" toast.
   //
@@ -222,32 +228,6 @@ export function StatusBadge({
     community: communityRelayMac,
   });
 
-  // The iOS native header draws its own dot and cannot read a Tailwind class,
-  // so publish the colour down. A partial merge, so this never disturbs the
-  // title `AppHeader` publishes; a no-op on every other platform and on any
-  // build without the preview.
-  //
-  // Above the early return below, because hooks must not sit under one — and
-  // the return is exactly the case that has to reach the bar as `null`, since
-  // a hidden web badge should not leave a stale dot drawn natively.
-  const nativeDotHidden = communityRelayMac && !showRelay;
-  // Under the iOS native bar this button is hidden with the rest of the web
-  // header row, but it is still what the native dot "clicks" and what the
-  // popover anchors to. Park it, invisibly, on the native bar's large-title
-  // line, so the popover opens under the title where the native dot is.
-  const nativeHeaderActive = useNativeHeaderActive();
-  // The line under the native large title says something only when there is
-  // something to say — the Home app shows "Updating…" or "No Response" there
-  // and nothing at all when the home is simply reachable.
-  const nativeSubtitle = nativeDotHidden || statusDotHex(p.dotClass) === '#10b981' ? '' : p.label;
-  useEffect(() => {
-    publishHeaderState({
-      statusColor: nativeDotHidden ? null : statusDotHex(p.dotClass),
-      subtitle: nativeSubtitle,
-    });
-  }, [nativeDotHidden, p.dotClass, nativeSubtitle]);
-
-
   // Keyed on the account's enrolments, never on a home's `isCloudManaged` — that flag
   // rides the WebSocket `homes.list` payload and the locally-answered one does
   // not carry it, so it goes missing during Local Mode and cloud outages,
@@ -276,17 +256,120 @@ export function StatusBadge({
     deviceNoun: thisDeviceNoun(),
   });
 
-  useStatusLog('home_badge', { homeId: homeId ?? null, quality: effectiveQuality,
-    serving, relayServing, localReason: localMode.reason, label: p.label, colour: statusDotHex(p.dotClass),
-    verdict: card.verdict, because: card.because, nativeSubtitle, hidden: nativeDotHidden });
-
-  if (communityRelayMac && !showRelay) return null;
-
   // The rows need the server: neither is worth a stale figure under a card
   // that has just said this device cannot reach Homecast.
   const linkUp = linkFine(effectiveQuality);
-  const showReliabilityRow = !!homeId && !isCommunity && linkUp;
-  const showRelayRow = showRelay && !communityRelayMac && linkUp;
+  return {
+    p,
+    card,
+    linkUp,
+    effectiveQuality,
+    serving,
+    relayServing,
+    localReason: localMode.reason,
+    /** A Community relay Mac with its relay off is not serving anything: say nothing at all. */
+    hidden: communityRelayMac && !showRelay,
+    showReliabilityRow: !!homeId && !isCommunity && linkUp,
+    showRelayRow: showRelay && !communityRelayMac && linkUp,
+  };
+}
+
+type ConnectionStatus = ReturnType<typeof useConnectionStatus>;
+
+/** The card and its two rows: what the badge's popover and the Connection dialog both show. */
+function ConnectionCardBody({
+  status, homeId, onDone, onOpenReliability, onOpenRelaySettings,
+}: {
+  status: ConnectionStatus;
+  homeId?: string | null;
+  /** Close whatever the card is in, before a row or the reconnect button moves on. */
+  onDone: () => void;
+  onOpenReliability?: () => void;
+  onOpenRelaySettings?: () => void;
+}) {
+  const { card, linkUp, showReliabilityRow, showRelayRow } = status;
+  return (
+    <div className="space-y-3">
+      <AnswerCardView
+        card={card}
+        evidence={linkUp ? null : linkEvidence()}
+        onReconnect={() => { serverConnection.reconnect(); onDone(); }}
+      />
+
+      {(showReliabilityRow || showRelayRow) && (
+        <div className="divide-y border-t pt-1">
+          {showReliabilityRow && (
+            <ReliabilityRow
+              homeId={homeId!}
+              onOpen={onOpenReliability
+                ? () => { onDone(); onOpenReliability(); }
+                : undefined}
+            />
+          )}
+          {showRelayRow && (
+            <RelayRow
+              onOpen={onOpenRelaySettings
+                ? () => { onDone(); onOpenRelaySettings(); }
+                : undefined}
+            />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function StatusBadge({
+  inkIsLight,
+  hasCloudRelayHome = false,
+  homeName,
+  homeId,
+  onOpenReliability,
+  onOpenRelaySettings,
+}: StatusBadgeProps) {
+  const [open, setOpen] = useState(false);
+  const openTimeRef = useRef(0);
+  const status = useConnectionStatus({ homeId, homeName, hasCloudRelayHome, live: open });
+  const { p } = status;
+
+  // Nothing to say: no label means the home works the normal way, or nothing
+  // has been heard yet. Either way there is no claim to draw.
+  const quiet = p.label === null;
+
+  // The iOS native header draws its own dot and cannot read a Tailwind class,
+  // so publish the colour down. A partial merge, so this never disturbs the
+  // title `AppHeader` publishes; a no-op on every other platform and on any
+  // build without the preview.
+  //
+  // Above the early returns below, because hooks must not sit under one — and
+  // those returns are exactly the cases that have to reach the bar as `null`,
+  // since a hidden web badge must not leave a dot drawn natively.
+  const nativeDotHidden = status.hidden || quiet;
+  // Under the iOS native bar this button is hidden with the rest of the web
+  // header row, but it is still what the native dot "clicks" and what the
+  // popover anchors to. Park it, invisibly, on the native bar's large-title
+  // line, so the popover opens under the title where the native dot is.
+  const nativeHeaderActive = useNativeHeaderActive();
+  // The line under the native large title says something only when there is
+  // something to say — the Home app shows "Updating…" or "No Response" there
+  // and nothing at all when the home is simply reachable.
+  const nativeSubtitle = nativeDotHidden || statusDotHex(p.dotClass) === '#10b981' ? '' : p.label;
+  useEffect(() => {
+    publishHeaderState({
+      statusColor: nativeDotHidden ? null : statusDotHex(p.dotClass),
+      subtitle: nativeSubtitle,
+    });
+  }, [nativeDotHidden, p.dotClass, nativeSubtitle]);
+
+  useStatusLog('home_badge', { homeId: homeId ?? null, quality: status.effectiveQuality,
+    serving: status.serving, relayServing: status.relayServing, localReason: status.localReason,
+    label: p.label, colour: statusDotHex(p.dotClass),
+    verdict: status.card.verdict, because: status.card.because, nativeSubtitle, hidden: nativeDotHidden });
+
+  if (status.hidden) return null;
+  // Gone while quiet, unless its card is open: a "Reconnected" that settles
+  // into nothing-to-say must not take the card someone is reading with it.
+  if (quiet && !open) return null;
 
   return (
     <Popover open={open} onOpenChange={(o) => {
@@ -309,7 +392,7 @@ export function StatusBadge({
             pointerEvents: 'none',
             visibility: 'visible',
           } : undefined}
-          className={statusDotButtonClass(p, inkIsLight)}
+          className={statusDotButtonClass(p, !!inkIsLight)}
         >
           <span className={statusDotClass(p)} />
           {p.label}
@@ -340,7 +423,7 @@ export function StatusBadge({
         className={cn(
           'w-[280px] p-3 window-no-drag',
           'max-h-[var(--radix-popover-content-available-height)] overflow-y-auto overscroll-contain',
-          (showReliabilityRow || showRelayRow) && 'pb-2',
+          (status.showReliabilityRow || status.showRelayRow) && 'pb-2',
         )}
         onPointerDownOutside={(e) => {
           // Radix closes on pointerdown, which on touch fires before the tap
@@ -350,34 +433,61 @@ export function StatusBadge({
           if (Date.now() - openTimeRef.current < 300) e.preventDefault();
         }}
       >
-        <div className="space-y-3">
-          <AnswerCardView
-            card={card}
-            evidence={linkUp ? null : linkEvidence()}
-            onReconnect={() => { serverConnection.reconnect(); setOpen(false); }}
-          />
-
-          {(showReliabilityRow || showRelayRow) && (
-            <div className="divide-y border-t pt-1">
-              {showReliabilityRow && (
-                <ReliabilityRow
-                  homeId={homeId!}
-                  onOpen={onOpenReliability
-                    ? () => { setOpen(false); onOpenReliability(); }
-                    : undefined}
-                />
-              )}
-              {showRelayRow && (
-                <RelayRow
-                  onOpen={onOpenRelaySettings
-                    ? () => { setOpen(false); onOpenRelaySettings(); }
-                    : undefined}
-                />
-              )}
-            </div>
-          )}
-        </div>
+        <ConnectionCardBody
+          status={status}
+          homeId={homeId}
+          onDone={() => setOpen(false)}
+          onOpenReliability={onOpenReliability}
+          onOpenRelaySettings={onOpenRelaySettings}
+        />
       </PopoverContent>
     </Popover>
+  );
+}
+
+interface ConnectionDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  hasCloudRelayHome?: boolean;
+  homeName?: string | null;
+  homeId?: string | null;
+  onOpenReliability?: () => void;
+  onOpenRelaySettings?: () => void;
+}
+
+/**
+ * The badge's card, from ⋯ → Connection.
+ *
+ * The route to the card while the badge is quiet — which is most of the time,
+ * now that a home that works shows nothing. Open on every home and room page,
+ * where the badge only ever sat beside the home's own heading.
+ */
+export function ConnectionDialog({ open, onOpenChange, ...rest }: ConnectionDialogProps) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-[340px]">
+        <DialogHeader>
+          <DialogTitle>Connection</DialogTitle>
+        </DialogHeader>
+        {/* Mounted only while open: the card ticks once a second, and its
+            "Reconnected" memory is about what happened while it was watched. */}
+        {open && <ConnectionDialogBody {...rest} onDone={() => onOpenChange(false)} />}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ConnectionDialogBody({
+  hasCloudRelayHome, homeName, homeId, onOpenReliability, onOpenRelaySettings, onDone,
+}: Omit<ConnectionDialogProps, 'open' | 'onOpenChange'> & { onDone: () => void }) {
+  const status = useConnectionStatus({ homeId, homeName, hasCloudRelayHome, live: true });
+  return (
+    <ConnectionCardBody
+      status={status}
+      homeId={homeId}
+      onDone={onDone}
+      onOpenReliability={onOpenReliability}
+      onOpenRelaySettings={onOpenRelaySettings}
+    />
   );
 }
