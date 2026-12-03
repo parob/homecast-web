@@ -2233,12 +2233,17 @@ function TemplateTextField({ label, info, value, onChange, earlier, placeholder,
  * short to be safe (from an older editor) is offered a new one.
  */
 function WebhookAddress({ webhookId, onNewId }: { webhookId: string; onNewId: (id: string) => void }) {
-  const [url, setUrl] = useState<string | null>(null);
+  // undefined while it is being worked out; null when there is none to give.
+  const [url, setUrl] = useState<string | null | undefined>(undefined);
   const strong = isWebhookId(webhookId);
   useEffect(() => {
     let live = true;
-    setUrl(null);
-    if (strong) void webhookUrl(webhookId).then((u) => { if (live) setUrl(u); });
+    setUrl(undefined);
+    if (strong) {
+      webhookUrl(webhookId)
+        .then((u) => { if (live) setUrl(u); })
+        .catch(() => { if (live) setUrl(null); });
+    }
     return () => { live = false; };
   }, [webhookId, strong]);
 
@@ -2258,7 +2263,7 @@ function WebhookAddress({ webhookId, onNewId }: { webhookId: string; onNewId: (i
       info="Call it with POST, GET or PUT from another service. Whatever is sent is there for later steps as “What was sent to the web address”. Anyone with the address can start this automation, so keep it private."
     >
       <div className="flex items-center gap-2 rounded-lg bg-muted/60 p-2">
-        <code className="min-w-0 flex-1 break-all text-xs" data-testid="webhook-url">{url ?? 'Working out the address…'}</code>
+        <code className="min-w-0 flex-1 break-all text-xs" data-testid="webhook-url">{url === undefined ? 'Working out the address…' : url ?? 'Not available here'}</code>
         {url && (
           <Button
             size="sm"

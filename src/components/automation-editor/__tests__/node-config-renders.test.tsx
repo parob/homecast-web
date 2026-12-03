@@ -24,7 +24,7 @@ vi.mock('@/lib/config', () => ({
   isClientMode: () => false,
   isRelaySetupComplete: () => false,
   getRelayAddress: () => null,
-  config: { isCommunity: false, apiBase: 'https://api.test', graphqlUrl: 'https://api.test/', wsUrl: 'wss://api.test/ws' },
+  config: { isCommunity: false, apiUrl: 'https://api.test', apiBase: 'https://api.test', graphqlUrl: 'https://api.test/', wsUrl: 'wss://api.test/ws' },
 }));
 
 vi.mock('../help/useNodeHelp', () => ({

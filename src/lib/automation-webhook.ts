@@ -120,5 +120,6 @@ export async function webhookOrigin(): Promise<string> {
  */
 export async function webhookUrl(webhookId: string): Promise<string | null> {
   if (!isWebhookId(webhookId)) return null;
-  return webhookUrlAt(await webhookOrigin(), webhookId);
+  const origin = await webhookOrigin();
+  return origin ? webhookUrlAt(origin, webhookId) : null;
 }
