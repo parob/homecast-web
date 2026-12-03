@@ -3,7 +3,9 @@
  * the empty dashboard behind it asks the same one in the same words.
  *
  * It replaced three numbered cards with a price and a "Requires…" line on
- * each. What an answer costs and needs is on the step it leads to.
+ * each. What an answer costs and needs is on the step it leads to. Every
+ * answer leads somewhere: the fourth, "None of these yet", opens the demo
+ * home (first-run-demo.spec.ts follows it there and back).
  *
  *   npx playwright test welcome-screen.spec.ts
  *
@@ -57,10 +59,17 @@ test.describe('The welcome screen', () => {
     const dialog = page.getByRole('dialog');
 
     await expect(dialog.getByRole('heading', { name: 'What do you have at home?' })).toBeVisible();
-    expect(await optionIds(intent)).toEqual(['setup-option-hub', 'setup-option-mac', 'setup-option-invitation']);
+    expect(await optionIds(intent)).toEqual(['setup-option-hub', 'setup-option-mac', 'setup-option-invitation', 'setup-option-demo']);
     await expect(intent.getByText('An Apple TV or HomePod')).toBeVisible();
+    await expect(intent.getByText('We connect your home for you.')).toBeVisible();
     await expect(intent.getByText('A Mac', { exact: true })).toBeVisible();
+    await expect(intent.getByText('Free. Leave it switched on.')).toBeVisible();
     await expect(intent.getByText('An invitation')).toBeVisible();
+    await expect(intent.getByText("Join someone's home.")).toBeVisible();
+    // Skip is an answer now, the one anyone can pick, and it leads somewhere.
+    await expect(intent.getByTestId('setup-option-demo')).toContainText('None of these yet');
+    await expect(intent.getByTestId('setup-option-demo')).toContainText('Look around a demo home first.');
+    await expect(dialog.getByText('Skip for now and explore')).toHaveCount(0);
 
     // The whole first screen, not just the rows: no price, no "Requires".
     const text = (await dialog.textContent()) ?? '';
@@ -73,7 +82,7 @@ test.describe('The welcome screen', () => {
     test.skip(testInfo.project.name === 'iphone-screenshots', 'a Mac is a desktop');
     fs.mkdirSync(OUT, { recursive: true });
     const intent = await openFirstRun(page, MAC_UA);
-    expect(await optionIds(intent)).toEqual(['setup-option-mac', 'setup-option-hub', 'setup-option-invitation']);
+    expect(await optionIds(intent)).toEqual(['setup-option-mac', 'setup-option-hub', 'setup-option-invitation', 'setup-option-demo']);
     await page.screenshot({ path: path.join(OUT, 'desktop-2-welcome-on-a-mac.png') });
   });
 
@@ -106,18 +115,18 @@ test.describe('The welcome screen', () => {
     await expect(dialog.getByRole('heading', { name: 'Join a shared home' })).toBeVisible();
   });
 
-  test('skipping leaves the same question on the empty dashboard', async ({ page }, testInfo) => {
+  test('closing it leaves the same question on the empty dashboard', async ({ page }, testInfo) => {
     const label = testInfo.project.name === 'iphone-screenshots' ? 'phone' : 'desktop';
     fs.mkdirSync(OUT, { recursive: true });
     await openFirstRun(page, ANDROID_UA);
 
-    await page.getByRole('button', { name: 'Skip for now and explore' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
     const started = page.getByTestId('get-started');
     await expect(started).toBeVisible();
     await expect(started.getByRole('heading', { name: 'What do you have at home?' })).toBeVisible();
-    expect(await optionIds(started)).toEqual(['setup-option-hub', 'setup-option-mac', 'setup-option-invitation']);
+    expect(await optionIds(started)).toEqual(['setup-option-hub', 'setup-option-mac', 'setup-option-invitation', 'setup-option-demo']);
     expect((await started.textContent()) ?? '').not.toMatch(/[$£€]|\/mo|Self-hosted|Cloud relay/);
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(OUT, `${label}-5-empty-dashboard.png`) });

@@ -174,7 +174,8 @@ const MainRoutes = () => (
             <>
               <Route path="/" element={location.hostname.includes('mqtt.') ? <MQTTBrowser /> : marketing(<Index />)} />
               {/* The real app on its sandbox, for the frame on the home page
-                  (src/demo/mode.ts). Anywhere but in demo mode this address is nothing. */}
+                  (src/demo/mode.ts) and for first run's "None of these yet"
+                  (src/demo/entry.ts). Anywhere but in demo mode this address is nothing. */}
               <Route path="/demo" element={isDemo ? <Dashboard /> : <NotFound />} />
               {/* The page is gone: what it explained is on the plans now. Old links land there. */}
               <Route path="/how-it-works" element={marketing(<Navigate to="/plans" replace />)} />

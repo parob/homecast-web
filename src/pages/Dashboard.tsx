@@ -337,6 +337,7 @@ import { purchasePlan, openManageSubscriptions } from '@/lib/purchase';
 import { isNativePurchaseAvailable } from '@/lib/platform';
 import { isPaidPlan } from '@/lib/plan';
 import { isDemo } from '@/demo/mode';
+import { DemoHomeBar } from '@/components/layout/DemoHomeBar';
 import { isShare } from '@/share/mode';
 import { ShareHeaderLabel, ShareStatusDot, useShareSession } from '@/share/ShareSession';
 import { hasCloudRelayHome } from '@/lib/cloud-relay-homes';
@@ -9414,6 +9415,8 @@ const Dashboard = () => {
                 viewport, so the empty space below the last tile is covered,
                 and the sidebar and header are outside <main> entirely. */}
             <div ref={dashboardBodyRef} className="px-3 pt-2 md:px-6 md:pt-3 min-h-full">
+              {/* The demo home's "Demo home" and "Connect yours" on a phone (DemoHomeBar). */}
+              <DemoHomeBar placement="page" />
               {/* Pending Invitations Modal */}
               <Dialog open={pendingInvitationsOpen} onOpenChange={setPendingInvitationsOpen}>
                 <DialogContent className="sm:max-w-lg" style={{ zIndex: 10010 }}>

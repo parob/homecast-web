@@ -4,6 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useNativeHeader } from '@/hooks/useNativeHeader';
 import { NATIVE_HEADER_EVENT, NATIVE_HEADER_HIDDEN_CLASS, isNativeHeaderEnabled, isNativePageHeading, nativeHeaderRowCenter, nativeHeaderToastTop, type NativeHeaderRefreshKind, type NativeHeaderHome, type NativeHeaderMenuSection, type NativeHeaderNavSection, type NativeHeaderState } from '@/native/native-header';
 import { LogIn } from 'lucide-react';
+import { DemoHomeBar } from './DemoHomeBar';
 
 interface AppHeaderProps {
   children: React.ReactNode;
@@ -304,6 +305,8 @@ export function AppHeader({ children, isInMacApp, isInMobileApp, rightInset = 0,
         {/* User login state bubble */}
         {!isInMacApp && (
           <div ref={rightRef} className="relative flex items-center gap-2 pl-0 pr-0 md:pl-[max(1.25rem,20px)] md:pr-[17px] h-[max(3.5rem,56px)] pointer-events-auto">
+            {/* The demo home's pills, beside the controls on a desktop. */}
+            <DemoHomeBar placement="header" />
             {!badgeLeads && leftBadge}
             {!isAuthenticated && !isLoading && (
               <span className={cn(

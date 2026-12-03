@@ -11,13 +11,18 @@
  * requirements are on the step the answer leads to, where they belong to a
  * decision already made instead of standing in front of it.
  *
+ * Every answer leads somewhere. "Skip for now and explore" used to put the same
+ * question back on an empty dashboard, which left someone with no Mac, no hub
+ * and no invitation (typically on Android) nowhere to go. It is a fourth answer
+ * now, "None of these yet", and it opens a demo home (see `demo/entry.ts`).
+ *
  * Pure, so the wording and the order of every variant can be tested without
  * rendering the dialog.
  */
 
 import { isPaidPlan } from './plan';
 
-export type SetupOptionId = 'mac' | 'hub' | 'invitation';
+export type SetupOptionId = 'mac' | 'hub' | 'invitation' | 'demo';
 
 export interface SetupOption {
   id: SetupOptionId;
@@ -34,6 +39,11 @@ export interface SetupOption {
    * account that already has a plan or a home.
    */
   opensSettings?: boolean;
+  /**
+   * Drawn as the way in for someone with none of the others: accent border,
+   * tint and icon. Only the demo home has it.
+   */
+  highlight?: boolean;
 }
 
 export interface SetupOptionFlags {
@@ -47,6 +57,11 @@ export interface SetupOptionFlags {
   /** The caller can hand over to Settings → Homes. */
   canAddInSettings?: boolean;
   cloudSignupsAvailable?: boolean;
+  /**
+   * Offer the demo home as a fourth answer. The caller decides where it can
+   * open (`canOfferDemoHome`); the Mac app is itself the relay and never does.
+   */
+  offerDemo?: boolean;
 }
 
 /**
@@ -63,6 +78,7 @@ export function setupOptions({
   hasHomes = false,
   canAddInSettings = false,
   cloudSignupsAvailable = true,
+  offerDemo = false,
 }: SetupOptionFlags): SetupOption[] {
   // Standard covers a relay on your own Mac and the cloud relay alike, so a
   // paying account has nothing left to buy on either answer.
@@ -80,9 +96,13 @@ export function setupOptions({
   const mac: SetupOption = {
     id: 'mac',
     title: isInMacApp ? 'This Mac' : 'A Mac',
+    // "Free" is the reason to pick it, so it is said; to an account with
+    // nothing left to buy it is noise.
     detail: isInMacApp
       ? 'Leave it switched on and it keeps your home connected.'
-      : 'Install Homecast on it and leave it switched on.',
+      : covered
+        ? 'Leave it switched on.'
+        : 'Free. Leave it switched on.',
     planNote,
   };
 
@@ -97,7 +117,7 @@ export function setupOptions({
           : 'Opens Settings, alongside the homes you already have.')
         : isInMacApp
           ? 'We connect your home for you, so this Mac can be switched off.'
-          : 'We connect your home for you. No Mac needed.',
+          : 'We connect your home for you.',
     planNote,
     disabled: hubPaused,
     opensSettings: hubOpensSettings && !hubPaused,
@@ -106,8 +126,17 @@ export function setupOptions({
   const invitation: SetupOption = {
     id: 'invitation',
     title: 'An invitation',
-    detail: 'Someone has shared their home with you.',
+    detail: "Join someone's home.",
   };
 
-  return onMac ? [mac, hub, invitation] : [hub, mac, invitation];
+  const demo: SetupOption = {
+    id: 'demo',
+    title: 'None of these yet',
+    detail: 'Look around a demo home first.',
+    highlight: true,
+  };
+
+  const answers = onMac ? [mac, hub, invitation] : [hub, mac, invitation];
+  // Last, whatever the device: it is the answer for when none of the others fit.
+  return offerDemo ? [...answers, demo] : answers;
 }

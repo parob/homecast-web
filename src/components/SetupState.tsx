@@ -3,7 +3,7 @@ import { writeRelayDisabled } from '@/lib/relay-preference';
 import { useQuery, useMutation } from '@apollo/client/react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { Monitor, Cloud, Loader2, Copy, Check, ChevronDown, ChevronUp, AlertCircle, Users, ArrowRight } from 'lucide-react';
+import { Monitor, Cloud, Loader2, Copy, Check, ChevronDown, ChevronUp, AlertCircle, Users, ArrowRight, LaptopMinimal, Tv, Sparkle } from 'lucide-react';
 import { config } from '@/lib/config';
 import { usePricing } from '@/lib/pricing';
 import { isPaidPlan } from '@/lib/plan';
@@ -17,6 +17,7 @@ import { buildDiagnosticsBundle, buildRelayOfflineSnapshot } from '@/lib/relay-d
 import { CLOUD_RELAY_SIGNUPS_PAUSED } from '@/lib/cloud-relay-copy';
 import { isMacDevice } from '@/lib/platform';
 import { setupOptions, type SetupOptionId } from '@/lib/setup-options';
+import { canOfferDemoHome, openDemoHome } from '@/demo/entry';
 import { HomeConnectionSummary } from '@/components/layout/status/HomeConnectionSummary';
 
 function openExternalUrl(url: string) {
@@ -105,10 +106,12 @@ export function CollapsibleHelp({ title, children }: { title: string; children: 
   );
 }
 
-function WaitingForMac({ isDarkBackground, onSetupCloud, onSwitchToCloud, accountType, cloudSignupsAvailable = true }: {
+function WaitingForMac({ isDarkBackground, onSetupCloud, onSwitchToCloud, onLookAround, accountType, cloudSignupsAvailable = true }: {
   isDarkBackground: boolean;
   onSetupCloud?: () => void;
   onSwitchToCloud?: () => void;
+  /** Opens the demo home: something to look at while the Mac is being set up. */
+  onLookAround?: () => void;
   accountType?: string;
   cloudSignupsAvailable?: boolean;
 }) {
@@ -179,6 +182,21 @@ function WaitingForMac({ isDarkBackground, onSetupCloud, onSwitchToCloud, accoun
                 {CLOUD_RELAY_SIGNUPS_PAUSED}
               </p>
             )}
+          </div>
+        )}
+
+        {onLookAround && (
+          <div className={`w-full max-w-sm border-t pt-6 mt-6 flex justify-center ${isDarkBackground ? 'border-white/20' : ''}`}>
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="waiting-demo-home"
+              className={`gap-2 ${isDarkBackground ? 'bg-white/10 border-white/30 text-white hover:bg-white/20' : ''}`}
+              onClick={onLookAround}
+            >
+              <Sparkle className="h-3.5 w-3.5" />
+              Look around a demo home
+            </Button>
           </div>
         )}
       </CardContent>
@@ -412,9 +430,10 @@ function WaitingForInvite({ isDarkBackground, userEmail, onSetupCloud, onSetupMa
 }
 
 const GET_STARTED_ICONS: Record<SetupOptionId, typeof Monitor> = {
-  mac: Monitor,
-  hub: Cloud,
+  mac: LaptopMinimal,
+  hub: Tv,
   invitation: Users,
+  demo: Sparkle,
 };
 
 /**
@@ -433,14 +452,16 @@ function GetStarted({ isDarkBackground, isInMacApp, onSetupCloud, onSetupMac, on
   cloudSignupsAvailable?: boolean;
   accountType?: string;
 }) {
+  const offerDemo = canOfferDemoHome(isInMacApp);
   const actions: Record<SetupOptionId, (() => void) | undefined> = {
     mac: onSetupMac,
     hub: onSetupCloud,
     invitation: onSetupInvitation,
+    demo: offerDemo ? () => openDemoHome() : undefined,
   };
   // An answer with nowhere to lead is not offered as a button. The invitation
   // falls back to the line of advice below.
-  const options = setupOptions({ onMac: isMacDevice(), isInMacApp, accountType, cloudSignupsAvailable })
+  const options = setupOptions({ onMac: isMacDevice(), isInMacApp, accountType, cloudSignupsAvailable, offerDemo })
     .filter(option => actions[option.id]);
   const muted = isDarkBackground ? 'text-white/60' : 'text-muted-foreground';
 
@@ -467,11 +488,13 @@ function GetStarted({ isDarkBackground, isInMacApp, onSetupCloud, onSetupMac, on
               disabled={option.disabled}
               onClick={actions[option.id]}
               className={`flex w-full items-center gap-3 rounded-xl border p-4 text-left transition-colors ${
-                isDarkBackground ? 'border-white/20 bg-black/30 text-white' : 'bg-card'
-              } ${option.disabled ? 'cursor-default opacity-60' : isDarkBackground ? 'hover:border-white/40' : 'hover:border-primary/50'}`}
+                option.highlight
+                  ? isDarkBackground ? 'border-primary bg-primary/20 text-white' : 'border-primary bg-primary/5'
+                  : isDarkBackground ? 'border-white/20 bg-black/30 text-white' : 'bg-card'
+              } ${option.disabled ? 'cursor-default opacity-60' : option.highlight ? (isDarkBackground ? 'hover:bg-primary/30' : 'hover:bg-primary/10') : isDarkBackground ? 'hover:border-white/40' : 'hover:border-primary/50'}`}
             >
-              <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${isDarkBackground ? 'bg-white/10' : 'bg-muted'}`}>
-                <Icon className={`h-4 w-4 ${isDarkBackground ? 'text-white/70' : 'text-muted-foreground'}`} />
+              <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${option.highlight ? 'bg-primary' : isDarkBackground ? 'bg-white/10' : 'bg-muted'}`}>
+                <Icon className={`h-4 w-4 ${option.highlight ? 'text-primary-foreground' : isDarkBackground ? 'text-white/70' : 'text-muted-foreground'}`} />
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-semibold">{option.title}</span>
@@ -546,7 +569,7 @@ export function SetupState({
       return (
         <>
           <EnableRelayHereBanner isDarkBackground={isDarkBackground} />
-          <WaitingForMac isDarkBackground={isDarkBackground} onSetupCloud={onSetupCloud} onSwitchToCloud={onSwitchToCloud} accountType={accountType} cloudSignupsAvailable={cloudSignupsAvailable} />
+          <WaitingForMac isDarkBackground={isDarkBackground} onSetupCloud={onSetupCloud} onSwitchToCloud={onSwitchToCloud} onLookAround={canOfferDemoHome(isInMacApp) ? () => openDemoHome() : undefined} accountType={accountType} cloudSignupsAvailable={cloudSignupsAvailable} />
         </>
       );
     case 'cloud-relay':

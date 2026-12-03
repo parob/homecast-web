@@ -4,7 +4,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { CLOUD_PLAN_HOMES } from '@/lib/cloud-relay-copy';
-import { Monitor, Cloud, Users, ArrowLeft, Copy, Check, ChevronDown, ChevronUp, ChevronRight } from 'lucide-react';
+import { Cloud, Users, ArrowLeft, Copy, Check, ChevronDown, ChevronUp, ChevronRight, LaptopMinimal, Tv, Sparkle } from 'lucide-react';
 import { usePricing } from '@/lib/pricing';
 import { isPaidPlan } from '@/lib/plan';
 import { purchasePlan } from '@/lib/purchase';
@@ -17,6 +17,7 @@ import { probeRelay, type RelayHealth } from '@/lib/relay-probe';
 import { isRelayCapable } from '@/native/homekit-bridge';
 import { isMacDevice } from '@/lib/platform';
 import { setupOptions, type SetupOptionId } from '@/lib/setup-options';
+import { canOfferDemoHome, openDemoHome } from '@/demo/entry';
 import { InfoButton } from '@/components/settings/kit';
 
 export type SetupPath = 'mac-relay' | 'cloud-relay' | 'shared-home' | 'skipped';
@@ -76,31 +77,33 @@ function CollapsibleHelp({ title, children }: { title: string; children: React.R
   );
 }
 
-const SETUP_OPTION_ICONS: Record<SetupOptionId, typeof Monitor> = {
-  mac: Monitor,
-  hub: Cloud,
+const SETUP_OPTION_ICONS: Record<SetupOptionId, typeof Tv> = {
+  mac: LaptopMinimal,
+  hub: Tv,
   invitation: Users,
+  demo: Sparkle,
 };
 
-const SETUP_OPTION_STEP: Record<SetupOptionId, WizardStep> = {
+const SETUP_OPTION_STEP: Record<Exclude<SetupOptionId, 'demo'>, WizardStep> = {
   mac: 'mac-setup',
   hub: 'cloud-setup',
   invitation: 'shared-home',
 };
 
 /**
- * "What do you have at home?" — one question, three answers.
+ * "What do you have at home?" — one question, and an answer for everyone.
  *
  * The answers are nouns because that is what the person knows. They arrive
  * knowing there is a Mac on the desk, an Apple TV under the television, or an
  * email from whoever set the home up; "relay" and "cloud" are our words for
  * what happens next. What each one costs and needs is on the step it leads to.
+ * Someone with none of them is not sent away: "None of these yet" opens the
+ * demo home, where "Connect yours" brings them back here.
  * The wording, order and every account variant live in `lib/setup-options.ts`.
  */
-function IntentStep({ isInMacApp, onSelect, onSkip, cloudSignupsAvailable = true, accountType, hasHomes, onAddHomeInSettings }: {
+function IntentStep({ isInMacApp, onSelect, cloudSignupsAvailable = true, accountType, hasHomes, onAddHomeInSettings }: {
   isInMacApp: boolean;
   onSelect: (step: WizardStep) => void;
-  onSkip: () => void;
   cloudSignupsAvailable?: boolean;
   accountType?: string;
   hasHomes?: boolean;
@@ -113,10 +116,17 @@ function IntentStep({ isInMacApp, onSelect, onSkip, cloudSignupsAvailable = true
     hasHomes,
     canAddInSettings: Boolean(onAddHomeInSettings),
     cloudSignupsAvailable,
+    offerDemo: canOfferDemoHome(isInMacApp),
   });
 
+  const choose = (id: SetupOptionId, opensSettings?: boolean) => {
+    if (id === 'demo') openDemoHome();
+    else if (opensSettings) onAddHomeInSettings!();
+    else onSelect(SETUP_OPTION_STEP[id]);
+  };
+
   return (
-    <div className="space-y-2 py-2" data-testid="setup-intent">
+    <div className="space-y-2 pt-2" data-testid="setup-intent">
       {options.map(option => {
         const Icon = SETUP_OPTION_ICONS[option.id];
         return (
@@ -125,11 +135,17 @@ function IntentStep({ isInMacApp, onSelect, onSkip, cloudSignupsAvailable = true
             type="button"
             data-testid={`setup-option-${option.id}`}
             disabled={option.disabled}
-            onClick={() => (option.opensSettings ? onAddHomeInSettings!() : onSelect(SETUP_OPTION_STEP[option.id]))}
-            className={`flex w-full items-center gap-3 rounded-lg border p-3 text-left transition-colors ${option.disabled ? 'cursor-default opacity-60' : 'hover:border-primary/50 hover:bg-muted/40'}`}
+            onClick={() => choose(option.id, option.opensSettings)}
+            className={`flex w-full items-center gap-3 rounded-lg border p-3 text-left transition-colors ${
+              option.disabled
+                ? 'cursor-default opacity-60'
+                : option.highlight
+                  ? 'border-primary bg-primary/5 hover:bg-primary/10'
+                  : 'hover:border-primary/50 hover:bg-muted/40'
+            }`}
           >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted">
-              <Icon className="h-4 w-4 text-muted-foreground" />
+            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${option.highlight ? 'bg-primary' : 'bg-muted'}`}>
+              <Icon className={`h-4 w-4 ${option.highlight ? 'text-primary-foreground' : 'text-muted-foreground'}`} />
             </span>
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-medium">{option.title}</span>
@@ -145,12 +161,6 @@ function IntentStep({ isInMacApp, onSelect, onSkip, cloudSignupsAvailable = true
           </button>
         );
       })}
-
-      {!isInMacApp && (
-        <button onClick={onSkip} className="w-full text-center text-xs text-muted-foreground hover:text-foreground transition-colors py-2">
-          Skip for now and explore
-        </button>
-      )}
     </div>
   );
 }
@@ -607,10 +617,6 @@ export function OnboardingOverlay({ isInMacApp, isInMobileApp, onComplete, onUpg
     setStep(selected);
   }, []);
 
-  const handleSkip = useCallback(() => {
-    onComplete('skipped');
-  }, [onComplete]);
-
   const handleMacComplete = useCallback(() => {
     onComplete('mac-relay');
   }, [onComplete]);
@@ -693,7 +699,6 @@ export function OnboardingOverlay({ isInMacApp, isInMobileApp, onComplete, onUpg
           <IntentStep
             isInMacApp={isInMacApp}
             onSelect={handleIntentSelect}
-            onSkip={handleSkip}
             cloudSignupsAvailable={cloudSignupsAvailable}
             accountType={accountType}
             hasHomes={hasHomes}

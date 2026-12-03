@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, cleanup } from '@testing-library/react';
+import { render, cleanup, fireEvent } from '@testing-library/react';
 import { getPricing } from '@/lib/pricing';
 
 /**
@@ -36,6 +36,13 @@ vi.mock('@apollo/client/react', () => ({
   useMutation: () => [vi.fn(), {}],
 }));
 
+// Choosing the demo navigates the page; here it only needs to be asked to.
+const openDemoHome = vi.fn();
+vi.mock('@/demo/entry', async (original) => ({
+  ...(await original<typeof import('@/demo/entry')>()),
+  openDemoHome: () => openDemoHome(),
+}));
+
 const { OnboardingOverlay } = await import('../OnboardingOverlay');
 
 type Step = 'intent' | 'mac-setup' | 'cloud-setup' | 'shared-home';
@@ -59,6 +66,7 @@ const PROSE_DASH = /[–—]/;
 
 afterEach(() => {
   community = false;
+  openDemoHome.mockClear();
   cleanup();
 });
 
@@ -110,11 +118,29 @@ describe('OnboardingOverlay copy', () => {
     }
   });
 
-  it('offers a Mac, an Apple TV or HomePod, and an invitation', () => {
+  it('offers a Mac, an Apple TV or HomePod, an invitation, and a demo home for none of them', () => {
     renderStep('intent');
     const titles = [...document.querySelectorAll('[data-testid^="setup-option-"]')]
       .map(el => el.getAttribute('data-testid'));
-    expect(titles.slice().sort()).toEqual(['setup-option-hub', 'setup-option-invitation', 'setup-option-mac']);
+    expect(titles.slice(0, 3).sort()).toEqual(['setup-option-hub', 'setup-option-invitation', 'setup-option-mac']);
+    expect(titles[3]).toBe('setup-option-demo');
+    expect(document.body.textContent).not.toContain('Skip for now');
+  });
+
+  // "Skip" used to put the same question back on an empty dashboard. Its
+  // replacement leads somewhere, and answers nothing on the account's behalf.
+  it('opens the demo home from "None of these yet" without finishing setup', () => {
+    const onComplete = vi.fn();
+    renderStep('intent', { onComplete });
+    fireEvent.click(document.querySelector('[data-testid="setup-option-demo"]')!);
+    expect(openDemoHome).toHaveBeenCalledTimes(1);
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  // The Mac app is the relay: its page is never sent to the sandbox.
+  it('offers no demo home inside the Mac app', () => {
+    renderStep('intent', { isInMacApp: true });
+    expect(document.querySelector('[data-testid="setup-option-demo"]')).toBeNull();
   });
 
   // The price and the requirement moved; they did not go away.
