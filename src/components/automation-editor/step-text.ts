@@ -245,7 +245,8 @@ function actionText(data: FlowNodeData, names: StepNames): StepText {
       const message = (config.message as string | undefined)?.trim();
       const title = (config.title as string | undefined)?.trim();
       if (!message) return { kind: 'Notify', title: 'Write a notification', empty: true };
-      return { kind: 'Notify', title: title || 'Send a notification', detail: clip(message) };
+      // Not clipped through a value: the outline shows `{{ … }}` by name.
+      return { kind: 'Notify', title: title || 'Send a notification', detail: message.includes('{{') ? message.replace(/\s+/g, ' ') : clip(message) };
     }
     case 'agent': {
       const prompt = (config.prompt as string | undefined)?.trim();
@@ -289,13 +290,22 @@ function logicText(data: FlowNodeData, names: StepNames): StepText {
       const summary = summarizeIfConfig(config as IfConditionConfig, names);
       return summary ? { kind: 'If', title: sentenceCase(summary) } : { kind: 'If', title: 'Choose a condition', empty: true };
     }
-    case 'wait': {
-      const limit = durationText({ seconds: Number(config.timeoutSeconds ?? 30) % 60 || undefined, minutes: Math.floor(Number(config.timeoutSeconds ?? 30) / 60) % 60 || undefined, hours: Math.floor(Number(config.timeoutSeconds ?? 30) / 3600) || undefined });
-      const after = config.continueOnTimeout === false ? 'stop' : 'carry on';
-      return { kind: 'Wait until', title: 'Wait for something to happen', detail: `For up to ${limit || '30 seconds'}, then ${after}` };
+    case 'wait':
+    case 'wait_for_template': {
+      const seconds = Number(config.timeoutSeconds) || 0;
+      const limit = seconds ? durationText({ seconds: seconds % 60 || undefined, minutes: Math.floor(seconds / 60) % 60 || undefined, hours: Math.floor(seconds / 3600) || undefined }) : '';
+      const detail = limit ? `For up to ${limit}` : 'With no time limit';
+      if (data.nodeType === 'wait_for_template') {
+        return { kind: 'Wait until', title: 'Wait until a formula is true', detail };
+      }
+      if (config.waitTriggersCustom) return { kind: 'Wait until', title: 'Wait for something to happen', detail };
+      if (!config.accessoryId && !config.serviceGroupId) return { kind: 'Wait until', title: 'Choose what to wait for', empty: true };
+      // What it waits for, said the way a trigger is: "Front Door closes".
+      const until = triggerText({ ...data, category: 'trigger', nodeType: 'device_changed' }, names);
+      return { kind: 'Wait until', title: `Wait until ${until.title}`, detail, problem: until.problem };
     }
     case 'merge':
-      return { kind: 'Merge', title: 'Bring two paths together', detail: (config.mergeMode as string) ?? 'append' };
+      return { kind: 'Merge', title: 'Combine earlier results', detail: (config.mergeMode as string) ?? 'append' };
     case 'sub_workflow': {
       if (!config.automationId) return { kind: 'Automation', title: 'Choose an automation', empty: true };
       const other = names.automations?.find((a) => a.id === config.automationId);
@@ -312,9 +322,9 @@ function logicText(data: FlowNodeData, names: StepNames): StepText {
       return { kind: 'Repeat', title: mode === 'for_each' ? 'Repeat for each item' : `Repeat ${mode} a condition holds` };
     }
     case 'choose':
-      return { kind: 'Choose', title: 'Take the first path that matches' };
+      return { kind: 'Choose', title: 'Choose one path', detail: 'The first that matches' };
     case 'parallel':
-      return { kind: 'Together', title: 'Run several paths at the same time' };
+      return { kind: 'Together', title: 'At the same time', detail: 'Carries on when every path is done' };
     case 'variables': {
       const keys = config.variables && typeof config.variables === 'object'
         ? Object.keys(config.variables as Record<string, unknown>) : [];
@@ -359,7 +369,24 @@ function conditionText(data: FlowNodeData, names: StepNames): StepText {
       return { kind, title: 'Choose a time of day', empty: true };
     }
     case 'template':
-      return { kind, title: 'An expression is true', detail: clip((config.expression as string) ?? '', 48) };
+      return { kind, title: 'A formula is true', detail: clip((config.expression as string) ?? '', 48) };
+    case 'sun': {
+      const event = (value: unknown) => (value === 'sunrise' ? 'sunrise' : 'sunset');
+      const offset = (minutes: unknown) => {
+        const m = Number(minutes) || 0;
+        return m ? ` (${Math.abs(m)} min ${m < 0 ? 'early' : 'late'})` : '';
+      };
+      const after = config.after ? `after ${event(config.after)}${offset(config.afterOffsetMinutes)}` : '';
+      const before = config.before ? `before ${event(config.before)}${offset(config.beforeOffsetMinutes)}` : '';
+      if (!after && !before) return { kind, title: 'Choose sunrise or sunset', empty: true };
+      return { kind, title: sentenceCase(`It's ${[after, before].filter(Boolean).join(' and ')}`) };
+    }
+    case 'trigger':
+      return { kind, title: 'A particular trigger started it' };
+    case 'condition_group': {
+      const summary = summarizeIfConfig(config as IfConditionConfig, names);
+      return { kind, title: summary ? sentenceCase(summary) : 'A group of conditions', detail: 'Kept as written' };
+    }
     default:
       return { kind, title: data.label || data.nodeType, detail: data.subtitle };
   }

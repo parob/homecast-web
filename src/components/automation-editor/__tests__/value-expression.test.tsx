@@ -29,7 +29,8 @@ vi.mock('../help/useNodeHelp', () => ({
 import { NodeConfigPanel } from '../panels/NodeConfigPanel';
 import type { FlowNodeData } from '../constants';
 import type { HomeKitAccessory } from '@/lib/graphql/types';
-import type { Node, Edge } from '@xyflow/react';
+import { earlierValues } from '../outline/earlier-values';
+import type { OutlineStep } from '../outline/model';
 
 /** A lamp that is currently ON at 60% brightness. */
 const ACCESSORIES = [{
@@ -49,23 +50,22 @@ const EXPR = "{{ nodes['code1'].data.result }}";
 /** Renders the Set Device panel with a Code node feeding it. */
 function renderSetDevice(config: Record<string, unknown>) {
   const onUpdateData = vi.fn();
-  const node = {
-    id: 'n1', type: 'base', position: { x: 0, y: 0 },
-    data: { category: 'action', nodeType: 'set_device', label: 'Set Device', icon: 'Lightbulb', config, isConfigured: false, enabled: true },
-  } as Node<FlowNodeData>;
-  const code = {
-    id: 'code1', type: 'base', position: { x: 0, y: 0 },
-    data: { category: 'action', nodeType: 'code', label: 'Code', icon: 'Code', config: { code: 'return 55;' }, isConfigured: true, enabled: true },
-  } as Node<FlowNodeData>;
-  const edges: Edge[] = [{ id: 'e1', source: 'code1', target: 'n1' }];
+  const node: OutlineStep = {
+    id: 'n1',
+    data: { category: 'action', nodeType: 'set_device', label: 'Set Device', icon: 'Lightbulb', config, isConfigured: false, enabled: true } as FlowNodeData,
+  };
+  const code: OutlineStep = {
+    id: 'code1',
+    data: { category: 'action', nodeType: 'code', label: 'Code', icon: 'Code', config: { code: 'return 55;' }, isConfigured: true, enabled: true } as FlowNodeData,
+  };
+  const earlier = earlierValues({ triggers: [], conditions: [], conditionLogic: 'and', steps: [code, node] }, 'n1', {});
 
   render(
     <MockedProvider mocks={[]}>
       <ReactFlowProvider>
         <NodeConfigPanel
           node={node}
-          allNodes={[code, node]}
-          allEdges={edges}
+          earlier={earlier}
           onUpdateData={onUpdateData}
           onDelete={() => {}}
           accessories={ACCESSORIES}
@@ -111,7 +111,7 @@ describe('the Set Device value field', () => {
     const onUpdateData = renderSetDevice({ accessoryId: 'ACC-LAMP', characteristicType: 'brightness', value: 60 });
 
     fireEvent.click(screen.getByTestId('value-mode-expression'));
-    fireEvent.click(screen.getByRole('button', { name: /Return Value/ }));
+    fireEvent.click(screen.getByRole('button', { name: /What it returned/ }));
 
     expect(lastValue(onUpdateData)).toBe(EXPR);
   });

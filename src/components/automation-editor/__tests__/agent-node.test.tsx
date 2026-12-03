@@ -15,11 +15,11 @@ vi.mock('@/lib/agent-launch', () => ({
 }));
 vi.mock('../panels/VersionHistoryPanel', () => ({ VersionHistoryInline: () => null }));
 
-import { automationToGraph } from '../serialization/automationToGraph';
-import { graphToAutomation } from '../serialization/graphToAutomation';
+import { automationToOutline, outlineToAutomation } from '../outline/convert';
+import { stepText } from '../step-text';
 import { ACTION_NODES, NODE_OUTPUT_SCHEMAS, isNodeConfigured } from '../constants';
 import { getNodeIcon, NODE_ICONS } from '../icons';
-import { NodePalette } from '../panels/NodePalette';
+import { StepPicker } from '../panels/StepPicker';
 import { DescribeAutomation } from '../panels/DescribeAutomation';
 import { TraceDetailInline, StepRow } from '../panels/ExecutionHistoryPanel';
 import { describeAutomationPrompt, explainFailurePrompt } from '../agent-prompts';
@@ -49,8 +49,7 @@ function automationWithAgent(overrides: Partial<AgentAction> = {}): Automation {
 
 /** Open the automation in the editor and save it again, untouched. */
 function roundTrip(automation: Automation): AgentAction {
-  const { nodes, edges } = automationToGraph(automation);
-  const saved = graphToAutomation(nodes, edges, automation.name, automation.homeId, automation.id);
+  const saved = outlineToAutomation(automationToOutline(automation), automation, automation);
   return saved.actions.find((a) => a.type === 'agent') as AgentAction;
 }
 
@@ -69,12 +68,10 @@ describe('the Agent node survives the editor', () => {
     expect(roundTrip(automationWithAgent({ access: 'anything' as 'read' })).access).toBe('read');
   });
 
-  it('shows on the canvas as an Agent node with its prompt for a subtitle', () => {
-    const { nodes } = automationToGraph(automationWithAgent());
-    const node = nodes.find((n) => n.id === 'agent-1')!;
-    expect(node.data).toMatchObject({ nodeType: 'agent', category: 'action', label: 'Agent', icon: 'Agent', isConfigured: true });
-    // Cut to the same 30 characters a Notify's message is.
-    expect(node.data.subtitle).toBe('Is anything left on downstairs');
+  it('shows in the outline as an Agent step with its prompt underneath', () => {
+    const step = automationToOutline(automationWithAgent()).steps.find((n) => n.id === 'agent-1')!;
+    expect(step.data).toMatchObject({ nodeType: 'agent', category: 'action', label: 'Agent', icon: 'Agent', isConfigured: true });
+    expect(stepText(step.data)).toMatchObject({ title: 'Ask the Agent', detail: 'Is anything left on downstairs?' });
   });
 
   it('is not configured until it has something to ask', () => {
@@ -92,19 +89,19 @@ describe('the Agent node survives the editor', () => {
   });
 });
 
-describe('the palette', () => {
-  it('does not offer the Agent node where there is no Agent', () => {
-    render(<NodePalette onAddNode={() => {}} forceVisible />);
-    expect(screen.getByText('Notify')).toBeTruthy();
-    expect(screen.queryByText('Agent')).toBeNull();
+describe('adding a step', () => {
+  it('does not offer the Agent where there is no Agent', () => {
+    render(<StepPicker kind="step" layout="panel" onPick={() => {}} onClose={() => {}} />);
+    expect(screen.getByTestId('pick-notify')).toBeTruthy();
+    expect(screen.queryByTestId('pick-agent')).toBeNull();
   });
 
   it('offers it where there is one', () => {
     agent.available = true;
-    const onAddNode = vi.fn();
-    render(<NodePalette onAddNode={onAddNode} forceVisible />);
-    fireEvent.click(screen.getByText('Agent'));
-    expect(onAddNode).toHaveBeenCalledWith(expect.objectContaining({ type: 'agent' }));
+    const onPick = vi.fn();
+    render(<StepPicker kind="step" layout="panel" onPick={onPick} onClose={() => {}} />);
+    fireEvent.click(screen.getByTestId('pick-agent'));
+    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ type: 'agent' }));
   });
 });
 

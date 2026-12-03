@@ -32,11 +32,9 @@ vi.mock('../help/useNodeHelp', () => ({
 
 import { NodeConfigPanel, defaultValueForCharacteristic } from '../panels/NodeConfigPanel';
 import { isNodeConfigured, type FlowNodeData } from '../constants';
-import { automationToGraph } from '../serialization/automationToGraph';
-import { graphToAutomation } from '../serialization/graphToAutomation';
+import { automationToOutline, outlineToAutomation } from '../outline/convert';
 import type { Automation } from '@/automation/types/automation';
 import type { HomeKitAccessory } from '@/lib/graphql/types';
-import type { Node, Edge } from '@xyflow/react';
 
 /** A lamp that is currently ON at 60% brightness. */
 const ACCESSORIES = [{
@@ -155,38 +153,37 @@ describe('an automation saved incomplete reopens as incomplete', () => {
   };
 
   it('is not marked configured on the way back in', () => {
-    const action = automationToGraph(broken).nodes.find((n) => n.id === 'a-1');
+    const action = automationToOutline(broken).steps.find((n) => n.id === 'a-1');
 
-    expect((action!.data as FlowNodeData).isConfigured).toBe(false);
+    expect(action!.data.isConfigured).toBe(false);
   });
 
   it('is marked configured once it has a value', () => {
-    const graph = automationToGraph({
+    const outline = automationToOutline({
       ...broken,
       actions: [{ type: 'set_service_group', id: 'a-1', groupId: 'g-2', characteristicType: 'power_state', value: 0 }],
     });
 
-    expect((graph.nodes.find((n) => n.id === 'a-1')!.data as FlowNodeData).isConfigured).toBe(true);
+    expect(outline.steps.find((n) => n.id === 'a-1')!.data.isConfigured).toBe(true);
   });
 });
 
 describe('a deliberate Off survives the round trip', () => {
-  it('is still 0 after graph → automation → graph', () => {
-    const nodes: Node<FlowNodeData>[] = [
-      { id: 't1', type: 'automationNode', position: { x: 0, y: 0 },
-        data: { category: 'trigger', nodeType: 'device_changed', label: '', icon: 'Zap', isConfigured: true, enabled: true,
-          config: { accessoryId: 'acc-1', characteristicType: 'power_state', to: 1 } } as FlowNodeData },
-      { id: 'a1', type: 'automationNode', position: { x: 0, y: 0 },
-        data: { category: 'action', nodeType: 'set_device', label: '', icon: 'Lightbulb', isConfigured: true, enabled: true,
-          config: { accessoryId: 'acc-2', characteristicType: 'power_state', value: 0 } } as FlowNodeData },
-    ];
-    const edges: Edge[] = [{ id: 'e', source: 't1', target: 'a1', type: 'controlFlow' }];
+  it('is still 0 after outline → automation → outline', () => {
+    const outline = {
+      triggers: [{ id: 't1', data: { category: 'trigger', nodeType: 'device_changed', label: '', icon: 'Zap', isConfigured: true, enabled: true,
+        config: { accessoryId: 'acc-1', characteristicType: 'power_state', to: 1, filterMode: 'value' } } as FlowNodeData }],
+      conditions: [],
+      conditionLogic: 'and' as const,
+      steps: [{ id: 'a1', data: { category: 'action', nodeType: 'set_device', label: '', icon: 'Lightbulb', isConfigured: true, enabled: true,
+        config: { accessoryId: 'acc-2', characteristicType: 'power_state', value: 0 } } as FlowNodeData }],
+    };
 
-    const auto = graphToAutomation(nodes, edges, 'Off test', 'home-1');
+    const auto = outlineToAutomation(outline, { id: 'x', name: 'Off test', homeId: 'home-1', enabled: true });
     expect((auto.actions[0] as { value: unknown }).value).toBe(0);
 
-    const action = automationToGraph(auto).nodes.find((n) => n.id === 'a1');
-    expect((action!.data as FlowNodeData).config.value).toBe(0);
-    expect((action!.data as FlowNodeData).isConfigured).toBe(true);
+    const action = automationToOutline(auto).steps.find((n) => n.id === 'a1');
+    expect(action!.data.config.value).toBe(0);
+    expect(action!.data.isConfigured).toBe(true);
   });
 });

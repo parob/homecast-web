@@ -125,11 +125,13 @@ describe('a step whose accessory has gone', () => {
 });
 
 describe('logic reads as a decision', () => {
-  it('reads a wait with its limit and what follows', () => {
-    expect(stepText(step('logic', 'wait', { timeoutSeconds: 1800 })))
-      .toEqual({ kind: 'Wait until', title: 'Wait for something to happen', detail: 'For up to 30 minutes, then carry on' });
-    expect(stepText(step('logic', 'wait', { timeoutSeconds: 30, continueOnTimeout: false })).detail)
-      .toBe('For up to 30 seconds, then stop');
+  it('reads a wait as what it waits for, and its limit', () => {
+    expect(stepText(step('logic', 'wait', { accessoryId: 'door', characteristicType: 'contact_state', to: 0, filterMode: 'value', timeoutSeconds: 1800 }), names))
+      .toMatchObject({ kind: 'Wait until', title: 'Wait until Front Door closes', detail: 'For up to 30 minutes' });
+    expect(stepText(step('logic', 'wait', { timeoutSeconds: 30 })))
+      .toMatchObject({ title: 'Choose what to wait for', empty: true });
+    expect(stepText(step('logic', 'wait', { accessoryId: 'door', characteristicType: 'contact_state' }), names).detail)
+      .toBe('With no time limit');
   });
 
   it('reads repeat, sub-automation and stop', () => {

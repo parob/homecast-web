@@ -15,6 +15,7 @@
 import { describe, it, expect } from 'vitest';
 import { ALL_NODE_DEFINITIONS } from '../constants';
 import { NODE_ICONS, getNodeIcon } from '../icons';
+import { offeredTypes } from '../panels/StepPicker';
 
 describe('node icon registry', () => {
   it('has an icon registered for every node definition', () => {
@@ -25,9 +26,13 @@ describe('node icon registry', () => {
     expect(missing).toEqual([]);
   });
 
-  it('gives each node type a visually distinct icon', () => {
+  // Within what is offered side by side when adding. A condition may share a
+  // trigger's glyph — they sit in different sections — and kinds that are only
+  // read back (Merge, a wait on a formula) are not offered at all.
+  it('gives each kind of step you can add a visually distinct icon', () => {
     const byIcon = new Map<string, string[]>();
-    for (const def of ALL_NODE_DEFINITIONS) {
+    const offered = new Set([...offeredTypes('step'), ...offeredTypes('trigger')]);
+    for (const def of ALL_NODE_DEFINITIONS.filter((d) => offered.has(d.type) && d.category !== 'condition')) {
       byIcon.set(def.icon, [...(byIcon.get(def.icon) ?? []), def.type]);
     }
 

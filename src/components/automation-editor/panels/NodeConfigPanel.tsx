@@ -4,7 +4,6 @@
 import { useCallback, useMemo, useState, useRef } from 'react';
 import { VIRTUAL_OPERATIONS } from '@/automation/virtual-accessories/catalogue';
 import type { VirtualAccessoryDefinition } from '@/automation/types/automation';
-import { type Node, type Edge } from '@xyflow/react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -12,16 +11,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { Slider } from '@/components/ui/slider';
 import { Textarea } from '@/components/ui/textarea';
-import { Trash2, Copy, Play, Loader2, X } from 'lucide-react';
+import { Trash2, Copy, X, ChevronDown, ArrowUp, ArrowDown } from 'lucide-react';
 import { toast } from 'sonner';
-import { requestTestRun } from '../test-run';
 import { STEP_TITLES } from '../step-titles';
 import { stepText } from '../step-text';
 import { useStepNames } from '../step-names-context';
 import { eventChoices } from '@/components/automations/summary';
-import { isRelayCapable, isRelayEnabled } from '@/native/homekit-bridge';
-import type { ExecutionTrace } from '@/automation/types/execution';
-import { StepList, STATUS_STYLES } from './ExecutionHistoryPanel';
 import { resolveEntityName, characteristicLabel, characteristicValueLabel } from '../entity-labels';
 import { cn } from '@/lib/utils';
 import { getNodeIcon } from '../icons';
@@ -37,6 +32,10 @@ import {
   type IfConditionConfig, type IfConditionRow, type IfRowOperator,
 } from '../serialization/if-condition';
 import { methodTakesBody, DEFAULT_API_KEY_HEADER } from '../serialization/http-request';
+import type { EarlierValue } from '../outline/earlier-values';
+import { TemplateField, EarlierValuePicker, type TemplateFieldHandle } from './TemplateField';
+import type { OutlinePath } from '../outline/model';
+import { pathLabel, type LabelContext } from '../outline/labels';
 
 // ============================================================
 // Upstream context — what data flows into this node
@@ -51,92 +50,41 @@ interface UpstreamField {
   characteristicType?: string;
 }
 
-function getUpstreamFields(
-  nodeId: string,
-  allNodes: Node<FlowNodeData>[],
-  allEdges: Edge[],
-  accessories: HomeKitAccessory[],
-): UpstreamField[] {
-  const fields: UpstreamField[] = [];
-  const visited = new Set<string>();
-  const queue = [nodeId];
-
-  while (queue.length > 0) {
-    const currentId = queue.shift()!;
-    if (visited.has(currentId)) continue;
-    visited.add(currentId);
-
-    // Find edges pointing TO this node
-    const inEdges = allEdges.filter((e) => e.target === currentId);
-    for (const edge of inEdges) {
-      const sourceNode = allNodes.find((n) => n.id === edge.source);
-      if (!sourceNode) continue;
-
-      const data = sourceNode.data as FlowNodeData;
-      const config = data.config;
-
-      // Add node output fields from schema registry
-      const outputSchema = NODE_OUTPUT_SCHEMAS[data.nodeType];
-      if (outputSchema) {
-        const nodeLabel = data.subtitle || data.label;
-        for (const field of outputSchema) {
-          fields.push({
-            label: `${nodeLabel} → ${field.label}`,
-            expression: `nodes['${sourceNode.id}'].data.${field.field}`,
-            nodeLabel: data.label,
-          });
-        }
-      }
-
-      // Also add legacy device state queries for backwards compatibility
-      if (config.accessoryId && config.characteristicType) {
-        const accName = accessories.find((a) => a.id === config.accessoryId)?.name
-          ?? (config.accessoryName as string)
-          ?? String(config.accessoryId).slice(0, 12);
-        const charType = config.characteristicType as string;
-
-        fields.push({
-          label: `${accName} → ${charType} (live state)`,
-          expression: `states('${config.accessoryId}', '${charType}')`,
-          nodeLabel: data.label,
-          accessoryId: config.accessoryId as string,
-          characteristicType: charType,
-        });
-      }
-
-      // Recurse upstream
-      queue.push(sourceNode.id);
-    }
-  }
-
-  // Always add trigger context
-  fields.push({
-    label: 'Trigger → previous value',
-    expression: 'trigger.from_value',
-    nodeLabel: 'Trigger data',
-  });
-  fields.push({
-    label: 'Trigger → new value',
-    expression: 'trigger.to_value',
-    nodeLabel: 'Trigger data',
-  });
-  fields.push({
-    label: 'Current hour',
-    expression: 'now().hour',
-    nodeLabel: 'Time',
-  });
-
-  return fields;
+/**
+ * What a step can use from earlier in the run, in the shape the value pickers
+ * take. Built from the outline (outline/earlier-values.ts): the trigger, and
+ * the steps that ran before this one, named by what they say.
+ */
+function upstreamFrom(values: EarlierValue[]): UpstreamField[] {
+  return [
+    ...values.map((v) => ({
+      label: `${v.group.replace(/^[^·]+· /, '')} → ${v.label}`,
+      expression: v.expression,
+      nodeLabel: v.expression.startsWith('trigger.') ? 'Trigger data' : v.group,
+      accessoryId: v.accessoryId,
+      characteristicType: v.characteristicType,
+    })),
+    { label: 'Current hour', expression: 'now().hour', nodeLabel: 'Time' },
+  ];
 }
 
 // ============================================================
 // Main component
 // ============================================================
 
+/** What a block's settings need to manage its paths. */
+export interface BlockPathControls {
+  paths: OutlinePath[];
+  labels: LabelContext;
+  onAddPath: (kind: 'choice' | 'branch' | 'default' | 'timeout') => void;
+  onRemovePath: (pathId: string) => void;
+  onMovePath: (pathId: string, by: -1 | 1) => void;
+  onUpdatePath: (pathId: string, updates: Partial<Pick<OutlinePath, 'condition'>>) => void;
+}
+
 interface NodeConfigPanelProps {
-  node: Node<FlowNodeData>;
-  allNodes?: Node<FlowNodeData>[];
-  allEdges?: Edge[];
+  /** The step: its saved id and what its settings edit. */
+  node: { id: string; data: FlowNodeData };
   onUpdateData: (updates: Partial<FlowNodeData>) => void;
   onDelete: () => void;
   onClose?: () => void;
@@ -146,29 +94,18 @@ interface NodeConfigPanelProps {
   serviceGroups?: HomeKitServiceGroup[];
   availableAutomations?: { id: string; name: string }[];
   availableHelpers?: VirtualAccessoryDefinition[];
-  /** Automation ID for test mode (only for saved automations) */
-  automationId?: string;
-  /**
-   * Home the automation belongs to. Required to route a test run: without it
-   * the server falls back to a user-level relay lookup, which finds nothing
-   * for a cloud-managed relay (the relay belongs to the operator, not the
-   * customer) and answers NO_DEVICE.
-   */
-  homeId?: string;
-  /** Call to save before testing (undefined if no unsaved changes) */
-  onSaveBeforeTest?: () => Promise<void>;
+  /** Values from the trigger and the steps that ran before this one. */
+  earlier?: EarlierValue[];
+  /** For a block: its paths. */
+  block?: BlockPathControls;
+  /** A phone shows the settings full screen, with a way back to the steps. */
+  variant?: 'panel' | 'screen';
 }
 
-export function NodeConfigPanel({ node, allNodes = [], allEdges = [], onUpdateData, onDelete, onClose, accessories = [], homes = [], scenes = [], serviceGroups = [], availableAutomations = [], availableHelpers = [], automationId, homeId, onSaveBeforeTest }: NodeConfigPanelProps) {
+export function NodeConfigPanel({ node, onUpdateData, onDelete, onClose, accessories = [], homes = [], scenes = [], serviceGroups = [], availableAutomations = [], availableHelpers = [], earlier = [], block, variant = 'panel' }: NodeConfigPanelProps) {
   const data = node.data as FlowNodeData;
   const styles = CATEGORY_STYLES[data.category] ?? CATEGORY_STYLES.action;
-  // Test mode state (trigger nodes only)
-  const [testFromValue, setTestFromValue] = useState('');
-  const [testToValue, setTestToValue] = useState('');
-  const [testNumericValue, setTestNumericValue] = useState('');
-  const [testWebhookPayload, setTestWebhookPayload] = useState('{}');
-  const [isTesting, setIsTesting] = useState(false);
-  const [testTrace, setTestTrace] = useState<ExecutionTrace | null>(null);
+  const upstream = useMemo(() => upstreamFrom(earlier), [earlier]);
 
   const updateConfig = useCallback(
     (key: string, value: unknown) => {
@@ -202,7 +139,7 @@ export function NodeConfigPanel({ node, allNodes = [], allEdges = [], onUpdateDa
     <>
       <div className="w-full flex flex-col min-h-0 h-full shrink-0 bg-background" data-testid="config-panel">
         {/* Header */}
-        <div className="h-12 border-b flex items-center gap-2 px-3 shrink-0">
+        <div className={cn('border-b flex items-center gap-2 px-3 shrink-0', variant === 'screen' ? 'h-14' : 'h-12')}>
           {/* Was an empty coloured square — the node's icon was never rendered. */}
           <div className={cn('w-6 h-6 rounded-lg flex items-center justify-center shrink-0', styles.iconBg)}>
             {(() => { const Icon = getNodeIcon(data.icon); return <Icon className={cn('w-3.5 h-3.5', styles.iconColor)} />; })()}
@@ -221,169 +158,15 @@ export function NodeConfigPanel({ node, allNodes = [], allEdges = [], onUpdateDa
           )}
         </div>
 
-        {/* Enabled toggle */}
-        <div className="px-4 py-2.5 border-b flex items-center justify-between gap-3 shrink-0">
-          <div className="min-w-0">
-            <Label className="text-xs">Use this step</Label>
-            <p className="text-[10px] leading-tight text-muted-foreground">Turn off to keep it without running it</p>
-          </div>
-          <Switch
-            checked={data.enabled}
-            onCheckedChange={(checked) => onUpdateData({ enabled: checked })}
-            aria-label="Use this step"
-          />
-        </div>
-
-        {/* Config form — scrollable */}
+        {/* Config form — scrollable. What used to be a "Use this step" switch
+            above every form, and error handling in milliseconds below it, is
+            under More: most steps never need either. */}
         <div className="flex-1 min-h-0 overflow-y-auto">
           <div className="p-4 space-y-4">
-            {renderConfigForm(data.category, data.nodeType, data.config, updateConfig, updateConfigBatch, accessories, homes, scenes, node.id, allNodes, allEdges, serviceGroups, availableAutomations, availableHelpers)}
-
-            {/* Error handling section — action nodes only, collapsed by default */}
-            {data.category === 'action' && (
-              <details open={!!(data.config.onError && data.config.onError !== 'stop')} className="border-t pt-2 mt-3">
-                <summary className="text-[10px] font-medium text-muted-foreground cursor-pointer hover:text-foreground">
-                  Error handling {data.config.onError && data.config.onError !== 'stop' ? `(${data.config.onError})` : ''}
-                </summary>
-                <div className="mt-2">
-                <ConfigField label="On Error">
-                  <Select
-                    value={(data.config.onError as string) ?? 'stop'}
-                    onValueChange={(v) => updateConfig('onError', v === 'stop' ? undefined : v)}
-                  >
-                    <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="stop">Stop automation</SelectItem>
-                      <SelectItem value="continue">Continue to next node</SelectItem>
-                      <SelectItem value="retry">Retry with backoff</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </ConfigField>
-                {data.config.onError === 'retry' && (
-                  <div className="flex gap-2 mt-2">
-                    <div className="flex-1">
-                      <Label className="text-[10px] text-muted-foreground">Max retries</Label>
-                      <Input
-                        type="number"
-                        value={(data.config.maxRetries as number) ?? 3}
-                        onChange={(e) => updateConfig('maxRetries', parseInt(e.target.value) || 3)}
-                        className="h-8 text-xs"
-                        min={1}
-                        max={10}
-                      />
-                    </div>
-                    <div className="flex-1">
-                      <Label className="text-[10px] text-muted-foreground">Delay (ms)</Label>
-                      <Input
-                        type="number"
-                        value={(data.config.retryDelayMs as number) ?? 1000}
-                        onChange={(e) => updateConfig('retryDelayMs', parseInt(e.target.value) || 1000)}
-                        className="h-8 text-xs"
-                        min={100}
-                      />
-                    </div>
-                  </div>
-                )}
-                </div>
-              </details>
-            )}
+            {renderConfigForm(data.category, data.nodeType, data.config, updateConfig, updateConfigBatch, accessories, homes, scenes, node.id, upstream, serviceGroups, availableAutomations, availableHelpers, block, earlier)}
+            <MoreSection data={data} onUpdateData={onUpdateData} updateConfigBatch={updateConfigBatch} />
           </div>
         </div>
-
-        {/* Test section — trigger nodes only */}
-        {data.category === 'trigger' && automationId && (
-          <div className="px-4 py-3 border-t space-y-3">
-            <Button
-              size="sm"
-              variant="secondary"
-              className="w-full h-8"
-              disabled={isTesting}
-              data-testid="test-from-here"
-              onClick={async () => {
-                if (!automationId) return;
-                if (onSaveBeforeTest) await onSaveBeforeTest();
-
-                setIsTesting(true);
-                setTestTrace(null);
-
-                const triggerData: Record<string, unknown> = {
-                  triggerId: node.id,
-                  triggerType: data.nodeType,
-                  accessoryId: data.config.accessoryId,
-                  serviceGroupId: data.config.serviceGroupId,
-                  characteristicType: data.config.characteristicType,
-                  timestamp: Date.now(),
-                };
-
-                if (data.nodeType === 'state') {
-                  triggerData.fromValue = testFromValue || undefined;
-                  triggerData.toValue = testToValue || undefined;
-                } else if (data.nodeType === 'numeric_state') {
-                  triggerData.toValue = testNumericValue ? Number(testNumericValue) : undefined;
-                } else if (data.nodeType === 'webhook') {
-                  try { triggerData.webhookPayload = JSON.parse(testWebhookPayload); } catch { /* keep as string */ }
-                } else if (data.nodeType === 'time' || data.nodeType === 'time_pattern' || data.nodeType === 'sun') {
-                  triggerData.eventType = 'manual_trigger';
-                }
-
-                try {
-                  const trace = await requestTestRun({ automationId, homeId: homeId ?? '', triggerData });
-                  if (trace) {
-                    setTestTrace(trace);
-                  } else {
-                    toast.error('Automation not found on relay');
-                  }
-                } catch (e) {
-                  const message = e instanceof Error ? e.message : String(e);
-                  // A relay-capable Mac with relay mode switched off is a
-                  // perfectly normal setup for a cloud-managed customer — their
-                  // relay is a different machine entirely. So only mention the
-                  // local toggle once the request has actually failed to find
-                  // any relay, never as a pre-emptive short-circuit: doing that
-                  // blocked the very request that would have routed correctly.
-                  if (/no relay device/i.test(message) && isRelayCapable() && !isRelayEnabled()) {
-                    toast.error('No relay available', {
-                      description: 'Relay mode is off on this Mac and no other relay is serving this home. Turn it on in Settings, or check your managed relay is online.',
-                    });
-                  } else {
-                    toast.error(`Test failed: ${message}`);
-                  }
-                } finally {
-                  setIsTesting(false);
-                }
-              }}
-            >
-              {isTesting ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : <Play className="h-3.5 w-3.5 mr-1.5" />}
-              {isTesting ? 'Running…' : 'Test from here'}
-            </Button>
-
-            {testTrace && (
-              <div className="border rounded-lg overflow-hidden">
-                <div className="px-3 py-2 bg-muted/30 flex items-center gap-2">
-                  <span className={cn('text-xs font-medium', STATUS_STYLES[testTrace.status]?.color)}>
-                    {STATUS_STYLES[testTrace.status]?.label ?? testTrace.status}
-                  </span>
-                  {testTrace.finishedAt && (
-                    <span className="text-[10px] text-muted-foreground ml-auto">
-                      {((new Date(testTrace.finishedAt).getTime() - new Date(testTrace.startedAt).getTime()) / 1000).toFixed(2)}s
-                    </span>
-                  )}
-                </div>
-                {testTrace.error && <div className="px-3 py-1.5 text-[10px] text-red-400 border-b">{testTrace.error}</div>}
-                <div className="p-2 max-h-48 overflow-y-auto">
-                  <StepList
-                    steps={testTrace.steps ?? []}
-                    entitySource={{
-                      accessories: accessories.map((a) => ({ id: a.id, name: a.name })),
-                      serviceGroups: serviceGroups.map((g) => ({ id: g.id, name: g.name })),
-                      scenes: scenes.map((s) => ({ id: s.id, name: s.name })),
-                    }}
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-        )}
 
         {/* Footer: Delete node */}
         <div className="p-3 border-t flex items-center shrink-0">
@@ -410,12 +193,13 @@ function renderConfigForm(
   accessories: HomeKitAccessory[],
   homes: HomeKitHome[],
   scenes: HomeKitScene[],
-  nodeId?: string,
-  allNodes?: Node<FlowNodeData>[],
-  allEdges?: Edge[],
+  nodeId: string,
+  upstream: UpstreamField[],
   serviceGroups?: HomeKitServiceGroup[],
   availableAutomations?: { id: string; name: string }[],
   availableHelpers?: VirtualAccessoryDefinition[],
+  block?: BlockPathControls,
+  earlier: EarlierValue[] = [],
 ) {
   // ---- TRIGGERS ----
   if (category === 'trigger') {
@@ -496,7 +280,7 @@ function renderConfigForm(
                     else updateConfigBatch({ filterMode: 'value', to: numeric ? (which === 'on' ? 1 : 0) : which === 'on', from: undefined, above: undefined, below: undefined });
                   };
                   return (
-                    <ConfigField label="Runs when it">
+                    <ConfigField label={config.waitFor ? 'Until it' : 'Runs when it'}>
                       <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1" role="group" data-testid="runs-when">
                         {([['on', choices.on], ['off', choices.off], ['either', 'Either']] as const).map(([which, label]) => (
                           <button
@@ -518,7 +302,7 @@ function renderConfigForm(
                 })()}
 
                 {!eventChoices(config.characteristicType as string) && (<>
-                <ConfigField label="Runs when it">
+                <ConfigField label={config.waitFor ? 'Until it' : 'Runs when it'}>
                   <Select
                     value={(config.filterMode as string) ?? 'any'}
                     onValueChange={(v) => {
@@ -595,8 +379,9 @@ function renderConfigForm(
 
             {/* "…and stays that way for" — Apple Home has no duration condition
                 at all, so "the garage has been open for 5 minutes" normally
-                costs a delay-switch chain plus a fake contact sensor. */}
-            <div className="mt-3 border-t pt-3">
+                costs a delay-switch chain plus a fake contact sensor. A Wait
+                has its own time limit instead. */}
+            {!config.waitFor && <div className="mt-3 border-t pt-3">
               <ConfigField
                 label="And stays that way for"
                 hint="Optional"
@@ -622,7 +407,7 @@ function renderConfigForm(
                   ))}
                 </div>
               </ConfigField>
-            </div>
+            </div>}
           </>
         );
       }
@@ -858,7 +643,7 @@ function renderConfigForm(
                   value={config.value}
                   onChange={(v) => updateConfig('value', v)}
                   characteristicType={config.characteristicType as string}
-                  upstreamFields={nodeId && allNodes && allEdges ? getUpstreamFields(nodeId, allNodes, allEdges, accessories) : []}
+                  upstreamFields={upstream}
                 />
               </ConfigField>
             )}
@@ -909,12 +694,8 @@ function renderConfigForm(
       case 'notify':
         return (
           <>
-            <ConfigField label="Title">
-              <Input value={(config.title as string) ?? ''} onChange={(e) => updateConfig('title', e.target.value)} placeholder="Optional title" className="h-8 text-xs" />
-            </ConfigField>
-            <ConfigField label="Message">
-              <Textarea value={(config.message as string) ?? ''} onChange={(e) => updateConfig('message', e.target.value)} placeholder="Notification message..." className="text-xs min-h-[60px]" />
-            </ConfigField>
+            <TemplateTextField label="Title" value={(config.title as string) ?? ''} onChange={(v) => updateConfig('title', v)} earlier={earlier} placeholder="Optional" testId="notify-title" />
+            <TemplateTextField label="Message" value={(config.message as string) ?? ''} onChange={(v) => updateConfig('message', v)} earlier={earlier} placeholder="What it should say" multiline testId="notify-message" />
             <ConfigField label="Icon">
               <NotificationIconField
                 value={config.icon as string | undefined}
@@ -929,9 +710,16 @@ function renderConfigForm(
       case 'agent':
         return (
           <>
-            <ConfigField label="What should Agent do?" info="Its answer is this step's output, so a Notify after it can send {{ nodes.<this step>.data.text }}.">
-              <Textarea value={(config.prompt as string) ?? ''} onChange={(e) => updateConfig('prompt', e.target.value)} placeholder="Check whether anything was left on downstairs" className="text-xs min-h-[84px]" />
-            </ConfigField>
+            <TemplateTextField
+              label="What should Agent do?"
+              info="Its answer is this step's output: a later step can use it as “Agent's answer”."
+              value={(config.prompt as string) ?? ''}
+              onChange={(v) => updateConfig('prompt', v)}
+              earlier={earlier}
+              placeholder="Check whether anything was left on downstairs"
+              multiline
+              testId="agent-prompt"
+            />
             <ConfigField
               label="It may"
               hint="Never unlocks, opens, disarms, deletes or runs scenes"
@@ -1050,11 +838,11 @@ function renderConfigForm(
                 className="h-8 text-xs"
               />
             </ConfigField>
-            {nodeId && allNodes && allEdges && (
+            {upstream.length > 1 && (
               <div className="border-t pt-3 mt-3">
                 <p className="text-[10px] text-muted-foreground mb-2">Available input data</p>
                 <div className="flex flex-wrap gap-1">
-                  {getUpstreamFields(nodeId, allNodes, allEdges, accessories).slice(0, 10).map((f, i) => (
+                  {upstream.slice(0, 10).map((f, i) => (
                     <button key={i} type="button" className="text-[9px] px-1.5 py-0.5 rounded bg-muted hover:bg-muted/80 font-mono truncate max-w-full" title={f.expression}
                       onClick={() => {
                         const ref = `input.${f.expression.startsWith('nodes') ? f.expression : `trigger.${f.expression.replace('trigger.', '')}`}`;
@@ -1234,12 +1022,40 @@ function renderConfigForm(
         );
       case 'template':
         return (
-          <ConfigField label="Expression">
-            <Textarea value={(config.expression as string) ?? ''} onChange={(e) => updateConfig('expression', e.target.value)} placeholder="states('ACC_ID', 'temp') > 25" className="text-xs font-mono min-h-[80px]" />
+          <ConfigField label="Formula">
+            <Textarea value={(config.expression as string) ?? ''} onChange={(e) => updateConfig('expression', e.target.value)} placeholder="{{ states('…', 'current_temperature') > 25 }}" className="text-xs font-mono min-h-[80px]" />
           </ConfigField>
         );
+      case 'numeric_state': {
+        const acc = accessories.find((a) => a.id === config.accessoryId);
+        const chars = acc?.services?.flatMap((sv) => sv.characteristics)?.filter((c) => c.isReadable) ?? [];
+        return (
+          <>
+            <ConfigField label="Accessory">
+              <DevicePicker value={config.accessoryId as string | undefined} accessories={accessories} homes={homes} onChange={(id, name) => updateConfigBatch({ accessoryId: id, accessoryName: name, characteristicType: '' })} />
+            </ConfigField>
+            {config.accessoryId && (
+              <ConfigField label="Reading">
+                <CharacteristicPicker value={config.characteristicType as string | undefined} characteristics={chars.map((c) => ({ type: c.characteristicType, meta: getCharMeta(c) }))} onChange={(v) => updateConfig('characteristicType', v)} />
+              </ConfigField>
+            )}
+            <div className="grid grid-cols-2 gap-2">
+              <ConfigField label="Above"><Input type="number" value={(config.above as number) ?? ''} onChange={(e) => updateConfig('above', e.target.value === '' ? undefined : Number(e.target.value))} className="h-9 text-sm" /></ConfigField>
+              <ConfigField label="Below"><Input type="number" value={(config.below as number) ?? ''} onChange={(e) => updateConfig('below', e.target.value === '' ? undefined : Number(e.target.value))} className="h-9 text-sm" /></ConfigField>
+            </div>
+          </>
+        );
+      }
+      case 'sun':
+        return <SunConditionFields config={config} updateConfigBatch={updateConfigBatch} />;
+      case 'trigger':
+        return <p className="text-xs text-muted-foreground">Only when a particular trigger started the automation. It is kept as saved.</p>;
+      case 'condition_group':
+        return (
+          <IfNodeConfig config={config} updateConfig={updateConfig} updateConfigBatch={updateConfigBatch} upstream={upstream} accessories={accessories} homes={homes} />
+        );
       default:
-        return <p className="text-xs text-muted-foreground">Configuration for {nodeType} condition</p>;
+        return <p className="text-xs text-muted-foreground">Kept as saved.</p>;
     }
   }
 
@@ -1252,23 +1068,29 @@ function renderConfigForm(
             config={config}
             updateConfig={updateConfig}
             updateConfigBatch={updateConfigBatch}
-            nodeId={nodeId}
-            allNodes={allNodes}
-            allEdges={allEdges}
+            upstream={upstream}
             accessories={accessories}
             homes={homes}
           />
         );
 
       case 'wait':
+      case 'wait_for_template':
         return (
           <>
-            <ConfigField label="Timeout (seconds)">
-              <Input type="number" value={(config.timeoutSeconds as number) ?? 30} onChange={(e) => updateConfig('timeoutSeconds', parseInt(e.target.value) || 30)} className="h-8 text-xs" />
-            </ConfigField>
-            <ConfigField label="Continue on timeout">
-              <Switch checked={(config.continueOnTimeout as boolean) ?? true} onCheckedChange={(v) => updateConfig('continueOnTimeout', v)} />
-            </ConfigField>
+            {nodeType === 'wait_for_template' ? (
+              <ConfigField label="Until this formula is true">
+                <Textarea value={(config.expression as string) ?? ''} onChange={(e) => updateConfig('expression', e.target.value)} placeholder="{{ states('…', 'contact_state') == 0 }}" className="text-xs font-mono min-h-[70px]" />
+              </ConfigField>
+            ) : config.waitTriggersCustom ? (
+              <p className="rounded-lg bg-muted/60 p-2.5 text-xs text-muted-foreground">It waits for something set up outside the editor. That is kept as saved.</p>
+            ) : (
+              <div className="space-y-4" data-testid="wait-for">
+                <p className="text-xs font-semibold text-muted-foreground">Wait until</p>
+                {renderConfigForm('trigger', 'device_changed', { ...config, waitFor: true }, updateConfig, updateConfigBatch, accessories, homes, scenes, nodeId, upstream, serviceGroups)}
+              </div>
+            )}
+            <TimeoutFields config={config} updateConfigBatch={updateConfigBatch} block={block} />
           </>
         );
 
@@ -1328,42 +1150,55 @@ function renderConfigForm(
           </>
         );
 
-      case 'repeat':
+      case 'repeat': {
+        const mode = (config.mode as string) ?? 'count';
+        const condition = (config.repeatCondition as IfConditionConfig | undefined) ?? { conditionMode: 'simple', conditionLogic: 'and', conditions: [] };
+        const setCondition = (updates: Record<string, unknown>) => updateConfig('repeatCondition', { ...condition, ...updates });
         return (
           <>
-            <ConfigField label="Mode">
-              <Select value={(config.mode as string) ?? 'count'} onValueChange={(v) => updateConfig('mode', v)}>
-                <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+            <ConfigField label="Repeat">
+              <Select value={mode} onValueChange={(v) => updateConfig('mode', v)}>
+                <SelectTrigger className="h-9 text-sm" data-testid="repeat-mode"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="count">A fixed number of times</SelectItem>
-                  <SelectItem value="for_each">Once per item in a list</SelectItem>
-                  <SelectItem value="while">While a condition holds</SelectItem>
-                  <SelectItem value="until">Until a condition holds</SelectItem>
+                  <SelectItem value="count">A number of times</SelectItem>
+                  <SelectItem value="while">While something is true</SelectItem>
+                  <SelectItem value="until">Until something is true</SelectItem>
+                  <SelectItem value="for_each">Once for each item in a list</SelectItem>
                 </SelectContent>
               </Select>
             </ConfigField>
-            {((config.mode as string) ?? 'count') === 'count' && (
-              <ConfigField label="Repetitions">
-                <Input
-                  type="number"
-                  min={1}
-                  value={(config.count as number) ?? 1}
-                  onChange={(e) => updateConfig('count', Number(e.target.value))}
-                  className="h-8 text-xs"
-                />
+            {mode === 'count' && (
+              <ConfigField label="How many times">
+                <Input type="number" min={1} max={1000} value={(config.count as number) ?? 1} onChange={(e) => updateConfig('count', Number(e.target.value))} className="h-9 text-sm" />
               </ConfigField>
             )}
-            <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
-              Max 1000 repeats
+            {(mode === 'while' || mode === 'until') && (
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-muted-foreground">{mode === 'while' ? 'Keep going while' : 'Stop once'}</p>
+                <IfNodeConfig
+                  config={condition as Record<string, unknown>}
+                  updateConfig={(k, v) => setCondition({ [k]: v })}
+                  updateConfigBatch={setCondition}
+                  upstream={upstream}
+                  accessories={accessories}
+                  homes={homes}
+                />
+              </div>
+            )}
+            {mode === 'for_each' && (
+              <ConfigField label="The list" hint='A list like ["Hall", "Porch"], or a value from an earlier step'>
+                <Textarea value={(config.forEachItems as string) ?? ''} onChange={(e) => updateConfig('forEachItems', e.target.value)} className="text-xs font-mono min-h-[60px]" />
+              </ConfigField>
+            )}
+            <div className="flex items-center gap-1 text-xs text-muted-foreground">
+              At most 1,000 times
               <InfoButton label="About Repeat" className="h-4 w-4">
-                <p>
-                  Connect the steps to repeat below this step. Inside the loop, use <code>{'{{ repeat.index }}'}</code> and{' '}
-                  <code>{'{{ repeat.item }}'}</code>.
-                </p>
+                <p>The steps under “Each time” run once per repeat. Inside them, <code>{'{{ repeat.index }}'}</code> counts from 0 and <code>{'{{ repeat.item }}'}</code> is the current item.</p>
               </InfoButton>
             </div>
           </>
         );
+      }
 
       case 'variables':
         return (
@@ -1408,22 +1243,10 @@ function renderConfigForm(
         );
 
       case 'choose':
-        return (
-          <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
-            The first matching branch runs
-            <InfoButton label="About Choose" className="h-4 w-4">
-              <p>
-                Connect one IF step per branch below this step. Anything on the last output runs when
-                nothing matches.
-              </p>
-            </InfoButton>
-          </div>
-        );
+        return block ? <ChoosePaths block={block} upstream={upstream} accessories={accessories} homes={homes} /> : null;
 
       case 'parallel':
-        return (
-          <p className="text-[10px] text-muted-foreground">Waits for every branch to finish</p>
-        );
+        return block ? <ParallelPaths block={block} /> : null;
 
       default:
         return <p className="text-xs text-muted-foreground">Configuration for {nodeType}</p>;
@@ -1497,9 +1320,72 @@ function IfConditionRowEditor({ row, accessories, homes, onChange, onRemove }: {
   const chars = acc?.services?.flatMap((s) => s.characteristics)?.filter((c) => c.isReadable || c.isWritable) ?? [];
   const selectedChar = chars.find((c) => c.characteristicType === row.characteristicType);
   const numericOp = row.operator === 'above' || row.operator === 'below';
+  const kind = row.kind ?? 'accessory';
+  const removeButton = (
+    <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive" onClick={onRemove} aria-label="Remove this condition" data-testid="remove-condition-row">
+      <X className="h-3.5 w-3.5" />
+    </Button>
+  );
+  const kindSwitch = (
+    <div role="group" aria-label="What it checks" className="flex flex-1 rounded-md bg-muted p-0.5">
+      {([['accessory', 'Accessory'], ['time', 'Time'], ['sun', 'Daylight']] as const).map(([id, label]) => (
+        <button
+          key={id}
+          type="button"
+          aria-pressed={kind === id}
+          onClick={() => onChange(id === 'accessory'
+            ? { kind: undefined, after: undefined, before: undefined, sunAfter: undefined, sunBefore: undefined }
+            : { kind: id, accessoryId: '', characteristicType: '', value: undefined, threshold: undefined })}
+          className={cn('flex-1 rounded px-2 py-1 text-xs font-medium', kind === id ? 'bg-background shadow-sm' : 'text-muted-foreground')}
+          data-testid={`condition-kind-${id}`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (kind === 'time') {
+    return (
+      <div className="rounded-lg border p-2 space-y-2" data-testid="if-condition-row">
+        <div className="flex items-center gap-1.5">{kindSwitch}{removeButton}</div>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="space-y-1"><span className="text-xs text-muted-foreground">After</span>
+            <Input type="time" value={row.after ?? ''} onChange={(e) => onChange({ after: e.target.value || undefined })} className="h-8 text-xs" /></label>
+          <label className="space-y-1"><span className="text-xs text-muted-foreground">Before</span>
+            <Input type="time" value={row.before ?? ''} onChange={(e) => onChange({ before: e.target.value || undefined })} className="h-8 text-xs" /></label>
+        </div>
+      </div>
+    );
+  }
+
+  if (kind === 'sun') {
+    const sunSelect = (value: string | undefined, set: (v: 'sunrise' | 'sunset' | undefined) => void, label: string) => (
+      <label className="space-y-1"><span className="text-xs text-muted-foreground">{label}</span>
+        <Select value={value ?? 'none'} onValueChange={(v) => set(v === 'none' ? undefined : v as 'sunrise' | 'sunset')}>
+          <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">—</SelectItem>
+            <SelectItem value="sunset">Sunset</SelectItem>
+            <SelectItem value="sunrise">Sunrise</SelectItem>
+          </SelectContent>
+        </Select>
+      </label>
+    );
+    return (
+      <div className="rounded-lg border p-2 space-y-2" data-testid="if-condition-row">
+        <div className="flex items-center gap-1.5">{kindSwitch}{removeButton}</div>
+        <div className="grid grid-cols-2 gap-2">
+          {sunSelect(row.sunAfter, (v) => onChange({ sunAfter: v }), "It's after")}
+          {sunSelect(row.sunBefore, (v) => onChange({ sunBefore: v }), 'And before')}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="rounded-lg border p-2 space-y-2" data-testid="if-condition-row">
+      <div className="flex items-center gap-1.5">{kindSwitch}</div>
       <div className="flex items-center gap-1.5">
         <div className="flex-1 min-w-0">
           <DevicePicker
@@ -1512,9 +1398,7 @@ function IfConditionRowEditor({ row, accessories, homes, onChange, onRemove }: {
             }}
           />
         </div>
-        <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive" onClick={onRemove} data-testid="remove-condition-row">
-          <X className="h-3.5 w-3.5" />
-        </Button>
+        {removeButton}
       </div>
 
       {row.accessoryId && (
@@ -1576,25 +1460,21 @@ function IfConditionRowEditor({ row, accessories, homes, onChange, onRemove }: {
 
 const IF_MODES = [
   { id: 'simple', label: 'Conditions' },
-  { id: 'expression', label: 'Expression' },
+  { id: 'expression', label: 'Formula' },
 ] as const;
 
 function IfNodeConfig({
   config,
   updateConfig,
   updateConfigBatch,
-  nodeId,
-  allNodes,
-  allEdges,
+  upstream = [],
   accessories,
   homes,
 }: {
   config: Record<string, unknown>;
   updateConfig: (key: string, value: unknown) => void;
   updateConfigBatch?: (updates: Record<string, unknown>) => void;
-  nodeId?: string;
-  allNodes?: Node<FlowNodeData>[];
-  allEdges?: Edge[];
+  upstream?: UpstreamField[];
   accessories: HomeKitAccessory[];
   homes?: HomeKitHome[];
 }) {
@@ -1612,10 +1492,7 @@ function IfNodeConfig({
   const setRows = (next: IfConditionRow[]) => setBatch({ conditionMode: 'simple', conditions: next });
 
   // Get upstream device references
-  const upstreamFields = useMemo(() => {
-    if (!nodeId || !allNodes || !allEdges) return [];
-    return getUpstreamFields(nodeId, allNodes, allEdges, accessories);
-  }, [nodeId, allNodes, allEdges, accessories]);
+  const upstreamFields = upstream;
 
   const insertExpression = (expr: string) => {
     const textarea = textareaRef.current;
@@ -1970,8 +1847,8 @@ function ModeSwitch<T extends string>({ options, value, onChange, testIdPrefix }
 }
 
 const VALUE_MODES = [
-  { id: 'fixed', label: 'Fixed' },
-  { id: 'expression', label: 'Expression' },
+  { id: 'fixed', label: 'A value' },
+  { id: 'expression', label: 'From an earlier step' },
 ] as const;
 
 /**
@@ -2046,6 +1923,324 @@ function ValueOrExpressionInput({ char, value, onChange, characteristicType, ups
  * A labelled field. `hint` is a few words that stay under the control (a
  * default, a limit); `info` is the explanation, behind ⓘ beside the label.
  */
+// ============================================================
+// More: what most steps never need, out of the way until they do
+// ============================================================
+
+const FAIL_WORDS: Record<string, string> = {
+  stop: 'Stops the automation if it fails',
+  continue: 'Carries on if it fails',
+  retry: 'Tries again if it fails',
+};
+
+function MoreSection({ data, onUpdateData, updateConfigBatch }: {
+  data: FlowNodeData;
+  onUpdateData: (updates: Partial<FlowNodeData>) => void;
+  updateConfigBatch: (updates: Record<string, unknown>) => void;
+}) {
+  const isTrigger = data.category === 'trigger';
+  // Error handling applies to the steps that do something; a fork, a stop or a
+  // condition cannot fail in a way worth handling.
+  const canFail = data.category === 'action' || data.nodeType === 'sub_workflow';
+  const onError = (data.config.onError as string) || 'stop';
+  const retries = Number(data.config.maxRetries) || 3;
+  const off = data.enabled === false;
+  const [open, setOpen] = useState(off || !!data.note || onError !== 'stop');
+  const summary = [
+    off ? (isTrigger ? 'Turned off' : 'Skipped') : null,
+    canFail ? FAIL_WORDS[onError] ?? FAIL_WORDS.stop : null,
+    data.note ? 'Has a note' : null,
+  ].filter(Boolean).join(' · ');
+
+  return (
+    <div className="border-t pt-1" data-testid="step-more">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="flex h-10 w-full items-center gap-2 text-left text-sm font-semibold"
+        data-testid="step-more-toggle"
+      >
+        <span className="flex-1">More</span>
+        {!open && summary && <span className="truncate text-xs font-medium text-muted-foreground">{summary}</span>}
+        <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', !open && '-rotate-90')} />
+      </button>
+      {open && (
+        <div className="space-y-4 pb-1 pt-1">
+          {canFail && (
+            <ConfigField label="If this step fails">
+              <Select
+                value={onError}
+                onValueChange={(v) => updateConfigBatch({
+                  onError: v === 'stop' ? undefined : v,
+                  maxRetries: v === 'retry' ? retries : undefined,
+                  // The engine's own pause between tries; not a thing to ask a person in milliseconds.
+                  retryDelayMs: undefined,
+                })}
+              >
+                <SelectTrigger className="h-9 text-sm" data-testid="if-step-fails"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="stop">Stop the automation</SelectItem>
+                  <SelectItem value="continue">Carry on with the next step</SelectItem>
+                  <SelectItem value="retry">Try again</SelectItem>
+                </SelectContent>
+              </Select>
+              {onError === 'retry' && (
+                <div className="mt-2 flex items-center gap-2 text-sm">
+                  Up to
+                  <Input type="number" min={1} max={10} value={retries} onChange={(e) => updateConfigBatch({ maxRetries: Math.min(10, Math.max(1, Number(e.target.value) || 1)) })} className="h-8 w-16 text-sm" aria-label="Times to try again" />
+                  times
+                </div>
+              )}
+            </ConfigField>
+          )}
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <Label className="text-sm">{isTrigger ? 'Turn this trigger off' : 'Skip this step'}</Label>
+              <p className="text-xs text-muted-foreground">{isTrigger ? 'Keep it, but don’t start on it' : 'Keep it, but don’t run it'}</p>
+            </div>
+            <Switch checked={off} onCheckedChange={(v) => onUpdateData({ enabled: !v })} aria-label={isTrigger ? 'Turn this trigger off' : 'Skip this step'} data-testid="skip-step" />
+          </div>
+          <ConfigField label="Note">
+            <Textarea
+              value={data.note ?? ''}
+              onChange={(e) => onUpdateData({ note: e.target.value })}
+              placeholder="Why it is here, for whoever reads it next"
+              className="min-h-[60px] text-sm"
+              data-testid="step-note"
+            />
+          </ConfigField>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============================================================
+// A wait's time limit, and what happens when it runs out
+// ============================================================
+
+const TIME_UNITS = [
+  { id: 'seconds', label: 'seconds', factor: 1 },
+  { id: 'minutes', label: 'minutes', factor: 60 },
+  { id: 'hours', label: 'hours', factor: 3600 },
+] as const;
+
+function TimeoutFields({ config, updateConfigBatch, block }: {
+  config: Record<string, unknown>;
+  updateConfigBatch: (updates: Record<string, unknown>) => void;
+  block?: BlockPathControls;
+}) {
+  const seconds = Number(config.timeoutSeconds) || 0;
+  // The unit the person chose, while the number still divides into it; else the largest that does.
+  const preferred = TIME_UNITS.find((u) => u.id === config.timeoutUnit);
+  const unit = preferred && seconds % preferred.factor === 0
+    ? preferred
+    : !seconds ? (preferred ?? TIME_UNITS[1])
+      : seconds % 3600 === 0 ? TIME_UNITS[2]
+        : seconds % 60 === 0 ? TIME_UNITS[1]
+          : TIME_UNITS[0];
+  const amount = seconds ? seconds / unit.factor : '';
+  const timeoutPath = block?.paths.find((p) => p.kind === 'timeout');
+  const choice = timeoutPath ? 'path' : config.continueOnTimeout === false ? 'stop' : 'carry';
+
+  const choose = (next: string) => {
+    if (next === 'path') {
+      block?.onAddPath('timeout');
+      updateConfigBatch({ continueOnTimeout: undefined });
+      return;
+    }
+    if (timeoutPath) block?.onRemovePath(timeoutPath.id);
+    updateConfigBatch({ continueOnTimeout: next === 'stop' ? false : undefined });
+  };
+
+  return (
+    <div className="space-y-4" data-testid="wait-timeout">
+      <ConfigField label="For up to">
+        <div className="flex gap-2">
+          <Input
+            type="number"
+            min={0}
+            value={amount}
+            placeholder="No limit"
+            onChange={(e) => updateConfigBatch({ timeoutSeconds: e.target.value === '' ? undefined : Math.max(0, Number(e.target.value)) * unit.factor, timeoutUnit: unit.id })}
+            className="h-9 w-24 text-sm"
+            aria-label="Time limit"
+          />
+          <Select value={unit.id} onValueChange={(id) => {
+            const next = TIME_UNITS.find((u) => u.id === id) ?? TIME_UNITS[1];
+            updateConfigBatch({ timeoutUnit: next.id, timeoutSeconds: amount === '' ? undefined : Number(amount) * next.factor });
+          }}>
+            <SelectTrigger className="h-9 flex-1 text-sm"><SelectValue /></SelectTrigger>
+            <SelectContent>{TIME_UNITS.map((u) => <SelectItem key={u.id} value={u.id}>{u.label}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+      </ConfigField>
+      {seconds > 0 && (
+        <ConfigField label="If it times out">
+          <div role="radiogroup" aria-label="If it times out" className="overflow-hidden rounded-lg ring-1 ring-border">
+            {[
+              { id: 'carry', label: 'Carry on' },
+              { id: 'stop', label: 'Stop the automation' },
+              ...(block ? [{ id: 'path', label: 'Do something first, then carry on' }] : []),
+            ].map((option, i) => (
+              <button
+                key={option.id}
+                type="button"
+                role="radio"
+                aria-checked={choice === option.id}
+                onClick={() => choose(option.id)}
+                className={cn('flex w-full items-center justify-between px-3 py-2 text-left text-sm', i > 0 && 'border-t', choice === option.id && 'bg-primary/5 font-semibold')}
+                data-testid={`timeout-${option.id}`}
+              >
+                {option.label}
+                {choice === option.id && <span className="text-primary">✓</span>}
+              </button>
+            ))}
+          </div>
+          {choice === 'path' && <p className="mt-1.5 text-xs text-muted-foreground">Add its steps under “If it times out” in the list.</p>}
+        </ConfigField>
+      )}
+    </div>
+  );
+}
+
+// ============================================================
+// Choose one path, and At the same time: their paths
+// ============================================================
+
+function PathControls({ path, block, index, count }: { path: OutlinePath; block: BlockPathControls; index: number; count: number }) {
+  return (
+    <div className="flex items-center">
+      <Button variant="ghost" size="icon" className="h-7 w-7" disabled={index === 0} onClick={() => block.onMovePath(path.id, -1)} aria-label="Move path up"><ArrowUp className="h-3.5 w-3.5" /></Button>
+      <Button variant="ghost" size="icon" className="h-7 w-7" disabled={index === count - 1} onClick={() => block.onMovePath(path.id, 1)} aria-label="Move path down"><ArrowDown className="h-3.5 w-3.5" /></Button>
+      <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-red-600" onClick={() => block.onRemovePath(path.id)} aria-label="Remove path"><Trash2 className="h-3.5 w-3.5" /></Button>
+    </div>
+  );
+}
+
+function stepCount(path: OutlinePath): string {
+  return `${path.steps.length} step${path.steps.length === 1 ? '' : 's'}`;
+}
+
+function ChoosePaths({ block, upstream, accessories, homes }: { block: BlockPathControls; upstream: UpstreamField[]; accessories: HomeKitAccessory[]; homes: HomeKitHome[] }) {
+  const choices = block.paths.filter((p) => p.kind === 'choice');
+  const fallback = block.paths.find((p) => p.kind === 'default');
+  return (
+    <div className="space-y-3" data-testid="choose-paths">
+      <p className="text-sm text-muted-foreground">Checked from the top. The first path that matches runs; the rest are skipped.</p>
+      {choices.map((path, i) => {
+        const condition = path.condition ?? { conditionMode: 'simple', conditionLogic: 'and', conditions: [] };
+        const set = (updates: Record<string, unknown>) => block.onUpdatePath(path.id, { condition: { ...condition, ...updates } });
+        return (
+          <div key={path.id} className="space-y-2 rounded-xl p-3 ring-1 ring-border" data-testid="choose-path">
+            <div className="flex items-center gap-2">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-violet-100 text-xs font-bold text-violet-800 dark:bg-violet-950 dark:text-violet-200">{i + 1}</span>
+              <span className="flex-1 text-xs font-semibold text-muted-foreground">Path {i + 1} · {stepCount(path)}</span>
+              <PathControls path={path} block={block} index={i} count={choices.length} />
+            </div>
+            <IfNodeConfig config={condition as Record<string, unknown>} updateConfig={(k, v) => set({ [k]: v })} updateConfigBatch={set} upstream={upstream} accessories={accessories} homes={homes} />
+          </div>
+        );
+      })}
+      <div className="flex items-center gap-3 rounded-xl bg-muted/50 p-3">
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold">Otherwise</span>
+          <span className="block text-xs text-muted-foreground">When none of the above match{fallback ? ` · ${stepCount(fallback)}` : ''}</span>
+        </span>
+        <Switch
+          checked={!!fallback}
+          onCheckedChange={(on) => (on ? block.onAddPath('default') : fallback && block.onRemovePath(fallback.id))}
+          aria-label="Have an Otherwise path"
+          data-testid="choose-otherwise"
+        />
+      </div>
+      <Button variant="outline" size="sm" className="h-8" onClick={() => block.onAddPath('choice')} data-testid="choose-add-path">+ Add a path</Button>
+      <p className="text-xs text-muted-foreground">A path’s steps are added in the list, under the path.</p>
+    </div>
+  );
+}
+
+function ParallelPaths({ block }: { block: BlockPathControls }) {
+  const branches = block.paths.filter((p) => p.kind === 'branch');
+  return (
+    <div className="space-y-3" data-testid="parallel-paths">
+      <p className="text-sm text-muted-foreground">Every path runs at once. The automation carries on when all of them are done.</p>
+      <div className="overflow-hidden rounded-xl ring-1 ring-border">
+        {branches.map((path, i) => (
+          <div key={path.id} className={cn('flex items-center gap-2 px-3 py-2', i > 0 && 'border-t')}>
+            <span className="flex-1 text-sm font-semibold">Path {i + 1} <span className="font-normal text-muted-foreground">· {stepCount(path)}</span></span>
+            {branches.length > 2 && <PathControls path={path} block={block} index={i} count={branches.length} />}
+          </div>
+        ))}
+      </div>
+      <Button variant="outline" size="sm" className="h-8" onClick={() => block.onAddPath('branch')} data-testid="parallel-add-path">+ Add a path</Button>
+    </div>
+  );
+}
+
+// ============================================================
+// Daylight: after sunset, before sunrise
+// ============================================================
+
+function SunConditionFields({ config, updateConfigBatch }: { config: Record<string, unknown>; updateConfigBatch: (updates: Record<string, unknown>) => void }) {
+  const row = (side: 'after' | 'before', label: string) => (
+    <ConfigField label={label}>
+      <div className="flex gap-2">
+        <Select value={(config[side] as string) ?? 'none'} onValueChange={(v) => updateConfigBatch({ [side]: v === 'none' ? undefined : v })}>
+          <SelectTrigger className="h-9 flex-1 text-sm"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">—</SelectItem>
+            <SelectItem value="sunset">Sunset</SelectItem>
+            <SelectItem value="sunrise">Sunrise</SelectItem>
+          </SelectContent>
+        </Select>
+        {config[side] && (
+          <Input
+            type="number"
+            value={(config[`${side}OffsetMinutes`] as number) ?? ''}
+            onChange={(e) => updateConfigBatch({ [`${side}OffsetMinutes`]: e.target.value === '' ? undefined : Number(e.target.value) })}
+            placeholder="± min"
+            className="h-9 w-24 text-sm"
+            aria-label={`Minutes ${side === 'after' ? 'after' : 'before'} it; negative for earlier`}
+          />
+        )}
+      </div>
+    </ConfigField>
+  );
+  return (
+    <>
+      {row('after', "It's after")}
+      {row('before', "And before")}
+      <p className="text-xs text-muted-foreground">Minutes move it: −30 is half an hour earlier.</p>
+    </>
+  );
+}
+
+/** Text a person writes that can include values from earlier steps, picked by name. */
+function TemplateTextField({ label, info, value, onChange, earlier, placeholder, multiline, testId }: {
+  label: string;
+  info?: React.ReactNode;
+  value: string;
+  onChange: (value: string) => void;
+  earlier: EarlierValue[];
+  placeholder?: string;
+  multiline?: boolean;
+  testId?: string;
+}) {
+  const field = useRef<TemplateFieldHandle>(null);
+  return (
+    <ConfigField label={label} info={info}>
+      <TemplateField ref={field} value={value} onChange={onChange} values={earlier} multiline={multiline} placeholder={placeholder} ariaLabel={label} testId={testId} />
+      {earlier.length > 0 && (
+        <div className="pt-1">
+          <EarlierValuePicker values={earlier} onPick={(expression) => field.current?.insert(expression)} />
+        </div>
+      )}
+    </ConfigField>
+  );
+}
+
 function ConfigField({ label, hint, info, children }: { label: string; hint?: string; info?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className="space-y-1.5">

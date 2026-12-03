@@ -606,6 +606,15 @@ function keepUnchanged(fresh: Action, config: Record<string, unknown>, raw: Acti
     case 'wait_for_template':
       fresh.timeout = unchanged((raw as typeof fresh).timeout, durationSeconds, num(config.timeoutSeconds), fresh.timeout);
       break;
+    case 'notify': {
+      // Action buttons were removed as a feature; what is left of them is dropped.
+      const data = (raw as typeof fresh).data;
+      if (data && 'actions' in data) {
+        const { actions: _gone, ...rest } = data;
+        fresh.data = Object.keys(rest).length ? rest : undefined;
+      }
+      break;
+    }
     case 'delay':
       fresh.duration = unchanged((raw as typeof fresh).duration, (d) => d && dropUndefined({ hours: d.hours, minutes: d.minutes, seconds: d.seconds }), dropUndefined({ hours: num(config.hours), minutes: num(config.minutes), seconds: num(config.seconds) }), fresh.duration);
       break;

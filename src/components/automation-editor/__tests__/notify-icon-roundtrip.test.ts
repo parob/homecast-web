@@ -1,16 +1,15 @@
 /**
  * The Notify node's icon has to survive the editor.
  *
- * `graphToAutomation` used to build the notify action's `data` from action
- * buttons and nothing else, and `automationToGraph` read back exactly three
- * keys — so any field not explicitly carried through both was dropped the next
- * time the automation was opened and saved. An icon that quietly disappears on
- * the second edit is worse than one that never worked, so pin the round trip.
+ * The editor's converters once built the notify action's `data` from action
+ * buttons and nothing else, and read back exactly three keys — so any field not
+ * explicitly carried through both was dropped the next time the automation was
+ * opened and saved. An icon that quietly disappears on the second edit is
+ * worse than one that never worked, so pin the round trip.
  */
 
 import { describe, it, expect } from 'vitest';
-import { automationToGraph } from '../serialization/automationToGraph';
-import { graphToAutomation } from '../serialization/graphToAutomation';
+import { automationToOutline, outlineToAutomation } from '../outline/convert';
 import type { Automation, NotifyAction } from '@/automation/types/automation';
 
 function automationWithNotify(overrides: Partial<NotifyAction>): Automation {
@@ -41,8 +40,7 @@ function automationWithNotify(overrides: Partial<NotifyAction>): Automation {
 
 /** Open the automation in the editor and save it again, untouched. */
 function roundTrip(automation: Automation): NotifyAction {
-  const { nodes, edges } = automationToGraph(automation);
-  const saved = graphToAutomation(nodes, edges, automation.name, automation.homeId, automation.id);
+  const saved = outlineToAutomation(automationToOutline(automation), automation, automation);
   const notify = saved.actions.find((a) => a.type === 'notify');
   return notify as NotifyAction;
 }
@@ -80,8 +78,7 @@ describe('notify icon round trip', () => {
     // One pass proves the two functions agree; two proves the result of a save
     // is itself re-openable, which is the shape of the bug this guards against.
     const once = automationWithNotify({ icon: 'leak' });
-    const { nodes, edges } = automationToGraph(once);
-    const saved = graphToAutomation(nodes, edges, once.name, once.homeId, once.id);
+    const saved = outlineToAutomation(automationToOutline(once), once, once);
 
     expect(roundTrip(saved).icon).toBe('leak');
   });

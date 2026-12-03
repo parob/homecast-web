@@ -88,7 +88,6 @@ function renderPanel(data: FlowNodeData) {
           node={{ id: 'n1', type: 'base', position: { x: 0, y: 0 }, data } as never}
           onUpdateData={vi.fn()}
           onDelete={() => {}}
-          homeId="HOME-1"
           {...CONTEXT}
         />
       </ReactFlowProvider>
