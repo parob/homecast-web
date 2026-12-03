@@ -127,6 +127,7 @@ export function ActionCard({
     <SceneTile
       tile={tile}
       pill={pill}
+      badgeRoom={pill && !!(editMode && homeId && onToggleHidden)}
       lit={lit}
       iconStyle={iconStyle}
       colors={colors}
@@ -206,7 +207,9 @@ export function ActionCard({
         action={homeId && onToggleHidden
           ? { kind: 'hide', isHidden: !!isHidden, onToggle: onToggleHidden, name: HOME_ACTION_NAMES[action.id] }
           : null}
-        tab={homeId
+        // One word fits beside a Scenes-row button's name: Hide. Pin is in the
+        // details sheet — see SceneCard.
+        tab={homeId && !pill
           ? { type: 'action', id: action.id, name: HOME_ACTION_NAMES[action.id], homeId }
           : null}
       />

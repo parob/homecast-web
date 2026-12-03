@@ -36,7 +36,7 @@ import type { IconColor, IconStyle } from '@/components/widgets/iconColors';
 export function SceneTile({
   tile = false, pill = false, lit, iconStyle, colors, Icon, pendingKey, pending,
   title, subtitle, subtitleLive, emphasis, control, onPress, pressLabel, inert,
-  expanded, dimmed, isHidden, testId, hint, onRun, runLabel,
+  expanded, dimmed, isHidden, testId, hint, onRun, runLabel, badgeRoom,
 }: {
   /** Tile (in a grid of accessory tiles) or the compact row (a pinned tab). */
   tile?: boolean;
@@ -84,6 +84,13 @@ export function SceneTile({
    */
   onRun?: () => void;
   runLabel?: string;
+  /**
+   * A button in the Scenes row, while editing: the caller draws a Hide badge
+   * over its trailing end, so the name stops short of it instead of running
+   * underneath. Only the pill needs it — a tile's badge sits in the corner the
+   * play button left empty.
+   */
+  badgeRoom?: boolean;
 }) {
   // Driven from state rather than `:active`: the glass that shrinks is
   // WidgetWrapper's, an ancestor of the press layer, not the layer itself.
@@ -190,6 +197,9 @@ export function SceneTile({
             tile && !pill
               ? 'grid grid-cols-[1fr_auto] items-start gap-x-2 gap-y-2 p-3'
               : pill ? 'flex min-h-[48px] items-center gap-2.5 px-2.5 py-2' : 'flex items-center gap-2 p-2.5',
+            // In rem, like the badge it makes room for: the app scales its root
+            // font size, and "Unhide" is the wider of the two words.
+            pill && badgeRoom && 'pr-16',
           )}
         >
           {chip}
