@@ -26,10 +26,13 @@ import { runningSubtitle } from './running-subtitle';
  * and its tile opens the group's controls, exactly as a group tile's does; its
  * details are the About pill at the foot of that panel.
  *
- * State is shown the way an accessory shows it. A two-way scene is lit while
- * anything in it is on. A one-way scene with nothing left to do is lit too —
- * "All locked" is the scene being on, not the scene being unavailable, and it
- * used to be drawn at half strength as though it were broken.
+ * State is shown the way an accessory shows it: lit means something is on. A
+ * two-way scene is lit while anything in it is on. A one-way scene never is —
+ * with nothing left to do it stays a full-strength dark tile and its subtitle
+ * says so ("All off", "All locked"). It used to light up, which put the
+ * brightest tile on the page on "Everything off" because nothing was on
+ * (Rob, 2026-12-03). Before that it was drawn at half strength, as though it
+ * were broken; that is not coming back either.
  */
 export function ActionCard({
   action, homeId, iconStyle, isViewOnly, editMode, touchMode,
@@ -91,11 +94,11 @@ export function ActionCard({
   // direction from anywhere outside the switch, which is the guess the switch
   // exists to stop making.
   const toggle = editMode ? undefined : action.toggle;
-  // Lit means the scene is, right now, in effect. For a switch that is "any of
-  // them on", the same rule a group tile follows. For a one-way scene it is
-  // "nothing left to do" — read from the action itself, not from `toggle`,
-  // which is withheld while editing and must not make the tile blink.
-  const lit = action.toggle ? action.toggle.state !== 'off' : action.disabled;
+  // Lit means something is on: for a switch, "any of them on", the same rule
+  // a group tile follows. Read from the action itself, not from `toggle`,
+  // which is withheld while editing and must not make the tile blink. A
+  // one-way scene is never lit — see the note above.
+  const lit = !!action.toggle && action.toggle.state !== 'off';
 
   const [panelOpen, setPanelOpen] = useState(false);
   /**

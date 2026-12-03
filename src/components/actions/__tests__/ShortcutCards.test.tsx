@@ -397,15 +397,17 @@ describe('shortcut cards', () => {
     }
   });
 
-  it('leaves a nothing-to-do scene in place, with nothing to run, and no longer greyed out', () => {
+  it('leaves a nothing-to-do scene in place, dark, with nothing to run, and not greyed out', () => {
     // Every lock already secured: the card stays so the grid doesn't reflow,
     // and it no longer does anything. It used to be drawn at half strength,
-    // which read as broken; "All locked" is the scene being on, so it is drawn
-    // lit instead, like an accessory that is on.
+    // which read as broken, and then lit, which made "Everything off" the
+    // brightest tile in the house. Now it is an ordinary dark tile whose
+    // subtitle says it is done: lit means something is on.
     const { onRunAction } = renderSection([lockShut]);
     const lockUp = card('locks');
     expect(within(lockUp).getByText('All locked')).toBeTruthy();
     expect(lockUp.className).not.toContain('opacity-50');
+    expect(lockUp.closest('[data-tile-on]')).toBeNull();
     // Nothing to run, so no play button — but the tile still opens, because
     // "why is there nothing to press?" is exactly what its details answer.
     expect(play('locks')).toBeNull();
@@ -420,6 +422,8 @@ describe('shortcut cards', () => {
     // still somewhere to go, and dimming would strand the user at that end.
     const { onRunAction } = renderSection([lightOn]);
     expect(card('lights').className).not.toContain('opacity-50');
+    // A two-way scene with something on is lit, like the lights it controls.
+    expect(card('lights').closest('[data-tile-on]')).not.toBeNull();
     fireEvent.click(switchOn('lights'));
     expect(onRunAction).toHaveBeenCalledTimes(1);
   });

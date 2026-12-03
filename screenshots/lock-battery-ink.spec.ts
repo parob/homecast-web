@@ -91,8 +91,10 @@ async function inkReport(page: Page) {
       detail: ink(line(t => /^Battery \d+%$/.test(t))),
       // The state line is the control: same panel, same glass, but a `span`
       // rather than a `div`, so the ink rule already reaches it. Whatever it
-      // gets is what this line should get too.
-      subtitle: ink(line(t => t === 'Unlocked')),
+      // gets is what this line should get too. "Locked", not "Unlocked": an
+      // unlocked lock's state is amber on purpose (it needs you), so it is no
+      // longer the tile's ordinary secondary ink.
+      subtitle: ink(line(t => t === 'Locked')),
     };
   });
 }

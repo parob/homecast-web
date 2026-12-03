@@ -1,7 +1,19 @@
 /**
  * AreaSummary - Aggregated sensor summary bar for HomeKit accessories.
- * Shows temperature, humidity, motion, lock status, contact sensors, and battery alerts.
  * Displays at the top of home/room/collection views with hover tooltips for breakdowns.
+ *
+ * **Readings, then only what needs you.** Temperature and humidity are
+ * readings, in the page's own ink, and so is motion while there is some. Locks,
+ * doors and windows, and batteries appear only when something is wrong — "1
+ * unlocked", "2 open", "2 low battery" — in amber. Good news is not said:
+ * "All closed", "Locked" and "No motion" used to sit beside the two things that
+ * needed you, in a third colour, and made the row a list to read rather than a
+ * glance (Rob, 2026-12-03). Everything that went is still in each accessory's
+ * tile, and in Analytics.
+ *
+ * There used to be a chart button at the end of the row, opening every reading
+ * at once. It went with them: each reading's panel keeps its own, and the home's
+ * Analytics is in ⋯.
  */
 
 import { useCallback, useMemo, useRef, useState } from 'react';
@@ -10,7 +22,6 @@ import {
   Thermometer,
   Droplets,
   Activity,
-  Lock,
   LockOpen,
   DoorOpen,
   BatteryWarning,
@@ -63,7 +74,8 @@ interface SummaryItemProps {
   icon: React.ReactNode;
   label: string;
   tooltip: React.ReactNode;
-  variant?: 'default' | 'warning' | 'success';
+  /** `warning` is for something that needs you, and nothing else. */
+  variant?: 'default' | 'warning';
   isDarkBackground?: boolean;
   /** When set, the expanded panel carries an analytics button, top right. */
   onAnalytics?: () => void;
@@ -90,15 +102,11 @@ function SummaryItem({ icon, label, tooltip, variant = 'default', isDarkBackgrou
     warning: isDarkBackground
       ? 'bg-amber-950/50 text-amber-200 hover:bg-amber-950/60'
       : 'bg-amber-100 text-amber-700 hover:bg-amber-200',
-    success: isDarkBackground
-      ? 'bg-emerald-950/50 text-emerald-200 hover:bg-emerald-950/60'
-      : 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200',
   };
 
   const inlineStyles = {
     default: isDarkBackground ? 'text-white/90 hover:text-white' : 'text-muted-foreground hover:text-foreground',
     warning: isDarkBackground ? 'text-amber-200' : 'text-amber-700 dark:text-amber-300',
-    success: isDarkBackground ? 'text-emerald-200' : 'text-emerald-700 dark:text-emerald-300',
   };
   // The inline panel is a tile: the same glass an off accessory widget paints
   // (WidgetWrapper's resolveWidgetTint at the standard tint), so it belongs to
@@ -460,11 +468,11 @@ export function AreaSummary({ appearance = 'bubbles',
       );
     }
 
-    // Motion
-    if (sensorData.motion) {
+    // Motion: a reading while there is some. Not amber — movement in your
+    // own home is not a fault — and nothing at all while there is none.
+    if (sensorData.motion && sensorData.motion.activeCount > 0) {
       const { activeCount, totalCount, readings } = sensorData.motion;
-      const hasMotion = activeCount > 0;
-      const label = hasMotion ? `${activeCount} active` : 'No motion';
+      const label = `${activeCount} active`;
       result.push(
         <SummaryItem
           appearance={appearance}
@@ -472,49 +480,34 @@ export function AreaSummary({ appearance = 'bubbles',
           onAnalytics={analyticsFor('motion')}
           icon={<Activity className="h-3.5 w-3.5" />}
           label={label}
-          variant={hasMotion ? 'warning' : 'default'}
           isDarkBackground={isDarkBackground}
           tooltip={
             <ReadingList
               title={`Motion: ${activeCount}/${totalCount} active`}
               readings={readings}
               formatValue={formatMotionState}
-              getItemVariant={(v) => v ? 'warning' : 'default'}
               isDarkBackground={isDarkBackground}
-              variant={hasMotion ? 'warning' : 'default'}
             />
           }
         />
       );
     }
 
-    // Locks
-    if (sensorData.locks) {
+    // Locks: only when one is not locked. Jammed outranks unlocked — it is
+    // the one you cannot fix from here.
+    if (sensorData.locks && (sensorData.locks.unlockedCount > 0 || sensorData.locks.jammedCount > 0)) {
       const { lockedCount, unlockedCount, jammedCount, readings } = sensorData.locks;
       const totalCount = readings.length;
-      const allLocked = lockedCount === totalCount;
-      const hasIssue = unlockedCount > 0 || jammedCount > 0;
-
-      let label: string;
-      let LockIcon = Lock;
-      if (allLocked) {
-        label = totalCount === 1 ? 'Locked' : `${lockedCount}/${totalCount} locked`;
-      } else if (jammedCount > 0) {
-        label = `${jammedCount} jammed`;
-        LockIcon = LockOpen;
-      } else {
-        label = `${unlockedCount} unlocked`;
-        LockIcon = LockOpen;
-      }
+      const label = jammedCount > 0 ? `${jammedCount} jammed` : `${unlockedCount} unlocked`;
 
       result.push(
         <SummaryItem
           appearance={appearance}
           key="locks"
           onAnalytics={analyticsFor('locks')}
-          icon={<LockIcon className="h-3.5 w-3.5" />}
+          icon={<LockOpen className="h-3.5 w-3.5" />}
           label={label}
-          variant={hasIssue ? 'warning' : 'success'}
+          variant="warning"
           isDarkBackground={isDarkBackground}
           tooltip={
             <ReadingList
@@ -527,18 +520,17 @@ export function AreaSummary({ appearance = 'bubbles',
                 return 'warning'; // Unlocked
               }}
               isDarkBackground={isDarkBackground}
-              variant={hasIssue ? 'warning' : 'success'}
+              variant="warning"
             />
           }
         />
       );
     }
 
-    // Contact sensors
-    if (sensorData.contacts) {
+    // Contact sensors: only when something is open.
+    if (sensorData.contacts && sensorData.contacts.openCount > 0) {
       const { openCount, closedCount, readings } = sensorData.contacts;
-      const hasOpen = openCount > 0;
-      const label = hasOpen ? `${openCount} open` : 'All closed';
+      const label = `${openCount} open`;
 
       result.push(
         <SummaryItem
@@ -547,7 +539,7 @@ export function AreaSummary({ appearance = 'bubbles',
           onAnalytics={analyticsFor('contacts')}
           icon={<DoorOpen className="h-3.5 w-3.5" />}
           label={label}
-          variant={hasOpen ? 'warning' : 'default'}
+          variant="warning"
           isDarkBackground={isDarkBackground}
           tooltip={
             <ReadingList
@@ -556,7 +548,7 @@ export function AreaSummary({ appearance = 'bubbles',
               formatValue={formatContactState}
               getItemVariant={(v) => v === 0 ? 'success' : 'warning'} // 0 = Closed, 1 = Open
               isDarkBackground={isDarkBackground}
-              variant={hasOpen ? 'warning' : 'default'}
+              variant="warning"
             />
           }
         />
@@ -572,7 +564,7 @@ export function AreaSummary({ appearance = 'bubbles',
           key="battery"
           onAnalytics={analyticsFor('battery')}
           icon={<BatteryWarning className="h-3.5 w-3.5" />}
-          label={`${count} low`}
+          label={`${count} low battery`}
           variant="warning"
           isDarkBackground={isDarkBackground}
           tooltip={
@@ -592,36 +584,14 @@ export function AreaSummary({ appearance = 'bubbles',
     return result;
   }, [sensorData, isDarkBackground, analyticsFor, appearance]);
 
-  // Don't render if no sensor data
-  if (!sensorData.hasData) {
+  // Nothing to say — no readings, and nothing that needs you — draws nothing.
+  if (!sensorData.hasData || items.length === 0) {
     return null;
   }
 
   return (
     <div aria-label="Status" className={cn(appearance === 'inline' ? 'flex flex-wrap items-center gap-x-[14px] gap-y-0' : 'flex flex-wrap items-center gap-2', className)}>
       {items}
-      {chartable.size > 0 && (
-        // Last in the row, and round rather than labelled: the bubbles are
-        // readings, this is the one thing you can do with them. An inline
-        // flex child, so AnimatedCollapse's overflow clipping never reaches
-        // it the way it would an absolutely positioned corner button.
-        <button
-          type="button"
-          onClick={() => openAnalytics()}
-          className={cn(
-            'inline-flex items-center justify-center rounded-full p-1.5 transition-colors',
-            appearance === 'inline'
-              ? (isDarkBackground ? 'text-white/80 hover:text-white' : 'text-muted-foreground hover:text-foreground')
-              : isDarkBackground
-              ? 'bg-black/25 text-white/90 hover:bg-black/35'
-              : 'bg-muted text-muted-foreground hover:bg-muted/80'
-          )}
-          aria-label="Analytics"
-          title="Analytics"
-        >
-          <LineChart className="h-3.5 w-3.5" />
-        </button>
-      )}
     </div>
   );
 }

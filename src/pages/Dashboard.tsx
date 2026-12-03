@@ -298,7 +298,7 @@ import {
   Plug, Speaker, Tv, Globe, Layers, ChevronDown, ChevronUp, ChevronRight, ChevronLeft, Blinds,
   Copy, Check, Link, Key, Menu, X, LockOpen, LockKeyhole, GripVertical, Pencil, Server, RotateCcw,
   LayoutGrid, Grid3X3, List, Settings, LogOut, SquarePen, Maximize2, Minimize2, AlertTriangle, FolderPlus, Plus,
-  Eye, EyeOff, Trash2, Share2, MoreHorizontal, Bug, ImageIcon, WifiOff, Search, ArrowDown, Pin, PinOff, FlaskConical, Cloud, LineChart, Zap} from 'lucide-react';
+  Eye, EyeOff, Trash2, Share2, MoreHorizontal, Bug, ImageIcon, Wifi, WifiOff, Search, ArrowDown, Pin, PinOff, FlaskConical, Cloud, LineChart, Zap} from 'lucide-react';
 import { AgentIcon } from '@/components/icons/AgentIcon';
 import { CreateDialog } from '@/components/create/CreateDialog';
 import { uniqueKey } from '@/lib/slug';
@@ -327,7 +327,7 @@ import { CreateRoomGroupDialog } from '@/components/room-groups';
 import { EditRoomGroupDialog } from '@/components/room-groups/EditRoomGroupDialog';
 import { AppHeader, MAC_TITLE_BAR_INSET } from '@/components/layout/AppHeader';
 import { StagingSyncLabel, CommunityBadge } from '@/components/layout/StagingBanner';
-import { StatusBadge } from '@/components/layout/StatusBadge';
+import { ConnectionDialog, StatusBadge } from '@/components/layout/StatusBadge';
 import { useHomeServing, useHomeServingVersion } from '@/hooks/useHomeServing';
 import { unavailableHomePresentation } from '@/lib/status-badge';
 import { isHomeServed, isHomeUnserved } from '@/server/home-serving';
@@ -2579,6 +2579,8 @@ const Dashboard = () => {
   }, [activeDragId, groupByRoom]);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // ⋯ → Connection: the status card, now that the badge is gone while all is well.
+  const [connectionOpen, setConnectionOpen] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab | undefined>();
   // A deep link inside the Homes tab: which home to open.
   const [settingsInitialHome, setSettingsInitialHome] = useState<{ homeId: string } | null>(null);
@@ -7478,6 +7480,7 @@ const Dashboard = () => {
           setBackgroundSettingsTarget({ type: 'room', id: selectedRoomId!, name: room?.name || 'Room' });
           setBackgroundSettingsOpen(true);
         } },
+        { id: 'room-connection', label: 'Connection', icon: Wifi, symbol: 'wifi', onSelect: () => setConnectionOpen(true) },
         // Hide Room used to sit here. Hiding the room you are standing in
         // sent you somewhere else to prove it worked; it now lives on the
         // room's own sidebar row, next to every other room you might hide.
@@ -7498,6 +7501,9 @@ const Dashboard = () => {
           setBackgroundSettingsTarget({ type: 'home', id: selectedHomeId!, name: home?.name || 'Home' });
           setBackgroundSettingsOpen(true);
         } },
+        // How this device reaches the home. The badge beside the name only
+        // appears when something is wrong; this is the way in while all is well.
+        { id: 'home-connection', label: 'Connection', icon: Wifi, symbol: 'wifi', onSelect: () => setConnectionOpen(true) },
         // Hide Home moved to the home's sidebar row, for the same reason as
         // Hide Room above.
       ],
@@ -7786,6 +7792,9 @@ const Dashboard = () => {
       </DropdownMenuItem>
     );
   });
+  // Where the status card's two rows lead: the badge's and ⋯ → Connection's.
+  const openStatusReliability = statusHomeId ? () => { setSettingsInitialHome({ homeId: statusHomeId }); setSettingsInitialTab('homes'); setSettingsOpen(true); } : undefined;
+  const openStatusRelaySettings = !isCommunity && isRelayCapable() ? () => { setSettingsInitialTab('self-hosted-relay'); setSettingsOpen(true); } : undefined;
   // The connection dot sits beside the home name in the heading, after the
   // chevron — the same spot the iOS native bar draws its own. Only on the
   // whole-home heading; a breadcrumb has enough in it already.
@@ -7794,7 +7803,7 @@ const Dashboard = () => {
       {/* A link holder has no connection to Homecast of their own: the dot
           reports the share's socket instead. */}
       {isShare ? <ShareStatusDot inkIsLight={headerInkLight} /> : (
-      <StatusBadge variant="inline" inkIsLight={headerInkLight} haloStrong={headerHaloStrong} hasCloudRelayHome={accountHasCloudRelayHome} homeName={statusHomeName} homeId={statusHomeId} onOpenReliability={statusHomeId ? () => { setSettingsInitialHome({ homeId: statusHomeId }); setSettingsInitialTab('homes'); setSettingsOpen(true); } : undefined} onOpenRelaySettings={!isCommunity && isRelayCapable() ? () => { setSettingsInitialTab('self-hosted-relay'); setSettingsOpen(true); } : undefined} />
+      <StatusBadge variant="inline" inkIsLight={headerInkLight} haloStrong={headerHaloStrong} hasCloudRelayHome={accountHasCloudRelayHome} homeName={statusHomeName} homeId={statusHomeId} onOpenReliability={openStatusReliability} onOpenRelaySettings={openStatusRelaySettings} />
       )}
     </span>
   );
@@ -7847,11 +7856,12 @@ const Dashboard = () => {
       ))}
     </>
   );
-  // The disc chevron the heading and the native bar draw after a name.
-  const discChevron = (
-    <span className={`inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full transition-colors ${isDarkBackground ? 'bg-white/20 group-data-[state=open]/title:bg-white/35' : 'bg-black/10 group-data-[state=open]/title:bg-black/20'}`}>
-      <ChevronDown className="h-3 w-3" strokeWidth={3} />
-    </span>
+  // The chevron after a page's name: a bare glyph, brighter while the menu is
+  // up. It used to sit in a filled disc, which made it one more shape in a
+  // header that already had a circle and a capsule (Rob, 2026-12-03). The iOS
+  // native bar still draws its own disc until the Swift side follows.
+  const titleChevron = (
+    <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-70 transition-opacity group-data-[state=open]/title:opacity-100" strokeWidth={3} />
   );
   // The bar's collapsed title on a phone: the page's name and the switcher,
   // shown once the big heading has scrolled under the bar.
@@ -7886,7 +7896,7 @@ const Dashboard = () => {
       <DropdownMenuTrigger asChild plain>
         <button type="button" className="group/title inline-flex items-center gap-2.5 max-w-full rounded-full px-3 -mx-3 py-1 -my-1">
           <span className="truncate">{name}</span>
-          {discChevron}
+          {titleChevron}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent native cover="text" className="[--mn-cover-inset:0.25rem]" align="start" alignOffset={15}>
@@ -7922,7 +7932,7 @@ const Dashboard = () => {
               negative margins keep the text where it was. */}
           <button type="button" data-expanded-overlay-dismiss data-tour="home-selector" className={`group/title inline-flex items-center rounded-full ${asHeading ? 'gap-2.5 max-w-full px-3 -mx-3 py-1 -my-1' : 'gap-1.5 px-2 -mx-2 py-0.5 -my-0.5'} ${className ?? ''}`}>
             <span className="truncate">{name}</span>
-            {asHeading ? discChevron : (
+            {asHeading ? titleChevron : (
               <ChevronDown className="h-4 w-4 shrink-0" />
             )}
           </button>
@@ -8308,18 +8318,26 @@ const Dashboard = () => {
             {headerBackButton}
             {/* Desktop, with the left menu hidden: the way back. A plain
                 toggle, not a drawer — it puts the column back where it was. */}
+            {/* The ☰ sits on the same plate as the search / Agent / ⋯
+                capsule, built the same way: the glass on a `p-[2px]` box and
+                a ghost button inside it. Both classes on the one button made
+                `headerGlassControlClass`'s `!bg-transparent` wipe out the
+                plate's fill, so ☰ read as a paler, ringed circle beside a
+                dark capsule. */}
             {leftMenuHidden && (
-              <Button
-                data-testid="left-menu-show"
-                variant="ghost"
-                size="icon"
-                aria-label="Show menu"
-                title="Show menu"
-                onClick={() => setLeftMenuHidden(false)}
-                className={`h-[max(2.5rem,40px)] w-[max(2.5rem,40px)] transition-colors duration-300 ${headerGlassClass(headerInkLight)} ${headerGlassControlClass(headerInkLight)}`}
-              >
-                <Menu className="h-5 w-5" />
-              </Button>
+              <div className={`flex items-center p-[2px] transition-colors duration-300 ${headerGlassClass(headerInkLight)}`}>
+                <Button
+                  data-testid="left-menu-show"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Show menu"
+                  title="Show menu"
+                  onClick={() => setLeftMenuHidden(false)}
+                  className={`h-[max(2.25rem,36px)] w-[max(2.25rem,36px)] rounded-full focus-visible:ring-0 focus-visible:ring-offset-0 transition-colors duration-300 ${headerGlassControlClass(headerInkLight)}`}
+                >
+                  <Menu className="h-5 w-5" />
+                </Button>
+              </div>
             )}
             {/* Mobile menu button - hidden during onboarding (no content) */}
             {isMobile && hasContentAccess && (
@@ -8327,15 +8345,16 @@ const Dashboard = () => {
                 {/* No ☰ once the home name carries the menu; the drawer is
                     still there behind the edge swipe for what a menu cannot
                     do (reorder, hide, create). */}
-                {!showWebHomeMenu && <SheetTrigger asChild>
+                {/* On the capsule's plate, like the desktop ☰ above. */}
+                {!showWebHomeMenu && <div className={`flex items-center p-[2px] transition-colors duration-300 ${headerGlassClass(headerInkLight)}`}><SheetTrigger asChild>
                   {/* `data-native-header` is what a tap on the iOS native bar
                       clicks — see `native/native-header.ts`. Keeping the route
                       through the real trigger is what lets that preview exist
                       without lifting this Sheet into controlled state. */}
-                  <Button data-native-header="menu" data-tour="sidebar-menu" variant="ghost" size="icon" className={`h-[max(2.5rem,40px)] w-[max(2.5rem,40px)] transition-colors duration-300 ${headerGlassClass(headerInkLight)} ${headerGlassControlClass(headerInkLight)}`}>
+                  <Button data-native-header="menu" data-tour="sidebar-menu" variant="ghost" size="icon" className={`h-[max(2.25rem,36px)] w-[max(2.25rem,36px)] rounded-full focus-visible:ring-0 focus-visible:ring-offset-0 transition-colors duration-300 ${headerGlassControlClass(headerInkLight)}`}>
                     <Menu className="h-5 w-5" />
                   </Button>
-                </SheetTrigger>}
+                </SheetTrigger></div>}
                 {/* The Mac app hides its title bar but the traffic lights still
                     sit there, so the drawer's contents have to clear the same
                     33px the header reserves. Inset the padding rather than the
@@ -9521,7 +9540,7 @@ const Dashboard = () => {
                         <DropdownMenuTrigger asChild plain>
                           <button type="button" className="group/title inline-flex items-center gap-2.5 max-w-full rounded-full px-3 -mx-3 py-1 -my-1">
                             <span className="truncate">Automations</span>
-                            {discChevron}
+                            {titleChevron}
                           </button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent data-tour="home-navigation-menu" native cover="text" className="[--mn-cover-inset:0.25rem]" align="start" alignOffset={15}>
@@ -9890,28 +9909,10 @@ const Dashboard = () => {
                                 Hidden
                               </span>
                             )}
-                            {/* Where a scene comes from, beside the scenes: both
-                                kinds, and the way back for a hidden one. It used
-                                to be three taps away, in the menu at the top of
-                                the page, in a list shared with four other things.
-                                Out of sight while arranging, but still in its
-                                place: it is taller than the heading's line, so
-                                taking it out of the row on the press that
-                                starts a lift would move everything below. */}
-                            {roomName === SCENES_ROW && canManageScenes && (
-                              <button
-                                type="button"
-                                onClick={dashboardScenes.openAddScene}
-                                aria-label="Add a scene"
-                                title="Add a scene"
-                                data-testid="scenes-add"
-                                disabled={editMode}
-                                aria-hidden={editMode || undefined}
-                                className={`relative ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-[color,background-color,opacity] before:absolute before:-inset-2 before:content-[''] ${editMode ? 'pointer-events-none opacity-0' : ''} ${isDarkBackground ? 'bg-white/15 text-white hover:bg-white/25' : 'bg-muted text-muted-foreground hover:bg-muted/70 hover:text-foreground'}`}
-                              >
-                                <Plus className="h-3.5 w-3.5" />
-                              </button>
-                            )}
+                            {/* No + here. It was a third shape beside the
+                                heading (circle, pill, and this) for a route ⋯ →
+                                Create → Scene already takes to the same chooser,
+                                hidden scenes included (Rob, 2026-12-03). */}
                             {canToggleRoom && (
                               // The badge is taller than the heading's line box.
                               // Let it overhang without growing every room when
@@ -10417,6 +10418,15 @@ const Dashboard = () => {
       </div>
 
       {dashboardScenes.dialogs}
+      <ConnectionDialog
+        open={connectionOpen}
+        onOpenChange={setConnectionOpen}
+        hasCloudRelayHome={accountHasCloudRelayHome}
+        homeName={statusHomeName}
+        homeId={statusHomeId}
+        onOpenReliability={openStatusReliability}
+        onOpenRelaySettings={openStatusRelaySettings}
+      />
       <CreateDialog
         open={createOpen}
         onOpenChange={setCreateOpen}

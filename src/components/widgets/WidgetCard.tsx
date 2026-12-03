@@ -91,6 +91,12 @@ interface WidgetCardProps {
    * off, so a tile can be recoloured but never animated.
    */
   colorOverride?: IconColor;
+  /**
+   * The icon is saying something needs you — an unlocked lock — so it is drawn
+   * at full strength even though the tile is off. Off icons are otherwise
+   * faded, which would turn the warning into a muddy tint.
+   */
+  iconNeedsYou?: boolean;
   headerAction?: React.ReactNode;
   children?: React.ReactNode;
   childrenVisible?: boolean;
@@ -224,6 +230,7 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   isOn = false,
   isReachable = true,
   colorOverride,
+  iconNeedsYou = false,
   headerAction,
   children,
   childrenVisible,
@@ -387,7 +394,7 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   // Icon opacity: more visible when off but reachable, very faded when not responding
   const iconOpacityClass = !isReachable
     ? 'opacity-20 grayscale'  // No Response: very faded
-    : (!effectiveIsOn ? 'opacity-70' : '');  // Off but reachable: slightly faded, On: full
+    : (!effectiveIsOn && !iconNeedsYou ? 'opacity-70' : '');  // Off but reachable: slightly faded, On or needing you: full
 
   // Effective subtitle - show "No Response" when device is not reachable
   // When locationSubtitle is provided, show it as a second line or after the main subtitle
