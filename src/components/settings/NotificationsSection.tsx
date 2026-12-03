@@ -167,7 +167,9 @@ export function NotificationsSection({ homes = [] }: { homes?: NotificationHome[
         <SettingsGroup title={`This ${deviceLabel}`} id="this-device">
           <SettingsSwitchRow
             leading={<IconTile><DeviceIcon className="h-4 w-4" /></IconTile>}
-            title={`Allow notifications on this ${deviceLabel}`}
+            // The group is already headed "This iPhone": the row needs only the
+            // rest, which keeps it to one line (Rob, 2026-12-04).
+            title="Allow notifications"
             info="Push from automations that have a Notify action."
             checked={!deviceMuted}
             onChange={(on) => { void setMute('device', null, !on); }}
@@ -176,11 +178,11 @@ export function NotificationsSection({ homes = [] }: { homes?: NotificationHome[
           />
           <SettingsRow
             leading={<span className="w-8" aria-hidden="true" />}
-            title="Send a test notification"
+            title="Test notification"
             info="Always delivered, even while notifications are off."
             control={(
               <Button variant="outline" size="sm" onClick={handleTestNotification} disabled={isSendingTest}>
-                {isSendingTest ? <><Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> Sending…</> : 'Send test'}
+                {isSendingTest ? <><Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> Sending…</> : 'Send'}
               </Button>
             )}
           />
@@ -396,7 +398,7 @@ function NotificationHistory({ refreshTrigger }: { refreshTrigger: number }) {
             {logs.map(log => (
               <tr key={log.id} data-testid="notification-log">
                 <td className="px-4 py-2.5 align-top text-muted-foreground">{formatNotificationTime(log.createdAt)}</td>
-                <td className="break-words px-4 py-2.5 align-top"><LogText log={log} /></td>
+                <td className="truncate px-4 py-2.5 align-top" title={logFullText(log)}><LogText log={log} /></td>
                 <td className="px-4 py-2.5 align-top"><DeliveryBadges badges={deliveryBadges(log)} /></td>
               </tr>
             ))}
@@ -414,22 +416,34 @@ function NotificationHistory({ refreshTrigger }: { refreshTrigger: number }) {
   );
 }
 
-/** A notification's title and message — or the message alone, when it has no title. */
+/**
+ * A notification's title and message — or one of them, when there is only
+ * one, or when the message just repeats the title ("Kitchen Lights On ·
+ * Kitchen Lights On" is what an automation that names itself sends).
+ */
 function LogText({ log }: { log: NotificationLogInfo }) {
+  const message = log.message && log.message !== log.title ? log.message : null;
   if (!log.title) return <span className="font-medium">{log.message}</span>;
   return (
     <>
       <span className="font-medium">{log.title}</span>
-      {log.message && <span className="text-muted-foreground"> · {log.message}</span>}
+      {message && <span className="text-muted-foreground"> · {message}</span>}
     </>
   );
+}
+
+/** The whole text, for the tooltip of a row that cuts it to one line. */
+function logFullText(log: NotificationLogInfo): string {
+  return [log.title, log.message && log.message !== log.title ? log.message : null].filter(Boolean).join(' · ');
 }
 
 /** One notification as a stacked row, where a three-column table has no room. */
 function NotificationLogRow({ log }: { log: NotificationLogInfo }) {
   return (
     <div className="space-y-1 px-4 py-2.5 text-xs" data-testid="notification-log">
-      <p className="break-words"><LogText log={log} /></p>
+      {/* One line: wrapped, every row was two (Rob, 2026-12-04). The rest is
+          in the tooltip. */}
+      <p className="truncate" title={logFullText(log)}><LogText log={log} /></p>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <DeliveryBadges badges={deliveryBadges(log)} />
         <span className="text-muted-foreground">{formatNotificationTime(log.createdAt)}</span>
