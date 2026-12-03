@@ -68,6 +68,8 @@ const SortableCollectionItem: React.FC<SortableCollectionItemProps> = ({
     opacity: isDragging ? 0.5 : 1,
   };
 
+  const items = parseCollectionPayload(collection.payload).items;
+  const roomsOnly = items.length > 0 && items.every(item => !!item.room_id);
   const collectionWiggleOffset = editMode ? { '--wiggle-offset': `${(collection.id.charCodeAt(0) % 5) * 0.05}deg` } as React.CSSProperties : undefined;
 
   const buttonContent = (
@@ -85,14 +87,17 @@ const SortableCollectionItem: React.FC<SortableCollectionItemProps> = ({
       >
         <Folder className="h-4 w-4" />
         <span className="flex-1 truncate font-semibold">{collection.name}</span>
-        {/* "3 rooms" for a collection of rooms, else how many things it holds */}
-        {!editMode && !hideAccessoryCounts && (
+        {/* "3 rooms" for a collection of rooms, else how many things it holds.
+            "3 rooms" says what the collection is, not how big it is, so it
+            shows whether or not counts do (they are off, and no longer a
+            setting); a plain number follows the counts. */}
+        {!editMode && (!hideAccessoryCounts || roomsOnly) && (
           <span data-testid="collection-count" className={`text-xs ${
             isDarkBackground
               ? 'text-white/70'
               : isSelected ? 'text-primary-foreground/70' : 'text-muted-foreground'
           }`}>
-            {collectionCountLabel(parseCollectionPayload(collection.payload).items)}
+            {collectionCountLabel(items)}
           </span>
         )}
       </button>
