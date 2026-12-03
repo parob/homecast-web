@@ -67,6 +67,9 @@ describe('native menu', () => {
     // The page behind an open menu is hidden from the accessibility tree.
     const trigger = screen.getByRole('button', { name: 'More', hidden: true });
     expect(trigger.hasAttribute('data-menu-morphed')).toBe(true);
+    // A bare trigger is a heading's words: it gets the fade-and-settle, not
+    // the morph out of a control's glass (see `data-morph` in index.css).
+    expect(screen.getByRole('menu').getAttribute('data-morph')).toBe('words');
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
     // Given back once the commit has shown the menu really went: a ref going
     // null is not enough, Radix re-attaches it while the menu is still open.
@@ -98,6 +101,8 @@ describe('native menu', () => {
     fireEvent.pointerDown(more, { button: 0, ctrlKey: false });
     expect(screen.getByTestId('capsule').hasAttribute('data-menu-morphed')).toBe(true);
     expect(more.hasAttribute('data-menu-morphed')).toBe(false);
+    // A glass control the menu grows out of keeps the morph.
+    expect(screen.getByRole('menu').getAttribute('data-morph')).toBe('control');
   });
 
   it('does not let the click that opened it choose the row underneath', () => {

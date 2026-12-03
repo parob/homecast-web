@@ -828,6 +828,21 @@ All colors MUST be HSL.
 .menu-native[role="menu"][data-state="closed"] { animation: none; }
 .menu-native[data-menu-ghost][inert] { animation: mn-close 260ms linear both; }
 .menu-native[data-menu-ghost][inert] > * { animation: mn-rows-out 260ms linear both; }
+/* A menu opened from a heading's words, not from a control (`data-morph`, set
+   by the component). There is no glass to grow out of, and the morph's
+   first frames — a text box of bare backdrop, its corners stretched as the
+   height raced ahead of the width — looked clipped and glitchy. It arrives
+   instead: already part-opaque, a touch small, settling at its corner; the
+   rows follow the glass. Inside no-preference, so reduced motion keeps its
+   plain fade below. */
+@keyframes mn-words-in { from { opacity: 0.35; transform: scale(0.94); } }
+@keyframes mn-words-out { to { opacity: 0; transform: scale(0.97); } }
+@media (prefers-reduced-motion: no-preference) {
+  .menu-native[role="menu"][data-morph="words"][data-state="open"] { animation: mn-words-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  .menu-native[role="menu"][data-morph="words"][data-state="open"] > * { animation: mn-fade-in 160ms linear both; }
+  .menu-native[data-menu-ghost][data-morph="words"][inert] { animation: mn-words-out 140ms ease-in both; }
+  .menu-native[data-menu-ghost][data-morph="words"][inert] > * { animation: none; }
+}
 /* A submenu opens beside its row; it has no control to grow out of. */
 .menu-native[role="menu"][data-menu-sub][data-state="open"] { animation: mn-sub-in 140ms ease-out both; }
 .menu-native[role="menu"][data-menu-sub][data-state="closed"] { animation: mn-sub-out 100ms ease-in both; }
