@@ -4,6 +4,7 @@
 // and "Hide" and "Pin" together covered its name — "Close all blinds" read as
 // "Clos[Hide][Pin]". So a scene button carries the one word only Edit offers,
 // Hide, and its name stops short of it. Pin is in the scene's details sheet.
+// The room is sized to the word in rem: see SceneTile's `badgeRoom`.
 //
 // A scene *tile* (a grid of accessory tiles) is unchanged: its badges sit in
 // the corner the play button leaves empty, and it keeps Pin.
@@ -69,12 +70,12 @@ describe.each([
 
   it('keeps its name clear of the badge', () => {
     mount(true);
-    expect(nameRow(title).className).toContain('pr-16');
+    expect(nameRow(title).className).toContain('pr-[3.25rem]');
   });
 
   it('as a tile, keeps Pin and needs no room', () => {
     mount(false);
     expect(screen.getByRole('button', { name: 'Pin to Tab Bar' })).toBeTruthy();
-    expect(nameRow(title).className).not.toContain('pr-16');
+    expect(nameRow(title).className).not.toMatch(/pr-\[/);
   });
 });

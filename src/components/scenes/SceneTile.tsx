@@ -198,8 +198,10 @@ export function SceneTile({
               ? 'grid grid-cols-[1fr_auto] items-start gap-x-2 gap-y-2 p-3'
               : pill ? 'flex min-h-[48px] items-center gap-2.5 px-2.5 py-2' : 'flex items-center gap-2 p-2.5',
             // In rem, like the badge it makes room for: the app scales its root
-            // font size, and "Unhide" is the wider of the two words.
-            pill && badgeRoom && 'pr-16',
+            // font size. Measured from the pill's edge to the badge's far side,
+            // "Hide" reaches 2.79rem and "Unhide" 3.4rem; each gets that plus
+            // a gap. A flat 4rem left a phone's name 36px to wrap in.
+            pill && badgeRoom && (isHidden ? 'pr-[3.75rem]' : 'pr-[3.25rem]'),
           )}
         >
           {chip}
@@ -210,7 +212,10 @@ export function SceneTile({
               className={pill
                 // Two lines before it gives up: a phone's two-column row has
                 // room for little more than a word beside the play button.
-                ? 'line-clamp-2 break-words text-[13px] font-semibold leading-tight'
+                // Beside an edit badge a long word does not fit on its own, and
+                // break-words split it anywhere ("Heati / ng"); hyphenation
+                // splits it where a reader expects ("Heat- / ing").
+                ? cn('line-clamp-2 break-words text-[13px] font-semibold leading-tight', badgeRoom && 'hyphens-auto')
                 : cn('font-medium break-words', tile ? 'text-xs leading-tight tracking-tight' : 'text-[13px] leading-snug')}
             >
               {title}
