@@ -36,7 +36,9 @@ async function openPicker(page: Page) {
     .first();
   await collection.click({ force: true });
   await page.waitForTimeout(600);
-  await collection.click({ button: 'right', force: true });
+  // The collection's actions are in ⋯ for the collection you are on; its row
+  // in the left menu has no menu of its own.
+  await page.locator('[data-tour="header-menu"]').filter({ visible: true }).first().click({ force: true });
   await page.waitForTimeout(500);
   await page.getByRole('menuitem', { name: 'Select Accessories' }).first().click();
   await page.waitForTimeout(1200);

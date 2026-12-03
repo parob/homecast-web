@@ -254,8 +254,7 @@ test.describe('Dashboard screenshots', () => {
   });
 
   test('sharing — context menu on home', async ({ page }) => {
-    const homeBtn = page.locator('button').filter({ hasText: 'My Home' }).first();
-    await homeBtn.click({ button: 'right', force: true });
+    await page.locator('[data-tour=\"header-menu\"]').filter({ visible: true }).first().click({ force: true });
     await page.waitForTimeout(500);
     const menu = page.locator('[role="menu"]');
     if (await menu.isVisible()) {
@@ -326,11 +325,10 @@ test.describe('Dashboard screenshots', () => {
   });
 
   test('share dialog — full share dialog for home', async ({ page }) => {
-    // Right-click "My Home" → click "Share Home"
-    const homeBtn = page.locator('button').filter({ hasText: 'My Home' }).first();
-    await homeBtn.click({ button: 'right', force: true });
+    // ⋯ → Share, on the home
+    await page.locator('[data-tour=\"header-menu\"]').filter({ visible: true }).first().click({ force: true });
     await page.waitForTimeout(500);
-    const shareItem = page.locator('[role="menuitem"]').filter({ hasText: 'Share Home' });
+    const shareItem = page.locator('[role="menuitem"]').filter({ hasText: 'Share' }).first();
     if (await shareItem.isVisible()) {
       await shareItem.click();
       await page.waitForTimeout(1000);
@@ -344,10 +342,9 @@ test.describe('Dashboard screenshots', () => {
   });
 
   test('share dialog members — members section cropped', async ({ page }) => {
-    const homeBtn = page.locator('button').filter({ hasText: 'My Home' }).first();
-    await homeBtn.click({ button: 'right', force: true });
+    await page.locator('[data-tour=\"header-menu\"]').filter({ visible: true }).first().click({ force: true });
     await page.waitForTimeout(500);
-    const shareItem = page.locator('[role="menuitem"]').filter({ hasText: 'Share Home' });
+    const shareItem = page.locator('[role="menuitem"]').filter({ hasText: 'Share' }).first();
     if (await shareItem.isVisible()) {
       await shareItem.click();
       await page.waitForTimeout(1000);
@@ -916,10 +913,9 @@ test.describe('App Store screenshots', () => {
     });
     await setupMocks(page);
     await gotoMyHome(page);
-    const homeBtn = page.locator('button').filter({ hasText: 'My Home' }).first();
-    await homeBtn.click({ button: 'right', force: true });
+    await page.locator('[data-tour=\"header-menu\"]').filter({ visible: true }).first().click({ force: true });
     await page.waitForTimeout(500);
-    const shareItem = page.locator('[role="menuitem"]').filter({ hasText: 'Share Home' });
+    const shareItem = page.locator('[role="menuitem"]').filter({ hasText: 'Share' }).first();
     if (await shareItem.isVisible()) {
       await shareItem.click();
       await page.waitForTimeout(1000);

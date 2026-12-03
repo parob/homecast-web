@@ -1,15 +1,16 @@
 /**
- * Right-click menus say what can be done to the thing clicked, and no more.
+ * The left menu is for getting around; ⋯ is where you act on the page you
+ * are on.
  *
- * A home's menu had nine items and a room's seven. Three of them were not
- * about the row at all: Add Room Group and Add Accessory are Create's job
- * (and "Add Accessory" made a virtual accessory under a name that reads as
- * pairing a real one), and Show Hidden Items is one switch for the whole
- * dashboard that had been copied into every menu in the app.
+ * A row's right-click menu used to offer Share, Analytics, Background, Pin and
+ * more — the same things ⋯ and the dropdown on the page's name offered, three
+ * places for one action. Now a home or room row offers only Hide (and Remove,
+ * for a home nothing serves any more), a collection row nothing, and the
+ * page's name is plain words on a desktop.
  *
- * The second half matters as much as the first: each thing removed here must
- * still be reachable from the top-right menu, or it has not been simplified,
- * it has been deleted.
+ * The second half matters as much as the first: each thing removed from a row
+ * must still be reachable from ⋯, or it has not been simplified, it has been
+ * deleted.
  *
  *   npx playwright test context-menus-trimmed.spec.ts
  *
@@ -25,13 +26,11 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.resolve(HERE, 'output', 'context-menus');
 
-const GONE = ['Add Room Group', 'Add Accessory', 'Show Hidden Items', 'Hide Hidden Items'];
-
-async function openDashboard(page: Page) {
+async function openDashboard(page: Page, url = `/portal?home=${HOME_ID}`) {
   overrideSettings({ theme: 'dark', homeOrder: [HOME_ID], lastView: { type: 'home', homeId: HOME_ID } });
   overrideEntityLayouts({});
   await setupMocks(page);
-  await page.goto(`/portal?home=${HOME_ID}`);
+  await page.goto(url);
   await waitForDashboard(page);
   await page.waitForTimeout(800);
 }
@@ -39,72 +38,96 @@ async function openDashboard(page: Page) {
 const menuItems = (page: Page) =>
   page.getByRole('menu').getByRole('menuitem').evaluateAll(els => els.map(el => (el.textContent ?? '').trim()));
 
-test.describe('trimmed right-click menus', () => {
+const openOverflow = (page: Page) =>
+  page.locator('[data-tour="header-menu"]').filter({ visible: true }).first().click({ force: true });
+
+test.describe('the left menu is for getting around', () => {
   test.skip(({ isMobile }) => !!isMobile, 'context menus are desktop-only by design');
 
-  test('a home offers only what is about that home', async ({ page }) => {
+  test('a home row offers only Hide', async ({ page }) => {
     fs.mkdirSync(OUT, { recursive: true });
     await openDashboard(page);
 
     await page.locator('aside').getByRole('button', { name: 'My Home', exact: true }).first().click({ button: 'right' });
     await expect(page.getByRole('menu')).toBeVisible();
     const items = await menuItems(page);
-
-    for (const label of GONE) expect(items, `home menu: ${items.join(' | ')}`).not.toContain(label);
-    expect(items).toContain('Share Home');
-    expect(items).toContain('Set Home Background');
-    expect(items).toContain('Hide Home');
-    // Destructive last, behind a separator, not beside the wallpaper.
-    if (items.includes('Remove Home')) expect(items[items.length - 1]).toBe('Remove Home');
+    // Remove is offered too, last, but only for a home nothing serves any
+    // more — it has no other route.
+    expect(items[0], items.join(' | ')).toBe('Hide My Home');
+    expect(items.slice(1).every(label => label === 'Remove Home'), items.join(' | ')).toBe(true);
 
     await page.waitForTimeout(250);
     await page.screenshot({ path: path.join(OUT, 'desktop-1-home-menu.png') });
   });
 
-  test('a room offers only what is about that room', async ({ page }) => {
+  test('a room row offers only Hide', async ({ page }) => {
     fs.mkdirSync(OUT, { recursive: true });
     await openDashboard(page);
 
     await page.locator('aside').getByRole('button', { name: 'Kitchen', exact: true }).first().click({ button: 'right' });
     await expect(page.getByRole('menu')).toBeVisible();
-    const items = await menuItems(page);
-
-    for (const label of GONE) expect(items, `room menu: ${items.join(' | ')}`).not.toContain(label);
-    expect(items).toContain('Share Room');
-    expect(items).toContain('Set Room Background');
-    expect(items).toContain('Hide Room');
+    expect(await menuItems(page)).toEqual(['Hide Kitchen']);
 
     await page.waitForTimeout(250);
     await page.screenshot({ path: path.join(OUT, 'desktop-2-room-menu.png') });
   });
 
-  test('a tile keeps Hide and drops Show Hidden Items', async ({ page }) => {
+  test('a collection row has no menu at all', async ({ page }) => {
+    await openDashboard(page);
+    await page.locator('aside').getByRole('button', { name: /All Lights/ }).first().click({ button: 'right' });
+    await page.waitForTimeout(300);
+    await expect(page.getByRole('menu')).toHaveCount(0);
+  });
+
+  test("a room's name on the page is a heading, not a menu", async ({ page }) => {
+    await openDashboard(page, `/portal?home=${HOME_ID}&room=room-kitchen`);
+    const name = page.locator('main').getByText('Kitchen', { exact: true }).first();
+    await expect(name).toBeVisible();
+    await name.click();
+    await page.waitForTimeout(300);
+    await expect(page.getByRole('menu')).toHaveCount(0);
+  });
+
+  test('a tile offers Hide Accessory, with no surface in its name', async ({ page }) => {
     fs.mkdirSync(OUT, { recursive: true });
     await openDashboard(page);
 
     await page.getByText('Ceiling Light', { exact: true }).first().click({ button: 'right' });
     await expect(page.getByRole('menu')).toBeVisible();
     const items = await menuItems(page);
-
-    for (const label of GONE) expect(items, `tile menu: ${items.join(' | ')}`).not.toContain(label);
-    // "Hide from Home" on the home view, "Hide Accessory" inside a room.
-    expect(items.some(label => label.startsWith('Hide '))).toBe(true);
+    expect(items).toContain('Hide Accessory');
+    expect(items.some(label => /from (Home|Room)/.test(label))).toBe(false);
 
     await page.waitForTimeout(250);
     await page.screenshot({ path: path.join(OUT, 'desktop-3-tile-menu.png') });
   });
+});
 
-  test('everything removed is still one menu away', async ({ page }) => {
+test.describe('everything a row lost is in ⋯', () => {
+  test('on a room: Share, Background, Automations and Edit', async ({ page }, testInfo) => {
     fs.mkdirSync(OUT, { recursive: true });
-    await openDashboard(page);
+    const phone = testInfo.project.name === 'iphone-screenshots';
+    await openDashboard(page, `/portal?home=${HOME_ID}&room=room-kitchen`);
 
-    await page.locator('[data-tour="header-menu"]').first().click();
-    await expect(page.getByRole('menuitem', { name: 'Show Hidden Items', exact: true })).toBeVisible();
-    await page.getByRole('menuitem', { name: 'Create', exact: true }).click();
+    await openOverflow(page);
+    const items = await menuItems(page);
+    for (const label of ['Create', 'Share', 'Background', 'Automations', 'Edit', 'Settings']) {
+      expect(items, items.join(' | ')).toContain(label);
+    }
+    // One Edit on every device; no separate Show Hidden Items, no Edit Layout.
+    expect(items).not.toContain('Show Hidden Items');
+    expect(items).not.toContain('Edit Layout');
+    // Sign Out lives in Settings → Account.
+    expect(items).not.toContain('Sign Out');
 
-    const chooser = page.getByTestId('create-dialog');
-    await expect(chooser).toBeVisible();
-    await expect(chooser.getByTestId('create-room-group')).toBeVisible();
-    await expect(chooser.getByTestId('create-virtual-accessory')).toBeVisible();
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: path.join(OUT, `${phone ? 'phone' : 'desktop'}-4-overflow.png`) });
+  });
+
+  test('on a collection: its Share, Select Accessories, Rename and Delete', async ({ page }) => {
+    await openDashboard(page, '/portal?collection=col-bedtime');
+    await openOverflow(page);
+    const items = await menuItems(page);
+    for (const label of ['Share', 'Select Accessories', 'Rename', 'Delete']) expect(items, items.join(' | ')).toContain(label);
   });
 });

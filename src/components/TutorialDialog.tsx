@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import { ExternalLink, ChevronLeft, ChevronRight, Sparkles, X, Loader2 } from 'lucide-react';
 import { useIsMobile } from '@/hooks/use-mobile';
-import { useLayoutEdit } from '@/contexts/LayoutEditContext';
 
 const DOCS_BASE = 'https://docs.homecast.cloud';
 
@@ -67,29 +66,19 @@ const STEPS: TourStep[] = [
     position: 'bottom',
   },
   {
-    // Stage 1: spotlight both share entry points (the accessory widget area as
-    // the primary so the card lands directly below the widgets, and the
-    // sidebar home/room as an additional highlight). Stage 2 then
-    // demonstrates the right-click flow on the home/room.
-    target: 'widget-area',
-    additionalTargets: ['sidebar-home-item'],
-    openTriggers: [
-      { target: 'sidebar-menu', action: 'click' },
-    ],
+    // Sharing is in ⋯, for the page you are on — the one place to act on it.
+    // The left menu's rows no longer carry a Share of their own.
+    target: 'header-menu',
     title: 'Share homes, rooms, or accessories',
-    description: 'Right-click any home or room in the sidebar — or any accessory widget — to open its share menu.',
+    description: 'Use this menu to share the home or room you are on. To share one accessory, open it and choose Share.',
     position: 'bottom',
   },
   {
-    // Stage 2: open the context menu and spotlight the Share row.
-    target: 'sidebar-home-share-item',
-    openTriggers: [
-      { target: 'sidebar-menu', action: 'click' },
-      { target: 'sidebar-home-item', action: 'contextmenu' },
-    ],
+    target: 'share-menu-item',
+    openTriggers: [{ target: 'header-menu' }],
     title: 'Then choose Share',
     description: 'Pick Admin, Control or View-only and they\'ll get an email invite.',
-    position: 'right',
+    position: 'left',
   },
   {
     target: 'sidebar-collections',
@@ -148,7 +137,6 @@ export function TutorialDialog({ open, onOpenChange, onComplete, onDemoActiveCha
   // Navigation follows the layout width; gesture instructions follow the
   // dashboard's input policy, including wide touch and narrow mouse layouts.
   const isMobile = useIsMobile();
-  const { touchMode } = useLayoutEdit();
   const steps = useMemo(() => STEPS.map((item, index): TourStep => {
     // Phone navigation lives on the page title now; the old hamburger is
     // absent. Sharing follows the same touch policy as the widgets themselves.
@@ -159,19 +147,8 @@ export function TutorialDialog({ open, onOpenChange, onComplete, onDemoActiveCha
       description: 'Tap the home or room name to switch homes, choose a room, or open a collection.',
       position: 'bottom',
     };
-    if ((touchMode || isMobile) && index === 3) return {
-      ...item,
-      target: 'header-menu',
-      additionalTargets: [],
-      openTriggers: [],
-      description: 'Use this menu to share the current home or room. To share one accessory, open its panel and tap Share.',
-      mobileDescription: undefined,
-    };
-    if ((touchMode || isMobile) && index === 4) return {
-      ...item,
-      target: 'share-menu-item',
-      openTriggers: [{ target: 'header-menu' }],
-    };
+    // A phone has no room beside the menu for the card, so it goes below.
+    if (isMobile && index === 4) return { ...item, position: 'bottom' };
     if (isMobile && index === 5) return {
       ...item,
       target: 'home-navigation-menu',
@@ -183,7 +160,7 @@ export function TutorialDialog({ open, onOpenChange, onComplete, onDemoActiveCha
     // the menu for the card, so it goes below.
     if (isMobile && index === 6) return { ...item, position: 'bottom' };
     return item;
-  }), [isMobile, touchMode]);
+  }), [isMobile]);
   const cardRef = useRef<HTMLDivElement | null>(null);
 
   // Toggle demo data on the host while the tutorial is open. Reset step to 0

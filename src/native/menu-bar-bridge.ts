@@ -11,8 +11,8 @@ import { apolloClient } from '../lib/apollo';
 import { resolveWidgetType } from '../components/widgets/resolve-widget-type';
 import type { ResolveWidgetTypeResult } from '../components/widgets/resolve-widget-type';
 import { GET_SETTINGS, GET_COLLECTIONS, GET_STORED_ENTITY_LAYOUT, GET_ROOM_GROUPS } from '../lib/graphql/queries';
-import { hiddenRoomsFor } from '../lib/room-visibility';
-import { hiddenAccessoriesFor } from '../lib/accessory-visibility';
+import { hiddenRoomsOf } from '../lib/room-visibility';
+import { hiddenAccessoriesOf } from '../lib/accessory-visibility';
 import type {
   GetSettingsResponse,
   GetCollectionsResponse,
@@ -331,9 +331,8 @@ export function setupMenuBarBridge(): void {
             if (homeLayoutData?.storedEntityLayout?.layoutJson) {
               const layout: HomeLayoutData = JSON.parse(homeLayoutData.storedEntityLayout.layoutJson);
               result.homeLayouts[homeId] = {
-                // The menu bar is a navigation menu, so it follows the same
-                // hidden-rooms list the left menu does. See lib/room-visibility.ts.
-                hiddenRooms: hiddenRoomsFor(layout.visibility, 'menu') ?? [],
+                // Hidden means hidden everywhere. See lib/room-visibility.ts.
+                hiddenRooms: hiddenRoomsOf(layout.visibility),
                 roomOrder: layout.roomOrder ?? [],
               };
             } else {
@@ -358,11 +357,8 @@ export function setupMenuBarBridge(): void {
             if (roomLayoutData?.storedEntityLayout?.layoutJson) {
               const layout: RoomLayoutData = JSON.parse(roomLayoutData.storedEntityLayout.layoutJson);
               result.roomLayouts[roomId] = {
-                // The menu bar drills into a room and lists that room's
-                // contents, so it follows the room surface — an accessory
-                // hidden from the home view alone still shows here.
-                // See lib/accessory-visibility.ts.
-                hiddenAccessories: hiddenAccessoriesFor(layout.visibility, 'room') ?? [],
+                // Hidden means hidden everywhere. See lib/accessory-visibility.ts.
+                hiddenAccessories: hiddenAccessoriesOf(layout.visibility),
                 hiddenGroups: layout.visibility?.hiddenGroups ?? [],
                 itemOrder: layout.itemOrder ?? [],
               };

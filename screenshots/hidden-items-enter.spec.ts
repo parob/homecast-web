@@ -41,7 +41,7 @@ async function opacitiesWhileArriving(page: Page, find: string) {
   return page.evaluate(async (findSrc: string) => {
     const locate = new Function(`return (${findSrc})`)() as () => HTMLElement | null;
     const item = Array.from(document.querySelectorAll('[role="menuitem"]'))
-      .find(n => n.textContent?.trim() === 'Edit Layout') as HTMLElement | undefined;
+      .find(n => n.textContent?.trim() === 'Edit') as HTMLElement | undefined;
     if (!item) throw new Error('no Edit Layout menu item — is the ⋮ menu open?');
 
     // A busy device can spend longer than the old 260ms cleanup timer before
@@ -96,7 +96,7 @@ test.describe('hidden items on the way into Edit Layout', () => {
     await expect(tileCount(page, 'Ceiling Light')).toHaveCount(0);
 
     await page.locator('[data-tour="header-menu"]').click();
-    await expect(page.getByRole('menuitem', { name: 'Edit Layout' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Edit', exact: true })).toBeVisible();
 
     const { seen, stillThere } = await opacitiesWhileArriving(page, GLASS_OF_CEILING_LIGHT);
 
@@ -127,7 +127,7 @@ test.describe('hidden items on the way into Edit Layout', () => {
     await expect(tileCount(page, 'Coffee Maker')).toHaveCount(0);
 
     await page.locator('[data-tour="header-menu"]').click();
-    await expect(page.getByRole('menuitem', { name: 'Edit Layout' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Edit', exact: true })).toBeVisible();
 
     const { seen, stillThere } = await opacitiesWhileArriving(
       page,
@@ -171,7 +171,7 @@ test.describe('hidden items on the way into Edit Layout', () => {
       await expect(tileCount(page, 'Ceiling Fan')).toHaveCount(0);
 
       await page.locator('[data-tour="header-menu"]').click();
-      await expect(page.getByRole('menuitem', { name: 'Edit Layout' })).toBeVisible();
+      await expect(page.getByRole('menuitem', { name: 'Edit', exact: true })).toBeVisible();
 
       // The room directly below the one that grows. Its top is the whole
       // measurement: it starts at one value and ends at another ~128px lower.
@@ -181,7 +181,7 @@ test.describe('hidden items on the way into Edit Layout', () => {
           return el ? Math.round((el as HTMLElement).getBoundingClientRect().top * 10) / 10 : null;
         };
         const item = Array.from(document.querySelectorAll('[role="menuitem"]'))
-          .find(n => n.textContent?.trim() === 'Edit Layout') as HTMLElement | undefined;
+          .find(n => n.textContent?.trim() === 'Edit') as HTMLElement | undefined;
         if (!item) throw new Error('no Edit Layout menu item — is the ⋮ menu open?');
 
         const seen: Array<{ at: number; top: number }> = [];
