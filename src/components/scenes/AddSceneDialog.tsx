@@ -6,15 +6,12 @@ import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { getIconColor } from '@/components/widgets/iconColors';
 import type { HomeActionId } from '@/lib/summary-sections';
-import type { SceneStyle } from '@/lib/scene-style';
-import type { HomeKitScene } from '@/lib/graphql/types';
 import { HOME_ACTION_ORDER } from '@/components/actions/catalog';
 import { HOME_ACTION_TAB_ICONS } from '@/components/actions/icons';
 import {
   HOME_ACTION_TITLES, HOME_ACTION_UNAVAILABLE, homeActionBlurb,
 } from '@/components/actions/catalogue-copy';
 import { InfoButton } from '@/components/settings/kit';
-import { SCENE_ICONS, sceneColors } from './scene-icons';
 
 /** The service type whose palette each Homecast scene's chip borrows. */
 const ACTION_SERVICE: Record<HomeActionId, string> = {
@@ -131,14 +128,13 @@ export function HomecastSceneCatalogue({ rows, enabled, canWrite, onToggle, onEn
  * one you hid could only be found again by revealing every hidden item on the
  * page.
  *
- * So this is where scenes come from, whichever kind, and it is the standing
- * way back for anything hidden: a hidden Homecast scene is a switch that is
- * off, and hidden Apple Home scenes are listed at the bottom.
+ * It held a catalogue of Homecast's own scenes, each with a switch, and the
+ * hidden Apple Home scenes with Show — a second way to hide and unhide them.
+ * Edit is that way now, for every kind of card, so this is only how a new
+ * scene is made.
  */
 export function AddSceneDialog({
   open, onOpenChange, canCreate, onNewScene, onFromNow, snapshotCount,
-  rows, homecastEnabled, canWrite, onToggleAction, onEnableHomecast, onOpenAction,
-  hiddenScenes, onShowScene,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -148,15 +144,6 @@ export function AddSceneDialog({
   onFromNow: () => void;
   /** How many accessories are on right now — what "from now" would start with. */
   snapshotCount: number;
-  rows: HomecastSceneRow[];
-  homecastEnabled: boolean;
-  /** Whether this person can change what the home screen shows. */
-  canWrite: boolean;
-  onToggleAction: (id: HomeActionId, visible: boolean) => void;
-  onEnableHomecast?: () => void;
-  onOpenAction?: (id: HomeActionId) => void;
-  hiddenScenes: Array<{ scene: HomeKitScene; style: SceneStyle }>;
-  onShowScene?: (sceneId: string) => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -166,7 +153,8 @@ export function AddSceneDialog({
             <DialogTitle>Add a scene</DialogTitle>
             <InfoButton label="About scenes">
               <p>A scene sets several accessories with one tap.</p>
-              <p>Yours are saved in Apple Home, so they also run from the Home app and Siri. Homecast's are built from this home's accessories and keep up as you add more.</p>
+              <p>Yours are saved in Apple Home, so they also run from the Home app and Siri.</p>
+              <p>Homecast also makes some from this home's accessories, such as Everything off, and keeps them up to date. Hide any you do not use in Edit.</p>
             </InfoButton>
           </div>
           {/* For a screen reader only: the words above are behind ⓘ. */}
@@ -208,95 +196,8 @@ export function AddSceneDialog({
             </div>
           )}
 
-          <div>
-            <div className="flex items-center gap-1">
-              <Heading>Made by Homecast</Heading>
-              <InfoButton label="About Homecast scenes">
-                <p>Built from what this home contains, and kept up to date as you add accessories.</p>
-                <p>Switch off any you do not use. Tap one to see what it does.</p>
-              </InfoButton>
-            </div>
-            <HomecastSceneCatalogue
-              rows={rows}
-              enabled={homecastEnabled}
-              canWrite={canWrite}
-              onToggle={onToggleAction}
-              onEnable={onEnableHomecast}
-              onOpen={onOpenAction}
-            />
-          </div>
-
-          {hiddenScenes.length > 0 && onShowScene && (
-            <div>
-              <Heading>Hidden Apple Home scenes</Heading>
-              <ul className="divide-y divide-border">
-                {hiddenScenes.map(({ scene, style }) => {
-                  const colors = sceneColors(style.color);
-                  return (
-                    <li key={scene.id} className="flex items-center gap-3 py-2.5">
-                      <RowChip Icon={SCENE_ICONS[style.icon]} className={cn(colors.bgOff, colors.textOff)} />
-                      <p className="min-w-0 flex-1 truncate text-sm font-medium">{scene.name}</p>
-                      <Button size="sm" variant="secondary" onClick={() => onShowScene(scene.id)}>Show</Button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          )}
         </div>
       </DialogContent>
     </Dialog>
-  );
-}
-
-/**
- * The one-time card that introduces Homecast scenes where they live.
- *
- * Shown on the Scenes shelf until dismissed, to someone who can dismiss it —
- * a card that cannot be put away is an advert.
- */
-export function ScenesIntroCard({ count, isDarkBackground, inert, onChoose, onDismiss }: {
-  count: number;
-  isDarkBackground?: boolean;
-  /** Shown but not usable — while the layout is being arranged. */
-  inert?: boolean;
-  onChoose: () => void;
-  onDismiss: () => void;
-}) {
-  return (
-    <div
-      data-testid="scenes-intro"
-      className={cn(
-        'relative mb-2 overflow-hidden rounded-2xl p-4 ring-1 ring-inset',
-        // Over a dark wallpaper the card is dark glass with white ink. Without
-        // one it takes the theme's own card colours rather than a fixed light
-        // grey: in the dark theme the text is light, and on a light card it
-        // vanished.
-        isDarkBackground ? 'bg-black/25 text-white ring-transparent' : 'bg-card/80 text-card-foreground ring-border',
-        'backdrop-blur-xl',
-      )}
-    >
-      <p className="text-sm font-semibold">
-        Homecast made {count} {count === 1 ? 'scene' : 'scenes'} for this home
-      </p>
-      <div className="mt-3 flex flex-wrap gap-2">
-        <Button size="sm" variant={isDarkBackground ? 'secondary' : 'default'} disabled={inert} onClick={onChoose}>Choose scenes</Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={inert}
-          // `ghost` is not transparent here — it is a white pill. Turning only
-          // its text white over a dark wallpaper made "Got it" white on white,
-          // so the fill is replaced too, with the same translucent white the
-          // wallpaper-aware controls elsewhere use.
-          className={isDarkBackground
-            ? 'bg-white/15 text-white hover:bg-white/25 hover:text-white active:bg-white/10'
-            : ''}
-          onClick={onDismiss}
-        >
-          Got it
-        </Button>
-      </div>
-    </div>
   );
 }

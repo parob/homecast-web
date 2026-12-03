@@ -13,13 +13,18 @@
  * So the shelf is marked with its own attribute, and real rooms by name.
  */
 const HOME_LEVEL_ATTRIBUTE = 'data-room-home-level';
+/** The home's Scenes row — its own section since it split from Whole home. */
+const SCENES_ATTRIBUTE = 'data-room-scenes';
 
-export function roomContainerAttributes(roomName: string, homeLevelName: string): Record<string, string> {
-  return roomName === homeLevelName ? { [HOME_LEVEL_ATTRIBUTE]: '' } : { 'data-room-name': roomName };
+export function roomContainerAttributes(roomName: string, homeLevelName: string, scenesName?: string): Record<string, string> {
+  if (roomName === homeLevelName) return { [HOME_LEVEL_ATTRIBUTE]: '' };
+  if (scenesName !== undefined && roomName === scenesName) return { [SCENES_ATTRIBUTE]: '' };
+  return { 'data-room-name': roomName };
 }
 
-export function roomContainerSelector(roomName: string, homeLevelName: string): string {
+export function roomContainerSelector(roomName: string, homeLevelName: string, scenesName?: string): string {
   if (roomName === homeLevelName) return `[${HOME_LEVEL_ATTRIBUTE}]`;
+  if (scenesName !== undefined && roomName === scenesName) return `[${SCENES_ATTRIBUTE}]`;
   // A room can be called anything, quotes and brackets included. Inside a
   // quoted attribute value only the quote, the backslash and a line break
   // need escaping.

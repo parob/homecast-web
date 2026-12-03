@@ -38,7 +38,6 @@ import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import type { HomeKitScene } from '@/lib/graphql/types';
 import type { HomeLayoutData } from '@/hooks/useEntityLayout';
 import { ScenesSection } from '../ScenesSection';
-import { ScenesIntroCard } from '../AddSceneDialog';
 import { GET_SCENES, GET_HOMES, GET_ACCESSORIES } from '@/lib/graphql/queries';
 import { EXECUTE_SCENE } from '@/lib/graphql/mutations';
 import { LayoutEditProvider } from '@/contexts/LayoutEditContext';
@@ -325,55 +324,13 @@ describe('Add a scene', () => {
     return screen.findByRole('dialog');
   };
 
-  it('lists the Homecast scenes this home has, each with what it covers', async () => {
-    renderSection([], [lampOn, frontDoor], { onToggleActionHidden: vi.fn() });
-
-    const sheet = await open();
-
-    // A count, not a sentence: what each does is on its own sheet.
-    expect(within(within(sheet).getByTestId('catalogue-lights')).getByText('1 light')).toBeTruthy();
-    expect(within(within(sheet).getByTestId('catalogue-locks')).getByText('1 lock')).toBeTruthy();
-  });
-
-  it('says what a missing one is waiting for, and gives it no switch', async () => {
-    renderSection([], [lampOn], { onToggleActionHidden: vi.fn() });
-
-    const row = within(await open()).getByTestId('catalogue-climate-off');
-
-    expect(within(row).getByText('Needs a thermostat')).toBeTruthy();
-    expect(within(row).queryByRole('switch')).toBeNull();
-  });
-
-  it('shows and hides a Homecast scene from its switch', async () => {
-    const onToggleActionHidden = vi.fn();
-    renderSection([], [lampOn], { onToggleActionHidden });
-
-    fireEvent.click(within(await open()).getByRole('switch', { name: 'Show All lights' }));
-
-    expect(onToggleActionHidden).toHaveBeenCalledWith('lights', false);
-  });
-
-  it('is the way back for a hidden Homecast scene: its switch is simply off', async () => {
-    const onToggleActionHidden = vi.fn();
-    renderSection([], [lampOn], { onToggleActionHidden, homeLayout: { visibility: { hiddenActions: ['lights'] } } });
-
-    const toggle = within(await open()).getByRole('switch', { name: 'Show All lights' });
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
-
-    fireEvent.click(toggle);
-    expect(onToggleActionHidden).toHaveBeenCalledWith('lights', true);
-  });
-
-  it('is the way back for a hidden Apple Home scene too', async () => {
-    const onToggleSceneHidden = vi.fn();
-    renderSection([MOVIE], [lampOn], { onToggleSceneHidden, homeLayout: { visibility: { hiddenScenes: ['S1'] } } });
-
-    const sheet = await open();
-    // The scene list arrives after the sheet can open.
-    expect(await within(sheet).findByText('Hidden Apple Home scenes')).toBeTruthy();
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Show' }));
-
-    expect(onToggleSceneHidden).toHaveBeenCalledWith('S1', true);
+  it('only makes scenes: Homecast\'s own are hidden and shown in Edit, not here', async () => {
+    renderSection([], [lampOn]);
+    fireEvent.click(await screen.findByRole('button', { name: /Add a scene/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByText('Made by Homecast')).toBeNull();
+    expect(within(dialog).queryByText('Hidden Apple Home scenes')).toBeNull();
+    expect(within(dialog).getByText('New scene')).toBeTruthy();
   });
 
   it('starts a new scene from what is on now', async () => {
@@ -391,62 +348,6 @@ describe('Add a scene', () => {
   it('does not offer to make one to a view-only member', async () => {
     renderSection([], [lampOn], { isViewOnly: true });
     expect(within(await open()).queryByText('New scene')).toBeNull();
-  });
-});
-
-describe('the introduction to Homecast scenes', () => {
-  it('keeps Got it legible over a dark wallpaper', () => {
-    // The ghost button is a solid white pill in this app. Turning only its
-    // text white for a dark wallpaper made "Got it" white on white; the fill
-    // has to change with it.
-    render(<ScenesIntroCard count={3} isDarkBackground onChoose={vi.fn()} onDismiss={vi.fn()} />);
-    const classes = screen.getByRole('button', { name: 'Got it' }).className.split(/\s+/);
-    expect(classes).toContain('text-white');
-    expect(classes).not.toContain('bg-white');
-    expect(classes).toContain('bg-white/15');
-  });
-
-  it('takes the theme\'s card colours without a dark wallpaper', () => {
-    // A fixed light grey left the dark theme's light text on a light card.
-    render(<ScenesIntroCard count={3} onChoose={vi.fn()} onDismiss={vi.fn()} />);
-    const card = screen.getByTestId('scenes-intro').className;
-    expect(card).toContain('bg-card/80');
-    expect(card).toContain('text-card-foreground');
-    expect(card).not.toContain('slate');
-  });
-
-  it('counts what this home has, and is put away for good', async () => {
-    const { onUpdateLayout, written } = layoutWriter();
-    renderSection([], [lampOn, frontDoor], { onUpdateLayout });
-
-    const card = await screen.findByTestId('scenes-intro');
-    // Lights, locks, and everything-off.
-    expect(within(card).getByText('Homecast made 3 scenes for this home')).toBeTruthy();
-
-    fireEvent.click(within(card).getByRole('button', { name: 'Got it' }));
-    await waitFor(() => expect(written[0]).toEqual({ scenesIntroDismissed: true }));
-  });
-
-  it('stays in place while the layout is arranged, switched off', async () => {
-    // Edit Layout starts on the press that begins a drag. A card at the top of
-    // the page that left at that moment would move every drop target under the
-    // finger by its own height, so it stays and only stops answering.
-    renderSection([], [lampOn], layoutWriter(), [], { touchMode: true, editMode: true });
-    const card = await screen.findByTestId('scenes-intro');
-    expect((within(card).getByRole('button', { name: 'Choose scenes' }) as HTMLButtonElement).disabled).toBe(true);
-    expect((within(card).getByRole('button', { name: 'Got it' }) as HTMLButtonElement).disabled).toBe(true);
-  });
-
-  it('is not shown once dismissed', async () => {
-    renderSection([], [lampOn], { ...layoutWriter(), homeLayout: { scenesIntroDismissed: true } });
-    await screen.findByTestId('action-lights');
-    expect(screen.queryByTestId('scenes-intro')).toBeNull();
-  });
-
-  it('is not shown to someone who could not dismiss it', async () => {
-    renderSection([], [lampOn]);
-    await screen.findByTestId('action-lights');
-    expect(screen.queryByTestId('scenes-intro')).toBeNull();
   });
 });
 

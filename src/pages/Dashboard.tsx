@@ -12,6 +12,7 @@ import { useQuery, useLazyQuery, useMutation, useApolloClient } from '@apollo/cl
 import {
   DndContext,
   closestCenter,
+  type CollisionDetection,
   pointerWithin,
   rectIntersection,
   KeyboardSensor,
@@ -89,8 +90,9 @@ import { VirtualAccessoryEditProvider } from '@/components/widgets/VirtualAccess
 
 /**
  * Bucket name for accessories that belong to the home rather than to a room.
- * Rendered as Scenes, but internally it still needs a unique
- * name because rooms are grouped by name. The NUL prefix is what stops it
+ * Rendered as Whole home — with the two-way Homecast scenes (All lights, All
+ * fans), which are switches for the whole home too — but internally it still
+ * needs a unique name because rooms are grouped by name. The NUL prefix is what stops it
  * colliding with a real room someone actually named "home-level", so it has to
  * stay in memory: see HOME_LEVEL_CONTEXT_ID for the form that gets stored, and
  * lib/room-container for how the shelf is marked in the DOM (never by this name).
@@ -113,6 +115,14 @@ function measureTileGrid(): { unit: number; columns: number } | null {
 const HOME_LEVEL_ROOM = '\u0000home-level';
 
 /**
+ * The home's Scenes row: the scenes you run, Apple Home's and Homecast's alike,
+ * drawn as buttons. It shared HOME_LEVEL_ROOM's shelf with roomless accessories
+ * and the two-way scenes, so one heading held four kinds of card. Its own
+ * bucket (and SCENES_CONTEXT_ID for what it stores) keeps it apart.
+ */
+const SCENES_ROW = '\u0000scenes';
+
+/**
  * The shelf's id for anything that persists — item order, hidden groups and
  * hidden accessories. Room contexts are otherwise a room UUID or the literal
  * 'all', so a plain slug cannot collide, and unlike HOME_LEVEL_ROOM it survives
@@ -120,6 +130,15 @@ const HOME_LEVEL_ROOM = '\u0000home-level';
  * every save of this shelf in cloud mode.
  */
 const HOME_LEVEL_CONTEXT_ID = 'home-level';
+/**
+ * The Scenes row's stored id. Its order falls back to the one saved under
+ * HOME_LEVEL_CONTEXT_ID, where scene cards used to be arranged, so nobody's
+ * arrangement is lost by the split.
+ */
+const SCENES_CONTEXT_ID = 'scenes';
+
+/** A scene card that belongs in Whole home rather than the Scenes row: a switch, not a run. */
+const isWholeHomeCard = (card: SceneGridCard) => card.kind === 'action' && !!card.action.toggle;
 
 /**
  * Ancestor crumbs in the title bar. They keep the dimmed weight of the plain
@@ -3645,15 +3664,20 @@ const Dashboard = () => {
     // have always read the cache directly; this puts the home on the same
     // footing, and `itemOrderVersion` is what re-renders it in the drop's turn.
     let homeOrder: string[] | undefined;
-    if (contextId === HOME_LEVEL_CONTEXT_ID || contextId === 'all') {
-      homeOrder = homeLayout?.dashboardItemOrder?.[contextId];
+    if (contextId === HOME_LEVEL_CONTEXT_ID || contextId === SCENES_CONTEXT_ID || contextId === 'all') {
+      // The Scenes row was arranged under the home-level id until it had its
+      // own; read that until it is rearranged.
+      const pick = (order: HomeLayoutData['dashboardItemOrder']) => contextId === SCENES_CONTEXT_ID
+        ? order?.[SCENES_CONTEXT_ID] ?? order?.[HOME_LEVEL_CONTEXT_ID]
+        : order?.[contextId];
+      homeOrder = pick(homeLayout?.dashboardItemOrder);
       try {
         const cached = apolloClient.readQuery<GetStoredEntityLayoutResponse>({
           query: GET_STORED_ENTITY_LAYOUT,
           variables: { entityType: 'home', entityId: homeId },
         });
         const json = cached?.storedEntityLayout?.layoutJson;
-        if (json) homeOrder = (JSON.parse(json) as HomeLayoutData).dashboardItemOrder?.[contextId] ?? homeOrder;
+        if (json) homeOrder = pick((JSON.parse(json) as HomeLayoutData).dashboardItemOrder) ?? homeOrder;
       } catch {
         // Nothing cached yet: the query's answer stands.
       }
@@ -5543,6 +5567,7 @@ const Dashboard = () => {
   // Group accessories by room
   const accessoriesByRoom = useMemo(() => {
     const grouped: Record<string, HomeKitAccessory[]> = Object.fromEntries(rooms.map(room => [room.name, []]));
+    grouped[SCENES_ROW] = [];
     grouped[HOME_LEVEL_ROOM] = [];
     for (const accessory of accessories) {
       // An accessory with no room belongs to the home rather than to any part
@@ -5622,6 +5647,22 @@ const Dashboard = () => {
     onReorder: (order: string[]) => void;
     roomId: string | null;
   }>>(new Map());
+
+  /**
+   * closestCenter, over the tiles before the grids that hold them.
+   *
+   * Every grid is a droppable too (DraggableGrid's container), and its centre
+   * competes with its own tiles'. In a big grid it is far from all of them and
+   * never wins; in a small one — Whole home, a room with four tiles — it sits
+   * among them and wins outright, so the drag lands on the grid, nothing
+   * reorders, and the tile goes back. A grid only matters when there is no
+   * tile to land on, and a drag across grids is refused anyway.
+   */
+  const tilesFirstCollision = useCallback<CollisionDetection>((args) => {
+    const grids = dragContainersRef.current;
+    const tiles = args.droppableContainers.filter(c => !grids.has(String(c.id)));
+    return closestCenter(tiles.length ? { ...args, droppableContainers: tiles } : args);
+  }, []);
 
   /**
    * A drag that may cross rooms.
@@ -5733,7 +5774,7 @@ const Dashboard = () => {
             const room = rooms.find(r => r.name === roomName);
             return room ? groupRoomIds.has(normalizeRoomId(room.id)) : false;
           }
-          if (roomName === HOME_LEVEL_ROOM) return true;
+          if (roomName === HOME_LEVEL_ROOM || roomName === SCENES_ROW) return true;
           // Filter by visible rooms
           const room = rooms.find(r => r.name === roomName);
           return room ? visibleRoomIds.has(room.id) : true;
@@ -5750,7 +5791,9 @@ const Dashboard = () => {
     // Sort rooms and accessories within each room by category, then apply custom device order
     return entries
       .sort(([aName], [bName]) => {
-        // The home-level bucket always leads: it is the home's own shelf.
+        // The home's own sections lead: Scenes, then Whole home.
+        if (aName === SCENES_ROW) return -1;
+        if (bName === SCENES_ROW) return 1;
         if (aName === HOME_LEVEL_ROOM) return -1;
         if (bName === HOME_LEVEL_ROOM) return 1;
         const aId = roomNameToId.get(aName);
@@ -5769,7 +5812,7 @@ const Dashboard = () => {
         // record — so the two overwrote each other in the drag-container map
         // and whichever lost became undraggable, warning and all.
         const contextId = selectedRoomId || room?.id
-          || (roomName === HOME_LEVEL_ROOM ? HOME_LEVEL_CONTEXT_ID : 'all');
+          || (roomName === HOME_LEVEL_ROOM ? HOME_LEVEL_CONTEXT_ID : roomName === SCENES_ROW ? SCENES_CONTEXT_ID : 'all');
 
         // Sort by category first
         let sorted = [...accs].sort((a, b) => {
@@ -6643,7 +6686,7 @@ const Dashboard = () => {
 
   const renderSharedDragOverlay = useCallback((activeId: string) => {
     const sceneCard = dashboardScenes.cards.find(card => cardKey(card) === activeId);
-    if (sceneCard) return <div className="opacity-90">{dashboardScenes.renderCard(sceneCard)}</div>;
+    if (sceneCard) return <div className="opacity-90">{dashboardScenes.renderCard(sceneCard, { pill: !sceneCard.roomId && !isWholeHomeCard(sceneCard) })}</div>;
     if (activeId.startsWith('group-')) {
       const group = serviceGroups.find(g => `group-${g.id}` === activeId);
       if (!group) return null;
@@ -9702,7 +9745,7 @@ const Dashboard = () => {
                 <SceneGridSizing>
                 <DndContext
                   sensors={activeSensors}
-                  collisionDetection={closestCenter}
+                  collisionDetection={tilesFirstCollision}
                   onDragStart={(e) => { setActiveDragId(String(e.active.id)); beginLift(); }}
                   onDragOver={handleSharedDragOver}
                   onDragEnd={(e) => { handleSharedDragEnd(e); setActiveDragId(null); endLift(); }}
@@ -9722,15 +9765,18 @@ const Dashboard = () => {
                     // Pre-compute visible items to skip empty rooms
                     const room = rooms.find(r => r.name === roomName);
                     const contextId = selectedRoomId || room?.id
-                      || (roomName === HOME_LEVEL_ROOM ? HOME_LEVEL_CONTEXT_ID : 'all');
+                      || (roomName === HOME_LEVEL_ROOM ? HOME_LEVEL_CONTEXT_ID : roomName === SCENES_ROW ? SCENES_CONTEXT_ID : 'all');
                     const roomGroups = getGroupsForRoom(roomAccessories)
                       .filter(group => !selectedHomeId || !isGroupHidden(selectedHomeId, group.id, contextId));
                     const ungrouped = roomAccessories.filter(accessory => !groupedAccessoryIds.has(accessory.id));
                     const displayAccessories = filterAccessories(ungrouped, contextId);
+                    // A card with no room is the home's: a switch (All lights)
+                    // under Whole home, anything you run in the Scenes row.
+                    const homeSection = (card: SceneGridCard) => isWholeHomeCard(card) ? HOME_LEVEL_ROOM : SCENES_ROW;
                     const roomSceneCards = dashboardScenes.cards.filter(card => {
                       if (!groupByRoom) return filteredRooms.some(([name]) => card.roomId
-                        ? rooms.find(r => r.id === card.roomId)?.name === name : name === HOME_LEVEL_ROOM);
-                      return card.roomId ? card.roomId === room?.id : roomName === HOME_LEVEL_ROOM;
+                        ? rooms.find(r => r.id === card.roomId)?.name === name : name === homeSection(card));
+                      return card.roomId ? card.roomId === room?.id : roomName === homeSection(card);
                     });
 
                     // Hide room if it has no visible items (unless showHiddenItems is on)
@@ -9754,10 +9800,12 @@ const Dashboard = () => {
                     // Rendered while editing too, inert: taking a block away
                     // from the top of the page on the press that starts a lift
                     // would move every drop target under the finger.
-                    if (isEmpty && roomName === HOME_LEVEL_ROOM) {
+                    // Whole home with nothing in it is simply not there.
+                    if (isEmpty && roomName === HOME_LEVEL_ROOM) return null;
+                    if (isEmpty && roomName === SCENES_ROW) {
                       if (!(isWholeHomeView && groupByRoom && canManageScenes)) return null;
                       return (
-                        <div key={roomName} data-room-container {...roomContainerAttributes(roomName, HOME_LEVEL_ROOM)}>
+                        <div key={roomName} data-room-container {...roomContainerAttributes(roomName, HOME_LEVEL_ROOM, SCENES_ROW)}>
                           <div className={`flex items-center gap-2 ${compactMode ? 'mb-1.5 mt-1' : 'mb-3 mt-2'}`}>
                             <span className={`text-sm font-semibold ${isDarkBackground ? 'text-white/70' : 'text-muted-foreground/70'}`}>Scenes</span>
                           </div>
@@ -9784,7 +9832,7 @@ const Dashboard = () => {
                        the ROOM takes the whole section, and half of it fading
                        while the other half blinked out would be worse than
                        either. See `[data-hidden-exiting]` in index.css. */
-                    <div key={roomName} data-room-container {...roomContainerAttributes(roomName, HOME_LEVEL_ROOM)} {...(roomRevealed ? { 'data-hidden-item': 'true' } : {})} {...(isFirstVisibleRoom ? { 'data-tour': 'widget-area' } : {})}>
+                    <div key={roomName} data-room-container {...roomContainerAttributes(roomName, HOME_LEVEL_ROOM, SCENES_ROW)} {...(roomRevealed ? { 'data-hidden-item': 'true' } : {})} {...(isFirstVisibleRoom ? { 'data-tour': 'widget-area' } : {})}>
                       {/* Only show room name header when viewing all rooms (not a specific room) */}
                       {/* The home's shelf is called Scenes, but roomless helper
                           accessories live on it too. With no scene card on it
@@ -9792,7 +9840,7 @@ const Dashboard = () => {
                           (homecast-cloud#259), so the helpers go unheaded. */}
                       {/* Nor a heading that only repeats the page's name, as a link to one
                           room would otherwise carry. */}
-                      {groupByRoom && !selectedRoomId && !(roomName === HOME_LEVEL_ROOM && roomSceneCards.length === 0) && !(shareIsOnePlace && roomName === share?.name) && (() => {
+                      {groupByRoom && !selectedRoomId && !(roomName === SCENES_ROW && roomSceneCards.length === 0) && !(shareIsOnePlace && roomName === share?.name) && (() => {
                         // A hidden room only reaches here while hidden things are
                         // being shown, and it comes last — see filteredRooms.
                         const roomHidden = !!(room && selectedHomeId && isRoomHiddenState(selectedHomeId, room.id));
@@ -9829,7 +9877,7 @@ const Dashboard = () => {
                               // the same trap for grid items.
                               className={`min-w-0 truncate text-sm font-semibold selectable text-left transition-opacity hover:opacity-100 ${roomHidden ? 'opacity-40' : ''} ${isDarkBackground ? 'text-white/70 hover:text-white' : 'text-muted-foreground/70 hover:text-muted-foreground'}`}
                             >
-                              {roomName === HOME_LEVEL_ROOM ? 'Scenes' : roomName}
+                              {roomName === SCENES_ROW ? 'Scenes' : roomName === HOME_LEVEL_ROOM ? 'Whole home' : roomName}
                               {/* Helper accessories are tiles in this room too, so a
                                   count that excluded them read as wrong beside them. */}
                               {!hideAccessoryCounts && ` (${roomAccessories.length + roomSceneCards.length})`}
@@ -9850,7 +9898,7 @@ const Dashboard = () => {
                                 place: it is taller than the heading's line, so
                                 taking it out of the row on the press that
                                 starts a lift would move everything below. */}
-                            {roomName === HOME_LEVEL_ROOM && canManageScenes && (
+                            {roomName === SCENES_ROW && canManageScenes && (
                               <button
                                 type="button"
                                 onClick={dashboardScenes.openAddScene}
@@ -9904,7 +9952,6 @@ const Dashboard = () => {
                       {/* The one-time introduction to Homecast scenes, on the
                           shelf it introduces. Not on the public demo, where
                           there is no one whose home it is to dismiss it for. */}
-                      {roomName === HOME_LEVEL_ROOM && isWholeHomeView && groupByRoom && !isDemo && canManageScenes && dashboardScenes.intro}
                       {/* Compute context and ordered items for this room */}
                       {(() => {
 
@@ -9924,9 +9971,12 @@ const Dashboard = () => {
 
                         const useLazyWidgets = orderedItems.length > 30;
 
+                        // The Scenes row is buttons, not tiles: its own denser
+                        // grid, never masonry, and no sized tiles to make room for.
+                        const isScenesRow = roomName === SCENES_ROW;
                         const gridContent = (
                       <MasonryGrid
-                        enabled={layoutMode === 'masonry' && !compactMode && !isMobile}
+                        enabled={layoutMode === 'masonry' && !compactMode && !isMobile && !isScenesRow}
                         compact={compactMode}
                         minColumnWidth={290}
                         gridRef={deviceGridRef}
@@ -9944,7 +9994,9 @@ const Dashboard = () => {
                         // narrower set existed for the 14px setting, and the
                         // smallest is now 16px — which always took these.
                         className={
-                          layoutMode === 'masonry' && !compactMode && !isMobile
+                          isScenesRow
+                            ? 'grid items-start gap-2 grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(210px,1fr))]'
+                            : layoutMode === 'masonry' && !compactMode && !isMobile
                             ? ''
                             : compactMode
                               ? 'grid items-start gap-2 grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))]'
@@ -9955,7 +10007,7 @@ const Dashboard = () => {
                         {orderedItems.map((item) => {
                           if (item.type === 'scene') return (
                             <SortableItem key={cardKey(item.data)} id={cardKey(item.data)} disabled={isViewOnly}>
-                              <DragHandleArea>{dashboardScenes.renderCard(item.data)}</DragHandleArea>
+                              <DragHandleArea>{dashboardScenes.renderCard(item.data, { pill: isScenesRow })}</DragHandleArea>
                             </SortableItem>
                           );
                           if (item.type === 'group') {
@@ -10195,12 +10247,13 @@ const Dashboard = () => {
                           // contextId is the roomId - save to room entity layout
                           const roomId = contextId;
                           if (!roomId) return;
-                          if (roomId === HOME_LEVEL_CONTEXT_ID || roomId === 'all') {
+                          if (roomId === HOME_LEVEL_CONTEXT_ID || roomId === SCENES_CONTEXT_ID || roomId === 'all') {
                             void updateHomeLayout(prev => ({
                               ...prev,
                               dashboardItemOrder: {
                                 ...prev?.dashboardItemOrder,
                                 [roomId]: mergeVisibleOrder(prev?.dashboardItemOrder?.[roomId]
+                                  ?? (roomId === SCENES_CONTEXT_ID ? prev?.dashboardItemOrder?.[HOME_LEVEL_CONTEXT_ID] : undefined)
                                   ?? readRoomLayout(roomId)?.itemOrder, newOrder),
                               },
                             })).catch(() => toast.error('Failed to save order'));
@@ -10261,7 +10314,7 @@ const Dashboard = () => {
                               setActiveDragId(id);
                               setActiveDragRoomName(roomName);
                               if (groupByRoom) {
-                                const roomContainer = document.querySelector(roomContainerSelector(roomName, HOME_LEVEL_ROOM));
+                                const roomContainer = document.querySelector(roomContainerSelector(roomName, HOME_LEVEL_ROOM, SCENES_ROW));
                                 if (roomContainer) {
                                   dragRoomBoundsRef.current = roomContainer.getBoundingClientRect();
                                 }
