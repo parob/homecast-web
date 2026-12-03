@@ -115,9 +115,6 @@ body:has([data-expanded-overlay="open"]) button[data-expanded-overlay-dismiss] {
   align-items: center;
   column-gap: 0.75rem;
 }
-.automation-row--new {
-  grid-template-columns: auto minmax(0, 1fr);
-}
 /* A hairline between rows, starting where the words start. Not on the first. */
 .automation-row::before {
   content: '';
