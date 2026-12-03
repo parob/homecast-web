@@ -139,7 +139,6 @@ export function SceneCard({
       {/* Gated by `visible`, not by whether it renders: the badges stay put
           for the length of their exit animation. */}
       <TileEditActions
-        compact={pill}
         visible={editMode}
         action={onToggleHidden
           ? { kind: 'hide', isHidden: !!isHidden, onToggle: () => onToggleHidden(scene, !!isHidden), name: scene.name }

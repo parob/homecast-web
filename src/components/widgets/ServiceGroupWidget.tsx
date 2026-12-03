@@ -1285,7 +1285,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
     return (
       <div className={wiggleClass} style={wiggleOffset}>
       <WidgetColorContext.Provider value={colorContextValue}>
-        <WidgetWrapper isOn={groupOn} iconStyle={iconStyle} tint={iconColor?.tint} tintAlpha={iconColor?.tintAlpha} intensity={groupIntensity} pressed={pressed}>
+        <WidgetWrapper isOn={groupOn} iconStyle={iconStyle} tint={iconColor?.tint} tintAlpha={iconColor?.tintAlpha} intensity={groupIntensity} pressed={pressed} hiddenItem={!!isHidden}>
           <ContextMenu>
             <ContextMenuTrigger asChild>
               {cardContent}
@@ -1418,7 +1418,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
   return (
     <div className={wiggleClass} style={wiggleOffset}>
     <WidgetColorContext.Provider value={colorContextValue}>
-      <WidgetWrapper isOn={groupOn} iconStyle={iconStyle} tint={iconColor?.tint} tintAlpha={iconColor?.tintAlpha} intensity={groupIntensity} pressed={pressed}>
+      <WidgetWrapper isOn={groupOn} iconStyle={iconStyle} tint={iconColor?.tint} tintAlpha={iconColor?.tintAlpha} intensity={groupIntensity} pressed={pressed} hiddenItem={!!isHidden}>
         {cardContent}
         {hiddenLabel}
         {editActions}

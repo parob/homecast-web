@@ -92,9 +92,7 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
   fill = false,
 }) => {
   const { isDarkBackground, effectiveLuminance, wallpaperImage, wallpaperBrightness } = useBackgroundContext();
-  // Paint containment clips everything to the tile's box — which is the point
-  // of it, until Edit puts its badges over the corners (TileEditActions). Off
-  // only while editing, when there is little else moving to repaint.
+  // The dashed edge below is drawn only while editing.
   const { editMode } = useLayoutEdit();
   const wrapperRef = React.useRef<HTMLDivElement>(null);
   const wallpaperRgb = useWallpaperRegion(wrapperRef, wallpaperImage, wallpaperBrightness);
@@ -149,7 +147,8 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
 
   // A hidden thing on show in Edit: dimmed (its content, by the caller) and
   // drawn with a dashed edge, as the mockups draw it — "this is here only
-  // because you are editing". On the wrapper, so it follows the tile's corners.
+  // because you are editing". On the wrapper, so it follows the tile's corners;
+  // inset (negative offset), so paint containment does not clip it.
   const hiddenOutline = hiddenItem && editMode
     ? `outline-dashed outline-[1.5px] -outline-offset-[1.5px] ${isDarkBackground ? 'outline-white/50' : 'outline-black/30'}`
     : '';
@@ -163,7 +162,7 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
       // Whether the tile is lit — read by tests, and by nothing that styles.
       data-tile-on={isOn ? 'true' : undefined}
       className={`relative rounded-2xl ${fill ? 'h-full' : 'h-fit'} ${NO_SELECT} ${RECOLOR_TRANSITION} ${borderClass} ${inkClass} ${darkModeClass} ${hiddenOutline} ${className}`}
-      style={{ contain: editMode ? 'layout style' : 'layout style paint', ['--tw-ring-color' as string]: ringColor, ['--tile-ink' as string]: foregroundColor, ['--tile-secondary' as string]: secondaryColor }}
+      style={{ contain: 'layout style paint', ['--tw-ring-color' as string]: ringColor, ['--tile-ink' as string]: foregroundColor, ['--tile-secondary' as string]: secondaryColor }}
     >
       {/* Blur layer - separate from content so it doesn't break during height animation */}
       <div

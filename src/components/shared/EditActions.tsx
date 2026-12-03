@@ -1,20 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Maximize2, Minimize2, Minus, Plus, Pin, PinOff } from 'lucide-react';
+import { Maximize2, Minimize2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { usePinAction } from '@/contexts/PinnedTabsContext';
 import type { PinnedTab } from '@/lib/pinned-tabs';
 
 /**
- * The buttons Edit puts on a thing you can arrange.
- *
- * **Circles at the corners, the way iOS draws its edit mode** (Rob, 2026-12-03,
- * from the simplification mockups): − at the top-left takes a thing away, a blue
- * + there brings a hidden one back, a resize circle sits at the bottom-right, a
- * pin glyph at the top-right. They were one-word pills ("Hide", "Unhide", "Pin")
- * in a cluster at the top-right — readable, but twenty of them on a screen were
- * the loudest thing on it, and a word pill on a 48px scene button covered its
- * name. − and + need no legend in a mode the whole screen announces ("Editing");
- * each still carries its full sentence as its accessible name and tooltip.
+ * The buttons Edit Layout puts on a thing you can arrange.
  *
  * One definition, used by accessory tiles, service-group tiles, sidebar rows and
  * collection rows. It started as three near-identical inline buttons; adding a
@@ -52,7 +43,7 @@ interface ActionButtonProps {
    * It stays legible without a legend because the two glyphs are the standard
    * pair and the accessible name still says exactly what one tap will do.
    */
-  icon?: BadgeIcon;
+  icon?: 'expand' | 'contract';
   /** `tile` sits over a widget; `row` is the smaller one for a sidebar line. */
   /**
    * `pill` is the summary row's: the tile's badge, one step shorter, floating
@@ -146,17 +137,7 @@ const PILL_BADGE = 'px-2 py-0.5 text-[10px] leading-4 -my-0.5';
 const HIT_SLOP = "relative before:absolute before:-inset-x-1 before:-inset-y-1.5 before:content-['']";
 
 const ICON_BADGE = 'h-6 w-6 p-0';
-const BADGE_ICONS = {
-  expand: Maximize2, contract: Minimize2, hide: Minus, remove: Minus, show: Plus, pin: Pin, unpin: PinOff,
-} as const;
-export type BadgeIcon = keyof typeof BADGE_ICONS;
-
-/**
- * A circle's hit area: 44px tall, and 6px of reach either side — half the
- * `gap-3` between two circles in a row, so neighbours meet and neither reaches
- * into the other (see HIT_SLOP above for why that matters).
- */
-const ICON_HIT_SLOP = "relative before:absolute before:-inset-x-1.5 before:-inset-y-2.5 before:content-['']";
+const BADGE_ICONS = { expand: Maximize2, contract: Minimize2 } as const;
 
 export function EditActionButton({ label, ariaLabel, onClick, disabled, size = 'tile', icon }: ActionButtonProps) {
   const swallow = (e: React.SyntheticEvent) => { e.stopPropagation(); e.preventDefault(); };
@@ -172,16 +153,6 @@ export function EditActionButton({ label, ariaLabel, onClick, disabled, size = '
       onTouchStart={swallow}
       onClick={(e) => { swallow(e); if (!disabled) onClick(); }}
       className={cn(
-        // The circles are light chips (the blue + is the one that brings
-        // something back, and only hidden things carry it). The word badges
-        // that remain — the summary pills — keep the dark chip below.
-        icon ? cn(
-          'pointer-events-auto flex shrink-0 items-center justify-center rounded-full shadow-md ring-1 ring-black/10',
-          ICON_HIT_SLOP, ICON_BADGE,
-          'transition-[transform,background-color] duration-fast hover:scale-110 active:scale-95',
-          'disabled:opacity-50 disabled:hover:scale-100',
-          icon === 'show' ? 'bg-primary text-primary-foreground' : 'bg-zinc-100 text-zinc-900',
-        ) : cn(
         // A translucent dark chip, which is what these were before they were
         // given Done's blue. The blue was reasoned as "these are the controls of
         // a mode, so they should look like the mode's other control" — but a
@@ -210,10 +181,9 @@ export function EditActionButton({ label, ariaLabel, onClick, disabled, size = '
           // beside them — the same control, three sizes. The name is kept
           // because it says where the badge is used, not how big it is.
           : TILE_BADGE,
-        ),
       )}
     >
-      {Icon ? <Icon className="h-3.5 w-3.5" strokeWidth={2.75} aria-hidden /> : label}
+      {Icon ? <Icon className="h-3 w-3" aria-hidden /> : label}
     </button>
   );
 }
@@ -271,7 +241,7 @@ function primaryButton(action: PrimaryEditAction, size: 'tile' | 'row') {
   if (!action) return null;
   if (action.kind === 'remove') {
     return (
-      <EditActionButton label="Remove" ariaLabel={action.label} onClick={action.onRemove} size={size} icon="remove" />
+      <EditActionButton label="Remove" ariaLabel={action.label} onClick={action.onRemove} size={size} />
     );
   }
   const verb = action.isHidden ? 'Unhide' : 'Hide';
@@ -281,7 +251,6 @@ function primaryButton(action: PrimaryEditAction, size: 'tile' | 'row') {
       ariaLabel={`${verb} ${action.name}`}
       onClick={action.onToggle}
       size={size}
-      icon={action.isHidden ? 'show' : 'hide'}
     />
   );
 }
@@ -299,7 +268,6 @@ function pinButton(pin: ReturnType<typeof usePinAction>, size: 'tile' | 'row') {
       onClick={pin.toggle}
       disabled={pin.full}
       size={size}
-      icon={pin.pinned ? 'unpin' : 'pin'}
     />
   );
 }
@@ -330,30 +298,21 @@ function useBadgePresence(visible: boolean) {
 }
 
 /**
- * − or + over the top-left corner and resize over the bottom-right, overhanging
- * by a third of a circle so they cover nothing on the tile. The pin sits
- * *inside* the top-right corner — empty while editing, because Edit takes the
- * switch that lives there — since two circles overhanging neighbouring corners
- * met in the gap between tiles.
+ * Tucked into the widget's top-right corner.
  *
- * A hidden thing says so in words in that corner ("Hidden") instead of the pin:
- * the + alone does not say what is wrong.
- *
- * `compact` is a scene button (48px tall): − or + only. Its name runs the
- * button's full width, so anything else would sit on it, and Pin is in the
- * scene's details sheet.
+ * That corner is empty precisely while editing — it holds the accessory's switch
+ * the rest of the time, and edit mode takes the switch away. So these cover
+ * nothing: the glyph stays top-left, the name and its readout stay below.
  *
  * Rendered by the caller *outside* the Card, so the dimming applied to a hidden
  * tile's content does not also grey out the button that undoes it.
  */
-export function TileEditActions({ action, tab, size, visible = true, compact = false }: {
+export function TileEditActions({ action, tab, size, visible = true }: {
   action: PrimaryEditAction;
   tab?: PinnedTab | null;
   /** Resize, for a widget that can take more than one size. Absent for most. */
   size?: SizeEditAction;
-  /** A scene button: the − / + alone. */
-  compact?: boolean;
-  /** False while Edit is ending — the badges stay to animate away. */
+  /** False while Edit Layout is ending — the badges stay to animate away. */
   visible?: boolean;
 }) {
   const { rendered, exiting } = useBadgePresence(visible);
@@ -363,22 +322,24 @@ export function TileEditActions({ action, tab, size, visible = true, compact = f
   if (visible) held.current = { action, tab, size };
   const shown = visible ? { action, tab, size } : held.current;
 
-  const hidden = shown.action?.kind === 'hide' && shown.action.isHidden;
-  const pin = usePinAction(hidden || compact ? null : shown.tab);
+  const pin = usePinAction(shown.tab);
   const primary = primaryButton(shown.action, 'tile');
   const pinned = pinButton(pin, 'tile');
   const resize = sizeButton(shown.size ?? null);
   if (!rendered || (!primary && !pinned && !resize)) return null;
-  const anim = exiting ? 'edit-badge-out' : 'edit-badge-in';
   return (
-    <div className="pointer-events-none absolute inset-0 z-30" data-edit-badges="">
-      {primary && <div className={cn('absolute -left-2 -top-2', anim)}>{primary}</div>}
-      {hidden ? (!compact && (
-        <span className={cn('absolute right-2.5 top-2.5 rounded-full bg-zinc-900/75 px-2 py-0.5 text-[10px] font-semibold leading-4 text-white backdrop-blur-sm', anim)}>
-          Hidden
-        </span>
-      )) : pinned && <div className={cn('absolute right-2.5 top-2.5', anim)}>{pinned}</div>}
-      {resize && <div className={cn('absolute -bottom-2 -right-2', anim)}>{resize}</div>}
+    <div className={cn(
+      // `gap-2` and not `gap-1`: the gap is what the two hit targets divide
+      // between them, so at 4px each badge could only reach 2px past its paint.
+      'absolute right-2.5 top-2.5 z-30 flex items-center gap-2 pointer-events-none',
+      exiting ? 'edit-badge-out' : 'edit-badge-in',
+    )}>
+      {/* Resize leads, so Hide and Pin stay where they have always been: the
+          cluster is right-aligned, and adding a badge on the right would shift
+          two controls people already reach for by muscle memory. */}
+      {resize}
+      {primary}
+      {pinned}
     </div>
   );
 }
@@ -418,8 +379,7 @@ export function RowEditActions({ action, tab, visible = true }: {
   if (visible) held.current = { action, tab };
   const shown = visible ? { action, tab } : held.current;
 
-  const hidden = shown.action?.kind === 'hide' && shown.action.isHidden;
-  const pin = usePinAction(hidden ? null : shown.tab);
+  const pin = usePinAction(shown.tab);
   const primary = primaryButton(shown.action, 'row');
   const pinned = pinButton(pin, 'row');
   if (!rendered || (!primary && !pinned)) return null;
@@ -428,13 +388,11 @@ export function RowEditActions({ action, tab, visible = true }: {
     // `-translate-y-1/2`, and the enter animation animates `transform` — on one
     // element the keyframe would replace the centring and the badge would jump
     // half its height as it arrived. Same clash the wiggle documents.
-    <div className="absolute right-2 top-1/2 z-30 flex -translate-y-1/2 items-center gap-3">
-      {/* `gap-3`: it is what the two circles' hit targets divide between
-          them (ICON_HIT_SLOP reaches 6px either side). */}
-      <div className={cn('flex items-center gap-3', exiting ? 'edit-badge-out' : 'edit-badge-in')}>
-        {/* The row says it in words, as the mockups draw it; the + is how to undo
-            it. The row's own padding grows to make room (pr-24). */}
-        {hidden && <span className="text-[10px] font-semibold leading-4 opacity-70">Hidden</span>}
+    <div className="absolute right-2 top-1/2 z-30 flex -translate-y-1/2 items-center gap-2">
+      {/* `gap-2` for the same reason as the tile's — it is what the two hit
+          targets divide between them. It widens the cluster, which is why the
+          caller's reserved strip below is measured rather than guessed. */}
+      <div className={cn('flex items-center gap-2', exiting ? 'edit-badge-out' : 'edit-badge-in')}>
         {primary}
         {pinned}
       </div>
