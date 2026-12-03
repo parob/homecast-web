@@ -113,6 +113,8 @@ export type TriggerType = Trigger['type'];
 interface BaseTrigger {
   id: string;
   enabled?: boolean;
+  /** The person's own note on this step. */
+  note?: string;
 }
 
 export interface StateTrigger extends BaseTrigger {
@@ -236,6 +238,8 @@ export type ConditionType = Condition['type'];
 interface BaseCondition {
   id: string;
   enabled?: boolean;
+  /** The person's own note on this step. */
+  note?: string;
 }
 
 export interface StateCondition extends BaseCondition {
@@ -322,6 +326,8 @@ interface BaseAction {
   maxRetries?: number;
   /** Delay between retries in ms (only used when onError is 'retry') */
   retryDelayMs?: number;
+  /** The person's own note on this step. */
+  note?: string;
 }
 
 export interface SetCharacteristicAction extends BaseAction {
@@ -355,6 +361,8 @@ export interface WaitForTriggerAction extends BaseAction {
   triggers: Trigger[];
   timeout?: Duration;
   continueOnTimeout?: boolean; // default true
+  /** Steps to run if the wait times out, before carrying on (or stopping, if continueOnTimeout is false). */
+  onTimeout?: Action[];
 }
 
 export interface WaitForTemplateAction extends BaseAction {
@@ -362,6 +370,8 @@ export interface WaitForTemplateAction extends BaseAction {
   expression: string;
   timeout?: Duration;
   continueOnTimeout?: boolean;
+  /** Steps to run if the wait times out, before carrying on (or stopping, if continueOnTimeout is false). */
+  onTimeout?: Action[];
 }
 
 export interface ChooseAction extends BaseAction {

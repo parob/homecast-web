@@ -1,6 +1,6 @@
 // Single icon registry for the automation editor.
 //
-// BaseNode and NodePalette each used to keep their own hand-maintained map, and
+// BaseNode and the old palette each used to keep their own hand-maintained map, and
 // they drifted: five node types added to the palette had no entry in either, so
 // they silently fell back to the same lightning bolt and were indistinguishable
 // from each other on the canvas. One registry, plus a test that every node
@@ -10,6 +10,7 @@ import {
   Zap, Clock, Globe, AlertCircle, Lightbulb, Play, Timer, Bell, Send,
   GitBranch, GitMerge, Pause, Code, Workflow, StickyNote,
   Repeat, ListTree, Split, Variable, CircleStop, ToggleLeft, WifiOff, Blocks,
+  Hourglass, Sunset,
 } from 'lucide-react';
 
 import { AgentIcon } from '@/components/icons/AgentIcon';
@@ -18,6 +19,7 @@ export const NODE_ICONS: Record<string, React.ElementType> = {
   Zap, Clock, Globe, AlertCircle, Lightbulb, Play, Timer, Bell, Send,
   GitBranch, GitMerge, Pause, Code, Workflow, StickyNote,
   Repeat, ListTree, Split, Variable, CircleStop, ToggleLeft, WifiOff, Blocks,
+  Hourglass, Sunset,
   // Agent's own mark (see components/icons/AgentIcon).
   Agent: AgentIcon,
   // What the Agent node was drawn with before it had a mark of its own; a
