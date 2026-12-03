@@ -116,14 +116,14 @@ describe('Settings → Notifications', () => {
   it('names the page and lays it out as this device, homes, recent', () => {
     renderPage();
     expect(screen.getByRole('heading', { level: 2, name: 'Notifications' })).toBeTruthy();
-    expect(within(group('this-device')!).getByText('Allow notifications on this Mac')).toBeTruthy();
+    expect(within(group('this-device')!).getByText('Allow notifications')).toBeTruthy();
     expect(within(group('homes')!).getByText('County Hall')).toBeTruthy();
     expect(group('recent')).toBeTruthy();
   });
 
   it('mutes and unmutes the device', () => {
     renderPage();
-    fireEvent.click(screen.getByRole('switch', { name: 'Allow notifications on this Mac' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Allow notifications' }));
     expect(setMute).toHaveBeenCalledWith('device', null, true);
   });
 

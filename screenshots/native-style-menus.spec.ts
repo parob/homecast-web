@@ -9,7 +9,8 @@
  *    the hairline follows the row;
  *  - a tick gets a column down the leading edge, and a menu with no tick has
  *    no such column;
- *  - Refresh is an ordinary row, last in the titled section;
+ *  - the titled section ends with its own last action (Refresh and Connection
+ *    left the menu, 2026-12-04);
  *  - a menu opens in its control's place, on every device: ⋯ with its corner
  *    on the header capsule's, the home's name with its corner on the words'
  *    own — and the control is hidden while the menu is up. On touch it is
@@ -127,7 +128,7 @@ test.describe('native-style menus', () => {
     await expect(menu).toBeVisible();
   });
 
-  test('the ⋯ menu has no tick column and ends its first section with Refresh', async ({ page }, testInfo) => {
+  test('the ⋯ menu has no tick column, and no Refresh', async ({ page }, testInfo) => {
     const label = labelFor(testInfo.project.name);
     fs.mkdirSync(OUT, { recursive: true });
     await openDashboard(page);
@@ -159,7 +160,9 @@ test.describe('native-style menus', () => {
     });
     expect(layout.width).toBeCloseTo(250, 1);
     expect(layout.titleIsFirst).toBe(true);
-    expect(layout.lastInSection).toBe('Refresh');
+    expect(layout.lastInSection).toBe('Background');
+    await expect(menu.getByRole('menuitem', { name: 'Refresh' })).toHaveCount(0);
+    await expect(menu.getByRole('menuitem', { name: 'Connection' })).toHaveCount(0);
     expect(layout.ticks).toBe(0);
     // No tick, so no column for one: icons centred 40pt in, titles at 28.
     expect(layout.rowLead).toBe(28);

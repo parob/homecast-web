@@ -291,13 +291,13 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import {
-  Home, House, Folder, RefreshCw, RotateCw, Share, Lightbulb,
+  Home, House, Folder, RefreshCw, Share, Lightbulb,
   Thermometer, Loader2, Power, Sun, Moon, Lock,
   Wind, Droplets, AlertCircle, DoorOpen, DoorClosed, Camera,
   Plug, Speaker, Tv, Globe, ChevronDown, ChevronUp, ChevronRight, ChevronLeft, Blinds,
   Copy, Check, Link, Key, Menu, X, LockOpen, LockKeyhole, GripVertical, Pencil, Server, RotateCcw,
   LayoutGrid, Grid3X3, List, Settings, LogOut, SquarePen, Maximize2, Minimize2, AlertTriangle, Plus,
-  Eye, EyeOff, Trash2, MoreHorizontal, Bug, ImageIcon, Wifi, WifiOff, Search, ArrowDown, Pin, PinOff, FlaskConical, Cloud, LineChart, Zap} from 'lucide-react';
+  Eye, EyeOff, Trash2, MoreHorizontal, Bug, ImageIcon, WifiOff, Search, ArrowDown, Pin, PinOff, FlaskConical, Cloud, LineChart, Zap} from 'lucide-react';
 import { AgentIcon } from '@/components/icons/AgentIcon';
 import { CreateDialog } from '@/components/create/CreateDialog';
 import { uniqueKey } from '@/lib/slug';
@@ -6550,8 +6550,10 @@ const Dashboard = () => {
     items: OverflowItem[];
   };
 
-  const refreshing = accessoriesLoading || collectionsLoading;
-  const refreshItem: OverflowItem = { id: 'refresh', label: 'Refresh', icon: RotateCw, symbol: 'arrow.clockwise', onSelect: refreshAll, disabled: refreshing, spin: refreshing };
+  // No Refresh and no Connection in this menu (Rob, 2026-12-04). Refresh is a
+  // pull on touch and happens by itself everywhere else; how this device
+  // reaches the home is behind the badge beside its name, which appears when
+  // there is something to say about it.
   const overflowSections: OverflowSection[] = [];
 
   if (selectedCollectionId && hasContentAccess) {
@@ -6598,7 +6600,6 @@ const Dashboard = () => {
           setBackgroundSettingsTarget({ type: 'room', id: selectedRoomId!, name: room?.name || 'Room' });
           setBackgroundSettingsOpen(true);
         } },
-        { id: 'room-connection', label: 'Connection', icon: Wifi, symbol: 'wifi', onSelect: () => setConnectionOpen(true) },
         // Hide Room used to sit here. Hiding the room you are standing in
         // sent you somewhere else to prove it worked; it now lives on the
         // room's own sidebar row, next to every other room you might hide.
@@ -6619,15 +6620,10 @@ const Dashboard = () => {
           setBackgroundSettingsTarget({ type: 'home', id: selectedHomeId!, name: home?.name || 'Home' });
           setBackgroundSettingsOpen(true);
         } },
-        // How this device reaches the home. The badge beside the name only
-        // appears when something is wrong; this is the way in while all is well.
-        { id: 'home-connection', label: 'Connection', icon: Wifi, symbol: 'wifi', onSelect: () => setConnectionOpen(true) },
         // Hide Home moved to the home's sidebar row, for the same reason as
         // Hide Room above.
       ],
     });
-  } else if (hasContentAccess) {
-    overflowSections.push({ id: 'refresh', items: [refreshItem] });
   }
 
   if (selectedHomeId && !selectedCollectionId && hasContentAccess) {
@@ -6713,19 +6709,18 @@ const Dashboard = () => {
   if (isAdmin && !isCommunity && AdminDashboard) {
     generalItems.push({ id: 'admin', label: 'Admin', icon: Server, symbol: 'server.rack', onSelect: () => navigate('/portal/admin') });
   }
-  overflowSections.push({ id: 'general', separator: overflowSections[0]?.id === 'refresh', items: generalItems });
+  overflowSections.push({ id: 'general', items: generalItems });
   // Sign Out is in Settings → Account, where the rest of the account is. It
   // was also the last row of this menu, a step from Settings, for something
   // done once in a long while.
 
-  // The same list, in the shape the native bar reads. A context card's
-  // refresh control becomes a plain item there. Rebuilt every render, like the
+  // The same list, in the shape the native bar reads. Rebuilt every render, like the
   // JSX it mirrors — `AppHeader` publishes it only when its content changes.
   // No hooks here: this sits below an early return.
   const nativeMenu: NativeHeaderMenuSection[] = overflowSections.map(section => ({
     id: section.id,
     ...(section.title ? { title: section.title } : {}),
-    items: [...section.items, ...(section.title ? [refreshItem] : [])].map(item => ({
+    items: section.items.map(item => ({
       id: `${section.id}:${item.id}`,
       label: item.label,
       symbol: item.symbol,
@@ -6739,7 +6734,7 @@ const Dashboard = () => {
     const [sectionId, id] = itemId.split(':');
     const section = overflowSections.find(s => s.id === sectionId);
     if (!section) return;
-    const item = id === 'refresh' && section.title ? refreshItem : section.items.find(i => i.id === id);
+    const item = section.items.find(i => i.id === id);
     item?.onSelect();
   };
   // The big text at the top of the native header: the room or collection
@@ -7159,12 +7154,8 @@ const Dashboard = () => {
           <React.Fragment key={section.id}>
             {section.title ? (
               <>
-                {/* Refresh is the last row of the titled section, as it is in
-                    the iOS app's menu (`nativeMenu` above appends the same
-                    item). It was a small button beside the title, which the
-                    system menu has no place for. */}
                 <DropdownMenuLabel className="truncate text-xs font-medium text-muted-foreground">{section.title}</DropdownMenuLabel>
-                {[...section.items, refreshItem].map(renderOverflowItem)}
+                {section.items.map(renderOverflowItem)}
               </>
             ) : (
               <>
