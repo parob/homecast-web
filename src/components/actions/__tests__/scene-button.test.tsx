@@ -38,7 +38,7 @@ function renderButton(action: HomeAction, onDetails = vi.fn(), onRun = vi.fn()) 
   const pins = { enabled: false, isPinned: () => false, isFull: false, toggle: () => {} };
   render(
     <PinnedTabsProvider value={pins as never}>
-      <LayoutEditProvider value={null as never}>
+      <LayoutEditProvider value={{ touchMode: true, editMode: false } as never}>
         <ActionCard
           action={action}
           homeId="home-1"
@@ -73,11 +73,14 @@ describe('a two-way scene as a Scenes-row button', () => {
     expect(screen.queryByTestId('group-panel')).toBeNull();
   });
 
-  it('keeps its switch in the corner, where the ▶ is on the others', () => {
-    renderButton(lightsAction());
+  it('keeps Off | On in the corner, where the ▶ is on the others', () => {
+    const { onRun } = renderButton(lightsAction());
     const card = screen.getByTestId('action-lights');
-    // One on, one off: the switch shows its middle, as two halves to press.
-    expect(within(card).getByRole('button', { name: 'Turn all on' })).toBeTruthy();
+    // One on, one off: neither word picked, and either is a press.
+    const on = within(card).getByRole('button', { name: 'On' });
+    expect(on.getAttribute('aria-pressed')).toBe('false');
     expect(card.querySelector('[data-scene-play]')).toBeNull();
+    fireEvent.click(on);
+    expect(onRun).toHaveBeenCalledWith(expect.objectContaining({ id: 'lights' }), true);
   });
 });

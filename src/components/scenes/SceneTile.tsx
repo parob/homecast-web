@@ -35,7 +35,7 @@ import type { IconColor, IconStyle } from '@/components/widgets/iconColors';
  */
 export function SceneTile({
   tile = false, pill = false, lit, iconStyle, colors, Icon, pendingKey, pending,
-  title, subtitle, subtitleLive, emphasis, control, onPress, pressLabel, inert,
+  title, subtitle, subtitleLive, emphasis, pillSubtitle, control, onPress, pressLabel, inert,
   expanded, dimmed, isHidden, testId, hint, onRun, runLabel, badgeRoom,
 }: {
   /** Tile (in a grid of accessory tiles) or the compact row (a pinned tab). */
@@ -61,6 +61,13 @@ export function SceneTile({
   subtitleLive?: boolean;
   /** The subtitle is reporting a problem, not a state. */
   emphasis?: boolean;
+  /**
+   * Show the subtitle on a Scenes-row button too, which otherwise says only
+   * its name. For the on/off scenes: their Off | On picks neither word when
+   * some are on, so "3 of 5 on" has to be said beside it, as a tile says it
+   * under its name (Rob, 2026-12-04: "scenes need to say how many are on").
+   */
+  pillSubtitle?: boolean;
   /** What sits in the corner instead of the play button: a switch. */
   control?: ReactNode;
   /** A press on the body — details, or a panel. Absent ⇒ the body is not a button. */
@@ -146,12 +153,16 @@ export function SceneTile({
   const subtitleId = useId();
 
   return (
-    <WidgetWrapper isOn={lit} iconStyle={iconStyle} tint={colors.tint} pressed={pressed} hiddenItem={isHidden}>
+    // A Scenes-row button fills its grid cell: the row stretches to its
+    // tallest button, so one with a count under its name does not leave the
+    // others short beside it.
+    <WidgetWrapper isOn={lit} iconStyle={iconStyle} tint={colors.tint} pressed={pressed} hiddenItem={isHidden} fill={pill}>
       <div
         data-testid={testId}
         title={hint}
         className={cn(
           'relative transition-opacity duration-300',
+          pill && 'h-full',
           // One class, not two conditions. Hidden wins: it is the fact the
           // badge is offering to change, and an unavailable tile that is also
           // hidden still just reads as hidden.
@@ -196,7 +207,10 @@ export function SceneTile({
             pressable && 'peer-hover:opacity-80',
             tile && !pill
               ? 'grid grid-cols-[1fr_auto] items-start gap-x-2 gap-y-2 p-3'
-              : pill ? 'flex min-h-[48px] items-center gap-2.5 px-2.5 py-2' : 'flex items-center gap-2 p-2.5',
+              // With a count under the name, a little less padding: the two
+              // lines then fit the button's ordinary 48px, so it is no taller
+              // than the scenes beside it (Rob, 2026-12-04).
+              : pill ? cn('flex h-full min-h-[48px] items-center gap-2.5 px-2.5', pillSubtitle ? 'py-1' : 'py-2') : 'flex items-center gap-2 p-2.5',
             // In rem, like the badge it makes room for: the app scales its root
             // font size. Measured from the pill's edge to the badge's far side,
             // "Hide" reaches 2.79rem and "Unhide" 3.4rem; each gets that plus
@@ -212,21 +226,22 @@ export function SceneTile({
               className={pill
                 // Two lines before it gives up: a phone's two-column row has
                 // room for little more than a word beside the play button.
+                // One, when the count takes the second.
                 // Beside an edit badge a long word does not fit on its own, and
                 // break-words split it anywhere ("Heati / ng"); hyphenation
                 // splits it where a reader expects ("Heat- / ing").
-                ? cn('line-clamp-2 break-words text-[13px] font-semibold leading-tight', badgeRoom && 'hyphens-auto')
+                ? cn('text-[13px] font-semibold leading-tight', pillSubtitle ? 'truncate' : 'line-clamp-2 break-words', badgeRoom && 'hyphens-auto')
                 : cn('font-medium break-words', tile ? 'text-xs leading-tight tracking-tight' : 'text-[13px] leading-snug')}
             >
               {title}
             </h3>
             {/* A button says only what it is until something happens to it. */}
-            {(!pill || subtitleLive || emphasis) && (
+            {(!pill || subtitleLive || emphasis || pillSubtitle) && (
               <p
                 id={subtitleId}
                 aria-live={subtitleLive ? 'polite' : undefined}
                 // tabular-nums so the seconds do not jitter the words beside them.
-                className={cn('break-words tabular-nums', tile && !pill ? 'text-[10px] mt-0.5' : pill ? 'truncate text-[11px] opacity-80' : 'text-xs', emphasis && 'font-semibold')}
+                className={cn('break-words tabular-nums', tile && !pill ? 'text-[10px] mt-0.5' : pill ? 'truncate text-[11px] leading-tight opacity-80' : 'text-xs', emphasis && 'font-semibold')}
               >
                 {subtitle || (tile && !pill ? ' ' : '')}
               </p>
@@ -234,7 +249,13 @@ export function SceneTile({
           </div>
           {corner && (
             <div
-              className={cn('pointer-events-auto shrink-0 flex items-center', tile && !pill && 'order-2 relative scale-90 origin-top-right')}
+              className={cn(
+                'pointer-events-auto shrink-0 flex items-center',
+                tile && !pill && 'order-2 relative scale-90 origin-top-right',
+                // Off | On is wider than a ▶, and on a phone the name is what
+                // pays for it; half the gap back.
+                pill && !!control && '-ml-1',
+              )}
               // A press that starts on the corner is the corner's: it must not
               // become a drag.
               onPointerDown={(e) => e.stopPropagation()}

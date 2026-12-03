@@ -1,22 +1,27 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, Eye, EyeOff, Loader2, Pencil, Pin, PinOff, Play } from 'lucide-react';
+import { Check, ChevronLeft, Eye, EyeOff, Loader2, MoreHorizontal, Pencil, Pin, PinOff, Play } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { TriStateToggle } from '@/components/ui/tri-state-toggle';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { PowerSegments } from '@/components/ui/power-segments';
 import { getAccessoryIcon } from '@/components/AccessoryPicker';
+import { BackgroundContext, useBackgroundContext } from '@/contexts/BackgroundContext';
 import { usePinAction } from '@/contexts/PinnedTabsContext';
 import { getIconColor, type IconColor } from '@/components/widgets/iconColors';
+import { getPrimaryServiceType } from '@/components/widgets/types';
 import type { PinnedTab } from '@/lib/pinned-tabs';
 import type { SceneStyle } from '@/lib/scene-style';
 import type { HomeActionId } from '@/lib/summary-sections';
 import type { HomeKitAccessory, HomeKitScene } from '@/lib/graphql/types';
-import { HOME_ACTION_NAMES, type HomeAction, type HomeActionMember } from '@/components/actions/catalog';
+import {
+  HOME_ACTION_NAMES, accessoryRowControl, type HomeAction, type HomeActionMember, type RowControl,
+} from '@/components/actions/catalog';
 import { ACTION_ICONS, HOME_ACTION_TAB_ICONS } from '@/components/actions/icons';
 import {
-  HOME_ACTION_ABOUT, HOME_ACTION_TITLES, HOME_ACTION_TWO_WAY, homeActionPressLabel, homeActionSheetWords,
+  HOME_ACTION_ABOUT, HOME_ACTION_TITLES, HOME_ACTION_TWO_WAY_HEADING, homeActionPressLabel, homeActionSheetWords,
 } from '@/components/actions/catalogue-copy';
 import { InfoButton } from '@/components/settings/kit';
 import { SCENE_ICONS, sceneColors } from './scene-icons';
@@ -46,12 +51,14 @@ import type { SceneRunState } from './SceneCard';
  * not what anyone opened the sheet to find out (Rob, 2026-12-03); where it
  * came from, when it matters, is in the ⓘ.
  */
-function Header({ Icon, colors, title, kind, info }: {
+function Header({ Icon, colors, title, kind, info, menu }: {
   Icon: LucideIcon; colors: IconColor; title: string;
   /** What it is, for a screen reader only. */
   kind: string;
   /** The explanation, one tap away. */
   info?: React.ReactNode;
+  /** The sheet's ⋯, at the end of the row. */
+  menu?: React.ReactNode;
 }) {
   return (
     // Right padding clears the dialog's own close button.
@@ -59,13 +66,18 @@ function Header({ Icon, colors, title, kind, info }: {
       <div className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-full shadow-sm', colors.bg, colors.text)}>
         <Icon className="h-5 w-5" />
       </div>
-      <div className="min-w-0">
-        <div className="flex items-center gap-1">
-          <DialogTitle className="break-words text-lg leading-tight">{title}</DialogTitle>
-          {info && <InfoButton label={`About ${title}`}>{info}</InfoButton>}
-        </div>
+      <div className="min-w-0 flex-1">
+        {/* One run of text, so a name that wraps takes the ⓘ along after its
+            last word instead of leaving it stranded at the edge. The title is
+            the span alone: the dialog is named by it, and must not be named
+            "… About …" by the button beside it. */}
+        <h2 className="break-words text-lg font-semibold leading-tight tracking-tight">
+          <DialogTitle asChild><span>{title}</span></DialogTitle>
+          {info && <>{' '}<InfoButton label={`About ${title}`} className="-mt-0.5">{info}</InfoButton></>}
+        </h2>
         <DialogDescription className="sr-only">{kind}</DialogDescription>
       </div>
+      {menu}
     </div>
   );
 }
@@ -74,31 +86,126 @@ const Heading = ({ children }: { children: React.ReactNode }) => (
   <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{children}</p>
 );
 
-/** Pin and Hide — the two things every scene offers, whoever made it. */
-function ManageButtons({ tab, isHidden, onToggleHidden, children }: {
+/**
+ * Pin, Hide and Edit, behind ⋯ beside the close button.
+ *
+ * They were a strip of grey buttons under the list, then a grouped list of
+ * their own, and either way they took a third of the sheet for things done
+ * once in a scene's life (Rob, 2026-12-04: "taking up too much space"). The
+ * sheet is for running the scene and working what is in it; these are a tap
+ * further away, in the same menu the page's own ⋯ opens.
+ */
+function SheetMenu({ title, tab, isHidden, onToggleHidden, edit }: {
+  title: string;
   tab: PinnedTab | null;
   isHidden?: boolean;
   onToggleHidden?: () => void;
-  children?: React.ReactNode;
+  edit?: { label: string; onSelect: () => void };
 }) {
   const pin = usePinAction(tab);
-  if (!children && !pin && !onToggleHidden) return null;
+  const background = useBackgroundContext();
+  if (!edit && !pin && !onToggleHidden) return null;
+  // The menu takes its glass from the wallpaper, and here it opens over the
+  // sheet: a dark wallpaper would put a dark menu on a white sheet. So it is
+  // told the sheet's own theme instead.
+  const sheetIsDark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
   return (
-    <div className="flex flex-wrap gap-2">
-      {children}
-      {pin && (
-        <Button variant="secondary" size="sm" className="flex-1" disabled={pin.full} onClick={pin.toggle} title={pin.label}>
-          {pin.pinned ? <PinOff className="mr-1.5 h-3.5 w-3.5" /> : <Pin className="mr-1.5 h-3.5 w-3.5" />}
-          {pin.pinned ? 'Unpin' : 'Pin'}
-        </Button>
-      )}
-      {onToggleHidden && (
-        <Button variant="secondary" size="sm" className="flex-1" onClick={onToggleHidden}>
-          {isHidden ? <Eye className="mr-1.5 h-3.5 w-3.5" /> : <EyeOff className="mr-1.5 h-3.5 w-3.5" />}
-          {isHidden ? 'Unhide' : 'Hide'}
-        </Button>
-      )}
-    </div>
+    <BackgroundContext.Provider value={{ ...background, isDarkBackground: sheetIsDark }}>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild plain>
+          <button
+            type="button"
+            aria-label={`More for ${title}`}
+            // Beside the close button and the same size as its target, so the
+            // two read as one pair and the title keeps what room it can.
+            className="-my-1 -mr-1 flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <MoreHorizontal className="h-5 w-5" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent native align="end">
+          {edit && (
+            <DropdownMenuItem onSelect={edit.onSelect}>
+              <Pencil /> {edit.label}
+            </DropdownMenuItem>
+          )}
+          {pin && (
+            <DropdownMenuItem disabled={pin.full} onSelect={pin.toggle}>
+              {pin.pinned ? <PinOff /> : <Pin />} {pin.label}
+            </DropdownMenuItem>
+          )}
+          {onToggleHidden && (
+            <DropdownMenuItem onSelect={onToggleHidden}>
+              {isHidden ? <Eye /> : <EyeOff />} {isHidden ? 'Unhide Scene' : 'Hide Scene'}
+            </DropdownMenuItem>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </BackgroundContext.Provider>
+  );
+}
+
+/** Writes for one accessory's own row — the dashboard's, so a sheet's switch is a tile's switch. */
+export interface AccessoryWriters {
+  onToggle: (accessoryId: string, characteristicType: string, currentValue: boolean) => void;
+  onWrite: (accessoryId: string, characteristicType: string, value: unknown) => void;
+}
+
+/**
+ * One accessory's own control, on its row in a scene's sheet: Off | On for
+ * its power, or a word for a lock or a blind ("Lock", "Open"). It works the
+ * accessory, not the scene — what is in the scene is Choose's job.
+ */
+function RowControlView({ control, accessoryId, name, serviceType, writers, disabled }: {
+  control: RowControl;
+  accessoryId: string;
+  name: string;
+  serviceType: string | null;
+  writers: AccessoryWriters;
+  disabled?: boolean;
+}) {
+  if (control.kind === 'power') {
+    return (
+      <PowerSegments
+        state={control.on ? 'on' : 'off'}
+        onCheckedChange={() => writers.onToggle(accessoryId, control.characteristicType, control.on)}
+        disabled={disabled}
+        label={name}
+        checkedColorClass={getIconColor(serviceType).switchBg}
+      />
+    );
+  }
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={() => writers.onWrite(accessoryId, control.characteristicType, control.value)}
+      aria-label={`${control.label} ${name}`}
+      className="h-7 shrink-0 rounded-full bg-muted px-3 text-xs font-semibold transition-colors hover:bg-muted/70 active:scale-95 disabled:pointer-events-none disabled:opacity-50"
+    >
+      {control.label}
+    </button>
+  );
+}
+
+/**
+ * The way into Choose Accessories: a word at the end of the list's heading,
+ * not a block of its own. Says how many are left out, when any are, since
+ * the list above it shows only what is in.
+ */
+function ChooseLink({ leftOut, onClick }: { leftOut: number; onClick: () => void }) {
+  return (
+    <span className="flex shrink-0 items-baseline gap-2">
+      {leftOut > 0 && <span className="text-[11px] text-muted-foreground">{leftOut} left out</span>}
+      <button
+        type="button"
+        onClick={onClick}
+        aria-label="Choose accessories"
+        className="text-xs font-semibold text-primary transition-opacity hover:opacity-70"
+      >
+        Choose
+      </button>
+    </span>
   );
 }
 
@@ -124,7 +231,7 @@ function groupTargets(targets: SceneTarget[]) {
 
 export function SceneDetailsDialog({
   open, onOpenChange, scene, homeId, accessories, style, roomName, runState,
-  onRun, onEdit, editLabel = 'Edit', readOnlyReason, isHidden, onToggleHidden,
+  onRun, onEdit, editLabel = 'Edit', readOnlyReason, isHidden, onToggleHidden, writers,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -138,12 +245,14 @@ export function SceneDetailsDialog({
   onRun: (scene: HomeKitScene) => void;
   /** Absent where nothing about the scene can be changed. */
   onEdit?: (scene: HomeKitScene) => void;
-  /** "Edit", or "Icon and place" for a scene whose contents Apple Home owns. */
+  /** "Edit", or "Icon and Place" for a scene whose contents Apple Home owns. */
   editLabel?: string;
   /** Why the scene's contents cannot be changed here, when they cannot. */
   readOnlyReason?: string;
   isHidden?: boolean;
   onToggleHidden?: (scene: HomeKitScene, visible: boolean) => void;
+  /** Absent where accessories cannot be worked from here: the rows are then read-only. */
+  writers?: AccessoryWriters;
 }) {
   const targets = useMemo(() => groupTargets(sceneTargets(scene, accessories)), [scene, accessories]);
   const match = useMemo(() => sceneMatch(scene, accessories), [scene, accessories]);
@@ -166,6 +275,15 @@ export function SceneDetailsDialog({
               <p>Saved in Apple Home, so it also runs from the Home app and Siri.</p>
               {readOnlyReason && <p>{readOnlyReason}</p>}
             </>}
+            menu={
+              <SheetMenu
+                title={scene.name}
+                tab={{ type: 'scene', id: scene.id, name: scene.name, homeId }}
+                isHidden={isHidden}
+                onToggleHidden={onToggleHidden ? () => onToggleHidden(scene, !!isHidden) : undefined}
+                edit={onEdit ? { label: editLabel, onSelect: () => onEdit(scene) } : undefined}
+              />
+            }
           />
           <Button className="mt-4 w-full" disabled={running} onClick={() => onRun(scene)}>
             {running
@@ -189,19 +307,40 @@ export function SceneDetailsDialog({
                 <ul className="mt-1 divide-y divide-border">
                   {targets.map(({ target, values, matches }) => {
                     const RowIcon = target.accessory ? getAccessoryIcon(target.accessory) : null;
+                    const control = writers ? accessoryRowControl(target.accessory) : null;
+                    const room = target.roomName && target.roomName !== roomName ? target.roomName : null;
+                    const sets = (
+                      <span className={cn('inline-flex items-center gap-1', matches && 'text-primary')}>
+                        {values.join(', ')}
+                        {matches && <Check className="h-3.5 w-3.5" aria-label="Already there" />}
+                      </span>
+                    );
                     return (
                       <li key={target.accessoryId} className="flex items-center gap-2.5 py-2 text-sm">
                         {RowIcon && <RowIcon className="h-4 w-4 shrink-0 text-muted-foreground" />}
                         <div className="min-w-0 flex-1">
                           <p className="truncate">{target.name}</p>
-                          {target.roomName && target.roomName !== roomName && (
-                            <p className="truncate text-[11px] text-muted-foreground">{target.roomName}</p>
+                          {control ? (
+                            // The accessory's own control takes the end of the
+                            // row, so what the scene sets moves under the name.
+                            <p className="truncate text-[11px] text-muted-foreground">
+                              {room && <>{room} · </>}Scene: {sets}
+                            </p>
+                          ) : room && (
+                            <p className="truncate text-[11px] text-muted-foreground">{room}</p>
                           )}
                         </div>
-                        <span className={cn('flex shrink-0 items-center gap-1 text-xs font-medium', matches ? 'text-primary' : '')}>
-                          {values.join(', ')}
-                          {matches && <Check className="h-3.5 w-3.5" aria-label="Already there" />}
-                        </span>
+                        {control && writers ? (
+                          <RowControlView
+                            control={control}
+                            accessoryId={target.accessoryId}
+                            name={target.name}
+                            serviceType={target.accessory ? getPrimaryServiceType(target.accessory) ?? null : null}
+                            writers={writers}
+                          />
+                        ) : (
+                          <span className="shrink-0 text-xs font-medium">{sets}</span>
+                        )}
                       </li>
                     );
                   })}
@@ -213,53 +352,70 @@ export function SceneDetailsDialog({
               </p>
             )}
           </div>
-
-          <ManageButtons
-            tab={{ type: 'scene', id: scene.id, name: scene.name, homeId }}
-            isHidden={isHidden}
-            onToggleHidden={onToggleHidden ? () => onToggleHidden(scene, !!isHidden) : undefined}
-          >
-            {onEdit && (
-              <Button variant="secondary" size="sm" className="flex-1" onClick={() => onEdit(scene)}>
-                <Pencil className="mr-1.5 h-3.5 w-3.5" />
-                {editLabel}
-              </Button>
-            )}
-          </ManageButtons>
         </div>
       </DialogContent>
     </Dialog>
   );
 }
 
-/** A scene's accessory, with a dot that says whether the press would touch it. */
-function MemberRow({ member, active }: { member: HomeActionMember; active: boolean }) {
+/**
+ * One accessory of a Homecast scene. With `dot`, a dot that says whether the
+ * press would touch it — the one-way scenes, split by that. At the end, the
+ * accessory's own control when it has one, its state in words when not.
+ */
+function MemberRow({ member, active, dot, writers, disabled }: {
+  member: HomeActionMember;
+  active: boolean;
+  dot: boolean;
+  writers?: AccessoryWriters;
+  disabled?: boolean;
+}) {
   return (
-    <li className="flex items-center gap-2.5 py-2 text-sm">
-      <span
-        aria-hidden
-        className={cn(
-          'h-2 w-2 shrink-0 rounded-full',
-          active ? 'bg-amber-500' : 'border-[1.5px] border-muted-foreground/60',
-        )}
-      />
+    <li className="flex min-h-[2.75rem] items-center gap-2.5 py-1.5 text-sm">
+      {dot && (
+        <span
+          aria-hidden
+          className={cn(
+            'h-2 w-2 shrink-0 rounded-full',
+            active ? 'bg-amber-500' : 'border-[1.5px] border-muted-foreground/60',
+          )}
+        />
+      )}
       <div className="min-w-0 flex-1">
-        <p className={cn('truncate', !active && 'text-muted-foreground')}>{member.name}</p>
+        <p className={cn('truncate', dot && !active && 'text-muted-foreground')}>{member.name}</p>
         {member.roomName && <p className="truncate text-[11px] text-muted-foreground">{member.roomName}</p>}
       </div>
-      <span className={cn('shrink-0 text-xs', active ? 'text-foreground/80' : 'text-muted-foreground')}>{member.state}</span>
+      {member.control && writers ? (
+        <RowControlView
+          control={member.control}
+          accessoryId={member.accessoryId}
+          name={member.name}
+          serviceType={member.serviceType}
+          writers={writers}
+          disabled={disabled}
+        />
+      ) : (
+        <span className={cn('shrink-0 text-xs', active ? 'text-foreground/80' : 'text-muted-foreground')}>{member.state}</span>
+      )}
     </li>
   );
 }
 
-function MemberGroup({ heading, members, active }: { heading: string; members: HomeActionMember[]; active: boolean }) {
+function MemberGroup({ heading, members, trailing, children }: {
+  heading: string;
+  members: HomeActionMember[];
+  /** At the end of the heading: Choose, on the first list. */
+  trailing?: React.ReactNode;
+  children: (member: HomeActionMember) => React.ReactNode;
+}) {
   if (members.length === 0) return null;
   return (
     <div>
-      <Heading>{heading} · {members.length}</Heading>
-      <ul className="mt-1 divide-y divide-border">
-        {members.map(member => <MemberRow key={member.accessoryId} member={member} active={active} />)}
-      </ul>
+      <div className="flex items-baseline justify-between gap-3">
+        <Heading>{heading} · {members.length}</Heading>
+        {trailing}
+      </div>
+      <ul className="mt-1 divide-y divide-border">{members.map(children)}</ul>
     </div>
   );
 }
@@ -275,15 +431,18 @@ const TWO_WAY: ReadonlySet<HomeActionId> = new Set<HomeActionId>(['lights', 'fan
  * 2026-12-03). So the sheet now says what a press does: a button that names
  * it ("Turn off 3 lights"), the accessories split into the ones it would
  * change and the ones already there, and, when there is nothing to change,
- * that in words instead of a greyed-out button. A two-way scene keeps its
- * switch at the top and groups by on and off.
+ * that in words instead of a greyed-out button. A two-way scene has Off | On
+ * at the top and one list.
  *
- * Which accessories are in the scene is its own screen, "Choose accessories",
- * with ticks — a rarer thing, one step further in.
+ * Every row works its own accessory (Rob, 2026-12-04): a switch for its
+ * power, "Lock" or "Open" for a lock or a blind. Those are the accessory's,
+ * never "in this scene" — which accessories are in the scene is its own
+ * screen, Choose Accessories, with ticks, reached from a word on the list's
+ * heading: a rarer thing, one step further in.
  */
 export function HomeActionDetailsDialog({
   open, onOpenChange, actionId, action, members, homeId, isViewOnly, running, runningText,
-  onPress, onRun, onSetIncluded, isHidden, onToggleHidden,
+  onPress, onRun, onSetIncluded, isHidden, onToggleHidden, writers,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -306,6 +465,8 @@ export function HomeActionDetailsDialog({
   onSetIncluded?: (accessoryId: string, included: boolean) => void;
   isHidden?: boolean;
   onToggleHidden?: () => void;
+  /** Absent where accessories cannot be worked from here: the rows are then read-only. */
+  writers?: AccessoryWriters;
 }) {
   const [choosing, setChoosing] = useState(false);
   // Closed and opened again, it opens on the scene, not on the list it was left on.
@@ -343,7 +504,7 @@ export function HomeActionDetailsDialog({
             <ChevronLeft className="h-4 w-4" />
           </button>
           <div className="min-w-0">
-            <DialogTitle className="text-lg leading-tight">Choose accessories</DialogTitle>
+            <DialogTitle className="text-lg leading-tight">Choose Accessories</DialogTitle>
             <DialogDescription className="text-xs">Only the ticked ones are part of {title}.</DialogDescription>
           </div>
         </div>
@@ -379,6 +540,13 @@ export function HomeActionDetailsDialog({
     </>
   );
 
+  const row = (member: HomeActionMember, active: boolean, dot: boolean) => (
+    <MemberRow key={member.accessoryId} member={member} active={active} dot={dot} writers={writers} disabled={blocked} />
+  );
+  const choose = members.length > 0 && onSetIncluded
+    ? <ChooseLink leftOut={members.length - included.length} onClick={() => setChoosing(true)} />
+    : undefined;
+
   // The thing a press does, or why there is nothing to press.
   const control = action?.toggle ? (
     <div className="mt-4 flex items-center justify-between gap-3 rounded-xl bg-muted px-3 py-2.5">
@@ -386,9 +554,8 @@ export function HomeActionDetailsDialog({
       <p aria-live={running ? 'polite' : undefined} className="min-w-0 text-sm font-medium">
         {running && runningText ? runningText : action.subtitle}
       </p>
-      <TriStateToggle
+      <PowerSegments
         state={action.toggle.state}
-        wide
         disabled={blocked}
         onCheckedChange={(next) => onRun(action, next)}
         label={HOME_ACTION_NAMES[actionId]}
@@ -417,40 +584,41 @@ export function HomeActionDetailsDialog({
         {choosing ? chooser : (
           <>
             <div className="shrink-0 px-5 pt-5 pb-4">
-              <Header Icon={Icon} colors={colors} title={title} kind="Made by Homecast from this home's accessories" info={HOME_ACTION_ABOUT[actionId]} />
+              <Header
+                Icon={Icon}
+                colors={colors}
+                title={title}
+                kind="Made by Homecast from this home's accessories"
+                info={HOME_ACTION_ABOUT[actionId]}
+                menu={
+                  <SheetMenu
+                    title={title}
+                    tab={{ type: 'action', id: actionId, name: HOME_ACTION_NAMES[actionId], homeId }}
+                    isHidden={isHidden}
+                    onToggleHidden={onToggleHidden}
+                  />
+                }
+              />
               {control}
             </div>
 
             <div key="scene" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 space-y-4">
               {twoWay ? (
-                <>
-                  <MemberGroup heading={HOME_ACTION_TWO_WAY.on} members={included.filter(m => m.on)} active />
-                  <MemberGroup heading={HOME_ACTION_TWO_WAY.off} members={included.filter(m => !m.on)} active={false} />
-                </>
+                <MemberGroup heading={HOME_ACTION_TWO_WAY_HEADING} members={included} trailing={choose}>
+                  {member => row(member, true, false)}
+                </MemberGroup>
               ) : (
                 <>
-                  <MemberGroup heading={words.will} members={changing} active />
-                  <MemberGroup heading={words.already} members={settled} active={false} />
+                  <MemberGroup heading={words.will} members={changing} trailing={choose}>
+                    {member => row(member, true, true)}
+                  </MemberGroup>
+                  <MemberGroup heading={words.already} members={settled} trailing={changing.length === 0 ? choose : undefined}>
+                    {member => row(member, false, true)}
+                  </MemberGroup>
                 </>
               )}
-
-              {members.length > 0 && onSetIncluded && (
-                <button
-                  type="button"
-                  onClick={() => setChoosing(true)}
-                  className="flex w-full items-center gap-2 rounded-xl bg-muted px-3 py-2.5 text-left transition-colors hover:bg-muted/70"
-                >
-                  <span className="min-w-0 flex-1 text-sm font-medium">Choose accessories</span>
-                  <span className="shrink-0 text-xs text-muted-foreground">{included.length} of {members.length}</span>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-                </button>
-              )}
-
-              <ManageButtons
-                tab={{ type: 'action', id: actionId, name: HOME_ACTION_NAMES[actionId], homeId }}
-                isHidden={isHidden}
-                onToggleHidden={onToggleHidden}
-              />
+              {/* Everything left out: no list to hang Choose on. */}
+              {included.length === 0 && choose && <div className="flex justify-end">{choose}</div>}
             </div>
           </>
         )}

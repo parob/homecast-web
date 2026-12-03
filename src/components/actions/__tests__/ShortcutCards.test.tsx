@@ -123,12 +123,18 @@ const run = (id: string) => fireEvent.click(play(id)!);
 // (see EditActions). So scoping to one card's badges means its wrapper.
 const tile = (id: string) => within(card(id).closest<HTMLElement>('[data-scene-card]')!);
 
-/** The single switch on a card whose action is all-on or all-off. */
-const switchOn = (id: string) => within(card(id)).getByRole('switch');
+/** One word of a two-way card's Off | On. */
+const word = (id: string, which: 'Off' | 'On') =>
+  within(card(id)).getByRole('button', { name: which });
 
-/** The half of a mixed card's toggle that goes the given way. */
-const half = (id: string, direction: 'on' | 'off') =>
-  within(card(id)).getByRole('button', { name: `Turn all ${direction}` });
+/** On a card that is all one way, the word that goes the other way. */
+const switchOn = (id: string) => {
+  const off = word(id, 'Off');
+  return off.getAttribute('aria-pressed') === 'true' ? word(id, 'On') : off;
+};
+
+/** The word of a mixed card's Off | On that goes the given way. */
+const half = (id: string, direction: 'on' | 'off') => word(id, direction === 'on' ? 'On' : 'Off');
 
 function renderSection(
   accessories: HomeKitAccessory[],
@@ -173,12 +179,12 @@ describe('shortcut cards', () => {
     // body never runs it. The body opens the panel, which is why it is
     // labelled for that and not for the action: see 'opens its panel when the
     // body is pressed'.
-    expect(within(card('lights')).getByRole('switch')).toBeTruthy();
+    expect(within(card('lights')).getByRole('group', { name: 'Lights' })).toBeTruthy();
     expect(body('lights')!.getAttribute('aria-label')).toBe('Lights controls');
     expect(play('lights')).toBeNull();
     // Lock up is one-way: no toggle, a play button that runs it, and a body
     // that opens its details.
-    expect(within(card('locks')).queryByRole('switch')).toBeNull();
+    expect(within(card('locks')).queryByRole('button', { name: 'On' })).toBeNull();
     expect(play('locks')!.getAttribute('aria-label')).toBe('Run Lock up');
     expect(body('locks')!.getAttribute('aria-label')).toBe('Lock up details');
     // …and the body is beside the card's content, never round it, so the play
@@ -187,10 +193,10 @@ describe('shortcut cards', () => {
     expect(body('locks')!.contains(play('locks'))).toBe(false);
   });
 
-  it('parks the thumb in the middle when only some are on, and offers both ends', () => {
+  it('picks neither word when some are on, and offers both', () => {
     const { onRunAction } = renderSection([lightOn, lightOff]);
-    // Mixed is two commands, so it is two buttons and never a switch.
-    expect(within(card('lights')).queryByRole('switch')).toBeNull();
+    expect(word('lights', 'Off').getAttribute('aria-pressed')).toBe('false');
+    expect(word('lights', 'On').getAttribute('aria-pressed')).toBe('false');
 
     fireEvent.click(half('lights', 'off'));
     expect(onRunAction.mock.calls[0][1].direction).toBe(false);
@@ -210,17 +216,14 @@ describe('shortcut cards', () => {
     expect(onRunAction.mock.calls[0][1].direction).toBe(false);
   });
 
-  it('runs an action from the keyboard, aiming with the arrow keys', async () => {
-    // A keyboard user cannot aim at a half, so the arrows are the only way to
-    // reach either end of a mixed toggle.
-    const { onRunAction } = renderSection([lightOn, lightOff]);
-    fireEvent.keyDown(within(card('lights')).getByRole('group'), { key: 'ArrowRight' });
-    expect(onRunAction.mock.calls[0][1].direction).toBe(true);
-
-    // Inert while that run is in flight, so let it settle before aiming back.
-    await act(async () => {});
-    fireEvent.keyDown(within(card('lights')).getByRole('group'), { key: 'ArrowLeft' });
-    expect(onRunAction.mock.calls[1][1].direction).toBe(false);
+  it('says which end it is at, and pressing that end again writes nothing', () => {
+    // Off | On is two real buttons — each reachable by Tab, each saying what
+    // it does — so there is nothing to aim at, by finger or by keyboard.
+    const { onRunAction } = renderSection([lightOn]);
+    expect(word('lights', 'On').getAttribute('aria-pressed')).toBe('true');
+    expect(word('lights', 'Off').getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(word('lights', 'On'));
+    expect(onRunAction).not.toHaveBeenCalled();
   });
 
   it('no longer runs when the card body is pressed', () => {

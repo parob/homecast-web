@@ -1,14 +1,16 @@
 import * as React from "react";
-import { TriStateToggle } from "@/components/ui/tri-state-toggle";
+import { PowerSegments } from "@/components/ui/power-segments";
 import type { TriState } from "./powerState";
 import { useWidgetColors } from '../WidgetCard';
 
 /**
- * The widget switch: a `TriStateToggle` wearing the service's colour.
+ * The widget's power control: Off | On, wearing the service's colour.
  *
- * Colour is the only thing this adds, so it stays a wrapper rather than a
- * second implementation — the version that hand-rolled its own Radix switch had
- * already drifted from `ui/switch.tsx` in three details.
+ * It was a switch, and a switch does not say what its two sides mean — once
+ * groups said "Off | On" outright, every accessory's bare switch beside them
+ * read as the odd one out (Rob, 2026-12-04: "other things still have toggles
+ * that don't say off/on"). One component backs every tile's power control,
+ * so they all say it the same way.
  *
  * `checked` is kept for the dozen widgets that control one accessory, which can
  * only ever be on or off. `state` is for callers that aggregate — pass it and
@@ -39,18 +41,14 @@ const ColoredSwitch = ({
   const resolved: TriState = state ?? (checked ? 'on' : 'off');
 
   // Service-type colour only in 'colourful' mode; 'standard' uses the primary.
-  // Keyed on the resolved state rather than the context's isOn so the colour is
-  // right even when the accessory is unreachable.
-  const useColored = iconStyle === 'colourful' && resolved !== 'off';
-
   return (
-    <TriStateToggle
+    <PowerSegments
       state={resolved}
       onCheckedChange={(next) => onCheckedChange?.(next)}
       disabled={disabled}
       label={ariaLabel}
       description={description}
-      checkedColorClass={useColored ? colors.switchBg : 'bg-primary'}
+      checkedColorClass={iconStyle === 'colourful' ? colors.switchBg : 'bg-primary'}
       className={className}
     />
   );

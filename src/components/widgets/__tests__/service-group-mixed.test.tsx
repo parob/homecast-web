@@ -94,6 +94,10 @@ function renderGroup(accessories: unknown[], overrides: Record<string, unknown> 
 /** The group's own control, as opposed to the per-member rows. */
 const groupControl = () => screen.getByLabelText('Downstairs');
 
+/** One word of the group's Off | On, and whether it is the picked one. */
+const word = (which: 'Off' | 'On') => within(groupControl()).getByRole('button', { name: which });
+const picked = (which: 'Off' | 'On') => word(which).getAttribute('aria-pressed') === 'true';
+
 /**
  * The header's status line. Built from several nodes — `{onCount} on` — so it
  * has to be matched on the element's whole text rather than a single node's.
@@ -110,20 +114,20 @@ const renderFull = (accessories: unknown[]) => renderGroup(accessories, { compac
 describe('a group where some members are on', () => {
   afterEach(cleanup);
 
-  it('parks the thumb in the middle rather than claiming to be on', () => {
+  it('picks neither word rather than claiming to be on', () => {
     renderGroup([lamp('a', true), lamp('b', false)]);
-    // Mixed is two commands, so it is a group of two buttons and not a switch.
-    expect(screen.queryByRole('switch')).toBeNull();
     expect(groupControl().getAttribute('role')).toBe('group');
+    expect(picked('Off')).toBe(false);
+    expect(picked('On')).toBe(false);
   });
 
   it('offers both ends, and says which one was chosen', () => {
     const { onToggle } = renderGroup([lamp('a', true), lamp('b', false)]);
 
-    fireEvent.click(within(groupControl()).getByRole('button', { name: 'Turn all off' }));
+    fireEvent.click(word('Off'));
     expect(onToggle).toHaveBeenLastCalledWith(false);
 
-    fireEvent.click(within(groupControl()).getByRole('button', { name: 'Turn all on' }));
+    fireEvent.click(word('On'));
     expect(onToggle).toHaveBeenLastCalledWith(true);
   });
 
@@ -138,19 +142,22 @@ describe('a group where some members are on', () => {
 describe('a group that is all one thing', () => {
   afterEach(cleanup);
 
-  it('is an ordinary switch, and a press anywhere flips it', () => {
+  it('picks On, and Off is the press that changes it', () => {
     const { onToggle } = renderGroup([lamp('a', true), lamp('b', true)]);
-    const control = groupControl();
-    expect(control.getAttribute('role')).toBe('switch');
-    expect(control.getAttribute('aria-checked')).toBe('true');
+    expect(picked('On')).toBe(true);
+    expect(picked('Off')).toBe(false);
 
-    fireEvent.click(control);
+    // The picked end again writes nothing; the other end is the change.
+    fireEvent.click(word('On'));
+    expect(onToggle).not.toHaveBeenCalled();
+    fireEvent.click(word('Off'));
     expect(onToggle).toHaveBeenCalledWith(false);
   });
 
-  it('reads off when none of them are on', () => {
+  it('picks Off when none of them are on', () => {
     renderGroup([lamp('a', false), lamp('b', false)]);
-    expect(groupControl().getAttribute('aria-checked')).toBe('false');
+    expect(picked('Off')).toBe(true);
+    expect(picked('On')).toBe(false);
   });
 
   it('shows no count badge, because there is nothing partial to explain', () => {
@@ -167,7 +174,7 @@ describe('members that cannot be on do not count against the ones that can', () 
     // and a motion sensor could never read as on and its status line counted
     // the sensor as an unlit lamp.
     renderFull([lamp('a', true), lamp('b', true), SENSOR]);
-    expect(groupControl().getAttribute('aria-checked')).toBe('true');
+    expect(picked('On')).toBe(true);
     // Fully on is not partly on, so there is no status line at all.
     expect(badge('2 on')).toBeNull();
   });
@@ -187,7 +194,8 @@ describe('the compact tile has one line, and spends it on the count', () => {
    * control still tells you the count without reading the card.
    */
   const subtitle = (text: string) =>
-    screen.getAllByText(text).filter(el => !el.className.includes('sr-only'));
+    // Not the control's own words: "Off" and "On" are its buttons too.
+    screen.getAllByText(text).filter(el => !el.className.includes('sr-only') && el.tagName !== 'BUTTON');
 
   it('says how many are on rather than how many there are', () => {
     // "6 accessories" is the least interesting true thing the tile can say — it

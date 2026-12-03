@@ -5324,6 +5324,12 @@ const Dashboard = () => {
     }
   }, [updateCharacteristicInCache, selectedHomeId, accessories, isViewOnly, accessoryName]);
 
+  /** For the rows of a scene's sheet: the same two writes a tile makes. */
+  const accessoryWriters = useMemo(
+    () => ({ onToggle: handleToggle, onWrite: writeCharacteristic }),
+    [handleToggle, writeCharacteristic],
+  );
+
   /** The numeric-only face of writeCharacteristic, kept for existing callers. */
   const handleSlider = useCallback(
     (accessoryId: string, characteristicType: string, value: number) =>
@@ -5846,6 +5852,8 @@ const Dashboard = () => {
     // After a scene runs, the tiles under it are moved to what it set: the
     // relay cannot report that itself. See useSceneCards.
     updateCharacteristicInCache,
+    // A scene's sheet works the accessories it lists, through the tiles' own writes.
+    accessoryWriters,
     layoutEdit: layoutEditState, revealHidden: editingSidebar || showHiddenItems,
     onToggleActionHidden: selectedHomeId && !isViewOnly ? handleToggleHomeActionHidden : undefined,
     onToggleSceneHidden: selectedHomeId && !isViewOnly ? handleToggleSceneHidden : undefined,
@@ -8679,7 +8687,11 @@ const Dashboard = () => {
                           (homecast-cloud#259), so the helpers go unheaded. */}
                       {/* Nor a heading that only repeats the page's name, as a link to one
                           room would otherwise carry. */}
-                      {groupByRoom && !selectedRoomId && !(roomName === SCENES_ROW && roomSceneCards.length === 0) && !(shareIsOnePlace && roomName === share?.name) && (() => {
+                      {/* Nor one over the accessories that belong to no room —
+                          virtual accessories, mostly. "Whole home" named them
+                          as if they were a place (Rob, 2026-12-04); they sit
+                          under the Scenes row, unheaded, as they once did. */}
+                      {groupByRoom && !selectedRoomId && roomName !== HOME_LEVEL_ROOM && !(roomName === SCENES_ROW && roomSceneCards.length === 0) && !(shareIsOnePlace && roomName === share?.name) && (() => {
                         // A hidden room only reaches here while hidden things are
                         // being shown, and it comes last — see filteredRooms.
                         const roomHidden = !!(room && selectedHomeId && isRoomHiddenState(selectedHomeId, room.id));
@@ -8716,7 +8728,7 @@ const Dashboard = () => {
                               // the same trap for grid items.
                               className={`min-w-0 truncate text-sm font-semibold selectable text-left transition-opacity hover:opacity-100 ${roomHidden ? 'opacity-40' : ''} ${isDarkBackground ? 'text-white/70 hover:text-white' : 'text-muted-foreground/70 hover:text-muted-foreground'}`}
                             >
-                              {roomName === SCENES_ROW ? 'Scenes' : roomName === HOME_LEVEL_ROOM ? 'Whole home' : roomName}
+                              {roomName === SCENES_ROW ? 'Scenes' : roomName}
                               {/* Helper accessories are tiles in this room too, so a
                                   count that excluded them read as wrong beside them. */}
                               {!hideAccessoryCounts && ` (${roomAccessories.length + roomSceneCards.length})`}
@@ -8817,8 +8829,11 @@ const Dashboard = () => {
                         // A hidden room on show in Edit is dimmed as a whole,
                         // tiles and all, as the mockups draw it — not only its name.
                         className={(roomRevealed ? 'opacity-50 ' : '') + (
+                          // The Scenes row is stretched, unlike the tile grids: a
+                          // row of buttons is one height, so one with a count
+                          // under its name does not stand taller than its neighbour.
                           isScenesRow
-                            ? 'grid items-start gap-2 grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(210px,1fr))]'
+                            ? 'grid items-stretch gap-2 grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(210px,1fr))]'
                             : layoutMode === 'masonry' && !compactMode && !isMobile
                             ? ''
                             : compactMode
@@ -8830,7 +8845,7 @@ const Dashboard = () => {
                         {orderedItems.map((item) => {
                           if (item.type === 'scene') return (
                             <SortableItem key={cardKey(item.data)} id={cardKey(item.data)} disabled={isViewOnly}>
-                              <DragHandleArea>{dashboardScenes.renderCard(item.data, { pill: isScenesRow })}</DragHandleArea>
+                              <DragHandleArea className={isScenesRow ? 'h-full' : undefined}>{dashboardScenes.renderCard(item.data, { pill: isScenesRow })}</DragHandleArea>
                             </SortableItem>
                           );
                           if (item.type === 'group') {

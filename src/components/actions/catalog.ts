@@ -709,6 +709,63 @@ function withoutExcluded(
   return accessories.filter(a => !isAccessoryExcluded(exclusions, id, a.id));
 }
 
+/**
+ * What a tap on one accessory's own row in a scene's sheet does.
+ *
+ * A scene's sheet lists the accessories it covers, and each one can be
+ * worked from there without leaving it (Rob, 2026-12-04): a switch for
+ * anything with power, a word for a lock or a blind, whose two directions
+ * have names a switch would hide.
+ */
+export type RowControl =
+  /** Its own power switch. `characteristicType` as the accessory reports it. */
+  | { kind: 'power'; characteristicType: string; on: boolean }
+  /** One press that writes `value` — "Lock", "Open" — named for what it does. */
+  | { kind: 'set'; label: string; characteristicType: string; value: unknown };
+
+/**
+ * The control a scene sheet gives one accessory, or null when a single tap
+ * has nothing sensible to do (a thermostat wants a mode, an alarm a choice).
+ *
+ * Kinds are by primary service, as the scenes themselves are, so a light that
+ * also exposes a switch is a light here too.
+ */
+export function accessoryRowControl(
+  // Either accessory type: the GraphQL one differs from the relay's only in
+  // `category` being optional, which nothing here reads.
+  source: (Omit<HomeKitAccessory, 'category'> & { category?: string }) | null | undefined,
+): RowControl | null {
+  if (!source) return null;
+  const accessory = source as HomeKitAccessory;
+  const primary = getPrimaryServiceType(accessory);
+  if (primary === 'lock') {
+    const target = getCharacteristic(accessory, 'lock_target_state');
+    if (!isWritable(target)) return null;
+    // HomeKit lock_current_state: 0 unsecured, 1 secured, 2 jammed, 3 unknown.
+    const locked = Number(getCharacteristic(accessory, 'lock_current_state')?.value) === 1;
+    return { kind: 'set', label: locked ? 'Unlock' : 'Lock', characteristicType: target!.type, value: locked ? 0 : 1 };
+  }
+  if (primary === 'window_covering') {
+    const target = getCharacteristic(accessory, 'target_position');
+    if (!isWritable(target)) return null;
+    const standard = positionLogicFor(accessory);
+    const raw = Number(getCharacteristic(accessory, 'current_position')?.value ?? target!.value ?? 0);
+    // As the Blinds scene counts it: anything off the stop is open.
+    const open = toOpenness(raw, standard) > 1;
+    return {
+      kind: 'set',
+      label: open ? 'Close' : 'Open',
+      characteristicType: target!.type,
+      // Per accessory: most hardware counts 0 as open. See buildBlindsAction.
+      value: fromOpenness(open ? 0 : 100, standard),
+    };
+  }
+  if (primary === 'security_system' || primary === 'thermostat') return null;
+  const power = powerChar(accessory);
+  if (!isWritable(power)) return null;
+  return { kind: 'power', characteristicType: power!.type, on: isOn(power!.value) };
+}
+
 /** One accessory a Homecast scene could cover, and where it stands. */
 export interface HomeActionMember {
   accessoryId: string;
@@ -728,6 +785,8 @@ export interface HomeActionMember {
    * members without parsing `state`.
    */
   on?: boolean;
+  /** What a tap on its own row does, from the accessory itself. */
+  control: RowControl | null;
 }
 
 /**
@@ -756,6 +815,7 @@ export function homeActionMembers(
     included: !isAccessoryExcluded(exclusions, id, accessory.id),
     serviceType: getPrimaryServiceType(accessory) ?? null,
     ...(on === undefined ? {} : { on }),
+    control: accessoryRowControl(accessory),
   });
   const powerTypes = POWER_ACTION_TYPES[id];
   if (powerTypes) {

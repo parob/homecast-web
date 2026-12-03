@@ -224,6 +224,12 @@ describe('what a scene tile says', () => {
   });
 });
 
+/** Open a sheet's ⋯ — Pin, Hide and Edit live there, not on the sheet. */
+async function openSheetMenu(title: string) {
+  fireEvent.pointerDown(await screen.findByRole('button', { name: `More for ${title}` }), { button: 0, ctrlKey: false });
+  return screen.findByRole('menu');
+}
+
 describe('a press on a scene tile', () => {
   it('opens its details: where it came from, what it sets, what is already there', async () => {
     renderSection([MOVIE], [lampOn]);
@@ -243,7 +249,8 @@ describe('a press on a scene tile', () => {
     renderSection([MOVIE], [lampOn], layoutWriter());
 
     fireEvent.click(await screen.findByLabelText('Movie Night details'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    const menu = await openSheetMenu('Movie Night');
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Edit' }));
 
     expect(await screen.findByLabelText('Scene name')).toBeTruthy();
   });
@@ -254,7 +261,8 @@ describe('a press on a scene tile', () => {
     fireEvent.click(await screen.findByLabelText('Good Morning details'));
 
     const sheet = await screen.findByRole('dialog');
-    expect(within(sheet).getByRole('button', { name: 'Icon and place' })).toBeTruthy();
+    expect(within(await openSheetMenu('Good Morning')).getByRole('menuitem', { name: 'Icon and Place' })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
     // Why is behind ⓘ, not on the sheet.
     expect(within(sheet).queryByText(/built into Apple Home/i)).toBeNull();
     fireEvent.click(within(sheet).getByRole('button', { name: 'About Good Morning' }));
@@ -377,7 +385,8 @@ describe('a Homecast scene\'s details', () => {
     expect(within(sheet).getByText('Will lock · 1')).toBeTruthy();
     expect(within(sheet).getByText('Already locked · 1')).toBeTruthy();
     expect(within(sheet).getByRole('button', { name: 'Lock 1 door' })).toBeTruthy();
-    // No switch on any row: nothing on the sheet looks like the accessory's own control.
+    // No "in this scene" switch on any row: the rows' controls are the
+    // accessories' own, and read-only here, where nothing can write to them.
     expect(within(sheet).queryByRole('switch')).toBeNull();
     // No line under the name.
     expect(within(sheet).queryByText(/Homecast scene|whole home/i)).toBeNull();
@@ -401,12 +410,12 @@ describe('a Homecast scene\'s details', () => {
     expect(within(sheet).getByText('Already locked · 1')).toBeTruthy();
   });
 
-  it('leave an accessory out from Choose accessories, with a tick', async () => {
+  it('leave an accessory out from Choose Accessories, with a tick', async () => {
     const { onUpdateLayout, written } = layoutWriter();
     renderSection([], [frontDoor], { onUpdateLayout });
 
     fireEvent.click(await screen.findByLabelText('Lock up details'));
-    fireEvent.click(await screen.findByRole('button', { name: /Choose accessories/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose accessories' }));
     expect(await screen.findByText('In this scene · 1 of 1')).toBeTruthy();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Include Front Door' }));
 
@@ -416,7 +425,7 @@ describe('a Homecast scene\'s details', () => {
     expect(await screen.findByText('Will lock · 1')).toBeTruthy();
   });
 
-  it('group a two-way scene by on and off, under its switch', async () => {
+  it('list a two-way scene once, under Off | On', async () => {
     const hall = acc('hall', 'lightbulb', [['power_state', false]], 'Hall Light');
     renderSection([], [lampOn, hall], { ...layoutWriter(), onToggleActionHidden: vi.fn() });
 
@@ -424,11 +433,43 @@ describe('a Homecast scene\'s details', () => {
     fireEvent.click(screen.getByText('Show Details'));
 
     const sheet = await screen.findByRole('dialog');
-    expect(within(sheet).getByText('On · 1')).toBeTruthy();
-    expect(within(sheet).getByText('Off · 1')).toBeTruthy();
-    // No control on any row: including one is Choose accessories' job.
+    expect(within(sheet).getByText('In this scene · 2')).toBeTruthy();
+    expect(within(sheet).getByRole('group', { name: 'Lights' })).toBeTruthy();
+    // Which are in the scene is Choose's job, not a row's.
     expect(within(sheet).queryByLabelText(/^Include /)).toBeNull();
-    expect(within(sheet).getByRole('button', { name: /Choose accessories/ })).toBeTruthy();
+    expect(within(sheet).getByRole('button', { name: 'Choose accessories' })).toBeTruthy();
+  });
+
+  it('work each accessory from its own row', async () => {
+    const hall = acc('hall', 'lightbulb', [['power_state', false]], 'Hall Light');
+    const onToggle = vi.fn();
+    const onWrite = vi.fn();
+    renderSection([], [lampOn, hall, frontDoor], {
+      ...layoutWriter(), onToggleActionHidden: vi.fn(), accessoryWriters: { onToggle, onWrite },
+    });
+
+    fireEvent.contextMenu(await screen.findByTestId('action-lights'));
+    fireEvent.click(screen.getByText('Show Details'));
+    let sheet = await screen.findByRole('dialog');
+    // The light's own Off | On: off, so On is the press that changes it.
+    fireEvent.click(within(within(sheet).getByRole('group', { name: 'Hall Light' })).getByRole('button', { name: 'On' }));
+    expect(onToggle).toHaveBeenCalledWith('hall', 'power_state', false);
+    fireEvent.keyDown(sheet, { key: 'Escape' });
+
+    fireEvent.click(await screen.findByLabelText('Lock up details'));
+    sheet = await screen.findByRole('dialog');
+    // A lock gets the word for what a press does, not a switch.
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Lock Front Door' }));
+    expect(onWrite).toHaveBeenCalledWith('front', 'lock_target_state', 1);
+  });
+
+  it('keep Pin and Hide behind ⋯, off the sheet itself', async () => {
+    renderSection([], [frontDoor], { ...layoutWriter(), onToggleActionHidden: vi.fn() });
+    fireEvent.click(await screen.findByLabelText('Lock up details'));
+    const sheet = await screen.findByRole('dialog');
+    expect(within(sheet).queryByRole('button', { name: /Hide Scene/ })).toBeNull();
+    const menu = await openSheetMenu('Lock up');
+    expect(within(menu).getByRole('menuitem', { name: 'Hide Scene' })).toBeTruthy();
   });
 
   it('take an excluded accessory out of the scene on the home screen', async () => {

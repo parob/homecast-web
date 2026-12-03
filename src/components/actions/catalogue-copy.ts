@@ -83,7 +83,7 @@ export const HOME_ACTION_ABOUT: Record<HomeActionId, string> = {
  *
  * `turningOn` is the action's own direction, for the two that can go either
  * way (blinds, the alarm). A two-way scene (lights, fans, switches) has no
- * press direction and groups by on and off instead: see `HOME_ACTION_TWO_WAY`.
+ * press direction and is one list instead: see `HOME_ACTION_TWO_WAY_HEADING`.
  */
 export interface HomeActionSheetWords {
   /** Heading over what the next press changes: "Will turn off". */
@@ -115,8 +115,23 @@ export function homeActionSheetWords(id: HomeActionId, turningOn?: boolean): Hom
   }
 }
 
-/** A two-way scene's groups: its members by whether they are on. */
-export const HOME_ACTION_TWO_WAY = { on: 'On', off: 'Off' } as const;
+/**
+ * A two-way scene's one list. It was split into On and Off, but every row now
+ * carries the accessory's own switch, which says that — and a row that jumped
+ * between the halves under the finger that had just switched it was worse.
+ */
+export const HOME_ACTION_TWO_WAY_HEADING = 'In this scene';
+
+/**
+ * An on/off scene's state, short enough for a phone's Scenes-row button:
+ * "4/5 on", where a tile has room for "4 of 5 on". The ends follow the
+ * toggle's own state, which already forgives members that cannot answer.
+ */
+export function homeActionCountShort(state: 'on' | 'off' | 'mixed', onCount: number, total: number): string {
+  if (state === 'off') return 'All off';
+  if (state === 'on') return 'All on';
+  return `${onCount}/${total} on`;
+}
 
 const NOUNS: Record<string, [string, string]> = {
   lightbulb: ['light', 'lights'],

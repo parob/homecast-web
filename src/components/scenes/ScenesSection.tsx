@@ -42,7 +42,7 @@ import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import type { IconStyle } from '@/components/widgets/iconColors';
 import { SceneFormDialog, type SceneAppearance } from './SceneFormDialog';
 import { SceneCard, type SceneRunState } from './SceneCard';
-import { SceneDetailsDialog, HomeActionDetailsDialog } from './SceneDetailsDialog';
+import { SceneDetailsDialog, HomeActionDetailsDialog, type AccessoryWriters } from './SceneDetailsDialog';
 import { AddSceneDialog } from './AddSceneDialog';
 import {
   defaultSceneStyle, parseSceneActions, sceneActionsComplete, sceneMatch, sceneSummary,
@@ -236,6 +236,12 @@ interface ScenesSectionProps {
    * is moved to what the scene says. Other clients learn on their next refresh.
    */
   updateCharacteristicInCache?: (accessoryId: string, characteristicType: string, value: unknown) => void;
+  /**
+   * The dashboard's own writes, so a row in a scene's sheet switches its
+   * accessory exactly as the tile does — optimistic, coalesced, reverted on
+   * failure. Absent, the rows are read-only.
+   */
+  accessoryWriters?: AccessoryWriters;
 }
 
 /** 'automatic', 'home' or a room id — how a placement is spoken of in the UI. */
@@ -263,7 +269,7 @@ export function useSceneCards({
   homeId, accessories, homeLayout, isDarkBackground, isViewOnly, iconStyle,
   onRunAction, onToggleActionHidden, onReorderCards, onToggleSceneHidden,
   showHidden, tile = false, rooms = [], onPlaceScene, layoutEdit, revealHidden,
-  onUpdateLayout, updateCharacteristicInCache,
+  onUpdateLayout, updateCharacteristicInCache, accessoryWriters,
 }: ScenesSectionProps) {
   /** What the last press of an Apple Home scene came to. One at a time, like the grid. */
   const [sceneRun, setSceneRun] = useState<{ id: string; state: SceneRunState } | null>(null);
@@ -675,9 +681,10 @@ export function useSceneCards({
         onEdit={detailScene && canOpenEditor(detailScene)
           ? (scene) => { closeDetails(); after(() => openEditor(scene)); }
           : undefined}
-        editLabel={detailScene && readOnlyReasonOf(detailScene) ? 'Icon and place' : 'Edit'}
+        editLabel={detailScene && readOnlyReasonOf(detailScene) ? 'Icon and Place' : 'Edit'}
         readOnlyReason={detailScene ? readOnlyReasonOf(detailScene) : undefined}
         isHidden={!!detailScene && hiddenSceneIds.has(detailScene.id)}
+        writers={accessoryWriters}
         onToggleHidden={toggleSceneHidden
           ? (scene, visible) => { toggleSceneHidden(scene, visible); if (!visible) closeDetails(); }
           : undefined}
@@ -702,6 +709,7 @@ export function useSceneCards({
             }), 'Could not save that')
           : undefined}
         isHidden={!!detailActionId && hiddenActionIds.has(detailActionId)}
+        writers={accessoryWriters}
         onToggleHidden={toggleActionHidden && detailActionId
           ? () => {
               const hidden = hiddenActionIds.has(detailActionId);
