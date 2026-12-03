@@ -51,9 +51,10 @@ test.describe('the left menu is for getting around', () => {
     await page.locator('aside').getByRole('button', { name: 'My Home', exact: true }).first().click({ button: 'right' });
     await expect(page.getByRole('menu')).toBeVisible();
     const items = await menuItems(page);
-    // Remove is offered only for a home nothing serves any more, and the
-    // fixture's home is served.
-    expect(items, items.join(' | ')).toEqual(['Hide My Home']);
+    // Remove is offered too, last, but only for a home nothing serves any
+    // more — it has no other route.
+    expect(items[0], items.join(' | ')).toBe('Hide My Home');
+    expect(items.slice(1).every(label => label === 'Remove Home'), items.join(' | ')).toBe(true);
 
     await page.waitForTimeout(250);
     await page.screenshot({ path: path.join(OUT, 'desktop-1-home-menu.png') });

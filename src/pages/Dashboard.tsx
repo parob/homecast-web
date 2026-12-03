@@ -8814,6 +8814,31 @@ const Dashboard = () => {
           </div>
         </div>
       )}
+      {/* With a mouse, Edit is a pill floating over the header rather than the
+          full-width bar touch uses: nothing here needs a hold explained, and
+          a band across the window would cover the left menu you are also
+          arranging. Same test id and the same Done, so either is "the bar". */}
+      {!isTouchDevice && hasContentAccess && !isShare && (
+        <div
+          className={`fixed left-1/2 top-3 z-[10002] -translate-x-1/2 safe-area-top transition-[transform,opacity] duration-base ease-standard ${
+            editMode ? 'translate-y-0 opacity-100' : '-translate-y-[calc(100%+24px)] opacity-0 pointer-events-none'
+          }`}
+          aria-hidden={!editMode}
+          {...(editMode ? {} : INERT)}
+          data-testid="edit-layout-bar"
+        >
+          <div className={`flex items-center gap-3 rounded-full py-1.5 pl-4 pr-1.5 text-sm shadow-lg ${isDarkBackground ? 'material-regular-dark text-white' : 'material-regular'}`}>
+            <span className="font-semibold">Editing</span>
+            <span className={isDarkBackground ? 'text-white/60' : 'text-muted-foreground'}>Drag to rearrange</span>
+            <button
+              onClick={() => setEditModeAndTidy(false)}
+              className="rounded-full bg-primary px-3.5 py-1 text-sm font-semibold text-primary-foreground active:bg-primary/80"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Mobile tab bar - floating bottom bubble. */}
       {isPhone && pinnedTabs.length > 0 && (
