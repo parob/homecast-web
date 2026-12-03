@@ -97,6 +97,7 @@ export function SceneCard({
     <SceneTile
       tile={tile}
       pill={pill}
+      badgeRoom={pill && editMode}
       lit={false}
       iconStyle={iconStyle}
       colors={sceneColors(style.color)}
@@ -143,7 +144,9 @@ export function SceneCard({
         action={onToggleHidden
           ? { kind: 'hide', isHidden: !!isHidden, onToggle: () => onToggleHidden(scene, !!isHidden), name: scene.name }
           : null}
-        tab={tab}
+        // A button in the Scenes row has room for one word beside its name, and
+        // Hide is the one only Edit offers. Pin is in the scene's details.
+        tab={pill ? null : tab}
       />
     </div>
   );

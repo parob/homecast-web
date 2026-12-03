@@ -300,10 +300,22 @@ describe('hiding a scene', () => {
     expect(onToggleSceneHidden).toHaveBeenCalledWith('S1', false);
     const [title, options] = toastPlain.mock.calls[0] as [string, { description: string; action: { onClick: () => void } }];
     expect(title).toBe('Movie Night hidden');
-    expect(options.description).toMatch(/Add a scene/);
+    // Edit is where hidden things come back. "Add a scene" stopped listing
+    // them in #349, and the toast went on sending people there.
+    expect(options.description).toMatch(/in Edit/);
 
     options.action.onClick();
     expect(onToggleSceneHidden).toHaveBeenLastCalledWith('S1', true);
+  });
+
+  it('says nothing when it is hidden in Edit, where it stays on screen with Unhide', async () => {
+    const onToggleSceneHidden = vi.fn();
+    renderSection([MOVIE], [lampOn], { onToggleSceneHidden }, [], { touchMode: false, editMode: true });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Hide Movie Night' }));
+
+    expect(onToggleSceneHidden).toHaveBeenCalledWith('S1', false);
+    expect(toastPlain).not.toHaveBeenCalled();
   });
 
   it('says nothing when a scene is brought back', async () => {
