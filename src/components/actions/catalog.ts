@@ -720,6 +720,14 @@ export interface HomeActionMember {
   settled: boolean;
   /** False when this home has left it out of the scene. */
   included: boolean;
+  /** Its primary service type — what kind of thing it is, for the words about it. */
+  serviceType: string | null;
+  /**
+   * For the power scenes (lights, fans, switches, Everything off): whether it
+   * is on. Read from the accessory, so a sheet can group a two-way scene's
+   * members without parsing `state`.
+   */
+  on?: boolean;
 }
 
 /**
@@ -739,20 +747,22 @@ export function homeActionMembers(
   exclusions?: HomeActionExclusions,
 ): HomeActionMember[] {
   const list = accessories ?? [];
-  const member = (accessory: HomeKitAccessory, state: string, settled: boolean): HomeActionMember => ({
+  const member = (accessory: HomeKitAccessory, state: string, settled: boolean, on?: boolean): HomeActionMember => ({
     accessoryId: accessory.id,
     name: getAccessoryDisplayName(accessory),
     roomName: accessory.roomName,
     state,
     settled,
     included: !isAccessoryExcluded(exclusions, id, accessory.id),
+    serviceType: getPrimaryServiceType(accessory) ?? null,
+    ...(on === undefined ? {} : { on }),
   });
   const powerTypes = POWER_ACTION_TYPES[id];
   if (powerTypes) {
     // "Settled" follows the direction of the press: Everything off is done
     // with an accessory once it is off; a two-way switch has no done.
     return powerTargets(list, powerTypes)
-      .map(t => member(t.accessory, t.on ? 'On' : 'Off', id === 'everything-off' ? !t.on : false));
+      .map(t => member(t.accessory, t.on ? 'On' : 'Off', id === 'everything-off' ? !t.on : false, t.on));
   }
   switch (id) {
     case 'blinds':
