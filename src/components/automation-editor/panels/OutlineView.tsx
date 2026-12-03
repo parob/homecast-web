@@ -24,6 +24,7 @@ import type { NodeRunState } from '../run-view';
 import type { Outline, OutlinePath, OutlineStep, Place } from '../outline/model';
 import { addablePath, pathLabel, type LabelContext } from '../outline/labels';
 import type { EarlierValue } from '../outline/earlier-values';
+import { stepsInside } from '../outline/ops';
 import { TemplateText } from './TemplateField';
 
 export type AddTarget =
@@ -46,7 +47,8 @@ interface OutlineViewProps {
   onConditionLogic: (logic: 'and' | 'or') => void;
   onMoveStep?: (id: string, by: -1 | 1) => void;
   onDuplicateStep?: (id: string) => void;
-  onRemoveStep?: (id: string) => void;
+  /** Remove a step; a block keeps its steps unless `withContents`. */
+  onRemoveStep?: (id: string, withContents?: boolean) => void;
   /** A run shown on the outline: what ran, what failed, which paths were not taken. */
   run?: OutlineRun | null;
   labels: LabelContext;
@@ -138,7 +140,8 @@ interface RowContext {
   onOpenStep: (id: string) => void;
   onMoveStep?: (id: string, by: -1 | 1) => void;
   onDuplicateStep?: (id: string) => void;
-  onRemoveStep?: (id: string) => void;
+  /** Remove a step; a block keeps its steps unless `withContents`. */
+  onRemoveStep?: (id: string, withContents?: boolean) => void;
   run?: OutlineRun | null;
   values?: EarlierValue[];
 }
@@ -155,6 +158,7 @@ function StepRow({ step, ctx, nested, first, last }: { step: OutlineStep; ctx: R
   const ranNot = !!ctx.run && !state;
   const skipped = data.enabled === false;
   const failed = state?.executionState === 'failed' && !!state.executionError;
+  const inside = stepsInside(step);
   const quiet = skipped ? 'Skipped' : text.problem ? undefined : [text.detail, data.note].filter(Boolean).join(' · ');
 
   return (
@@ -217,7 +221,10 @@ function StepRow({ step, ctx, nested, first, last }: { step: OutlineStep; ctx: R
               {ctx.onRemoveStep && (
                 <>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem className="text-red-600 focus:text-red-600 dark:text-red-400" onClick={() => ctx.onRemoveStep!(step.id)}><Trash2 className="mr-2 h-4 w-4" />Remove</DropdownMenuItem>
+                  <DropdownMenuItem className="text-red-600 focus:text-red-600 dark:text-red-400" onClick={() => ctx.onRemoveStep!(step.id)} data-testid={`step-remove-${step.id}`}><Trash2 className="mr-2 h-4 w-4" />{inside > 0 ? 'Remove, keep its steps' : 'Remove'}</DropdownMenuItem>
+                  {inside > 0 && (
+                    <DropdownMenuItem className="text-red-600 focus:text-red-600 dark:text-red-400" onClick={() => ctx.onRemoveStep!(step.id, true)} data-testid={`step-remove-all-${step.id}`}><Trash2 className="mr-2 h-4 w-4 opacity-0" />Remove with its {inside === 1 ? 'step' : `${inside} steps`}</DropdownMenuItem>
+                  )}
                 </>
               )}
             </DropdownMenuContent>

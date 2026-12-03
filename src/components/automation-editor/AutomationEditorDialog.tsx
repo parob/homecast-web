@@ -63,7 +63,7 @@ import { automationToOutline, outlineToAutomation } from './outline/convert';
 import type { Outline, Place } from './outline/model';
 import {
   addCondition, addPath, addTrigger, allSteps, duplicateStep, emptyOutline, findStep, insertStep, movePath, moveStep,
-  newStep, removePath, removeStep, setConditionLogic, updatePath, updateStepData,
+  newStep, removePath, removeStep, setConditionLogic, stepsInside, updatePath, updateStepData,
 } from './outline/ops';
 import { earlierValues } from './outline/earlier-values';
 import type { LabelContext } from './outline/labels';
@@ -301,8 +301,8 @@ function AutomationEditorInner({
     setAddTarget({ kind: 'step', place, where });
   }, []);
 
-  const removeStepById = useCallback((id: string) => {
-    apply((o) => removeStep(o, id));
+  const removeStepById = useCallback((id: string, withContents = false) => {
+    apply((o) => removeStep(o, id, { withContents }));
     if (openId === id) setOpenId(null);
   }, [apply, openId]);
 
@@ -569,6 +569,8 @@ function AutomationEditorInner({
       variant={isPhone ? 'screen' : 'panel'}
       onUpdateData={(updates) => apply((o) => updateStepData(o, opened.step.id, updates), true)}
       onDelete={() => removeStepById(opened.step.id)}
+      stepsInside={stepsInside(opened.step)}
+      onDeleteWithContents={() => removeStepById(opened.step.id, true)}
       onClose={() => setOpenId(null)}
       accessories={accessories}
       homes={homes}
@@ -711,6 +713,21 @@ function AutomationEditorInner({
             data-testid="automation-enabled"
           />
           <div className="flex-1" />
+          {/* Away from Save, and it asks before anything goes. */}
+          {!isNew && onDelete && toolbar.deleteInline && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className={cn('h-9 shrink-0 text-red-600 hover:text-red-600 dark:text-red-400 dark:hover:text-red-400', !toolbar.labels && 'w-9 px-0')}
+              onClick={() => setShowDeleteConfirm(true)}
+              aria-label="Delete automation"
+              title={toolbar.labels ? undefined : 'Delete automation'}
+              data-testid="delete-automation"
+            >
+              <Trash2 className={cn('h-3.5 w-3.5', toolbar.labels && 'mr-1.5')} />
+              {toolbar.labels && 'Delete'}
+            </Button>
+          )}
           {viewSwitch(!toolbar.labels)}
           {toolbar.undoInline && <>
           <Tooltip><TooltipTrigger asChild>
@@ -740,7 +757,7 @@ function AutomationEditorInner({
             </Button>
           )}
           {toolbar.testInline && testButton(!toolbar.labels)}
-          {(!toolbar.testInline || !toolbar.undoInline || (saved && !toolbar.historyInline) || (!isNew && onDelete)) && (
+          {(!toolbar.testInline || !toolbar.undoInline || (saved && !toolbar.historyInline) || (!isNew && onDelete && !toolbar.deleteInline)) && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" aria-label="More" data-testid="automation-more">
@@ -765,8 +782,8 @@ function AutomationEditorInner({
                     <History className="mr-2 h-4 w-4" />History
                   </DropdownMenuItem>
                 )}
-                {(!toolbar.testInline || (saved && !toolbar.historyInline)) && !isNew && onDelete && <DropdownMenuSeparator />}
-                {!isNew && onDelete && (
+                {(!toolbar.testInline || (saved && !toolbar.historyInline)) && !isNew && onDelete && !toolbar.deleteInline && <DropdownMenuSeparator />}
+                {!isNew && onDelete && !toolbar.deleteInline && (
                   <DropdownMenuItem className="text-red-600 focus:text-red-600 dark:text-red-400" onClick={() => setShowDeleteConfirm(true)} data-testid="menu-delete-automation">
                     <Trash2 className="mr-2 h-4 w-4" />Delete automation
                   </DropdownMenuItem>

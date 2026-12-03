@@ -161,9 +161,23 @@ export function setConditionLogic(outline: Outline, logic: 'and' | 'or'): Outlin
   return { ...outline, conditionLogic: logic };
 }
 
-/** Remove a step, and for a block everything inside it. */
-export function removeStep(outline: Outline, id: string): Outline {
-  return mapLists(outline, (_pathId, _section, steps) => steps.filter((s) => s.id !== id));
+/** How many steps a block holds, all the way down. */
+export function stepsInside(step: OutlineStep): number {
+  return (step.paths ?? []).reduce((n, p) => n + p.steps.reduce((m, s) => m + 1 + stepsInside(s), 0), 0);
+}
+
+/**
+ * Remove one step. A block's own steps stay where it was, in the order of its
+ * paths — removing an If keeps what it did, as deleting one does in Shortcuts.
+ * The Flow view draws a block's steps under it, so throwing them away with it
+ * reads as "removing one step deleted everything after it". `withContents`
+ * removes them too, when that is what is asked for.
+ */
+export function removeStep(outline: Outline, id: string, { withContents = false }: { withContents?: boolean } = {}): Outline {
+  return mapLists(outline, (_pathId, _section, steps) => steps.flatMap((s) => {
+    if (s.id !== id) return [s];
+    return withContents ? [] : (s.paths ?? []).flatMap((p) => p.steps);
+  }));
 }
 
 export function updateStepData(outline: Outline, id: string, updates: Partial<FlowNodeData>): Outline {

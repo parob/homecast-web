@@ -2,8 +2,8 @@
  * The flow editor's header fits the dialog at every width, and clears the
  * Mac app's title bar when it fills a narrow window.
  *
- * It folds by measuring itself (useToolbarFit): the last run, then words,
- * then History and Test into ⋯, then the Homecast label, Save's word and
+ * It folds by measuring itself (useToolbarFit): the last run, then Delete
+ * into ⋯, then words, then History and Test into ⋯, then the Homecast label, Save's word and
  * undo/redo. Before that it was one fixed row, and narrower windows clipped
  * Test, Save and Close. Narrower than `sm` the
  * editor fills the window, and in the Mac app its header sat under the title
@@ -58,21 +58,29 @@ test.describe('automation editor header', () => {
       const overflow = await toolbar.evaluate(el => el.scrollWidth - el.clientWidth);
       expect(overflow).toBeLessThanOrEqual(1);
 
-      // Close, the name, the switch, Outline/Flow, ⋯ and Save are always in the row.
-      for (const id of ['save-button', 'close-editor-button', 'automation-enabled', 'view-outline', 'automation-more']) {
+      // Close, the name, the switch, Outline/Flow and Save are always in the
+      // row; ⋯ is, whenever anything has gone into it.
+      const historyInline = await page.getByTestId('open-history').count();
+      const testInline = await page.getByTestId('test-automation').count();
+      const deleteInline = await page.getByTestId('delete-automation').count();
+      const anythingFolded = !historyInline || !testInline || !deleteInline;
+      const always = ['save-button', 'close-editor-button', 'automation-enabled', 'view-outline', ...(anythingFolded ? ['automation-more'] : [])];
+      for (const id of always) {
         const box = (await page.getByTestId(id).boundingBox())!;
         expect(box, id).toBeTruthy();
         expect(box.x + box.width, `${id} right edge`).toBeLessThanOrEqual(bar.x + bar.width + 0.5);
         expect(box.x, `${id} left edge`).toBeGreaterThanOrEqual(bar.x - 0.5);
       }
 
-      // History and Test are reachable at every width: in the row, or in ⋯.
-      const historyInline = await page.getByTestId('open-history').count();
-      const testInline = await page.getByTestId('test-automation').count();
-      if (!historyInline || !testInline) {
+      // With room to spare, Delete is in the row, not hidden in ⋯.
+      if (width >= 1440) expect(deleteInline, 'Delete in the row').toBe(1);
+
+      // History, Test and Delete are reachable at every width: in the row, or in ⋯.
+      if (anythingFolded) {
         await page.getByTestId('automation-more').click();
         if (!historyInline) await expect(page.getByTestId('menu-open-history')).toBeVisible();
         if (!testInline) await expect(page.getByTestId('menu-test-automation')).toBeVisible();
+        if (!deleteInline) await expect(page.getByTestId('menu-delete-automation')).toBeVisible();
         await page.keyboard.press('Escape');
       }
       await page.screenshot({ path: path.join(OUT, `header-${width}.png`), clip: { x: 0, y: 0, width, height: 140 } });
