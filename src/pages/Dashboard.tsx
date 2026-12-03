@@ -6887,7 +6887,9 @@ const Dashboard = () => {
   // crumb on a phone — the page's own name is on the line below.
   const crumbSeparator = (last: boolean): React.ReactNode => {
     if (largeHeading) return last ? null : <ChevronRight className="inline h-3.5 w-3.5 mx-1 opacity-50 align-[-2px]" />;
-    return <span className="mx-2 opacity-40">/</span>;
+    // A chevron on the desktop line too, sized to the words — not a "/",
+    // which read as a file path (Rob, 2026-12-03).
+    return <ChevronRight aria-hidden className="inline h-[0.9em] w-[0.9em] mx-1.5 opacity-50 align-[-0.1em]" />;
   };
   // The switcher's rows — homes, then this home's rooms, groups and
   // collections — shared by the home name, the room name and the bar's

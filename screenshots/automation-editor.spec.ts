@@ -10,9 +10,16 @@ import { setupMocks, waitForDashboard, openAutomationsPage } from './mocks';
 const rows = (page: Page) => page.getByTestId('step-list').locator('[data-step-type]');
 const settings = (page: Page) => page.getByTestId('config-panel');
 
+/** ⋯ → Create → Automation: the page has no New Automation row of its own. */
+async function startNewAutomation(page: Page) {
+  await page.locator('[data-tour="header-menu"]').filter({ visible: true }).first().click({ force: true });
+  await page.getByRole('menuitem', { name: 'Create', exact: true }).click();
+  await page.getByTestId('create-dialog').getByTestId('create-automation').click();
+}
+
 async function openEditor(page: Page) {
   await openAutomationsPage(page);
-  await page.getByTestId('new-automation-button').click();
+  await startNewAutomation(page);
   await page.getByTestId('new-advanced-automation').click();
   await expect(page.getByTestId('automation-editor')).toBeVisible();
   await expect(page.getByTestId('step-list')).toBeVisible();
@@ -63,7 +70,7 @@ test.describe('Automation Editor', () => {
 
   test('offers HomeKit and Homecast in the creation dialog', async ({ page }) => {
     await openAutomationsPage(page);
-    await page.getByTestId('new-automation-button').click();
+    await startNewAutomation(page);
     await expect(page.getByRole('dialog', { name: 'Create Automation' })).toBeVisible();
     await expect(page.getByTestId('new-homekit-automation')).toBeVisible();
     await expect(page.getByTestId('new-advanced-automation')).toBeVisible();

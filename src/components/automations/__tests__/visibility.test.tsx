@@ -95,7 +95,7 @@ describe('scenes/automations visibility with an empty list', () => {
     expect(add.textContent).toMatch(/several accessories with one tap/i);
   });
 
-  it('keeps the "Create" automation button reachable after the queries settle at zero', async () => {
+  it('says the page is empty, with no New Automation row, once the queries settle at zero', async () => {
     renderWithApollo(<AutomationsSection homeId={HOME_ID} open={true} />);
 
     // Wait for both queries to resolve — the empty-state copy only renders once
@@ -110,7 +110,8 @@ describe('scenes/automations visibility with an empty list', () => {
     // Past AnimatedCollapse's 200ms lazy-unmount window.
     await new Promise(r => setTimeout(r, 350));
 
-    expect(document.querySelector('[data-testid="new-automation-button"]')).toBeTruthy();
+    // Creating starts from ⋯ → Create → Automation, not from a row here.
+    expect(document.querySelector('[data-testid="new-automation-button"]')).toBeNull();
   });
 
   it('shows an empty-state explanation rather than a blank section', async () => {

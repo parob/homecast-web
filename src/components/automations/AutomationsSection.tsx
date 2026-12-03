@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useQuery, useMutation } from '@apollo/client/react';
 import { AnimatedCollapse } from '@/components/ui/animated-collapse';
-import { Plus, ChevronRight, Check } from 'lucide-react';
+import { ChevronRight, Check } from 'lucide-react';
 import { useLayoutEdit } from '@/contexts/LayoutEditContext';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
@@ -264,8 +264,8 @@ export function AutomationsSection({
 
   const isLoading = loading || hcLoading;
   const totalCount = automations.length + hcAutomations.length;
-  // Note: deliberately NOT hidden when empty. The section holds the only "Create"
-  // button, so collapsing it at zero left no way to create a first automation.
+  // Note: deliberately NOT hidden when empty: "No automations yet." says why
+  // the page is blank. Creating starts from ⋯ → Create → Automation.
   const isEmpty = !isLoading && totalCount === 0 && !relayNeedsUpdate;
 
   const renderCard = (card: AutomationCard) => {
@@ -391,24 +391,9 @@ export function AutomationsSection({
                   </SortableItem>
                 ))}
 
-                {/* Creating is not arranging: it would add a row to the list you
-                    are rearranging. Outside the SortableItems, and last, so
-                    removing it moves nothing that is being dragged. */}
-                {!editMode && !readOnly && (
-                  <button
-                    type="button"
-                    data-testid="new-automation-button"
-                    onClick={() => setNewTypeOpen(true)}
-                    className={`automation-row automation-row--new relative w-full rounded-[1.3rem] px-4 py-3 text-left transition-colors ${
-                      isDarkBackground ? 'text-white [@media(hover:hover)]:hover:bg-white/[0.06]' : 'text-foreground [@media(hover:hover)]:hover:bg-black/[0.04]'
-                    }`}
-                  >
-                    <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
-                      <Plus className="h-4 w-4" strokeWidth={2.4} />
-                    </span>
-                    <span className="text-sm font-semibold">New Automation</span>
-                  </button>
-                )}
+                {/* No "New Automation" row: a new automation starts from ⋯ →
+                    Create → Automation, which opens the same Apple Home /
+                    Homecast choice over this page (Rob, 2026-12-03). */}
               </div>
             </DraggableGrid>
           </div>
