@@ -101,15 +101,17 @@ describe('LockWidget', () => {
     expect(onExpandToggle).not.toHaveBeenCalled();
   });
 
-  it('says Unlocked in amber, and Locked in the tile’s own grey', () => {
+  it('says Unlocked in amber, and Locked in the tile’s own ink', () => {
+    // The tile's reading — the large word under the name. Its amber comes from
+    // the tile (--tile-alert), so it is deep on a pale tile and light on a dark
+    // one; the reading only says that it wants you.
     renderLock(0);
-    const unlocked = screen.getByText('Unlocked');
-    expect(unlocked.className).toMatch(/amber/);
-    // Kept out of the tile's ink rule, which would otherwise repaint it grey.
-    expect(unlocked.hasAttribute('data-status-badge')).toBe(true);
+    expect(screen.getByText('Unlocked').getAttribute('data-alert')).toBe('warn');
     cleanup();
     renderLock(1);
-    expect(screen.getByText('Locked').className).not.toMatch(/amber/);
+    const locked = screen.getByText('Locked');
+    expect(locked.hasAttribute('data-alert')).toBe(false);
+    expect(locked.className).toMatch(/tile-ink/);
   });
 
   it('draws the amber circle at full strength, not faded like an off icon', () => {

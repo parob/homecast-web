@@ -13,7 +13,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { WidgetCard } from './WidgetCard';
-import { ValueReadout } from './shared';
+import { ValueReadout, withLowBattery, type TileReading } from './shared';
 import { WidgetProps, getCharacteristic, hasServiceType } from './types';
 
 export const MultiSensorWidget: React.FC<WidgetProps> = memo(({
@@ -102,6 +102,22 @@ export const MultiSensorWidget: React.FC<WidgetProps> = memo(({
     subtitleParts.push(`${tempValue.toFixed(1)}°C`);
   }
 
+  // The tile's reading: motion when it has it, because that is the one that
+  // changes, with the temperature beside it; otherwise the first measure it has.
+  const tempText = tempValue !== null && !isNaN(tempValue) ? `${tempValue.toFixed(1)}°` : null;
+  const humidityText = humidityValue !== null && !isNaN(humidityValue) ? `${Math.round(humidityValue)}%` : null;
+  const reading: TileReading | undefined = (() => {
+    const low = isLowBattery || (batteryLevel !== null && batteryLevel < 20);
+    if (hasMotion || hasOccupancy) {
+      return withLowBattery({ value: isActive ? 'Motion' : 'Clear', detail: tempText ?? humidityText ?? undefined }, low);
+    }
+    if (tempText) return withLowBattery({ value: tempText, detail: humidityText ?? undefined }, low);
+    if (humidityText) return withLowBattery({ value: humidityText }, low);
+    if (lightLevel !== null && !isNaN(lightLevel)) return withLowBattery({ value: `${Math.round(lightLevel)}`, detail: 'lux' }, low);
+    if (co2Level !== null && !isNaN(co2Level)) return withLowBattery({ value: `${Math.round(co2Level)}`, detail: 'ppm CO₂' }, low);
+    return undefined;
+  })();
+
   // Choose primary icon
   const PrimaryIcon = hasMotion || hasOccupancy ? (isActive ? Footprints : Activity) : Thermometer;
 
@@ -147,6 +163,7 @@ export const MultiSensorWidget: React.FC<WidgetProps> = memo(({
         </div>
       ) : undefined}
       title={accessory.name}
+      reading={reading}
       subtitle={subtitleParts.join(' · ')}
       icon={<PrimaryIcon className="h-4 w-4" />}
       serviceType={firstSensorType}

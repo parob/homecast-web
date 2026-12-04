@@ -100,8 +100,8 @@ describe('a compact heater_cooler tile fits its own header', () => {
   it('does not repeat the temperature the subtitle already carries', () => {
     renderCompactTile();
 
-    // The subtitle says it, in full.
-    expect(screen.getByText('Off · 26.0°')).toBeTruthy();
+    // The tile's reading says it, in full: the room large, Off small.
+    expect(document.querySelector('[data-tile-reading]')?.textContent).toBe('26.0° Off');
 
     // The header slot says nothing — it is three chips and no reading. It is
     // the repeat that made the row wider than the tile.

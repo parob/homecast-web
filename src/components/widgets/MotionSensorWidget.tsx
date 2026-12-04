@@ -1,7 +1,7 @@
 import React, { memo } from 'react';
 import { Activity, Footprints, Thermometer, Battery, BatteryLow, BatteryWarning } from 'lucide-react';
 import { WidgetCard } from './WidgetCard';
-import { ValueReadout } from './shared';
+import { ValueReadout, withLowBattery } from './shared';
 import { WidgetProps, getCharacteristic, hasServiceType } from './types';
 
 export const MotionSensorWidget: React.FC<WidgetProps> = memo(({
@@ -52,11 +52,13 @@ export const MotionSensorWidget: React.FC<WidgetProps> = memo(({
 
   const hasTemp = temperature !== null;
 
-  const compactStatus = compact && motionDetected ? (
-    <span data-status-badge className="text-xs font-medium px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300">
-      Motion
-    </span>
-  ) : undefined;
+  // The tile's reading. It replaces the green "Motion" pill that sat in the
+  // corner, which was there because the line under the name was too small to
+  // say it; now the reading does.
+  const reading = withLowBattery(
+    { value: motionDetected ? 'Motion' : 'Clear', detail: hasTemp ? `${temperature!.toFixed(1)}°` : undefined },
+    isLowBattery,
+  );
 
   // Build subtitle with motion status first, then temp/battery
   const subtitle = (
@@ -95,6 +97,7 @@ export const MotionSensorWidget: React.FC<WidgetProps> = memo(({
         />
       ) : undefined}
       title={accessory.name}
+      reading={reading}
       subtitle={subtitle}
       icon={
         motionDetected
@@ -125,7 +128,6 @@ export const MotionSensorWidget: React.FC<WidgetProps> = memo(({
       showHiddenItems={showHiddenItems}
       onShare={onShare}
       locationSubtitle={locationSubtitle}
-      headerAction={compactStatus}
     />
   );
 });

@@ -3,7 +3,7 @@ import { intensityFrom } from '@/lib/widget-tint';
 import { Fan, RotateCcw, RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { WidgetCard } from './WidgetCard';
-import { SliderControl, ColoredSwitch, VerticalSlider } from './shared';
+import { SliderControl, ColoredSwitch, VerticalSlider, levelReading } from './shared';
 import { WidgetProps, getCharacteristic } from './types';
 
 export const FanWidget: React.FC<WidgetProps> = memo(({
@@ -72,6 +72,7 @@ export const FanWidget: React.FC<WidgetProps> = memo(({
       ) : undefined}
       title={accessory.name}
       subtitle={isOn ? (speed !== null ? `${Math.round(speed)}% speed` : 'On') : 'Off'}
+      reading={levelReading(isOn, speed)}
       icon={<Fan className={`h-4 w-4 ${isOn ? 'animate-spin' : ''}`} style={{ animationDuration: speed ? `${2000 / (speed / 50)}ms` : '2s' }} />}
       isOn={isOn}
       intensity={intensity}

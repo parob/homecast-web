@@ -197,18 +197,21 @@ describe('the compact tile has one line, and spends it on the count', () => {
     // Not the control's own words: "Off" and "On" are its buttons too.
     screen.getAllByText(text).filter(el => !el.className.includes('sr-only') && el.tagName !== 'BUTTON');
 
+  /** The tile's reading: the count large, "on" small after it. */
+  const reading = () => document.querySelector('[data-tile-reading]')?.textContent;
+
   it('says how many are on rather than how many there are', () => {
     // "6 accessories" is the least interesting true thing the tile can say — it
     // never changes. There is no room for the full header's badge here, so the
-    // subtitle carries the number instead.
+    // reading carries the number instead.
     renderGroup([lamp('a', true), lamp('b', false)]);
-    expect(subtitle('1 of 2 on')).toHaveLength(1);
+    expect(reading()).toBe('1 of 2 on');
     expect(screen.queryByText('2 accessories')).toBeNull();
   });
 
   it('counts only what can be on', () => {
     renderGroup([lamp('a', true), lamp('b', false), SENSOR]);
-    expect(subtitle('1 of 2 on')).toHaveLength(1);
+    expect(reading()).toBe('1 of 2 on');
   });
 
   it('uses a word at either end, not arithmetic', () => {

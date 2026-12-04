@@ -86,6 +86,11 @@ export const SecuritySystemWidget: React.FC<WidgetProps> = memo(({
     <WidgetCard
       title={accessory.name}
       subtitle={isTriggered ? 'Alarm Triggered!' : isArmed ? stateInfo.name : 'Disarmed'}
+      // Armed or not is the news, so it is the big word; which mode is the
+      // small one. "Away Arm" as one big phrase read as a typo.
+      reading={isTriggered ? { value: 'Alarm', alert: 'danger' }
+        : isArmed ? { value: 'Armed', detail: ['home', 'away', 'night'][currentState] }
+        : { value: 'Disarmed' }}
       icon={<Shield className={`h-4 w-4 ${isTriggered ? 'text-destructive animate-pulse' : ''}`} />}
       isOn={isArmed}
       isReachable={accessory.isReachable}

@@ -46,6 +46,7 @@ export const OutletWidget: React.FC<WidgetProps> = memo(({
   return (
     <WidgetCard
       title={accessory.name}
+      reading={{ value: isOn ? 'On' : 'Off', detail: isOn && inUse ? 'In use' : undefined }}
       subtitle={
         <span className="flex items-center gap-1">
           {isOn ? 'On' : 'Off'}

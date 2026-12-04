@@ -65,6 +65,11 @@ export const GarageDoorWidget: React.FC<WidgetProps> = memo(({
         />
       ) : undefined}
       title={accessory.name}
+      // Open is amber: a garage left open is the thing you check this tile for.
+      reading={isMoving ? { value: POSITION_STATES[positionState] }
+        : isFullyClosed ? { value: 'Closed' }
+        : isFullyOpen ? { value: 'Open', alert: 'warn' }
+        : { value: `${Math.round(currentPosition)}%`, detail: 'open', alert: 'warn' }}
       subtitle={
         <span className="flex items-center gap-1">
           <span>{isFullyOpen ? 'Open' : isFullyClosed ? 'Closed' : `${currentPosition}% open`}</span>

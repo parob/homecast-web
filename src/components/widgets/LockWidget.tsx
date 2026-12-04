@@ -1,7 +1,7 @@
 import React, { memo, useState, useEffect, useRef } from 'react';
 import { Lock, LockOpen, AlertTriangle } from 'lucide-react';
 import { WidgetCard } from './WidgetCard';
-import { CircleControl } from './shared';
+import { CircleControl, withLowBattery, type TileReading } from './shared';
 import { WidgetProps, getCharacteristic, hasServiceType } from './types';
 import { getIconColor, type IconColor } from './iconColors';
 import { useTileTone } from './useTileTone';
@@ -124,6 +124,14 @@ export const LockWidget: React.FC<WidgetProps> = memo(({
     </span>
   );
 
+  // The same words, as the tile's reading. Pending is not amber: the change is
+  // on its way, and amber would say it had been left that way.
+  const reading: TileReading = withLowBattery(
+    isJammed ? { value: 'Jammed', alert: 'warn' }
+      : { value: stateText, alert: needsYou && !isPending ? 'warn' : undefined },
+    hasBattery && lowBattery,
+  );
+
   // Jammed is a real state, not a spinner — offering the button anyway would
   // pretend the lock is fine.
   const showHero = !!expanded && !compact && !!hasControls;
@@ -144,6 +152,7 @@ export const LockWidget: React.FC<WidgetProps> = memo(({
       ) : undefined}
       expanded={expanded}
       title={accessory.name}
+      reading={reading}
       subtitle={subtitle}
       icon={isLocked ? <Lock className="h-4 w-4" /> : <LockOpen className="h-4 w-4" />}
       // Never lit. Lit means something is on, and a locked door is not "on" —

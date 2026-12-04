@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { WidgetCard } from './WidgetCard';
-import { ValueReadout } from './shared';
+import { ValueReadout, withLowBattery, type TileReading } from './shared';
 import { WidgetProps, getCharacteristic, hasServiceType } from './types';
 
 // Compact status display for right side
@@ -110,18 +110,14 @@ export const SmokeAlarmWidget: React.FC<WidgetProps> = memo(({
   const isAlarming = smokeDetected || coDetected;
   const showVisual = !compact && !editMode && accessory.isReachable;
 
-  // Compact mode status badge
-  const compactStatus = compact ? (
-    <span data-status-badge className={`text-xs font-medium px-2 py-0.5 rounded-full ${
-      isAlarming
-        ? 'bg-red-500 text-white animate-pulse'
-        : 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400'
-    }`}>
-      {isAlarming
-        ? (smokeDetected && coDetected ? 'ALARM!' : smokeDetected ? 'SMOKE!' : 'CO!')
-        : 'All OK'}
-    </span>
-  ) : undefined;
+  // The tile's reading, in place of the "All OK" / "SMOKE!" pill that sat in
+  // the corner when the line under the name was too small to carry it.
+  const reading: TileReading = withLowBattery(
+    isAlarming
+      ? { value: smokeDetected && coDetected ? 'Alarm' : smokeDetected ? 'Smoke' : 'CO', alert: 'danger' }
+      : { value: 'Clear', detail: hasOccupancy ? (occupancyDetected ? 'Occupied' : 'Empty') : undefined },
+    isLowBattery,
+  );
 
   return (
     <WidgetCard
@@ -136,6 +132,7 @@ export const SmokeAlarmWidget: React.FC<WidgetProps> = memo(({
         />
       ) : undefined}
       title={accessory.name}
+      reading={reading}
       subtitle={
         <span className="flex items-center gap-2 text-muted-foreground">
           {hasOccupancy && (
@@ -180,7 +177,6 @@ export const SmokeAlarmWidget: React.FC<WidgetProps> = memo(({
       showHiddenItems={showHiddenItems}
       onShare={onShare}
       locationSubtitle={locationSubtitle}
-      headerAction={compactStatus}
       overlayContent={
         showVisual ? (
           <StatusDisplay

@@ -833,7 +833,7 @@ describe('virtual accessory controls', () => {
 
       act(() => { vi.advanceTimersByTime(2_000); });
       expect(screen.queryByRole('status')).toBeNull();
-      expect(screen.getByText(/^Finished /)).toBeTruthy();
+      expect(document.querySelector('[data-tile-reading]')?.textContent).toMatch(/^Finished /);
     } finally {
       vi.useRealTimers();
     }
@@ -1029,7 +1029,7 @@ describe('virtual accessory controls', () => {
     cleanup();
     renderWidget('virtual_timer', { virtualFinishedAt: Date.now() - 3_600_000 });
     expect(screen.queryByRole('status')).toBeNull();
-    expect(screen.getByText(/^Finished /)).toBeTruthy();
+    expect(document.querySelector('[data-tile-reading]')?.textContent).toMatch(/^Finished /);
   });
 
   // cancelTimer leaves finishedAt alone on purpose, so a cancelled timer has

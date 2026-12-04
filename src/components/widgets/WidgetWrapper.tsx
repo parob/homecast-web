@@ -183,7 +183,10 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
       // Whether the tile is lit — read by tests, and by nothing that styles.
       data-tile-on={isOn ? 'true' : undefined}
       className={`relative rounded-2xl ${fill ? 'h-full' : 'h-fit'} ${NO_SELECT} ${RECOLOR_TRANSITION} ${borderClass} ${inkClass} ${darkModeClass} ${className}`}
-      style={{ contain: 'layout style paint', ['--tw-ring-color' as string]: ringColor, ['--tile-ink' as string]: foregroundColor, ['--tile-secondary' as string]: secondaryColor, ...hiddenEdge }}
+      // The alert inks follow the same decision as the ink itself: a light
+      // amber or red on a dark tile, a deep one on a pale tile. Read by a tile's
+      // reading when the accessory wants you (shared/TileReading).
+      style={{ contain: 'layout style paint', ['--tw-ring-color' as string]: ringColor, ['--tile-ink' as string]: foregroundColor, ['--tile-secondary' as string]: secondaryColor, ['--tile-alert' as string]: tone === 'light' ? '#fcd34d' : '#b45309', ['--tile-danger' as string]: tone === 'light' ? '#fca5a5' : '#b91c1c', ...hiddenEdge }}
       data-hidden-edge={hiddenEdge ? 'true' : undefined}
     >
       {/* Blur layer - separate from content so it doesn't break during height animation */}

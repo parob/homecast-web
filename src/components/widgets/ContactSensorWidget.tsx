@@ -2,7 +2,7 @@ import React, { memo } from 'react';
 import { DoorOpen, DoorClosed, Battery, BatteryLow, BatteryWarning } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { WidgetCard } from './WidgetCard';
-import { ValueReadout } from './shared';
+import { ValueReadout, withLowBattery } from './shared';
 import { WidgetProps, getCharacteristic, hasServiceType } from './types';
 
 export const ContactSensorWidget: React.FC<WidgetProps> = memo(({
@@ -60,6 +60,7 @@ export const ContactSensorWidget: React.FC<WidgetProps> = memo(({
         />
       ) : undefined}
       title={accessory.name}
+      reading={withLowBattery({ value: isOpen ? 'Open' : 'Closed', alert: isOpen ? 'warn' : undefined }, isLowBattery)}
       subtitle={
         <span className="flex items-center gap-2">
           {isOpen ? (
