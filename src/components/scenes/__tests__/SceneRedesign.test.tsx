@@ -517,6 +517,23 @@ describe('a Homecast scene\'s details', () => {
     expect(onGroupToggle).toHaveBeenCalledWith('g-down', true);
   });
 
+  it('say how far each blind is closed when it is not all the way, and draw them where they are', async () => {
+    // Most hardware counts 0 as open: 40 is 60% open, so 40% closed.
+    const half = acc('half', 'window_covering', [['current_position', 40], ['target_position', 40]], 'Study Blind');
+    const shut = acc('shut', 'window_covering', [['current_position', 100], ['target_position', 100]], 'Hall Blind');
+    renderSection([], [half, shut], layoutWriter());
+
+    fireEvent.click(await screen.findByLabelText('Blinds & shades details'));
+    const sheet = await screen.findByRole('dialog');
+    expect(within(sheet).getByText('Living Room · 40% closed')).toBeTruthy();
+    // The fully closed one says nothing about it: its heading does.
+    expect(within(sheet).queryByText(/100% closed/)).toBeNull();
+    expect(within(sheet).getByText('1 of 2 closed')).toBeTruthy();
+    // …and names the one that is not, in its row's words.
+    expect(within(sheet).getByText('Living Room is 40% closed')).toBeTruthy();
+    expect(within(sheet).getByRole('button', { name: 'Close 1 blind' })).toBeTruthy();
+  });
+
   it('keep Pin and Hide behind ⋯, off the sheet itself', async () => {
     renderSection([], [frontDoor], { ...layoutWriter(), onToggleActionHidden: vi.fn() });
     fireEvent.click(await screen.findByLabelText('Lock up details'));

@@ -28,7 +28,7 @@ import {
 } from '@/components/actions/catalogue-copy';
 import { InfoButton } from '@/components/settings/kit';
 import { SCENE_ICONS, sceneColors } from './scene-icons';
-import { BlindsCard, RoundAction, RunCard, SlideToAct } from './SceneActionButtons';
+import { RoundAction, RunCard, SlideToAct, WindowCard } from './SceneActionButtons';
 import { sceneActionsComplete, sceneMatch, sceneTargets, type SceneTarget } from './scene-state';
 import type { SceneRunState } from './SceneCard';
 
@@ -413,7 +413,11 @@ function MemberRow({ member, active, dot, writers, disabled }: {
       )}
       <div className="min-w-0 flex-1">
         <p className={cn('truncate', dot && !active && 'text-muted-foreground')}>{member.name}</p>
-        {member.roomName && <p className="truncate text-[11px] text-muted-foreground">{member.roomName}</p>}
+        {(member.roomName || blindState(member)) && (
+          <p className="truncate text-[11px] text-muted-foreground">
+            {[member.roomName, blindState(member)].filter(Boolean).join(' · ')}
+          </p>
+        )}
       </div>
       {member.control && writers ? (
         <RowControlView
@@ -429,6 +433,17 @@ function MemberRow({ member, active, dot, writers, disabled }: {
       )}
     </li>
   );
+}
+
+/**
+ * A blind that is not fully closed says how far it is: "40% closed", or
+ * "Open" all the way up (Rob, 2026-12-04). Fully closed says nothing — its
+ * heading already does.
+ */
+function blindState(member: HomeActionMember): string | null {
+  if (member.openness === undefined || member.openness <= 1) return null;
+  if (member.openness >= 99) return 'Open';
+  return `${Math.round(100 - member.openness)}% closed`;
 }
 
 function MemberGroup({ heading, members, trailing, children }: {
@@ -608,10 +623,12 @@ function GroupedMemberList({ heading, members, groups, trailing, writers, disabl
  * SceneActionButtons.tsx. Anything without its own falls back to the plain
  * button that names the press.
  */
-function HomeActionButton({ actionId, action, changing, running, runningLabel, disabled, onAct, colors, Icon }: {
+function HomeActionButton({ actionId, action, changing, included, running, runningLabel, disabled, onAct, colors, Icon }: {
   actionId: HomeActionId;
   action: HomeAction;
   changing: HomeActionMember[];
+  /** Everything in the scene: what the blinds' window is drawn from. */
+  included: HomeActionMember[];
   running: boolean;
   runningLabel: string;
   disabled?: boolean;
@@ -626,13 +643,30 @@ function HomeActionButton({ actionId, action, changing, running, runningLabel, d
     case 'locks':
     case 'security':
       return <SlideToAct {...common} hint={`Slide to ${verb.toLowerCase()} ${what}`} />;
-    case 'blinds':
+    case 'blinds': {
+      const openness = included.map(m => m.openness ?? 0);
+      const notClosed = included.filter(m => (m.openness ?? 0) > 1);
+      const where = (m: HomeActionMember) => m.roomName || m.name;
       return (
-        <BlindsCard
-          verb={verb} what={what} opening={!!action.turningOn}
-          runningLabel={runningLabel} running={running} disabled={disabled} onAct={onAct} colors={colors}
+        <WindowCard
+          label={label}
+          runningLabel={runningLabel}
+          running={running}
+          opening={!!action.turningOn}
+          disabled={disabled}
+          onAct={onAct}
+          colors={colors}
+          closed={included.length - notClosed.length}
+          total={included.length}
+          down={openness.length ? 100 - openness.reduce((a, b) => a + b, 0) / openness.length : 0}
+          note={notClosed.length === 0 ? 'All closed'
+            // The one blind not closed, in the same words as its row.
+            : notClosed.length === 1 ? `${where(notClosed[0])} is ${(blindState(notClosed[0]) ?? 'open').toLowerCase()}`
+            : notClosed.length === included.length ? 'All open'
+            : `${notClosed.length} are open`}
         />
       );
+    }
     case 'everything-off':
       return <RoundAction {...common} />;
     case 'climate-off':
@@ -799,6 +833,7 @@ export function HomeActionDetailsDialog({
       actionId={actionId}
       action={action}
       changing={changing}
+      included={included}
       running={running}
       runningLabel={runningText ?? action.runningLabel}
       disabled={blocked}

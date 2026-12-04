@@ -2,10 +2,11 @@
 /**
  * The big button at the top of a scene's sheet, made for each kind of scene.
  */
+import type React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { Lock, Power } from 'lucide-react';
-import { SlideToAct, RoundAction, BlindsCard } from '../SceneActionButtons';
+import { SlideToAct, RoundAction, WindowCard } from '../SceneActionButtons';
 import { getIconColor } from '@/components/widgets/iconColors';
 
 afterEach(cleanup);
@@ -53,23 +54,33 @@ describe('RoundAction', () => {
   });
 });
 
-describe('BlindsCard', () => {
-  it('shows the blind up at rest when closing, and down while it closes', () => {
-    const { container, rerender } = render(
-      <BlindsCard verb="Close" what="1 blind" runningLabel="Closing…" running={false} onAct={vi.fn()} colors={colors} />,
-    );
-    const blind = () => container.querySelector<HTMLElement>('.scene-blind')!;
-    expect(blind().style.height).toBe('22%');
-    rerender(<BlindsCard verb="Close" what="1 blind" runningLabel="Closing…" running onAct={vi.fn()} colors={colors} />);
-    expect(blind().style.height).toBe('100%');
-    expect(screen.getByText('Closing…')).toBeTruthy();
+describe('WindowCard', () => {
+  const card = (props: Partial<React.ComponentProps<typeof WindowCard>> = {}) => (
+    <WindowCard
+      label="Close 1 blind" runningLabel="Closing…" running={false} onAct={vi.fn()} colors={colors}
+      closed={7} total={8} down={87.5} note="Bedroom 1 is open" {...props}
+    />
+  );
+
+  it('draws the blind where they are now, and says how many are closed and which is not', () => {
+    const { container } = render(card());
+    expect(container.querySelector<HTMLElement>('.scene-window-blind')!.style.height).toBe('87.5%');
+    expect(screen.getByText('7 of 8 closed')).toBeTruthy();
+    expect(screen.getByText('Bedroom 1 is open')).toBeTruthy();
   });
 
-  it('starts down and goes up when opening', () => {
-    const { container } = render(
-      <BlindsCard verb="Open" what="1 blind" runningLabel="Opening…" running={false} opening onAct={vi.fn()} colors={colors} />,
-    );
-    expect(container.querySelector<HTMLElement>('.scene-blind')!.style.height).toBe('100%');
-    expect(screen.getByRole('button', { name: 'Open 1 blind' })).toBeTruthy();
+  it('brings it the rest of the way down while it closes, and up while it opens', () => {
+    const { container, rerender } = render(card({ running: true }));
+    const blind = () => container.querySelector<HTMLElement>('.scene-window-blind')!;
+    expect(blind().style.height).toBe('100%');
+    rerender(card({ running: true, opening: true }));
+    expect(blind().style.height).toBe('0%');
+  });
+
+  it('is one press, named for what it does', () => {
+    const onAct = vi.fn();
+    render(card({ onAct }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close 1 blind' }));
+    expect(onAct).toHaveBeenCalledTimes(1);
   });
 });

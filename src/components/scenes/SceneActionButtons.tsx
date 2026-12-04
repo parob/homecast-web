@@ -10,8 +10,8 @@ import type { IconColor } from '@/components/widgets/iconColors';
  *
  * - Lock up and the alarm: **slide to act** — nothing so consequential should
  *   run from a brush of the screen.
- * - Blinds & shades: a card with a little **window whose blind comes down**
- *   (or goes up) while the real ones move.
+ * - Blinds & shades: a **window drawn where the blinds are**, how many are
+ *   closed, and a plain button for the rest; its blind moves while they do.
  * - Everything off and Heating & cooling off: **one big round button**; the
  *   heating one greys over as it turns off.
  * - An Apple Home scene: a **card in the scene's colour**, which stays to run
@@ -178,29 +178,59 @@ function cardClass(colors: IconColor, disabled?: boolean, running?: boolean) {
   );
 }
 
-/** A little window on the blinds card, whose blind comes down as they close. */
-export function BlindsCard({ verb, what, runningLabel, running, opening, disabled, onAct, colors }: Omit<ActionProps, 'label' | 'Icon'> & {
-  verb: string;
-  what: string;
-  /** Opening rather than closing: the blind goes up. */
+/**
+ * The blinds' own card: a window with the blind hung as far down as theirs are
+ * on average, how many are closed and which are not, and a button to close
+ * (or open) the rest. It shows where they ARE: the first version drew an open
+ * window whatever the state, beside "Close 1 blind" when seven of eight were
+ * already down (Rob, 2026-12-04, option A of four).
+ */
+export function WindowCard({ label, runningLabel, running, opening, disabled, onAct, colors, closed, total, down, note }: Omit<ActionProps, 'Icon'> & {
+  /** Opening rather than closing: the blind goes up while it works. */
   opening?: boolean;
+  closed: number;
+  total: number;
+  /** How far down they are on average, 0–100. */
+  down: number;
+  /** Which are not closed: "Bedroom 1 is open". */
+  note: string;
 }) {
-  // Down when closed: at rest a closing card shows it open, and the reverse.
-  const shut = opening ? !running : running;
+  const height = running ? (opening ? 0 : 100) : Math.max(0, Math.min(100, down));
   return (
-    <button type="button" aria-label={`${verb} ${what}`} disabled={disabled || running} onClick={onAct} className={cardClass(colors, disabled, running)}>
-      <span aria-hidden className="absolute inset-0 bg-gradient-to-br from-white/0 to-white/25" />
-      <span aria-hidden className="relative h-[46px] w-[46px] shrink-0 overflow-hidden rounded-[9px] bg-white/20 ring-2 ring-inset ring-white/55">
-        <span className="scene-blind absolute inset-x-0 top-0 transition-[height] duration-[2000ms] ease-in-out" style={{ height: shut ? '100%' : '22%' }} />
+    <div className={cn('mt-4 flex items-center gap-3.5 rounded-[18px] p-3', colors.cardBg)}>
+      <span aria-hidden className="relative h-[76px] w-[64px] shrink-0 overflow-hidden rounded-[8px] bg-gradient-to-b from-sky-100 to-sky-50 dark:from-sky-950 dark:to-slate-900">
+        <span
+          className={cn('scene-window-blind absolute inset-x-0 top-0 transition-[height] duration-[2000ms] ease-in-out', colors.textOff)}
+          style={{ height: `${height}%` }}
+        />
+        {/* The window's middle bar and frame, over the blind. */}
+        <span className="absolute inset-y-0 left-1/2 w-[2px] -translate-x-1/2 bg-white/85 dark:bg-slate-600" />
+        <span className="absolute inset-0 rounded-[8px] ring-[3px] ring-inset ring-white dark:ring-slate-700" />
       </span>
-      <span className="relative min-w-0 flex-1">
-        <span aria-live={running ? 'polite' : undefined} className="block text-[18px] font-bold leading-tight">{running ? runningLabel : verb}</span>
-        <span className="block text-[12px] opacity-85">{what}</span>
+      {/* The words, then the button under them: beside the window there is
+          room for one or the other on a phone, not both on one line. */}
+      <span className="flex min-w-0 flex-1 flex-col items-start gap-2">
+        <span className="block w-full min-w-0">
+          <span aria-live={running ? 'polite' : undefined} className={cn('block truncate text-[16px] font-bold leading-tight', colors.textOff)}>
+            {running ? runningLabel : `${closed} of ${total} closed`}
+          </span>
+          <span className="block truncate text-[12px] text-muted-foreground">{note}</span>
+        </span>
+        <button
+          type="button"
+          disabled={disabled || running}
+          onClick={onAct}
+          className={cn(
+            'flex h-[34px] items-center gap-1.5 whitespace-nowrap rounded-full px-[14px] text-[13px] font-semibold shadow-md outline-none transition-transform active:scale-95 disabled:cursor-default focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+            colors.bg, colors.text,
+            disabled && !running && 'opacity-50',
+          )}
+        >
+          {running && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+          {running ? runningLabel : label}
+        </button>
       </span>
-      {running
-        ? <Loader2 className="relative h-5 w-5 animate-spin" aria-hidden />
-        : <ArrowRight className="relative h-5 w-5 opacity-85" aria-hidden />}
-    </button>
+    </div>
   );
 }
 
