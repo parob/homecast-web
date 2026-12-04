@@ -2,6 +2,7 @@ import React, { useState, useCallback, useContext, useMemo, useLayoutEffect } fr
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { PowerSegments } from '@/components/ui/power-segments';
 import { isOn as isPowerOn, triState, powerCountDescription } from '@/components/widgets/shared/powerState';
+import { TileNameAndReading, coveringReading, type TileReading } from '@/components/widgets/shared/TileReading';
 import { Slider } from '@/components/ui/slider';
 import { AnimatedCollapse } from '@/components/ui/animated-collapse';
 import { SliderControl } from '@/components/widgets/shared/SliderControl';
@@ -664,6 +665,15 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
     : groupState === 'on' ? 'On'
     : 'Off';
 
+  // The same, as the tile's reading — the large words an accessory tile shows,
+  // so a group sitting among accessories reads the same way. A group with no
+  // power to report keeps its member count as a plain subtitle.
+  const compactReading: TileReading | undefined = isBlindsGroup
+    ? coveringReading(blindsMotion.isMoving, blindsMotion.isOpening, position)
+    : powerTotal === 0 ? undefined
+    : groupState === 'mixed' ? { value: `${onCount} of ${powerTotal}`, detail: 'on' }
+    : { value: groupState === 'on' ? 'On' : 'Off' };
+
   // Editing is for arranging, not operating. The group's switches and sliders are
   // scattered through this card, so rather than gate each one, the whole card goes
   // inert and the drag handle alone is given its pointer events back. The
@@ -729,14 +739,25 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                 )}
               </div>
               <div>
-                <CardTitle className={`text-xs font-medium truncate `}>
-                  {getDisplayName(group.name, roomName)}
-                </CardTitle>
-                <CardDescription className={`text-[10px] mt-0.5 truncate `}>
-                  {locationSubtitle
-                    ? <>{compactSubtitle}<span className="opacity-60"> {locationSubtitle}</span></>
-                    : compactSubtitle}
-                </CardDescription>
+                {compactReading ? (
+                  <TileNameAndReading
+                    title={getDisplayName(group.name, roomName)}
+                    reading={compactReading}
+                    isReachable={!allNoResponse}
+                    location={locationSubtitle}
+                  />
+                ) : (
+                  <>
+                    <CardTitle className={`text-xs font-medium truncate `}>
+                      {getDisplayName(group.name, roomName)}
+                    </CardTitle>
+                    <CardDescription className={`text-[10px] mt-0.5 truncate `}>
+                      {locationSubtitle
+                        ? <>{compactSubtitle}<span className="opacity-60"> {locationSubtitle}</span></>
+                        : compactSubtitle}
+                    </CardDescription>
+                  </>
+                )}
               </div>
             </div>
           </div>

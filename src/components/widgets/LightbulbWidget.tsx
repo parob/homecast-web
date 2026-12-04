@@ -2,7 +2,7 @@ import React, { memo, useState } from 'react';
 import { intensityFrom } from '@/lib/widget-tint';
 import { Lightbulb, Sun, Palette } from 'lucide-react';
 import { WidgetCard } from './WidgetCard';
-import { SliderControl, ColoredSwitch, ColorControl, VerticalSlider, ColorSwatchRow, mirrorMired, formatMirroredAsKelvin } from './shared';
+import { SliderControl, ColoredSwitch, ColorControl, VerticalSlider, ColorSwatchRow, mirrorMired, formatMirroredAsKelvin, levelReading } from './shared';
 import { WidgetProps, getCharacteristic } from './types';
 
 export const LightbulbWidget: React.FC<WidgetProps> = memo(({
@@ -104,6 +104,7 @@ export const LightbulbWidget: React.FC<WidgetProps> = memo(({
       ) : undefined}
       title={accessory.name}
       subtitle={subtitle}
+      reading={levelReading(isOn, brightness)}
       icon={<Lightbulb className="h-4 w-4" />}
       isOn={isOn}
       intensity={intensity}

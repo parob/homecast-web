@@ -45,6 +45,7 @@ export const SwitchWidget: React.FC<WidgetProps> = memo(({
     <WidgetCard
       title={accessory.name}
       subtitle={isOn ? 'On' : 'Off'}
+      reading={{ value: isOn ? 'On' : 'Off' }}
       icon={<Power className="h-4 w-4" />}
       isOn={isOn}
       isReachable={accessory.isReachable}

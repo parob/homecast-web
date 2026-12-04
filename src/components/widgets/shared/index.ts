@@ -12,3 +12,5 @@ export { SECURITY_STATE, SECURITY_STATE_NAMES, normalizeSecurityState, isSecurit
 export { isOn, triState, powerCountDescription } from './powerState';
 export type { TriState } from './powerState';
 export { PendingRing } from './PendingRing';
+export { TileNameAndReading, coveringReading, levelReading, withLowBattery } from './TileReading';
+export type { TileReading } from './TileReading';

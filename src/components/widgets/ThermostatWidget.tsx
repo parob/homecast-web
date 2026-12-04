@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { WidgetCard, useWidgetColors } from './WidgetCard';
 import { useTileTone } from './useTileTone';
 import { UNSELECTED_CHIP } from './VirtualAccessoryWidget';
-import { SliderControl, ColoredSwitch } from './shared';
+import { SliderControl, ColoredSwitch, type TileReading } from './shared';
 import { WidgetProps, getCharacteristic, hasServiceType, ServiceType } from './types';
 import { getIconColor } from './iconColors';
 import CircularSlider from 'react-circular-slider-svg';
@@ -754,10 +754,27 @@ export const ThermostatWidget: React.FC<WidgetProps> = memo(({
     return tempStr;
   };
 
+  // The room's temperature, big, and where the unit is taking it. This is the
+  // reading the review named: it used to be the smallest text on the tile, under
+  // a header that said "21° → 21°" in rounded figures.
+  const reading: TileReading | undefined = (() => {
+    if (currentTemp === null || currentTemp === undefined) return isRunning ? undefined : { value: 'Off' };
+    const value = `${Number(currentTemp).toFixed(1)}°`;
+    if (!isRunning) return { value, detail: 'Off' };
+    if (isActive && targetTemp !== null) {
+      // Half degrees are real settings; "21°" for 21.5 would be a different one.
+      const target = Number(targetTemp);
+      return { value, detail: `→ ${Number.isInteger(target) ? target : target.toFixed(1)}°` };
+    }
+    if (humidity !== null && humidity !== undefined) return { value, detail: `${Math.round(Number(humidity))}%` };
+    return { value };
+  })();
+
   return (
     <WidgetCard
       title={accessory.name}
       subtitle={getSubtitle()}
+      reading={reading}
       icon={<DynamicIcon className="h-4 w-4" />}
       multiLineTitle
       isOn={isActive}
@@ -831,14 +848,12 @@ export const ThermostatWidget: React.FC<WidgetProps> = memo(({
               })}
             </div>
           </div>
-        ) : activeChar?.isWritable && (!isActive || noResponse) && !hideHeaderSwitch ? (
+        ) : activeChar?.isWritable && (!isActive || noResponse || compact) && !hideHeaderSwitch ? (
           // Expanded, the switch is always here rather than appearing only once
           // the unit is off — the header has to look the same in both states.
+          // So is a compact tile's, now that the temperatures it used to show
+          // here in that spot ("21° → 21°", rounded) are the tile's reading.
           <div className="flex items-center gap-2">
-            {/* Show current temp in compact mode even when off */}
-            {compact && currentTemp !== null && currentTemp !== undefined && (
-              <span className="text-xs text-muted-foreground">{Number(currentTemp).toFixed(0)}°</span>
-            )}
             <ColoredSwitch
               checked={isActive}
               onCheckedChange={() => {
@@ -853,21 +868,6 @@ export const ThermostatWidget: React.FC<WidgetProps> = memo(({
               disabled={noResponse}
               className={isViewOnly ? 'cursor-not-allowed' : ''}
             />
-          </div>
-        ) : compact && currentTemp !== null && currentTemp !== undefined ? (
-          // Compact mode: show current → target temps (when active or no switch)
-          <div className="flex items-center gap-1.5 text-xs">
-            <span className="text-muted-foreground">{Number(currentTemp).toFixed(0)}°</span>
-            {isActive && targetTemp !== null && (
-              <>
-                <span className="text-muted-foreground">→</span>
-                <span className={`font-medium ${
-                  effectiveMode === 'heat' ? 'text-orange-500' :
-                  effectiveMode === 'cool' ? 'text-sky-500' :
-                  'text-foreground'
-                }`}>{Number(targetTemp).toFixed(0)}°</span>
-              </>
-            )}
           </div>
         ) : undefined
       }

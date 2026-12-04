@@ -66,6 +66,10 @@ export const DoorWindowWidget: React.FC<DoorWindowWidgetProps> = memo(({
         />
       ) : undefined}
       title={accessory.name}
+      reading={isMoving ? { value: POSITION_STATES[positionState] }
+        : isFullyOpen ? { value: 'Open' }
+        : isOpen ? { value: `${Math.round(currentPosition)}%`, detail: 'open' }
+        : { value: 'Closed' }}
       subtitle={
         <span className="flex items-center gap-1">
           <span>{isFullyOpen ? 'Open' : currentPosition === 0 ? 'Closed' : `${currentPosition}% open`}</span>

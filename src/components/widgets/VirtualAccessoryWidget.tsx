@@ -8,6 +8,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { WidgetCard, useWidgetColors } from './WidgetCard';
+import type { TileReading } from './shared/TileReading';
 import { WidgetProps, parseCharacteristicValue } from './types';
 import { useBackgroundContext } from '@/contexts/BackgroundContext';
 import { useTileTone } from './useTileTone';
@@ -488,10 +489,19 @@ export const VirtualAccessoryWidget: React.FC<WidgetProps> = memo((props) => {
       : formatValue(charType, value);
   const control = readOnly ? undefined : renderControl();
 
+  // The tile's reading. A timer that has run out says so in two parts, so the
+  // time it finished is not cut off at the size the reading is set in.
+  const reading: TileReading = charType === 'virtual_timer' && !running && !alerting
+    ? (reportedFinish !== undefined
+      ? { value: 'Finished', detail: formatFinished(reportedFinish, Date.now()) }
+      : { value: 'Idle' })
+    : { value: display };
+
   return (
     <WidgetCard
       title={accessory.name}
       subtitle={display}
+      reading={reading}
       // The alarm rides on the icon, never on the tile. An animated transform
       // (or opacity) on an ancestor of a backdrop-filter element establishes a
       // new backdrop root, which switches the widget's glass off for as long as

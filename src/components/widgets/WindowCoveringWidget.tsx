@@ -3,7 +3,7 @@ import { intensityFrom } from '@/lib/widget-tint';
 import { Blinds, ChevronUp, ChevronDown, Square, BatteryLow, BatteryMedium, BatteryFull } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { WidgetCard } from './WidgetCard';
-import { VerticalSlider } from './shared';
+import { VerticalSlider, coveringReading, withLowBattery } from './shared';
 import {
   coveringMotion,
   coveringStatusText,
@@ -482,6 +482,10 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
     <WidgetCard
       title={accessory.name}
       subtitle={subtitle}
+      reading={withLowBattery(
+        coveringReading(isMoving, isOpening, currentPosition, !awaitingStart),
+        isLowBattery || (batteryLevel !== null && batteryLevel < 20),
+      )}
       // The write lands in milliseconds and the motor turns for another half a
       // minute; the ring covers both, so the tile stops looking idle mid-travel.
       busy={changingState}

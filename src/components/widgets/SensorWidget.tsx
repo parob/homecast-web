@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { WidgetCard } from './WidgetCard';
-import { ValueReadout } from './shared';
+import { ValueReadout, withLowBattery, type TileReading } from './shared';
 import { WidgetProps, getCharacteristic, ServiceType, hasServiceType } from './types';
 
 interface SensorWidgetProps extends WidgetProps {
@@ -144,6 +144,19 @@ export const SensorWidget: React.FC<SensorWidgetProps> = memo(({
   // its unit; split so the unit can sit small beside a big number.
   const readoutMatch = statusText.match(/^(-?[\d.]+)\s*(.*)$/);
 
+  // The tile's reading. A temperature drops the C to read like a thermostat's
+  // beside it; lux is a unit nobody knows by sight, so it is said small after.
+  const tempReading = tempChar?.value;
+  const luxReading = lightChar?.value;
+  const reading: TileReading = withLowBattery(
+    sensorType === 'temperature_sensor' && tempReading !== null && tempReading !== undefined
+      ? { value: `${Number(tempReading).toFixed(1)}°` }
+      : sensorType === 'light_sensor' && luxReading !== null && luxReading !== undefined
+        ? { value: `${Math.round(Number(luxReading))}`, detail: 'lux' }
+        : { value: statusText, alert: isDanger ? 'danger' : sensorType === 'contact_sensor' && isActive ? 'warn' : undefined },
+    isLowBattery,
+  );
+
   return (
     <WidgetCard
       heroShape="block"
@@ -158,6 +171,7 @@ export const SensorWidget: React.FC<SensorWidgetProps> = memo(({
         />
       ) : undefined}
       title={accessory.name}
+      reading={reading}
       subtitle={
         <span className="flex items-center gap-2">
           {isDanger ? (

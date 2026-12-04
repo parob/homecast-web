@@ -86,6 +86,11 @@ export const HumidifierWidget: React.FC<WidgetProps> = memo(({
         </div>
       ) : undefined}
       title={accessory.name}
+      // The room's humidity, as a thermostat shows the room's temperature; what
+      // the unit is doing about it is the small part.
+      reading={currentHumidity !== null && currentHumidity !== undefined
+        ? { value: `${Math.round(Number(currentHumidity))}%`, detail: !isActive ? 'Off' : currentState > 1 ? CURRENT_STATES[currentState] : undefined }
+        : { value: isActive ? 'On' : 'Off' }}
       subtitle={
         <span className="flex items-center gap-2">
           {currentHumidity !== null && currentHumidity !== undefined && (

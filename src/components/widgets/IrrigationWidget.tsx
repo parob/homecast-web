@@ -54,6 +54,7 @@ export const IrrigationWidget: React.FC<WidgetProps> = memo(({
   return (
     <WidgetCard
       title={accessory.name}
+      reading={{ value: inUse ? 'Watering' : isActive ? 'Idle' : 'Off', detail: inUse && remaining ? formatDuration(Number(remaining)) : undefined }}
       // Plain text, like every other tile's subtitle. Badges made this one the
       // only widget on the dashboard wearing filled pills under its name, which
       // read as a status chip bolted on rather than part of the card.

@@ -23,6 +23,7 @@ import { getDisplayName } from '@/lib/graphql/types';
 import { getAllCharacteristics, formatCharacteristicType, formatCharacteristicValue, getAccessoryDisplayName, ServiceType } from './types';
 import { getIconColor, IconStyle, IconColor, DEFAULT_ICON_COLOR } from './iconColors';
 import { PendingRing } from './shared/PendingRing';
+import { TileNameAndReading, type TileReading } from './shared/TileReading';
 import { accessoryKey } from '@/lib/pending-writes';
 import { useDragHandle } from '@/components/shared/SortableItem';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -84,6 +85,13 @@ export const WidgetInteractionContext = createContext<WidgetInteractionContextTy
 interface WidgetCardProps {
   title: string;
   subtitle?: React.ReactNode;
+  /**
+   * What the accessory is doing now, as the tile's largest words — see
+   * shared/TileReading. Given, it replaces `subtitle` on the tile (not in the
+   * open panel, which keeps the sentence). Left out, the tile shows the
+   * subtitle as before: for things with no state to report, like a button.
+   */
+  reading?: TileReading;
   icon: React.ReactNode;
   isOn?: boolean;
   isReachable?: boolean;
@@ -231,6 +239,7 @@ interface WidgetCardProps {
 export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>(({
   title,
   subtitle,
+  reading,
   icon,
   isOn = false,
   isReachable = true,
@@ -460,12 +469,18 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
             and iOS shells' global `user-select: none`, and on a tile it did
             exactly that \u2014 a drag or a long-press highlighted the name. The
             wrapper's select-none can't outrank it, so the opt-in has to go. */}
-        <CardTitle className="text-xs font-medium truncate">
-          {displayTitle}
-        </CardTitle>
-        <CardDescription className={`text-[10px] mt-0.5 ${showTilePreview ? 'truncate' : ''}`}>
-          {effectiveSubtitle || '\u00A0'}
-        </CardDescription>
+        {reading ? (
+          <TileNameAndReading title={displayTitle} reading={reading} isReachable={isReachable} location={locationSubtitle} />
+        ) : (
+          <>
+            <CardTitle className="text-xs font-medium truncate">
+              {displayTitle}
+            </CardTitle>
+            <CardDescription className={`text-[10px] mt-0.5 ${showTilePreview ? 'truncate' : ''}`}>
+              {effectiveSubtitle || '\u00A0'}
+            </CardDescription>
+          </>
+        )}
       </div>
     </div>
   );
@@ -484,6 +499,11 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
     <div className="flex min-w-0 gap-2.5 items-center">
       {withIcon && <div className={showTilePreview ? 'relative z-10 shrink-0' : undefined}>{iconElement}</div>}
       <div className={`min-w-0 flex-1 ${showTilePreview ? 'relative z-10' : ''}`}>
+        {/* The reading on the tile; the open panel keeps the sentence, because
+            the panel's own controls already show the number large. */}
+        {reading && !expanded ? (
+          <TileNameAndReading title={displayTitle} reading={reading} isReachable={isReachable} location={locationSubtitle} />
+        ) : (
         <div className={!effectiveSubtitle && !multiLineTitle ? 'translate-y-2' : 'translate-y-0'}>
           {/* `break-words` is what makes the two-line clamp end in an ellipsis.
               Without it a word longer than the column — "Conditioner" beside a
@@ -508,6 +528,7 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
             </CardDescription>
           </div>
         </div>
+        )}
       </div>
     </div>
   );
