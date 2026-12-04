@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, Eye, EyeOff, ListChecks, Loader2, MoreHorizontal, Pencil, Pin, PinOff } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Eye, EyeOff, Lightbulb, ListChecks, Loader2, MoreHorizontal, Pencil, Pin, PinOff } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -242,7 +242,7 @@ function groupTargets(targets: SceneTarget[]) {
 
 export function SceneDetailsDialog({
   open, onOpenChange, scene, homeId, accessories, style, roomName, runState,
-  onRun, onEdit, editLabel = 'Edit', readOnlyReason, isHidden, onToggleHidden, writers,
+  onRun, onEdit, editLabel = 'Edit', readOnlyReason, isHidden, onToggleHidden, writers, groups,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -264,6 +264,8 @@ export function SceneDetailsDialog({
   onToggleHidden?: (scene: HomeKitScene, visible: boolean) => void;
   /** Absent where accessories cannot be worked from here: the rows are then read-only. */
   writers?: AccessoryWriters;
+  /** The home's accessory groups, which the scene's accessories are listed in. */
+  groups?: MemberGroupRef[];
 }) {
   const targets = useMemo(() => groupTargets(sceneTargets(scene, accessories)), [scene, accessories]);
   const match = useMemo(() => sceneMatch(scene, accessories), [scene, accessories]);
@@ -317,8 +319,10 @@ export function SceneDetailsDialog({
                   Sets {targets.length} {targets.length === 1 ? 'accessory' : 'accessories'}
                   {match.known && there > 0 && ` · ${there === targets.length ? 'all' : there} already there`}
                 </Heading>
-                <ul className="mt-1 divide-y divide-border">
-                  {targets.map(({ target, values, matches }) => {
+                <GroupedRows
+                  items={targets.map(entry => ({ ...entry, accessoryId: entry.target.accessoryId }))}
+                  groups={groups}
+                  row={({ target, values, matches }) => {
                     const RowIcon = target.accessory ? getAccessoryIcon(target.accessory) : null;
                     const control = writers ? accessoryRowControl(target.accessory) : null;
                     const room = target.roomName && target.roomName !== roomName ? target.roomName : null;
@@ -356,8 +360,21 @@ export function SceneDetailsDialog({
                         )}
                       </li>
                     );
-                  })}
-                </ul>
+                  }}
+                  power={({ target }) => {
+                    const control = accessoryRowControl(target.accessory);
+                    return control?.kind === 'power' ? control.on : null;
+                  }}
+                  look={members => {
+                    const accessory = members.find(m => m.target.accessory)?.target.accessory;
+                    return {
+                      Icon: accessory ? getAccessoryIcon(accessory) : Lightbulb,
+                      colors: getIconColor(accessory ? getPrimaryServiceType(accessory) ?? null : null),
+                    };
+                  }}
+                  writers={writers}
+                  homeAccessories={accessories}
+                />
               </>
             ) : (
               <p className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
@@ -441,19 +458,121 @@ function groupCount(on: number, total: number): string {
 }
 
 /**
- * A two-way scene's one list, in the home's own accessory groups (Rob,
- * 2026-12-04: "group by accessory groups and then individual lights within
- * each"). Each group that holds any of the scene's members is a row with its
- * own Off | On — the group's, switching it in one request as its tile does —
- * and those members under it; then the members no group holds.
+ * A scene's accessories in the home's own accessory groups (Rob, 2026-12-04:
+ * "group by accessory groups and then individual lights within each" — for
+ * Homecast's own scenes first, then Apple Home's too). Each group holding any
+ * of the rows is a row of its own, closed until opened, with the group's own
+ * Off | On — switching it in one request, as its tile does — when its members
+ * have power; then the rows no group holds.
  *
- * Closed until opened, and drawn in the scene's own icon and colour, so a
- * group of lights wears a light's bulb and yellow On rather than a generic
- * stack and the default blue (Rob, 2026-12-04).
+ * A group wears its members' look: a light's bulb and yellow On rather than a
+ * generic stack and the default blue. Generic over the row, so a Homecast
+ * scene's members and an Apple Home scene's targets are grouped alike.
  */
-function GroupedMemberList({ heading, members, groups, trailing, writers, disabled, row, Icon, colors }: {
+function GroupedRows<T extends { accessoryId: string }>({ items, groups, row, power, look, writers, disabled, homeAccessories }: {
+  items: T[];
+  groups?: MemberGroupRef[];
+  row: (item: T) => React.ReactNode;
+  /**
+   * The home's accessories. A group row counts and switches the WHOLE group —
+   * its Off | On is the group's own, as on its tile — so its "3 of 4 on" is
+   * the group's, not just the members this scene happens to hold.
+   */
+  homeAccessories?: Parameters<typeof accessoryRowControl>[0][];
+  /** Whether a row's accessory is on; null for one with no power to count. */
+  power: (item: T) => boolean | null;
+  /** How a group of these rows is drawn: its members' icon and colours. */
+  look: (members: T[]) => { Icon: React.ComponentType<{ className?: string }>; colors: IconColor };
+  writers?: AccessoryWriters;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const { sections, loose } = groupSceneMembers(items, groups);
+  const toggle = (id: string) => setOpen(prev => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  return (
+    <ul className="mt-1 divide-y divide-border">
+      {sections.map(({ group, members: inGroup }) => {
+        const powered = (homeAccessories ? groupPower(group.id, groups, homeAccessories) : null)
+          ?? inGroup.map(power).filter((v): v is boolean => v !== null);
+        const on = powered.filter(Boolean).length;
+        const count = powered.length > 0
+          ? groupCount(on, powered.length)
+          : `${inGroup.length} ${inGroup.length === 1 ? 'accessory' : 'accessories'}`;
+        const isOpen = open.has(group.id);
+        const { Icon, colors } = look(inGroup);
+        return (
+          <li key={group.id} data-testid="scene-member-group">
+            <div className="flex min-h-[2.75rem] items-center gap-2.5 py-1.5 text-sm">
+              {/* The row opens it; the Off | On beside it is a sibling, never inside. */}
+              <button
+                type="button"
+                onClick={() => toggle(group.id)}
+                aria-expanded={isOpen}
+                aria-label={`${group.name}, ${count}`}
+                className="-my-1 flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ChevronRight
+                  aria-hidden
+                  className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-fast', isOpen && 'rotate-90')}
+                />
+                <span aria-hidden className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-full', colors.bg, colors.text)}>
+                  <Icon className="h-3.5 w-3.5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{group.name}</span>
+                  <span className="block truncate text-[11px] text-muted-foreground">{count}</span>
+                </span>
+              </button>
+              {writers?.onGroupToggle && powered.length > 0 && (
+                <PowerSegments
+                  state={triState(on, powered.length)}
+                  label={group.name}
+                  onCheckedChange={(next) => writers.onGroupToggle?.(group.id, next)}
+                  checkedColorClass={colors.switchBg}
+                  pendingKey={groupKey(group.id)}
+                  disabled={disabled}
+                />
+              )}
+            </div>
+            {/* Its accessories, under it: indented from a rule that drops from its icon. */}
+            {isOpen && (
+              <ul className="mb-1 ml-[2.5rem] divide-y divide-border border-l border-border pl-4">
+                {inGroup.map(row)}
+              </ul>
+            )}
+          </li>
+        );
+      })}
+      {loose.map(row)}
+    </ul>
+  );
+}
+
+/** Each power-capable member of a group, on or off, read from the home's accessories. */
+function groupPower(
+  groupId: string,
+  groups: MemberGroupRef[] | undefined,
+  homeAccessories: Parameters<typeof accessoryRowControl>[0][],
+): boolean[] | null {
+  const group = groups?.find(g => g.id === groupId);
+  if (!group) return null;
+  const ids = new Set(group.accessoryIds.map(id => id.toLowerCase()));
+  return homeAccessories
+    .filter(a => a && ids.has(a.id.toLowerCase()))
+    .map(a => accessoryRowControl(a))
+    .filter((c): c is Extract<RowControl, { kind: 'power' }> => c?.kind === 'power')
+    .map(c => c.on);
+}
+
+/** A two-way Homecast scene's one list: its heading, then its members in groups. */
+function GroupedMemberList({ heading, members, groups, trailing, writers, disabled, row, Icon, colors, homeAccessories }: {
   heading: string;
   members: HomeActionMember[];
+  homeAccessories?: Parameters<typeof accessoryRowControl>[0][];
   groups?: MemberGroupRef[];
   trailing?: React.ReactNode;
   writers?: AccessoryWriters;
@@ -463,70 +582,23 @@ function GroupedMemberList({ heading, members, groups, trailing, writers, disabl
   Icon: LucideIcon;
   colors: IconColor;
 }) {
-  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   if (members.length === 0) return null;
-  const { sections, loose } = groupSceneMembers(members, groups);
-  const toggle = (id: string) => setOpen(prev => {
-    const next = new Set(prev);
-    if (next.has(id)) next.delete(id); else next.add(id);
-    return next;
-  });
   return (
     <div>
       <div className="flex items-baseline justify-between gap-3">
         <Heading>{heading} · {members.length}</Heading>
         {trailing}
       </div>
-      <ul className="mt-1 divide-y divide-border">
-        {sections.map(({ group, members: inGroup }) => {
-          const on = inGroup.filter(member => member.on).length;
-          const isOpen = open.has(group.id);
-          const count = groupCount(on, inGroup.length);
-          return (
-            <li key={group.id} data-testid="scene-member-group">
-              <div className="flex min-h-[2.75rem] items-center gap-2.5 py-1.5 text-sm">
-                {/* The row opens it; the Off | On beside it is a sibling, never inside. */}
-                <button
-                  type="button"
-                  onClick={() => toggle(group.id)}
-                  aria-expanded={isOpen}
-                  aria-label={`${group.name}, ${count}`}
-                  className="-my-1 flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <ChevronRight
-                    aria-hidden
-                    className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-fast', isOpen && 'rotate-90')}
-                  />
-                  <span aria-hidden className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-full', colors.bg, colors.text)}>
-                    <Icon className="h-3.5 w-3.5" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium">{group.name}</span>
-                    <span className="block truncate text-[11px] text-muted-foreground">{count}</span>
-                  </span>
-                </button>
-                {writers?.onGroupToggle && (
-                  <PowerSegments
-                    state={triState(on, inGroup.length)}
-                    label={group.name}
-                    onCheckedChange={(next) => writers.onGroupToggle?.(group.id, next)}
-                    checkedColorClass={colors.switchBg}
-                    pendingKey={groupKey(group.id)}
-                    disabled={disabled}
-                  />
-                )}
-              </div>
-              {/* Its lights, under it: indented from a rule that drops from its icon. */}
-              {isOpen && (
-                <ul className="mb-1 ml-[2.5rem] divide-y divide-border border-l border-border pl-4">
-                  {inGroup.map(row)}
-                </ul>
-              )}
-            </li>
-          );
-        })}
-        {loose.map(row)}
-      </ul>
+      <GroupedRows
+        items={members}
+        groups={groups}
+        row={row}
+        power={member => member.on ?? null}
+        look={() => ({ Icon, colors })}
+        writers={writers}
+        disabled={disabled}
+        homeAccessories={homeAccessories}
+      />
     </div>
   );
 }
@@ -597,7 +669,7 @@ const TWO_WAY: ReadonlySet<HomeActionId> = new Set<HomeActionId>(['lights', 'fan
  */
 export function HomeActionDetailsDialog({
   open, onOpenChange, actionId, action, members, homeId, isViewOnly, running, runningText,
-  onPress, onRun, onSetIncluded, isHidden, onToggleHidden, writers, groups,
+  onPress, onRun, onSetIncluded, isHidden, onToggleHidden, writers, groups, homeAccessories,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -624,6 +696,8 @@ export function HomeActionDetailsDialog({
   writers?: AccessoryWriters;
   /** The home's accessory groups, which a two-way scene's list is arranged in. */
   groups?: MemberGroupRef[];
+  /** The home's accessories, so a group row can count its whole group. */
+  homeAccessories?: Parameters<typeof accessoryRowControl>[0][];
 }) {
   const [choosing, setChoosing] = useState(false);
   // Closed and opened again, it opens on the scene, not on the list it was left on.
@@ -780,6 +854,7 @@ export function HomeActionDetailsDialog({
                   row={member => row(member, true, false)}
                   Icon={Icon}
                   colors={colors}
+                  homeAccessories={homeAccessories}
                 />
               ) : (
                 <>

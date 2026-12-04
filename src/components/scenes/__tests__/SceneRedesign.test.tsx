@@ -245,6 +245,26 @@ describe('a press on a scene tile', () => {
     expect(within(sheet).getByRole('button', { name: /run again/i })).toBeTruthy();
   });
 
+  it("lists an Apple Home scene's accessories in the home's accessory groups too", async () => {
+    const onGroupToggle = vi.fn();
+    renderSection([MOVIE], [lampOn], {
+      accessoryWriters: { onToggle: vi.fn(), onWrite: vi.fn(), onGroupToggle },
+      serviceGroups: [{ id: 'g-lamps', name: 'Lamps', accessoryIds: ['lamp'] }],
+    });
+
+    fireEvent.click(await sceneBody('S1'));
+    const sheet = await screen.findByRole('dialog');
+    const group = within(sheet).getByTestId('scene-member-group');
+    // Closed until opened, its lamp under it once it is.
+    const opener = within(group).getByRole('button', { name: 'Lamps, All on' });
+    expect(within(group).queryByText('Reading Lamp')).toBeNull();
+    fireEvent.click(opener);
+    expect(within(group).getByText('Reading Lamp')).toBeTruthy();
+    // The group's own Off | On switches the group.
+    fireEvent.click(within(within(group).getByRole('group', { name: 'Lamps' })).getByRole('button', { name: 'Off' }));
+    expect(onGroupToggle).toHaveBeenCalledWith('g-lamps', false);
+  });
+
   it('leads on to the editor, one step further in', async () => {
     renderSection([MOVIE], [lampOn], layoutWriter());
 

@@ -687,6 +687,7 @@ export function useSceneCards({
         readOnlyReason={detailScene ? readOnlyReasonOf(detailScene) : undefined}
         isHidden={!!detailScene && hiddenSceneIds.has(detailScene.id)}
         writers={accessoryWriters}
+        groups={serviceGroups}
         onToggleHidden={toggleSceneHidden
           ? (scene, visible) => { toggleSceneHidden(scene, visible); if (!visible) closeDetails(); }
           : undefined}
@@ -713,6 +714,7 @@ export function useSceneCards({
         isHidden={!!detailActionId && hiddenActionIds.has(detailActionId)}
         writers={accessoryWriters}
         groups={serviceGroups}
+        homeAccessories={accessories}
         onToggleHidden={toggleActionHidden && detailActionId
           ? () => {
               const hidden = hiddenActionIds.has(detailActionId);
