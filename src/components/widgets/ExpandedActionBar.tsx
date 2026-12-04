@@ -1,4 +1,5 @@
-import { Info, LineChart, Pencil, Share2, Tag, Trash2 } from 'lucide-react';
+import { Info, LineChart, MoreHorizontal, Pencil, Share2, Tag, Trash2 } from 'lucide-react';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { AgentIcon } from '@/components/icons/AgentIcon';
 
 /**
@@ -120,5 +121,48 @@ export default function ExpandedActionBar({
         );
       })}
     </div>
+  );
+}
+
+/**
+ * The same actions behind ⋯, in the top corner of a tall panel.
+ *
+ * The chosen design (Rob, 2026-12-04) gives an open panel to its one control,
+ * and these are things done once in a while — the rule the scene sheets follow
+ * (`SheetMenu`): the sheet is for the task, the rest is a tap further. Words in
+ * the menu, as in the row, so nothing here went back to being a bare icon.
+ */
+export function ExpandedActionMenu({ actions, title, onDark }: {
+  actions: ExpandedAction[];
+  /** The accessory's name, for the button's accessible name. */
+  title: string;
+  onDark: boolean;
+}) {
+  if (actions.length === 0) return null;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild plain>
+        <button
+          type="button"
+          aria-label={`More for ${title}`}
+          onPointerDown={(e) => e.stopPropagation()}
+          className={`flex h-9 w-9 items-center justify-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-current ${
+            onDark ? 'bg-white/15 text-white hover:bg-white/25' : 'bg-black/[0.07] text-slate-900 hover:bg-black/[0.12]'
+          }`}
+        >
+          <MoreHorizontal className="h-[18px] w-[18px]" aria-hidden />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent native align="end">
+        {actions.map(action => {
+          const Icon = ICONS[action.icon];
+          return (
+            <DropdownMenuItem key={action.key} onSelect={() => action.onClick()}>
+              <Icon aria-hidden /> {action.ariaLabel ?? action.label}
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

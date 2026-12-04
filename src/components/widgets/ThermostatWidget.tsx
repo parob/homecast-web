@@ -6,6 +6,7 @@ import { WidgetCard, useWidgetColors } from './WidgetCard';
 import { useTileTone } from './useTileTone';
 import { UNSELECTED_CHIP } from './VirtualAccessoryWidget';
 import { SliderControl, ColoredSwitch, type TileReading } from './shared';
+import { PanelDial } from './shared/PanelDial';
 import { WordSegments, type WordSegment } from '@/components/ui/power-segments';
 import { accessoryKey } from '@/lib/pending-writes';
 import { WidgetProps, getCharacteristic, hasServiceType, ServiceType } from './types';
@@ -21,6 +22,39 @@ const ModeButtons: React.FC<{
   /** Larger buttons for the expanded overlay */
   large?: boolean;
 }> = ({ buttons, getButtonClasses, disabled, viewOnly, large }) => {
+  if (large) return <ModeWords buttons={buttons} disabled={disabled} viewOnly={viewOnly} />;
+  return <ModeButtonRow buttons={buttons} getButtonClasses={getButtonClasses} disabled={disabled} viewOnly={viewOnly} />;
+};
+
+/** The colour a mode's word fills with when picked. Off is white, as everywhere. */
+const MODE_FILL: Record<string, string> = { Heat: 'bg-orange-500', Cool: 'bg-sky-500', Auto: 'bg-emerald-500' };
+
+/**
+ * The open panel's mode row: the words in one control, the picked one filled,
+ * as the tile's corner says them (Rob, 2026-12-04, design A).
+ */
+const ModeWords: React.FC<{
+  buttons: Array<{ key: string; label: string; isSelected: boolean; onClick: () => void }>;
+  disabled?: boolean;
+  viewOnly?: boolean;
+}> = ({ buttons, disabled, viewOnly }) => (
+  <WordSegments<string>
+    options={buttons.map(b => ({ value: b.key, label: b.label, pickedClassName: MODE_FILL[b.label] }))}
+    value={buttons.find(b => b.isSelected)?.key ?? null}
+    onSelect={(key) => { if (!viewOnly) buttons.find(b => b.key === key)?.onClick(); }}
+    disabled={disabled}
+    label="Mode"
+    size="large"
+    className={`w-full ${viewOnly ? 'cursor-not-allowed' : ''}`}
+  />
+);
+
+const ModeButtonRow: React.FC<{
+  buttons: Array<{ key: string; icon: React.ComponentType<{ className?: string }>; label: string; isSelected: boolean; onClick: () => void }>;
+  getButtonClasses: (isSelected: boolean) => string;
+  disabled?: boolean;
+  viewOnly?: boolean;
+}> = ({ buttons, getButtonClasses, disabled, viewOnly }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [useSmallFont, setUseSmallFont] = useState(false);
 
@@ -49,7 +83,7 @@ const ModeButtons: React.FC<{
   }, [buttons.length]);
 
   return (
-    <div ref={containerRef} className={`flex flex-nowrap overflow-hidden ${large ? "gap-[6px]" : "gap-1"}`}>
+    <div ref={containerRef} className="flex flex-nowrap overflow-hidden gap-1">
       {buttons.map((btn) => (
         <Button
           key={btn.key}
@@ -61,7 +95,7 @@ const ModeButtons: React.FC<{
           // full colour: the selected mode is the one piece of state this row
           // carries, and the usual disabled fade would erase it. It reads as
           // "this is the current mode", not "this mode is unavailable".
-          className={`flex-1 min-w-0 ${useSmallFont ? 'rounded-md text-[10px] h-6 px-0.5' : (large ? 'rounded-xl text-[15px] font-medium h-[44px] px-2' : 'rounded-md text-xs h-7 px-1')} ${getButtonClasses(btn.isSelected)} ${btn.isSelected ? 'disabled:opacity-100 cursor-default' : ''} ${viewOnly ? 'cursor-not-allowed' : ''}`}
+          className={`flex-1 min-w-0 ${useSmallFont ? 'rounded-md text-[10px] h-6 px-0.5' : 'rounded-md text-xs h-7 px-1'} ${getButtonClasses(btn.isSelected)} ${btn.isSelected ? 'disabled:opacity-100 cursor-default' : ''} ${viewOnly ? 'cursor-not-allowed' : ''}`}
           disabled={disabled || btn.isSelected}
         >
           <span className="truncate">{btn.label}</span>
@@ -699,6 +733,25 @@ export const ThermostatWidget: React.FC<WidgetProps> = memo(({
     const minTemp = tempChar?.characteristic?.minValue ?? 10;
     const maxTemp = tempChar?.characteristic?.maxValue ?? 35;
     const currentTarget = Number(targetTemp) || 22;
+    // The open panel's own dial (design A): the setting and what it is for,
+    // with − and +; the room is the reading above it.
+    if (inline) {
+      return (
+        <PanelDial
+          value={currentTarget}
+          min={minTemp}
+          max={maxTemp}
+          now={currentTemp !== null && currentTemp !== undefined ? Number(currentTemp) : null}
+          onChange={(v) => { if (!isViewOnly) onSlider(accessory.id, targetTempType, v); }}
+          disabled={isViewOnly || noResponse || !isRunning}
+          label={!isRunning ? 'Off'
+            : effectiveMode === 'cool' ? 'Cool to'
+            : effectiveMode === 'auto' ? 'Keep at'
+            : 'Heat to'}
+          color={effectiveMode === 'cool' ? '#0ea5e9' : effectiveMode === 'auto' ? '#10b981' : '#f97316'}
+        />
+      );
+    }
     // Off, the arc goes neutral: a live blue "Cool" arc on a switched-off unit
     // was the main reason the off panel did not read as off.
     if (!isRunning) return (
@@ -855,6 +908,10 @@ export const ThermostatWidget: React.FC<WidgetProps> = memo(({
       title={accessory.name}
       subtitle={getSubtitle()}
       reading={reading}
+      panel="tall"
+      // The room alone, centred: the dial under it says the setting, so
+      // "→ 21°" beside the number said it twice and pushed it off centre.
+      panelReading={currentTemp !== null && currentTemp !== undefined ? { value: `${Number(currentTemp).toFixed(1)}°` } : undefined}
       icon={<DynamicIcon className="h-4 w-4" />}
       multiLineTitle
       isOn={isActive}

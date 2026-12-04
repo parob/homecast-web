@@ -1,7 +1,7 @@
 import React, { memo, useState, useEffect, useRef } from 'react';
 import { Lock, LockOpen, AlertTriangle } from 'lucide-react';
 import { WidgetCard } from './WidgetCard';
-import { CircleControl, withLowBattery, type TileReading } from './shared';
+import { TallSlide, withLowBattery, type TileReading } from './shared';
 import { WidgetProps, getCharacteristic, hasServiceType } from './types';
 import { getIconColor, type IconColor } from './iconColors';
 import { useTileTone } from './useTileTone';
@@ -140,19 +140,23 @@ export const LockWidget: React.FC<WidgetProps> = memo(({
     <WidgetCard
       heroShape="block"
       hero={showHero ? (
-        <CircleControl
-          icon={isLocked ? Lock : LockOpen}
-          isActive={isLocked}
-          label={isJammed ? 'Jammed' : isPending ? (isLocked ? 'Unlocking…' : 'Locking…') : (isLocked ? 'Locked' : 'Unlocked')}
-          detail={hasBattery && batteryLevel !== null ? `Battery ${Math.round(batteryLevel)}%` : undefined}
-          onPress={handleToggle}
-          disabled={!accessory.isReachable || isPending}
-          activeClassName="bg-emerald-500 text-white"
+        // Slid, not tapped: the panel's one tall control, and a lock is the
+        // one thing in a home you should not change by brushing it. The thumb
+        // shows what the slide will do — an open shackle to unlock.
+        <TallSlide
+          label={`${isLocked ? 'Unlock' : 'Lock'} ${accessory.name}`}
+          hint={<>Slide up to<br />{isLocked ? 'unlock' : 'lock'}</>}
+          workingLabel={isLocked ? 'Unlocking…' : 'Locking…'}
+          working={isPending}
+          onAct={handleToggle}
+          disabled={!accessory.isReachable}
+          Icon={isLocked ? LockOpen : Lock}
         />
       ) : undefined}
       expanded={expanded}
       title={accessory.name}
       reading={reading}
+      panel="tall"
       subtitle={subtitle}
       icon={isLocked ? <Lock className="h-4 w-4" /> : <LockOpen className="h-4 w-4" />}
       // Never lit. Lit means something is on, and a locked door is not "on" —
@@ -203,6 +207,13 @@ export const LockWidget: React.FC<WidgetProps> = memo(({
           </button>
         )
       }
-    />
+    >
+      {/* The battery's level, under the slide: a lock is the accessory whose
+          battery running out matters most, and the tile only says so once it
+          is low. A <p>, so the tile's ink reaches it (homecast-cloud#167). */}
+      {showHero && hasBattery && batteryLevel !== null && (
+        <p className="text-center text-[13px]">Battery {Math.round(batteryLevel)}%</p>
+      )}
+    </WidgetCard>
   );
 });

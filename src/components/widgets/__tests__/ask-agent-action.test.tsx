@@ -20,6 +20,7 @@ vi.mock('@/lib/agent-launch', () => ({
 }));
 vi.mock('@/components/shared/ExpandedOverlay', () => ({
   dismissExpandedOverlays: () => { agent.order.push('dismiss'); },
+  useExpandedOverlayWidth: () => {},
 }));
 vi.mock('@/lib/config', () => ({ isCommunity: false, config: { version: 'test', isStaging: false } }));
 vi.mock('@/lib/accessoryRefresh', () => ({ requestAccessoryRefresh: vi.fn() }));

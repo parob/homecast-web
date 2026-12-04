@@ -331,8 +331,10 @@ test('a tile opens the same panel', async ({ page }, info) => {
 test('analytics, when the owner has opened it to links', async ({ page }, info) => {
   const seen = await openShare(page, { ...HOME, entity: entity({ analyticsEnabled: true }) });
   await page.getByText('Ceiling Fan', { exact: true }).filter({ visible: true }).first().click();
-  // The panel's own button: the status row under it has one too, behind the scrim.
-  const analytics = page.locator('button[aria-label="Analytics"].rounded-full').filter({ visible: true }).last();
+  // In the panel's ⋯, where the open panel keeps Analytics since it became one
+  // tall control (2026-12-04).
+  await page.getByRole('button', { name: 'More for Ceiling Fan' }).filter({ visible: true }).last().click();
+  const analytics = page.getByRole('menuitem', { name: 'Analytics' });
   await expect(analytics).toBeVisible();
   await analytics.click();
   // Read with the share, never with an account.
@@ -347,6 +349,12 @@ test('no analytics unless the owner has opened it', async ({ page }) => {
   await page.getByText('Ceiling Fan', { exact: true }).filter({ visible: true }).first().click();
   await page.waitForTimeout(800);
   await expect(page.getByRole('button', { name: 'Analytics' })).toHaveCount(0);
+  // Nor in the panel's ⋯, where it would otherwise be.
+  const more = page.getByRole('button', { name: 'More for Ceiling Fan' }).filter({ visible: true });
+  if (await more.count()) {
+    await more.last().click();
+    await expect(page.getByRole('menuitem', { name: 'Analytics' })).toHaveCount(0);
+  }
   expect(seen.history).toEqual([]);
   expectOnlyTheShare(seen);
 });

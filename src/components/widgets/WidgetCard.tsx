@@ -23,7 +23,7 @@ import { getDisplayName } from '@/lib/graphql/types';
 import { getAllCharacteristics, formatCharacteristicType, formatCharacteristicValue, getAccessoryDisplayName, ServiceType } from './types';
 import { getIconColor, IconStyle, IconColor, DEFAULT_ICON_COLOR } from './iconColors';
 import { PendingRing } from './shared/PendingRing';
-import { TileNameAndReading, type TileReading } from './shared/TileReading';
+import { PanelReading, TileNameAndReading, type TileReading } from './shared/TileReading';
 import { accessoryKey } from '@/lib/pending-writes';
 import { useDragHandle } from '@/components/shared/SortableItem';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -31,9 +31,9 @@ import { useDeals } from '@/contexts/DealsContext';
 import { useHistory } from '@/contexts/HistoryContext';
 import { usePinnedTabs } from '@/contexts/PinnedTabsContext';
 import { WidgetWrapper } from './WidgetWrapper';
-import ExpandedActionBar, { type ExpandedAction } from './ExpandedActionBar';
+import ExpandedActionBar, { ExpandedActionMenu, type ExpandedAction } from './ExpandedActionBar';
 import { launchAgent, useAgentAvailable } from '@/lib/agent-launch';
-import { dismissExpandedOverlays } from '@/components/shared/ExpandedOverlay';
+import { dismissExpandedOverlays, useExpandedOverlayWidth } from '@/components/shared/ExpandedOverlay';
 import { WIDGET_SIZE_LABELS, type WidgetSize } from '@/lib/widget-sizes';
 import { useTileTone } from './useTileTone';
 
@@ -60,7 +60,15 @@ export interface WidgetColorContextType {
    * it can show the same "on its way" as the ring round its icon.
    */
   pendingKey?: string;
+  /**
+   * Inside an open panel laid out as one tall control (`panel="tall"`): the
+   * controls under it take their large size.
+   */
+  tallPanel?: boolean;
 }
+
+/** A tall panel's width, phone and desktop alike: one column, as designed. */
+const TALL_PANEL_WIDTH = 330;
 
 export const WidgetColorContext = createContext<WidgetColorContextType>({
   colors: DEFAULT_ICON_COLOR,
@@ -92,6 +100,17 @@ interface WidgetCardProps {
    * subtitle as before: for things with no state to report, like a button.
    */
   reading?: TileReading;
+  /**
+   * How the open panel is laid out. `tall` is the chosen design (Rob,
+   * 2026-12-04, "A · One tall control"): the name and room at the top with ⋯
+   * for Analytics and the rest, the reading large and centred, the hero under
+   * it, then the widget's own power control, large, then its children.
+   * Lights, fans, locks, thermostats and blinds use it; left out, the panel is
+   * laid out as before.
+   */
+  panel?: 'tall';
+  /** The reading a tall panel shows, where it differs from the tile's. */
+  panelReading?: TileReading;
   icon: React.ReactNode;
   isOn?: boolean;
   isReachable?: boolean;
@@ -240,6 +259,8 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   title,
   subtitle,
   reading,
+  panel,
+  panelReading,
   icon,
   isOn = false,
   isReachable = true,
@@ -344,6 +365,9 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   // the compact stacked controls.
   const isMobile = useIsMobile();
   const showHero = !!hero && expanded && !effectiveCompact;
+  // The chosen panel: one column, the same width on a phone and a desktop.
+  const tallPanel = panel === 'tall' && expanded && !effectiveCompact;
+  useExpandedOverlayWidth(tallPanel ? TALL_PANEL_WIDTH : undefined);
   const heroPortrait = heroStack || isMobile !== false;
 
   // Edit Layout is for arranging, not operating. A tile that still toggled under
@@ -670,6 +694,7 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
     heroDense: showHero && !heroPortrait,
     onDark: tileOnDarkWallpaper,
     pendingKey: accessory ? accessoryKey(accessory.id) : undefined,
+    tallPanel,
   };
 
   // A widget can pass children that render nothing: a fan whose only secondary
@@ -812,7 +837,47 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
     </div>
   );
 
-  const cardInner = immersive ? immersiveInner : (
+  // The chosen panel (see `panel`). One column, top to bottom, and nothing in
+  // the header's corner but ⋯: the power control is under the hero, where the
+  // thumb already is, instead of crowding the name until it was cut off
+  // ("Ceiling L…", Rob's screenshot of 2026-12-04).
+  const tallReading = panelReading ?? reading;
+  const roomLine = locationSubtitle ?? accessory?.roomName ?? null;
+  const tallInner = (
+    <div
+      data-tall-panel=""
+      className="relative flex flex-col gap-4 p-5"
+      onClick={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      <div className={`flex items-start gap-3 ${expandedActions.length > 0 ? 'pr-11' : ''}`}>
+        {iconElement}
+        <div className="min-w-0 pt-0.5">
+          <CardTitle className="break-words text-[17px] font-semibold leading-tight tracking-normal">{displayTitle}</CardTitle>
+          {roomLine && <p className="mt-0.5 truncate text-[13px]">{roomLine}</p>}
+        </div>
+      </div>
+      {expandedActions.length > 0 && (
+        <div className="absolute right-5 top-5">
+          <ExpandedActionMenu actions={expandedActions} title={displayTitle} onDark={tileOnDarkWallpaper} />
+        </div>
+      )}
+      <div className={`relative flex flex-col gap-4 ${noResponseClass} ${hiddenClass} ${effectiveDisabled ? 'pointer-events-none' : ''}`}>
+        {tallReading && <PanelReading reading={tallReading} isReachable={isReachable} />}
+        {hero && <div className="flex justify-center">{hero}</div>}
+        {effectiveHeaderAction && <div className="flex justify-center">{effectiveHeaderAction}</div>}
+        {children && showChildren && <div className="space-y-3">{children}</div>}
+      </div>
+      {effectiveDisabled && effectiveOnDisabledClick && (
+        <div
+          className="absolute inset-0 z-50 pointer-events-auto cursor-default"
+          onClick={(e) => { e.stopPropagation(); effectiveOnDisabledClick(); }}
+        />
+      )}
+    </div>
+  );
+
+  const cardInner = tallPanel ? tallInner : immersive ? immersiveInner : (
     <>
       {/* `h-full` on a sized tile is what turns a bigger cell into a bigger
           picture. `collapsedPreview` is `absolute inset-0`, so it fills its

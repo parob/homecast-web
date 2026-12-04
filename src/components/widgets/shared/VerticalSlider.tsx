@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { useWidgetColors } from '../WidgetCard';
 
@@ -81,6 +81,19 @@ interface VerticalSliderProps {
    * sweep compressed into a sliver.
    */
   fixedGradient?: boolean;
+  /**
+   * No number or label inside: an open panel says the reading above the bar,
+   * large, and saying it again inside was the clutter Rob asked to lose
+   * ("80% brightness" over a bar reading "80% Brightness"). Only the glyph at
+   * the foot stays, so the bar still says what it is. Rounder, too: the tall
+   * pill of the chosen design (2026-12-04).
+   */
+  bare?: boolean;
+  /**
+   * Hears the value while the finger is down (null once it lifts), so a reading
+   * shown outside the bar can follow the drag rather than the last write.
+   */
+  onDragChange?: (value: number | null) => void;
 }
 
 /**
@@ -113,11 +126,18 @@ export const VerticalSlider: React.FC<VerticalSliderProps> = ({
   readoutValue,
   dense,
   fixedGradient = false,
+  bare = false,
+  onDragChange,
 }) => {
   const { heroDense } = useWidgetColors();
   const isDense = dense ?? heroDense;
   const trackRef = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState<number | null>(null);
+  // After the render, not inside the state update: telling a parent mid-update
+  // is a render of one component setting another's state.
+  const dragListener = useRef(onDragChange);
+  dragListener.current = onDragChange;
+  useEffect(() => { dragListener.current?.(dragging); }, [dragging]);
   // Commit while the finger is still down so the bulb tracks the drag, but no
   // faster than this — every commit is a round trip to the device.
   const lastCommit = useRef(0);
@@ -217,7 +237,7 @@ export const VerticalSlider: React.FC<VerticalSliderProps> = ({
       // thing; tagging call sites got six of them wrong. `tile-ink-track` sets
       // only a background-*color*, so a gradient track (Color Temp) still
       // paints over it.
-      className={`relative w-full overflow-hidden rounded-3xl select-none ring-1 ring-inset ring-black/10 tile-ink tile-ink-track ${trackClassName} ${
+      className={`relative w-full overflow-hidden select-none ring-1 ring-inset ring-black/10 tile-ink tile-ink-track ${bare ? 'rounded-[40px]' : 'rounded-3xl'} ${trackClassName} ${
         disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
       } ${className}`}
       style={{ touchAction: 'none' }}
@@ -280,10 +300,12 @@ export const VerticalSlider: React.FC<VerticalSliderProps> = ({
 
       {/* Readout sits above the fill line so it stays legible at any value. */}
       <div className={`relative flex h-full flex-col items-center justify-between pointer-events-none ${isDense ? 'py-3' : 'py-4'}`}>
-        <div className="px-1 text-center">
-          <div className={`font-semibold tabular-nums drop-shadow-sm ${isDense ? 'text-[18px]' : 'text-[24px]'}`}>{readout}</div>
-          {label && <div className={`opacity-70 ${isDense ? 'text-[10px] leading-tight' : 'text-[12px]'}`}>{label}</div>}
-        </div>
+        {bare ? <span /> : (
+          <div className="px-1 text-center">
+            <div className={`font-semibold tabular-nums drop-shadow-sm ${isDense ? 'text-[18px]' : 'text-[24px]'}`}>{readout}</div>
+            {label && <div className={`opacity-70 ${isDense ? 'text-[10px] leading-tight' : 'text-[12px]'}`}>{label}</div>}
+          </div>
+        )}
         {Icon && (
           <div className={`flex items-center justify-center rounded-full bg-white/25 backdrop-blur-sm ${isDense ? 'h-[32px] w-[32px]' : 'h-[36px] w-[36px]'}`}>
             <Icon className={isDense ? 'h-[16px] w-[16px]' : 'h-[20px] w-[20px]'} />

@@ -1,4 +1,4 @@
-import React, { memo } from 'react';
+import React, { memo, useState } from 'react';
 import { intensityFrom } from '@/lib/widget-tint';
 import { Fan, RotateCcw, RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -51,28 +51,41 @@ export const FanWidget: React.FC<WidgetProps> = memo(({
 
   const hasControls = speedChar?.isWritable;
 
-  const showHero = expanded && !compact && !!speedChar?.isWritable && isOn;
+  // On or off: an off fan's bar is empty, and dragging it up starts the fan at
+  // that speed — the chosen panel always has its one tall control.
+  const showHero = expanded && !compact && !!speedChar?.isWritable;
+  const [dragSpeed, setDragSpeed] = useState<number | null>(null);
+  const setSpeed = (v: number) => {
+    if (!isOn && v > 0 && powerChar) onToggle(accessory.id, powerChar.type, false);
+    onSlider(accessory.id, 'rotation_speed', v);
+  };
 
   return (
     <WidgetCard
       hero={showHero ? (
-        <VerticalSlider
-          value={speed ?? 0}
-          min={speedChar.characteristic?.minValue ?? 0}
-          max={speedChar.characteristic?.maxValue ?? 100}
-          step={speedChar.characteristic?.stepValue ?? 10}
-          onCommit={(v) => onSlider(accessory.id, 'rotation_speed', v)}
-          disabled={!accessory.isReachable}
-          icon={Fan}
-          label="Fan Speed"
-          fillClassName="bg-sky-400/80"
-          trackClassName="bg-black/10"
-          className="h-full text-slate-900"
-        />
+        <div className="h-[260px] w-[128px]">
+          <VerticalSlider
+            bare
+            value={isOn ? (speed ?? 0) : 0}
+            min={speedChar.characteristic?.minValue ?? 0}
+            max={speedChar.characteristic?.maxValue ?? 100}
+            step={speedChar.characteristic?.stepValue ?? 10}
+            onCommit={setSpeed}
+            onDragChange={setDragSpeed}
+            disabled={!accessory.isReachable}
+            icon={Fan}
+            label="Fan Speed"
+            fillClassName="bg-sky-400/80"
+            trackClassName="bg-black/10"
+            className="h-full text-slate-900"
+          />
+        </div>
       ) : undefined}
       title={accessory.name}
       subtitle={isOn ? (speed !== null ? `${Math.round(speed)}% speed` : 'On') : 'Off'}
       reading={levelReading(isOn, speed)}
+      panel="tall"
+      panelReading={dragSpeed !== null ? levelReading(dragSpeed > 0, dragSpeed) : undefined}
       icon={<Fan className={`h-4 w-4 ${isOn ? 'animate-spin' : ''}`} style={{ animationDuration: speed ? `${2000 / (speed / 50)}ms` : '2s' }} />}
       isOn={isOn}
       intensity={intensity}

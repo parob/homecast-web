@@ -89,12 +89,12 @@ async function inkReport(page: Page) {
       wallpaper: getComputedStyle(document.querySelector('main')!).backgroundColor,
       fill: glass ? getComputedStyle(glass).backgroundColor : null,
       detail: ink(line(t => /^Battery \d+%$/.test(t))),
-      // The state line is the control: same panel, same glass, but a `span`
-      // rather than a `div`, so the ink rule already reaches it. Whatever it
-      // gets is what this line should get too. "Locked", not "Unlocked": an
-      // unlocked lock's state is amber on purpose (it needs you), so it is no
-      // longer the tile's ordinary secondary ink.
-      subtitle: ink(line(t => t === 'Locked')),
+      // The control: the room line under the name, the panel's other
+      // secondary line — same panel, same glass, the same kind of `p`. Whatever
+      // it gets is what this line should get too. It was the state line
+      // ("Locked") until the open panel became one tall control (2026-12-04):
+      // the state is now the panel's large reading, in full ink on purpose.
+      subtitle: ink(line(t => t === 'Front Door')),
     };
   });
 }
@@ -145,13 +145,13 @@ test.describe("an expanded lock's battery reading", () => {
     expect(detailContrast, 'battery reading vs the tile it sits on').toBeGreaterThanOrEqual(4.5);
 
     // And it should not merely clear the floor by luck: it is the same kind of
-    // secondary line as the state above it, so it should land on the same ink.
+    // secondary line as the room line at the top, so it should land on the same ink.
     // Compared as PAINTED pixels rather than as class or colour strings, for
     // the reason `painted` gives.
     for (const channel of [0, 1, 2]) {
       expect(
         Math.abs(detail[channel] - subtitle[channel]),
-        `battery reading vs the state line, channel ${channel}`,
+        `battery reading vs the room line, channel ${channel}`,
       ).toBeLessThanOrEqual(1);
     }
   });

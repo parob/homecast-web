@@ -143,3 +143,34 @@ export function levelReading(isOn: boolean, level: number | null | undefined): T
   if (!isOn) return { value: 'Off' };
   return { value: level !== null && level !== undefined && !Number.isNaN(Number(level)) ? `${Math.round(Number(level))}%` : 'On' };
 }
+
+/**
+ * The reading at the top of an open panel: the same words as the tile, large
+ * and centred, said once. The panel used to say it in the header ("80%
+ * brightness") and again inside the slider ("80% Brightness"); the chosen
+ * design (Rob, 2026-12-04) says it here and nowhere else.
+ */
+export const PanelReading: React.FC<{ reading: TileReading; isReachable?: boolean }> = ({ reading, isReachable = true }) => {
+  const value = isReachable ? reading.value : NO_RESPONSE;
+  const detail = isReachable ? reading.detail : undefined;
+  const alert = isReachable ? reading.alert : undefined;
+  return (
+    <div data-panel-reading="" className="flex min-w-0 items-baseline justify-center gap-2">
+      <div
+        data-alert={alert}
+        className={cn(
+          'min-w-0 truncate font-semibold tracking-[-0.03em] tabular-nums',
+          isReachable ? 'text-[44px]' : 'text-[26px]',
+          'leading-[1.05]',
+          alert === 'danger' ? 'text-[color:var(--tile-danger,#dc2626)]'
+            : alert === 'warn' ? 'text-[color:var(--tile-alert,#d97706)]'
+            : 'tile-ink',
+        )}
+      >
+        {value}
+      </div>
+      {detail ? ' ' : null}
+      {detail ? <div className="tile-ink-secondary shrink-0 text-[16px] font-medium">{detail}</div> : null}
+    </div>
+  );
+};

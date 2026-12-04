@@ -272,6 +272,8 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
   // numbers against what has arrived since.
   const [command, setCommand] = useState<Command | null>(null);
   const [failed, setFailed] = useState(false);
+  // Where the finger is taking the blind, so the panel's reading follows it.
+  const [dragCoverage, setDragCoverage] = useState<number | null>(null);
 
   /** Openness we just wrote — call alongside every target write. */
   const recordCommand = useCallback((targetOpenness: number) => {
@@ -486,6 +488,9 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
         coveringReading(isMoving, isOpening, currentPosition, !awaitingStart),
         isLowBattery || (batteryLevel !== null && batteryLevel < 20),
       )}
+      panel="tall"
+      // While the finger is down the reading is where it will go.
+      panelReading={dragCoverage !== null ? coveringReading(false, false, 100 - dragCoverage) : undefined}
       // The write lands in milliseconds and the motor turns for another half a
       // minute; the ring covers both, so the tile stops looking idle mid-travel.
       busy={changingState}
@@ -510,8 +515,12 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
         //
         // Wider than the beside-the-controls version was: centred in the panel
         // a 132px bar reads as stranded, and this is the control you drag.
-        <div className={`h-[240px] w-full max-w-[200px] ${failed ? 'animate-nudge' : ''}`}>
+        // The chosen panel's tall pill, drawn as the window: sky behind, the
+        // blind hanging from the top with its slats (Rob, 2026-12-04).
+        <div className={`h-[260px] w-[128px] ${failed ? 'animate-nudge' : ''}`}>
           <VerticalSlider
+            bare
+            onDragChange={setDragCoverage}
             // The bar IS the blind: colour is the material, hanging from the top
             // and growing downward as it closes. So it works in coverage, not
             // openness — `invert` anchors the fill to the top and, with it,
@@ -536,7 +545,6 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
             step={5}
             onCommit={(v) => writeTarget(100 - v)}
             disabled={isViewOnly || noResponse}
-            icon={Blinds}
             // A percentage of openness printed on a bar that draws coverage
             // contradicts itself at the ends — "0% Open" across a fully violet
             // bar was why this used to fill upward. At the end stops the readout
@@ -546,8 +554,9 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
               const open = Math.round(100 - v);
               return open >= 100 ? 'Open' : open <= 0 ? 'Closed' : `${open}%`;
             }}
-            fillClassName="bg-violet-400/80"
-            trackClassName="bg-black/10"
+            fillClassName="bg-violet-500"
+            fillStyle={{ backgroundImage: 'repeating-linear-gradient(to bottom, transparent 0 13px, rgba(0,0,0,0.14) 13px 15px)' }}
+            trackClassName="bg-gradient-to-b from-sky-200 to-sky-50"
             className="h-full text-slate-900"
           />
         </div>
@@ -594,11 +603,11 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
         // The bar handles fine positioning; these are the two places you
         // actually want most of the time — until it is moving, at which point
         // the only thing you want that the bar cannot already do is halt it.
-        <div className="flex gap-2">
+        <div className="flex gap-2.5">
           {isMoving ? (
             <Button
               variant="outline"
-              className={`h-11 flex-1 ${getButtonClasses(false)} ${isViewOnly ? 'cursor-not-allowed' : ''}`}
+              className={`h-[46px] flex-1 rounded-2xl border-0 bg-black/[0.08] text-[15px] font-semibold hover:bg-black/[0.12] ${isViewOnly ? 'cursor-not-allowed' : ''}`}
               disabled={noResponse}
               onClick={(e) => {
                 e.stopPropagation();
@@ -610,28 +619,27 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
             </Button>
           ) : (
             <>
+              {/* Two words, Close the filled one: closing is what a blind's
+                  panel is opened for most, as in the chosen design. */}
               <Button
                 variant="outline"
-                className={`h-11 flex-1 ${getButtonClasses(atFullyOpen)} ${isViewOnly ? 'cursor-not-allowed' : ''}`}
+                className={`h-[46px] flex-1 rounded-2xl border-0 bg-black/[0.08] text-[15px] font-semibold hover:bg-black/[0.12] ${isViewOnly ? 'cursor-not-allowed' : ''}`}
                 disabled={noResponse || atFullyOpen}
                 onClick={(e) => {
                   e.stopPropagation();
                   writeTarget(100);
                 }}
               >
-                <ChevronUp className="mr-1 h-4 w-4" />
                 Open
               </Button>
               <Button
-                variant="outline"
-                className={`h-11 flex-1 ${getButtonClasses(atFullyClosed)} ${isViewOnly ? 'cursor-not-allowed' : ''}`}
+                className={`h-[46px] flex-1 rounded-2xl bg-violet-500 text-[15px] font-semibold text-white hover:bg-violet-500/90 ${isViewOnly ? 'cursor-not-allowed' : ''}`}
                 disabled={noResponse || atFullyClosed}
                 onClick={(e) => {
                   e.stopPropagation();
                   writeTarget(0);
                 }}
               >
-                <ChevronDown className="mr-1 h-4 w-4" />
                 Close
               </Button>
             </>
