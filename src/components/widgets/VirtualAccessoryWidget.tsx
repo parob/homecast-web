@@ -8,6 +8,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { WidgetCard, useWidgetColors } from './WidgetCard';
+import { cn } from '@/lib/utils';
 import type { TileReading } from './shared/TileReading';
 import { WidgetProps, parseCharacteristicValue } from './types';
 import { useBackgroundContext } from '@/contexts/BackgroundContext';
@@ -574,14 +575,20 @@ export const VirtualAccessoryWidget: React.FC<WidgetProps> = memo((props) => {
 
     switch (charType) {
       case 'virtual_timer':
+        // Words, the way a blind says Close and a lock says Unlock: ▶ and ■
+        // were the only icon-only buttons left on a tile (Rob, 2026-12-04).
+        // Stop is what pressing it does — the timer is cancelled, not paused.
         return (
           <button
             type="button"
-            aria-label={running ? `Cancel ${accessory.name}` : `Start ${accessory.name}`}
-            className={round}
+            aria-label={running ? `Stop ${accessory.name}` : `Start ${accessory.name}`}
+            className={cn(
+              'h-7 rounded-full px-3 text-xs font-semibold transition-colors active:scale-95',
+              onDark ? 'bg-white/20 text-white hover:bg-white/30' : 'bg-black/[0.07] text-slate-800 hover:bg-black/[0.12]',
+            )}
             onClick={press(toggleTimer)}
           >
-            {running ? <Square className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+            {running ? 'Stop' : 'Start'}
           </button>
         );
 
@@ -724,12 +731,13 @@ export const VirtualAccessoryWidget: React.FC<WidgetProps> = memo((props) => {
         return (
           <button
             type="button"
-            aria-label={running ? `Cancel ${accessory.name}` : `Start ${accessory.name}`}
+            // Stop, as the tile's corner says it: one word for one action.
+            aria-label={running ? `Stop ${accessory.name}` : `Start ${accessory.name}`}
             className={`${BUTTON_CLASS} w-full`}
             onClick={toggleTimer}
           >
             {running ? <Square className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-            {running ? 'Cancel' : 'Start'}
+            {running ? 'Stop' : 'Start'}
           </button>
         );
 

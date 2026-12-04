@@ -6,6 +6,8 @@ import { WidgetCard, useWidgetColors } from './WidgetCard';
 import { useTileTone } from './useTileTone';
 import { UNSELECTED_CHIP } from './VirtualAccessoryWidget';
 import { SliderControl, ColoredSwitch, type TileReading } from './shared';
+import { WordSegments, type WordSegment } from '@/components/ui/power-segments';
+import { accessoryKey } from '@/lib/pending-writes';
 import { WidgetProps, getCharacteristic, hasServiceType, ServiceType } from './types';
 import { getIconColor } from './iconColors';
 import CircularSlider from 'react-circular-slider-svg';
@@ -340,7 +342,8 @@ export const ThermostatWidget: React.FC<WidgetProps> = memo(({
   // Determine device capabilities from validValues on target_heater_cooler_state
   // HomeKit target_heater_cooler_state: 0=Auto, 1=Heat, 2=Cool
   // validValues tells us which modes are supported (e.g., [1] = heat-only, [2] = cool-only, [0,1,2] = all)
-  const targetHCValidValues = targetHCStateChar?.characteristic?.validValues;
+  // As numbers, whichever form they arrive in — see thermostatOffers below.
+  const targetHCValidValues = targetHCStateChar?.characteristic?.validValues?.map(Number);
 
   // Check if characteristic exists AND has a non-null value (fallback detection)
   const heatingHasValue = heatingThresholdChar?.value !== null && heatingThresholdChar?.value !== undefined;
@@ -437,6 +440,16 @@ export const ThermostatWidget: React.FC<WidgetProps> = memo(({
       : currentMode;
   }
 
+  // The modes a plain thermostat really offers, from HomeKit's validValues
+  // (0 Off, 1 Heat, 2 Cool, 3 Auto). A heat-only boiler — most UK thermostats —
+  // has no Cool, and the panel used to offer it anyway: a button that sent a
+  // write the unit could not take. Nothing listed means nothing is ruled out.
+  // Compared as numbers: the Mac reports them as numbers, but they also arrive
+  // as strings ("0", "1"…), as the demo home's do.
+  const thermostatModeValues = targetModeChar?.characteristic?.validValues?.map(Number);
+  const thermostatOffers = (index: number) =>
+    !thermostatModeValues || thermostatModeValues.length === 0 || thermostatModeValues.includes(index);
+
   // Determine target temperature based on mode
   let targetTemp: number | null = null;
   let targetTempType: string = 'target_temperature';
@@ -505,7 +518,7 @@ export const ThermostatWidget: React.FC<WidgetProps> = memo(({
   const hasControls = hasModeControls || hasTempControls || hasFanControls;
 
   // Calculate button count for layout purposes (Off + available modes)
-  const modeButtonCount = isHeaterCooler ? (1 + availableHCModes.length) : modeNames.length;
+  const modeButtonCount = isHeaterCooler ? (1 + availableHCModes.length) : modeNames.filter((_, i) => thermostatOffers(i)).length;
 
   // Handle mode change for heater_cooler
   const handleModeChange = (newMode: number) => {
@@ -754,6 +767,72 @@ export const ThermostatWidget: React.FC<WidgetProps> = memo(({
     return tempStr;
   };
 
+  // Is it in Auto? Heater-coolers number it 0, plain thermostats 3.
+  const inAuto = isRunning && (isHeaterCooler ? targetMode === 0 : targetMode === 3);
+
+  /**
+   * The tile's corner: Off | Heat | Cool, with what it is doing picked, on or
+   * off. Rob chose it (2026-12-04) over the icon chips an AC showed only while
+   * off, and over an Off | On that left the mode to the panel.
+   *
+   * Only the modes the unit has: a cool-only AC is Off | Cool, a heat-only
+   * boiler Off | Heat. Auto stays in the panel — three words is all a phone
+   * tile has room for — unless it is the only mode there is. In Auto, neither
+   * Heat nor Cool is picked and the reading says Auto.
+   */
+  const tileModeControl = (() => {
+    const pickedFill: Record<number, string> = { 1: 'bg-orange-500', 2: 'bg-sky-500' };
+    let options: WordSegment<number>[];
+    let picked: number | null;
+    let select: (v: number) => void;
+    if (isHeaterCooler) {
+      // HomeKit's heater-cooler numbers: 0 Auto, 1 Heat, 2 Cool. Off is the
+      // `active` flag, not a mode, so it gets a value of its own.
+      const OFF = -1;
+      if (!targetHCStateChar?.isWritable && !activeChar?.isWritable) return null;
+      const named = availableHCModes.filter(m => m.index !== 0);
+      const modes = named.length > 0 ? named : availableHCModes;
+      if (modes.length === 0) return null;
+      options = [
+        ...(activeChar?.isWritable ? [{ value: OFF, label: 'Off' }] : []),
+        ...modes.map(m => ({ value: m.index, label: m.name, pickedClassName: pickedFill[m.index] ?? 'bg-slate-500' })),
+      ];
+      picked = !isActive ? (activeChar?.isWritable ? OFF : null) : (modes.some(m => m.index === targetMode) ? targetMode : null);
+      select = (v) => {
+        // Off is always off, never a toggle: handleToggle writes the inverse of
+        // what it is handed. A mode on a stopped unit has to start it as well,
+        // or it would set the mode and leave the unit off.
+        if (v === OFF) { onToggle(accessory.id, 'active', true); return; }
+        if (!isActive) onToggle(accessory.id, 'active', false);
+        handleModeChange(v);
+      };
+    } else {
+      // A plain thermostat: 0 Off, 1 Heat, 2 Cool, 3 Auto, all one characteristic.
+      if (!targetModeChar?.isWritable) return null;
+      const named = [1, 2].filter(thermostatOffers);
+      const modes = named.length > 0 ? named : [3].filter(thermostatOffers);
+      options = [
+        ...(thermostatOffers(0) ? [{ value: 0, label: 'Off' }] : []),
+        ...modes.map(i => ({ value: i, label: THERMOSTAT_MODES[i], pickedClassName: pickedFill[i] ?? 'bg-slate-500' })),
+      ];
+      if (options.length < 2) return null;
+      picked = options.some(o => o.value === targetMode) ? targetMode : null;
+      select = (v) => handleModeChange(v);
+    }
+    return (
+      <WordSegments<number>
+        options={options}
+        value={picked}
+        onSelect={(v) => { if (!isViewOnly) select(v); }}
+        disabled={noResponse}
+        label={accessory.name}
+        pendingKey={accessoryKey(accessory.id)}
+        size="tight"
+        className={isViewOnly ? 'cursor-not-allowed' : ''}
+      />
+    );
+  })();
+
   // The room's temperature, big, and where the unit is taking it. This is the
   // reading the review named: it used to be the smallest text on the tile, under
   // a header that said "21° → 21°" in rounded figures.
@@ -764,7 +843,8 @@ export const ThermostatWidget: React.FC<WidgetProps> = memo(({
     if (isActive && targetTemp !== null) {
       // Half degrees are real settings; "21°" for 21.5 would be a different one.
       const target = Number(targetTemp);
-      return { value, detail: `→ ${Number.isInteger(target) ? target : target.toFixed(1)}°` };
+      // In Auto nothing on the tile's control is picked, so the words say it.
+      return { value, detail: `${inAuto ? 'Auto ' : ''}→ ${Number.isInteger(target) ? target : target.toFixed(1)}°` };
     }
     if (humidity !== null && humidity !== undefined) return { value, detail: `${Math.round(Number(humidity))}%` };
     return { value };
@@ -807,47 +887,12 @@ export const ThermostatWidget: React.FC<WidgetProps> = memo(({
       onShare={onShare}
       locationSubtitle={locationSubtitle}
       headerAction={
-        // For heater_cooler when off: show compact mode buttons (Auto/Heat/Cool) in header
-        isHeaterCooler && hasModeControls && !isActive && accessory.isReachable && !expanded ? (
-          // No temperature beside the chips. The other two branches show one
-          // because they are the tile's only reading; here the subtitle already
-          // says "Off · 26.0°" directly underneath, so the header repeated it —
-          // and that repeat is the 37px the chips need. Three chips plus a
-          // reading plus the icon is wider than a compact tile, and neither the
-          // icon nor this slot can shrink, so the row was laid out straight past
-          // the card's right padding: the Cool chip sat on the card's edge at
-          // 440pt and was drawn outside it below ~400pt.
-          //
-          // Dropping the repeat is the whole fix. Measured gap from the Cool
-          // chip to the card's edge, against the 15px the icon gets on the left:
-          // 15px at 440pt and 393pt, 10px at 375pt — the narrowest tile any
-          // current iPhone renders. Nothing here wraps or shrinks; it fits.
-          <div className="flex items-center gap-2">
-            <div className="flex gap-1">
-              {availableHCModes.map((mode) => {
-                const modeBgClass =
-                  mode.name === 'Heat'
-                    ? 'bg-red-100 hover:bg-red-200 text-red-600 dark:bg-red-950/50 dark:hover:bg-red-900/60 dark:text-red-300'
-                    : mode.name === 'Cool'
-                    ? 'bg-sky-100 hover:bg-sky-200 text-sky-600 dark:bg-sky-950/50 dark:hover:bg-sky-900/60 dark:text-sky-300'
-                    : 'bg-muted hover:bg-muted/80';
-                return (
-                  <button
-                    key={mode.name}
-                    onClick={() => {
-                      if (isViewOnly) return;
-                      onToggle(accessory.id, 'active', false);
-                      handleModeChange(mode.index);
-                    }}
-                    className={`p-1.5 rounded-lg transition-colors ${modeBgClass} ${isViewOnly ? 'cursor-not-allowed' : ''}`}
-                    title={mode.name}
-                  >
-                    <mode.icon className="h-3.5 w-3.5" />
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+        // The words, on a tile: always on a compact one, and on a full-width
+        // one while it is off (running, that one lays the panel's mode row
+        // out inline, which already says the same). The open panel has its own
+        // row with Auto in it, so the corner keeps its switch there.
+        tileModeControl && !expanded && (compact || !isActive) ? (
+          tileModeControl
         ) : activeChar?.isWritable && (!isActive || noResponse || compact) && !hideHeaderSwitch ? (
           // Expanded, the switch is always here rather than appearing only once
           // the unit is off — the header has to look the same in both states.
@@ -950,6 +995,7 @@ export const ThermostatWidget: React.FC<WidgetProps> = memo(({
                   } else {
                     // Thermostat - Off is index 0
                     modeNames.forEach((mode, index) => {
+                      if (!thermostatOffers(index)) return;
                       allButtons.push({
                         key: mode,
                         icon: modeIcons[index],
@@ -1011,6 +1057,7 @@ export const ThermostatWidget: React.FC<WidgetProps> = memo(({
                   });
                 } else {
                   modeNames.forEach((mode, index) => {
+                    if (!thermostatOffers(index)) return;
                     allButtons.push({
                       key: mode,
                       icon: modeIcons[index],
