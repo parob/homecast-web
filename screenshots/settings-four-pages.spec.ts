@@ -167,7 +167,7 @@ test.describe('Settings: the homes, then four pages', () => {
     fs.mkdirSync(OUT, { recursive: true });
     const dialog = await openSettings(page);
     const index = dialog.getByTestId('settings-index');
-    await expect(index.getByText('You', { exact: true })).toBeVisible();
+    await expect(index.getByText('You', { exact: true })).toHaveCount(0);
     for (const name of ['Appearance', 'Notifications', 'Account', 'Advanced']) {
       await expect(index.getByRole('button', { name: new RegExp(`^${name}`) })).toBeVisible();
     }

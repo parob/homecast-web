@@ -623,9 +623,14 @@ export function SettingsDialog(props: SettingsDialogProps) {
         <nav aria-label="Settings" className="w-[12.5rem] shrink-0 overflow-y-auto border-r bg-muted/20 pb-3 lg:w-[15.25rem]" data-testid="settings-rail">
           {groups.map(group => (
             <div key={group.id}>
-              <p className="px-[1.125rem] pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80">
-                {group.label}
-              </p>
+              {group.label ? (
+                <p className="px-[1.125rem] pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+                  {group.label}
+                </p>
+              ) : (
+                // A group without a heading is set apart by a rule.
+                <div aria-hidden="true" className="mx-[1.125rem] mb-2 mt-3 border-t border-border/70" />
+              )}
               {group.items.map(item => {
                 const Icon = iconFor(item.id);
                 if (item.id === 'homes') {
@@ -760,9 +765,11 @@ export function SettingsDialog(props: SettingsDialogProps) {
           )}
           {groups.map(group => (
             <div key={group.id}>
-              <p className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80">
-                {group.label}
-              </p>
+              {group.label && (
+                <p className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+                  {group.label}
+                </p>
+              )}
               <div className="divide-y divide-border/70 overflow-hidden rounded-xl border bg-card">
                 {group.items.flatMap(item => {
                   const Icon = iconFor(item.id);

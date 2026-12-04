@@ -31,7 +31,7 @@ export type LegacySettingsTab = 'display' | 'sharing' | 'app' | 'api-access' | '
 
 export type AnySettingsTab = SettingsTab | LegacySettingsTab;
 
-export type SettingsGroupId = 'homes' | 'you';
+export type SettingsGroupId = 'homes' | 'pages';
 
 export interface SettingsNavFlags {
   /** Community edition — everything is on the relay Mac, nothing is billed. */
@@ -64,7 +64,8 @@ export interface SettingsNavItem {
 
 export interface SettingsNavGroup {
   id: SettingsGroupId;
-  label: string;
+  /** A heading, for a group that needs one. */
+  label?: string;
   items: SettingsNavItem[];
 }
 
@@ -136,31 +137,29 @@ export function settingsPageLabel(tab: SettingsTab, flags: Pick<SettingsNavFlags
   return SETTINGS_PAGE_META[tab].label;
 }
 
-const GROUP_LABELS: Record<SettingsGroupId, string> = {
-  homes: 'Homes',
-  you: 'You',
-};
-
 function item(id: SettingsTopTab): SettingsNavItem {
   return { id, label: SETTINGS_PAGE_META[id].label };
 }
 
 /**
- * The rail: the homes, then the four pages that are about you.
+ * The rail: the homes, then the four pages.
+ *
+ * Only the homes have a heading, because that group is a list of names that
+ * say nothing about Settings on their own. The pages are named by their rows,
+ * so a heading over them would only repeat that they are settings.
  *
  * Notifications is a cloud feature; Community has none. Every other page is
  * always there — what varies is what is inside Account and Advanced.
  */
 export function settingsNav(flags: SettingsNavFlags): SettingsNavGroup[] {
-  const you: SettingsNavItem[] = [item('appearance')];
-  if (!flags.isCommunity) you.push(item('notifications'));
-  you.push(item('account'), item('advanced'));
+  const pages: SettingsNavItem[] = [item('appearance')];
+  if (!flags.isCommunity) pages.push(item('notifications'));
+  pages.push(item('account'), item('advanced'));
 
-  const groups: { id: SettingsGroupId; items: SettingsNavItem[] }[] = [
-    { id: 'homes', items: [item('homes')] },
-    { id: 'you', items: you },
+  return [
+    { id: 'homes', label: 'Homes', items: [item('homes')] },
+    { id: 'pages', items: pages },
   ];
-  return groups.map(g => ({ ...g, label: GROUP_LABELS[g.id] }));
 }
 
 /**
