@@ -134,7 +134,7 @@ for (const [phase, label] of [['queued', 'Queued · 2'], ['paused', 'Paused'], [
       const resume = toolbar.getByRole('button', { name: 'Resume live view' });
       await expect(resume).toBeVisible();
       await resume.click();
-      await expect(toolbar.getByText('Live · No audio', { exact: true })).toBeVisible();
+      await expect(toolbar.getByText('Live', { exact: true })).toBeVisible();
     } else if (phase === 'snapshot') {
       const requests = Number(await page.locator('html').getAttribute('data-snapshot-requests'));
       await toolbar.getByRole('button', { name: 'Refresh snapshot' }).click();
@@ -149,7 +149,8 @@ test('a narrow portrait feed keeps status and controls on one line without spill
   await page.getByRole('button', { name: 'Open camera' }).click();
   const frame = page.locator('[data-camera-frame]');
   await expect(frame.getByText('Paused', { exact: true })).toBeVisible();
-  await expect(frame.locator('time')).toBeHidden();
+  // The view is at least 300 wide now, so the picture's age fits beside the
+  // status; the rule that matters is below — nothing spills off the line.
   const resume = frame.getByRole('button', { name: 'Resume live view' });
   await expect(resume).toBeVisible();
   await expect.poll(() => resume.evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
@@ -210,21 +211,20 @@ for (const [route, inset] of [['from the tab bar', 141], ['from a dashboard tile
   });
 }
 
-test('turning the phone back upright returns the stacked card', async ({ page }) => {
+test('turning the phone back upright keeps the picture as the card', async ({ page }) => {
+  // Camera view A (Rob, 2026-12-04): the picture is the panel whichever way the
+  // phone is held. Upright it used to fall back to a stacked white card.
   await page.setViewportSize({ width: 956, height: 440 });
   await page.goto('/screenshots/fixtures/camera-live.html?overlay&landscape');
   await page.getByRole('button', { name: 'Open camera' }).click();
   await expect(page.getByAltText('Front Door live view')).toBeVisible();
-  // Immersive: no type disc, image is the card.
   await expect(page.locator('[data-expanded-overlay-scroll] svg.lucide-video')).toHaveCount(0);
   await page.setViewportSize({ width: 440, height: 956 });
-  // Upright there is height to spend, so the header comes back above the image
-  // rather than sitting on it.
-  await expect(page.locator('[data-expanded-overlay-scroll] svg.lucide-video')).toHaveCount(1);
+  await expect(page.locator('[data-expanded-overlay-scroll] svg.lucide-video')).toHaveCount(0);
   await expect.poll(() => page.locator('[data-expanded-overlay-scroll]').evaluate(card => {
     const frame = card.querySelector('[data-camera-frame]')!.getBoundingClientRect();
-    return Math.round(card.getBoundingClientRect().height - frame.height);
-  })).toBeGreaterThan(80);
+    return Math.round(card.getBoundingClientRect().width - frame.width);
+  })).toBeLessThanOrEqual(2);
   await expectFitted(page, 956);
 });
 
@@ -261,11 +261,63 @@ test('a tall window still gives the camera the full-width card', async ({ page }
   await page.goto('/screenshots/fixtures/camera-live.html?overlay&landscape');
   await page.getByRole('button', { name: 'Open camera' }).click();
   await expect(page.getByAltText('Front Door live view')).toBeVisible();
-  // Height is no longer the binding constraint, so the card keeps its preferred
-  // 960 and the image fills it — neither shrinking nor going immersive.
   await expect.poll(() => page.locator('[data-expanded-overlay-scroll]').evaluate(card =>
     Math.round(card.getBoundingClientRect().width))).toBe(960);
+  // Edge to edge: the picture is the card.
   await expect.poll(() => page.locator('[data-camera-frame]').evaluate(frame =>
-    Math.round(frame.getBoundingClientRect().width))).toBe(920);
-  await expect(page.locator('[data-expanded-overlay-scroll] svg.lucide-video')).toHaveCount(1);
+    Math.round(frame.getBoundingClientRect().width))).toBe(960);
+  await expect(page.locator('[data-expanded-overlay-scroll] svg.lucide-video')).toHaveCount(0);
+});
+
+// Rob, 2026-12-04: "make sure this handles different camera sizes well — e.g.
+// doorbell camera vs square camera vs 360 camera". Each shape fits whole, at
+// its own proportions, with nothing to scroll, on a phone and a desktop.
+for (const [shape, size] of [['a doorbell’s tall frame', 'w=720&h=1280'], ['a square camera', 'w=1080&h=1080'], ['a 360° panorama', 'w=1920&h=540']] as const) {
+  for (const [device, width, height] of [['phone', 393, 852], ['desktop', 1280, 860]] as const) {
+    test(`${shape} fits whole on a ${device}, the room under it`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.goto(`/screenshots/fixtures/camera-live.html?overlay&rows&${size}`);
+      await page.getByRole('button', { name: 'Open camera' }).click();
+      await expect(page.getByAltText('Front Door live view')).toBeVisible();
+      await expectFitted(page, height);
+      // The door's lock and light, under the picture, each with its own control.
+      await expect(page.getByRole('button', { name: 'Lock Front Door Lock' })).toBeVisible();
+      await expect(page.getByRole('group', { name: 'Porch Light' })).toBeVisible();
+      // The name, ⋯ and ✕ never sit off the card.
+      const chrome = await page.locator('[data-expanded-overlay-scroll]').evaluate(card => {
+        const c = card.getBoundingClientRect();
+        const close = card.querySelector('[aria-label="Close camera"]')!.getBoundingClientRect();
+        const name = card.querySelector('h3')!.getBoundingClientRect();
+        return { closeInside: close.right <= c.right + 1 && close.top >= c.top - 1, nameInside: name.left >= c.left && name.top >= c.top };
+      });
+      expect(chrome).toEqual({ closeInside: true, nameInside: true });
+    });
+  }
+}
+
+test('pauses the live view, and plays it again', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.goto('/screenshots/fixtures/camera-live.html?overlay');
+  await page.getByRole('button', { name: 'Open camera' }).click();
+  await expect(page.getByText('Live', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Pause live view' }).click();
+  await expect(page.getByText('Paused', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Resume live view' }).click();
+  await expect(page.getByText('Live', { exact: true })).toBeVisible();
+});
+
+test('opens the picture full screen, and closes it again', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.goto('/screenshots/fixtures/camera-live.html?overlay');
+  await page.getByRole('button', { name: 'Open camera' }).click();
+  await expect(page.getByAltText('Front Door live view')).toBeVisible();
+  await page.getByRole('button', { name: 'Full screen' }).click();
+  const full = page.getByRole('dialog', { name: 'Front Door, full screen' });
+  await expect(full).toBeVisible();
+  const box = await full.boundingBox();
+  expect(box).toEqual({ x: 0, y: 0, width: 393, height: 852 });
+  await page.getByRole('button', { name: 'Close full screen' }).click();
+  await expect(full).toHaveCount(0);
+  // Still the camera view underneath, not closed with it.
+  await expect(page.getByAltText('Front Door live view')).toBeVisible();
 });

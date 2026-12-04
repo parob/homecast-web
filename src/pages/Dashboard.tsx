@@ -157,6 +157,7 @@ import { DraggableGrid, useDraggableGrid } from '@/components/shared/DraggableGr
 import { ExpandedOverlay } from '@/components/shared/ExpandedOverlay';
 import { EdgeSampleSlivers } from '@/components/shared/EdgeSampleSlivers';
 import { AdBanner } from '@/components/ads/AdBanner';
+import { HomeAccessoriesProvider } from '@/contexts/HomeAccessoriesContext';
 import { DealsProvider, useDeals } from '@/contexts/DealsContext';
 import { HistoryProvider, SharedHistoryProvider, useHistory, type AnalyticsScope } from '@/contexts/HistoryContext';
 import { HistoryDialog, type HistoryTarget } from '@/components/widgets/HistoryDialog';
@@ -357,6 +358,9 @@ import { ShareHeaderLabel, ShareStatusDot, useShareSession } from '@/share/Share
 import { hasCloudRelayHome } from '@/lib/cloud-relay-homes';
 import { rememberCheckoutIntent, takeCheckoutIntent, clearCheckoutIntent, type CheckoutIntent } from '@/lib/checkout-intent';
 import { HomecastMark } from '@/components/HomecastMark';
+
+/** One empty list, so the provider's value does not change identity before accessories load. */
+const NO_ACCESSORIES: HomeKitAccessory[] = [];
 
 const formatTimeAgo = (date: Date): string => {
   const now = new Date();
@@ -7212,6 +7216,8 @@ const Dashboard = () => {
       accessories={allAccessoriesData || []}
       onOpenPriceHistory={setPriceHistoryTarget}
     >
+    {/* What a camera's view lists beside its picture: the room it is in. */}
+    <HomeAccessoriesProvider value={(allAccessoriesData as HomeKitAccessory[] | null) ?? NO_ACCESSORIES}>
     <DashboardHistory
         onRecordingHomesChange={setRecordingHomeIds} homeId={selectedHomeId} homeIds={allHomeIds} onOpenHistory={setHistoryTarget} onOpenAnalytics={openAnalyticsScoped}>
     <BackgroundContext.Provider value={backgroundContextValue}>
@@ -10109,6 +10115,7 @@ const Dashboard = () => {
     )}
     </BackgroundContext.Provider>
     </DashboardHistory>
+    </HomeAccessoriesProvider>
     </DealsProvider>
     </VirtualAccessoryEditProvider>
     </PinnedTabsProvider>
