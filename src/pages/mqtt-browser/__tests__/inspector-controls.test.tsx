@@ -80,10 +80,10 @@ describe('MQTT inspector controls', () => {
       'homecast/home-1111/porch-timer-2c12', 'timer', 'active');
   });
 
-  it('cancels a running timer', () => {
+  it('stops a running timer', () => {
     const publish = open('homecast/home-1111/porch-timer-2c12', '{"timer": "active"}');
 
-    fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^stop/i }));
 
     expect(publish).toHaveBeenCalledWith(
       'homecast/home-1111/porch-timer-2c12', 'timer', 'idle');

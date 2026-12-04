@@ -178,9 +178,10 @@ describe('an air conditioner tile', () => {
     expect(readingRow()?.textContent).toBe('28.8° Off');
   });
 
-  it('offers its power while it runs, now that the temperatures are the reading', () => {
+  it('keeps the mode in its corner, picked, while it runs', () => {
     renderAc(1);
-    expect(screen.getByRole('button', { name: /^On/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Cool' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Off' }).getAttribute('aria-pressed')).toBe('false');
     // The rounded "29° → 24°" the corner used to carry is gone.
     expect((document.body.textContent ?? '').match(/28\.8|29°/g)).toEqual(['28.8']);
   });

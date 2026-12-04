@@ -68,15 +68,88 @@ export function PowerSegments({
   size = "default",
   className,
 }: PowerSegmentsProps) {
+  return (
+    <WordSegments<boolean>
+      // Some on is neither end, so neither word is picked.
+      value={state === "on" ? true : state === "off" ? false : null}
+      options={[
+        { value: false, label: "Off" },
+        { value: true, label: "On", pickedClassName: checkedColorClass || "bg-primary" },
+      ]}
+      onSelect={onCheckedChange}
+      disabled={disabled}
+      label={label}
+      description={description}
+      pendingKey={pendingKey}
+      pending={pending}
+      size={size}
+      className={className}
+    />
+  );
+}
+
+/** One word in a `WordSegments` control. */
+export interface WordSegment<T> {
+  value: T;
+  label: string;
+  /**
+   * The fill when this word is picked, e.g. a light's yellow or a heater's
+   * orange; its words turn white on it. Left out, a picked word is white with
+   * dark words — how Off has always looked.
+   */
+  pickedClassName?: string;
+}
+
+export interface WordSegmentsProps<T> {
+  options: WordSegment<T>[];
+  /** The picked word's value, or null when none of them is (some on, Auto). */
+  value: T | null;
+  onSelect: (next: T) => void;
+  disabled?: boolean;
+  label?: string;
+  description?: string;
+  pendingKey?: string;
+  pending?: boolean;
+  /**
+   * `tight` is for three words in a phone tile's corner: Off | Heat | Cool.
+   * The same height as `default`, so it lines up with the Off | On on the
+   * tile beside it, with smaller type and less padding so it fits beside the
+   * icon on a 375pt iPhone.
+   */
+  size?: "default" | "compact" | "tight";
+  className?: string;
+}
+
+/**
+ * Words side by side, the picked one filled — Off | On, or Off | Heat | Cool.
+ *
+ * One control, so every set of words on a tile looks and behaves the same:
+ * the track, the arc while a press is on its way, and a press on the word that
+ * is already picked writing nothing. Rob, 2026-12-04, choosing an air
+ * conditioner's corner: "Off | Heat | Cool, with the current mode picked,
+ * whether it is on or off", over icon chips that showed only while it was off.
+ */
+export function WordSegments<T>({
+  options,
+  value,
+  onSelect,
+  disabled = false,
+  label,
+  description,
+  pendingKey,
+  pending,
+  size = "default",
+  className,
+}: WordSegmentsProps<T>) {
   const descriptionId = React.useId();
   const tracked = usePendingWrite(pendingKey);
   const working = pending ?? tracked;
 
-  const segment = (value: boolean, word: string) => {
-    // Picked only at its own end; a press there would change nothing.
-    const picked = value ? state === "on" : state === "off";
+  const segment = (option: WordSegment<T>) => {
+    const picked = value !== null && Object.is(option.value, value);
     return (
       <button
+        key={option.label}
         type="button"
         aria-pressed={picked}
         disabled={disabled}
@@ -85,8 +158,8 @@ export function PowerSegments({
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => {
           e.stopPropagation();
-          // An end it is already at writes nothing.
-          if (!disabled && !picked) onCheckedChange(value);
+          // A word that is already picked writes nothing.
+          if (!disabled && !picked) onSelect(option.value);
         }}
         className={cn(
           "relative z-[1] rounded-full font-semibold leading-none outline-none",
@@ -94,16 +167,18 @@ export function PowerSegments({
           "focus-visible:ring-2 focus-visible:ring-current",
           // Compact is sized to a phone's Scenes-row button: about the old
           // switch's width, so the name beside it keeps the room it had.
-          size === "compact" ? "h-[1.1rem] px-[5px] text-[10px]" : "h-[1.25rem] px-2 text-[12px]",
+          size === "compact" ? "h-[1.1rem] px-[5px] text-[10px]"
+            : size === "tight" ? "h-[1.25rem] px-[4px] text-[10.5px]"
+            : "h-[1.25rem] px-2 text-[12px]",
           picked
-            ? value
-              ? cn(checkedColorClass || "bg-primary", "text-white shadow-sm")
+            ? option.pickedClassName
+              ? cn(option.pickedClassName, "text-white shadow-sm")
               : "bg-white text-slate-800 shadow-sm"
             : "text-current",
           disabled ? "cursor-not-allowed" : picked ? "cursor-default" : "cursor-pointer active:scale-95",
         )}
       >
-        {word}
+        {option.label}
       </button>
     );
   };
@@ -126,8 +201,7 @@ export function PowerSegments({
       <span aria-hidden className="pointer-events-none absolute inset-0 rounded-full bg-current opacity-[0.16]" />
       {/* While a press is on its way: an arc running round the control. */}
       {working && <span aria-hidden data-power-ring="" className="power-ring" />}
-      {segment(false, "Off")}
-      {segment(true, "On")}
+      {options.map(segment)}
       {description && <span id={descriptionId} className="sr-only">{description}</span>}
     </div>
   );

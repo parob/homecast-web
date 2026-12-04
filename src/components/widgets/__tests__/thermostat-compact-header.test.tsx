@@ -97,23 +97,28 @@ function headerSlotOf(chip: HTMLElement): HTMLElement {
 describe('a compact heater_cooler tile fits its own header', () => {
   afterEach(cleanup);
 
-  it('does not repeat the temperature the subtitle already carries', () => {
+  it('does not repeat the temperature the reading already carries', () => {
     renderCompactTile();
 
     // The tile's reading says it, in full: the room large, Off small.
     expect(document.querySelector('[data-tile-reading]')?.textContent).toBe('26.0° Off');
 
-    // The header slot says nothing — it is three chips and no reading. It is
-    // the repeat that made the row wider than the tile.
-    const slot = headerSlotOf(screen.getByTitle('Cool'));
-    expect(slot.textContent).toBe('');
+    // The header slot holds the words and nothing else. A reading repeated
+    // there is what made the row wider than the tile.
+    const slot = headerSlotOf(screen.getByRole('button', { name: 'Cool' }));
+    expect(slot.textContent).toBe('OffHeatCool');
   });
 
-  it('offers all three modes', () => {
+  it('says its modes in words, with Off picked while it is off', () => {
+    // Rob, 2026-12-04: "Off | Heat | Cool, with the current mode picked,
+    // whether it is on or off" — in place of three icon chips. Auto is in the
+    // panel; three words is what a phone tile has room for.
     renderCompactTile();
-    for (const mode of ['Auto', 'Heat', 'Cool']) {
-      expect(screen.getByTitle(mode)).toBeTruthy();
-    }
+    const pressed = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
+    expect(pressed('Off')).toBe('true');
+    expect(pressed('Heat')).toBe('false');
+    expect(pressed('Cool')).toBe('false');
+    expect(screen.queryByRole('button', { name: 'Auto' })).toBeNull();
   });
 
   it('reads the temperature exactly once', () => {
