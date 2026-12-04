@@ -367,7 +367,9 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   const showHero = !!hero && expanded && !effectiveCompact;
   // The chosen panel: one column, the same width on a phone and a desktop.
   const tallPanel = panel === 'tall' && expanded && !effectiveCompact;
-  useExpandedOverlayWidth(tallPanel ? TALL_PANEL_WIDTH : undefined);
+  // Only a tall panel asks: a camera's card asks for its own width, and a
+  // card that sent "no preference" here would clear it.
+  useExpandedOverlayWidth(TALL_PANEL_WIDTH, tallPanel);
   const heroPortrait = heroStack || isMobile !== false;
 
   // Edit Layout is for arranging, not operating. A tile that still toggled under

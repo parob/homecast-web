@@ -79,13 +79,20 @@ export function useExpandedOverlayClose() {
   return useContext(OverlayCloseContext);
 }
 
-/** A wide media surface can request room without every caller knowing its type. */
-export function useExpandedOverlayWidth(width: number | undefined) {
+/**
+ * A wide media surface can request room without every caller knowing its type.
+ *
+ * `enabled: false` asks for nothing — not even "no preference". A card that
+ * only sometimes wants a width (a tall panel) sits inside widgets that ask for
+ * their own (a camera), and its "undefined" would otherwise clear theirs.
+ */
+export function useExpandedOverlayWidth(width: number | undefined, enabled = true) {
   const setWidth = useContext(OverlayWidthContext);
   useLayoutEffect(() => {
+    if (!enabled) return;
     setWidth?.(width);
     return () => setWidth?.(undefined);
-  }, [setWidth, width]);
+  }, [setWidth, width, enabled]);
 }
 
 // Portrait panels are narrower so the hero control reads as a tall bar; on
