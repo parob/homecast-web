@@ -395,16 +395,19 @@ describe('Add a scene', () => {
 });
 
 describe('a Homecast scene\'s details', () => {
-  it('say what a press will do: which it changes, which are already there, and a button that names it', async () => {
+  it('open as the lock panel: how many are unlocked, and a slide that locks them', async () => {
+    // Rob, 2026-12-04: a scene of one kind of accessory opens as that kind's
+    // panel. Lock up is the lock's, working on every lock in it.
     const back = acc('back', 'lock', [['lock_current_state', 1], ['lock_target_state', 1]], 'Back Door');
     renderSection([], [frontDoor, back], layoutWriter());
 
     fireEvent.click(await screen.findByLabelText('Lock up details'));
 
     const sheet = await screen.findByRole('dialog');
-    expect(within(sheet).getByText('Will lock · 1')).toBeTruthy();
-    expect(within(sheet).getByText('Already locked · 1')).toBeTruthy();
-    expect(within(sheet).getByRole('button', { name: 'Lock 1 door' })).toBeTruthy();
+    expect(sheet.querySelector('[data-scene-kind-panel="lock"]')).toBeTruthy();
+    expect(sheet.querySelector('[data-panel-reading]')?.textContent).toBe('1 of 2 unlocked');
+    expect(within(sheet).getByRole('button', { name: 'Lock 1' })).toBeTruthy();
+    expect(within(sheet).getByText('In this scene · 2')).toBeTruthy();
     // No "in this scene" switch on any row: the rows' controls are the
     // accessories' own, and read-only here, where nothing can write to them.
     expect(within(sheet).queryByRole('switch')).toBeNull();
@@ -416,7 +419,7 @@ describe('a Homecast scene\'s details', () => {
     expect(await screen.findByText(/Locks every unlocked door/)).toBeTruthy();
   });
 
-  it('say there is nothing to do, rather than greying out a button', async () => {
+  it('say there is nothing to do, rather than greying out a control', async () => {
     const shut = acc('front', 'lock', [['lock_current_state', 1], ['lock_target_state', 1]], 'Front Door');
     renderSection([], [shut], layoutWriter());
 
@@ -425,9 +428,10 @@ describe('a Homecast scene\'s details', () => {
 
     fireEvent.click(await screen.findByLabelText('Lock up details'));
     const sheet = await screen.findByRole('dialog');
-    expect(within(sheet).getByRole('status').textContent).toContain('Everything is already locked');
+    // The reading says it, and there is no slide to make.
+    expect(sheet.querySelector('[data-panel-reading]')?.textContent).toBe('Locked');
     expect(within(sheet).queryByRole('button', { name: /^Lock/ })).toBeNull();
-    expect(within(sheet).getByText('Already locked · 1')).toBeTruthy();
+    expect(within(sheet).getByText('In this scene · 1')).toBeTruthy();
   });
 
   it('leave an accessory out from Edit Accessories, with a tick', async () => {
@@ -443,7 +447,7 @@ describe('a Homecast scene\'s details', () => {
     await waitFor(() => expect(written[0]).toEqual({ actionExclusions: { locks: ['front'] } }));
     // And back to the scene.
     fireEvent.click(screen.getByRole('button', { name: 'Back to Lock up' }));
-    expect(await screen.findByText('Will lock · 1')).toBeTruthy();
+    expect(await screen.findByText('In this scene · 1')).toBeTruthy();
   });
 
   it('list a two-way scene once, under Off | On', async () => {
@@ -526,12 +530,47 @@ describe('a Homecast scene\'s details', () => {
     fireEvent.click(await screen.findByLabelText('Blinds & shades details'));
     const sheet = await screen.findByRole('dialog');
     expect(within(sheet).getByText('Living Room · 40% closed')).toBeTruthy();
-    // The fully closed one says nothing about it: its heading does.
+    // The fully closed one says nothing about it: the reading does.
     expect(within(sheet).queryByText(/100% closed/)).toBeNull();
-    expect(within(sheet).getByText('1 of 2 closed')).toBeTruthy();
+    expect(sheet.querySelector('[data-panel-reading]')?.textContent).toBe('1 of 2 closed');
     // …and names the one that is not, in its row's words.
-    expect(within(sheet).getByText('Living Room is 40% closed')).toBeTruthy();
+    expect(within(sheet).getByText('Study Blind is 40% closed')).toBeTruthy();
     expect(within(sheet).getByRole('button', { name: 'Close 1 blind' })).toBeTruthy();
+  });
+
+  it('open the Lights scene as the light panel, working on every light in it', async () => {
+    const hall = acc('hall', 'lightbulb', [['power_state', false]], 'Hall Light');
+    const onWrite = vi.fn();
+    renderSection([], [lampOn, hall], {
+      ...layoutWriter(), onToggleActionHidden: vi.fn(), accessoryWriters: { onToggle: vi.fn(), onWrite },
+    });
+    fireEvent.contextMenu(await screen.findByTestId('action-lights'));
+    fireEvent.click(screen.getByText('Show Details'));
+    const sheet = await screen.findByRole('dialog');
+
+    expect(sheet.querySelector('[data-scene-kind-panel="light"]')).toBeTruthy();
+    expect(sheet.querySelector('[data-panel-reading]')?.textContent).toBe('1 of 2 on');
+    // Some on: neither word is picked, as on the tile.
+    const power = within(sheet).getByRole('group', { name: 'Lights' });
+    expect(within(power).getByRole('button', { name: 'On' }).getAttribute('aria-pressed')).toBe('false');
+    expect(within(power).getByRole('button', { name: 'Off' }).getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('give an Apple Home scene of only lights the light panel, under Run', async () => {
+    renderSection([MOVIE], [lampOn], { accessoryWriters: { onToggle: vi.fn(), onWrite: vi.fn() } });
+    fireEvent.click(await screen.findByLabelText('Movie Night details'));
+    const sheet = await screen.findByRole('dialog');
+    // Run stays at the top: "Run again" here, since the lamp is already on.
+    expect(within(sheet).getByText(/^Run/)).toBeTruthy();
+    expect(sheet.querySelector('[data-scene-kind-panel="light"]')).toBeTruthy();
+    expect(sheet.querySelector('[data-panel-reading]')?.textContent).toBe('On');
+  });
+
+  it('keep a scene that mixes kinds as its list', async () => {
+    renderSection([], [lampOn, frontDoor], { ...layoutWriter(), onToggleActionHidden: vi.fn() });
+    fireEvent.click(await screen.findByLabelText('Everything off details'));
+    const sheet = await screen.findByRole('dialog');
+    expect(sheet.querySelector('[data-scene-kind-panel]')).toBeNull();
   });
 
   it('keep Pin and Hide behind ⋯, off the sheet itself', async () => {

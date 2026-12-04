@@ -101,14 +101,12 @@ const renderBlind = (opts: BlindOpts, handlers: { onSlider?: ReturnType<typeof v
 const slider = () => screen.getByRole('slider');
 
 /**
- * The big number inside the bar, and the status line outside it.
- *
- * They deliberately say the same words now — both read the device — so a bare
- * getByText is ambiguous, and that ambiguity is the fix working. Scope instead.
+ * The panel's reading: the large words above the bar. The bar itself carries no
+ * number any more (design A, 2026-12-04) — the reading says it once — so this
+ * is where "where the blind is" is printed, and the bar's own aria-valuetext is
+ * where its number lives for a screen reader.
  */
-const barReadout = () => slider().querySelector('.tabular-nums')?.textContent ?? '';
-const subtitleHas = (text: string) =>
-  screen.getAllByText(text).some(el => !slider().contains(el));
+const panelReading = () => document.querySelector('[data-panel-reading]')?.textContent ?? '';
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -126,20 +124,22 @@ describe('what the bar draws', () => {
 
   it('prints where the blind is, never where it was sent', () => {
     // The regression: the fill moving to the target took the readout with it,
-    // so this said "Open" over a window that was still shut.
+    // so this said "Open" over a window that was still shut. Sent and not yet
+    // arrived, the reading says what is happening, never the destination.
     renderBlind({ current: 100, target: 0 });
-    expect(barReadout()).toBe('Closed');
+    expect(panelReading()).toBe('Opening');
     expect(slider().getAttribute('aria-valuetext')).toBe('Closed, heading for Open');
   });
 
   it('lets the number climb as the blind actually travels', () => {
     const { update } = renderBlind({ current: 100, target: 0 });
-    expect(barReadout()).toBe('Closed');
+    expect(slider().getAttribute('aria-valuetext')).toBe('Closed, heading for Open');
     // Coverage falling on a coverage-reporting blind is the blind going up.
     update({ current: 40, target: 0, positionState: DECREASING });
-    expect(barReadout()).toBe('60%');
+    expect(slider().getAttribute('aria-valuetext')).toBe('60%, heading for Open');
+    expect(panelReading()).toBe('Opening');
     update({ current: 0, target: 0 });
-    expect(barReadout()).toBe('Open');
+    expect(panelReading()).toBe('Open');
   });
 
   it('draws one plain fill once the blind has arrived', () => {
@@ -152,14 +152,14 @@ describe('what the bar draws', () => {
     // Lutron reports openness, so raw 100 is wide open — the same picture the
     // Aqara above draws from raw 0.
     renderBlind({ current: 100, target: 100, manufacturer: 'Lutron' });
-    expect(barReadout()).toBe('Open');
+    expect(panelReading()).toBe('Open');
   });
 });
 
 describe('saying whether anything is actually happening', () => {
   it('marks a command the device has not acted on yet', () => {
     const { onSlider, update } = renderBlind({ current: 100, target: 100 });
-    expect(subtitleHas('Closed')).toBe(true);
+    expect(panelReading()).toBe('Closed');
 
     fireEvent.click(screen.getByRole('button', { name: /open/i }));
     expect(onSlider).toHaveBeenCalledWith('BLIND-1', 'target_position', 0);
@@ -196,7 +196,7 @@ describe('saying whether anything is actually happening', () => {
     // the target, so it is about to slide away from where the user put it.
     update({ target: 100 });
     expect(container.querySelector('.animate-nudge')).toBeTruthy();
-    expect(subtitleHas('Closed')).toBe(true);
+    expect(panelReading()).toBe('Closed');
   });
 
   it('does not cry failure at a surface that never reflects the write', () => {
@@ -252,27 +252,24 @@ describe('stopping it where it stands', () => {
 });
 
 
-describe('how far open it says it is', () => {
-  it('climbs the ladder as the blind travels', () => {
-    // The subtitle, which is the plain-language half of the same reading. Every
-    // one of these used to be the single phrase "Currently Partially Open".
+describe('how far closed it says it is', () => {
+  it('says how much of the window it covers as it travels', () => {
+    // The panel's reading, in the words the tile and the scene sheet use: how
+    // far closed, with the bare words at the end stops.
     const { update } = renderBlind({ current: 100, target: 100 });
-    expect(subtitleHas('Closed')).toBe(true);
+    expect(panelReading()).toBe('Closed');
 
     update({ current: 85, target: 85 });
-    expect(subtitleHas('Slightly Open')).toBe(true);
+    expect(panelReading()).toBe('85% closed');
 
     update({ current: 50, target: 50 });
-    expect(subtitleHas('Half Open')).toBe(true);
+    expect(panelReading()).toBe('50% closed');
 
     update({ current: 10, target: 10 });
-    expect(subtitleHas('Mostly Open')).toBe(true);
+    expect(panelReading()).toBe('10% closed');
 
     update({ current: 0, target: 0 });
-    expect(subtitleHas('Open')).toBe(true);
-    // The bar's number and the subtitle now agree, both read from the device
-    // rather than one from the device and one from the last order.
-    expect(barReadout()).toBe('Open');
+    expect(panelReading()).toBe('Open');
   });
 });
 
@@ -314,7 +311,7 @@ describe('the spinner while it travels', () => {
     renderBlind({ current: 3, target: 0, positionState: STOPPED });
     expect(spinners()).toHaveLength(0);
     // …and the wording still describes the gap, which is its job, not the ring's.
-    expect(subtitleHas('Opening')).toBe(true);
+    expect(panelReading()).toBe('Opening');
   });
 
   it('is silent on a blind nobody has touched', () => {

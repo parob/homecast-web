@@ -177,18 +177,18 @@ export const HOME_ACTION_NAMES: Record<HomeActionId, string> = {
 };
 
 /** The power characteristic an accessory actually reports, or null. */
-function powerChar(accessory: HomeKitAccessory) {
+export function powerChar(accessory: HomeKitAccessory) {
   return getCharacteristic(accessory, 'on')
     ?? getCharacteristic(accessory, 'power_state')
     ?? getCharacteristic(accessory, 'active');
 }
 
-function isWritable(char: { isWritable?: boolean } | null): boolean {
+export function isWritable(char: { isWritable?: boolean } | null): boolean {
   return !!char && char.isWritable !== false;
 }
 
 /** manufacturer/model live as characteristics on the accessory_information service. */
-function positionLogicFor(accessory: HomeKitAccessory): boolean {
+export function positionLogicFor(accessory: HomeKitAccessory): boolean {
   let manufacturer = '';
   let model = '';
   for (const service of accessory.services || []) {

@@ -51,8 +51,11 @@ export interface PowerSegmentsProps {
   pendingKey?: string;
   /** Or say so outright, for a caller that knows without the registry. */
   pending?: boolean;
-  /** Smaller, for a Scenes-row button, where a phone leaves little room. */
-  size?: "default" | "compact";
+  /**
+   * Smaller, for a Scenes-row button, where a phone leaves little room; or
+   * large, under an open panel's control, where the words share its width.
+   */
+  size?: "default" | "compact" | "large";
   className?: string;
 }
 
@@ -116,7 +119,7 @@ export interface WordSegmentsProps<T> {
    * tile beside it, with smaller type and less padding so it fits beside the
    * icon on a 375pt iPhone.
    */
-  size?: "default" | "compact" | "tight";
+  size?: "default" | "compact" | "tight" | "large";
   className?: string;
 }
 
@@ -169,6 +172,9 @@ export function WordSegments<T>({
           // switch's width, so the name beside it keeps the room it had.
           size === "compact" ? "h-[1.1rem] px-[5px] text-[10px]"
             : size === "tight" ? "h-[1.25rem] px-[4px] text-[10.5px]"
+            // An open panel's: every word an equal share of the row, at a size
+            // a thumb can hit without looking (Rob, 2026-12-04, design A).
+            : size === "large" ? "h-[40px] min-w-0 flex-1 px-2 text-[15px]"
             : "h-[1.25rem] px-2 text-[12px]",
           picked
             ? option.pickedClassName
@@ -192,7 +198,7 @@ export function WordSegments<T>({
       className={cn(
         // `tile-ink`: inside a tile, the words take the tile's ink.
         "tile-ink relative inline-flex shrink-0 items-center rounded-full",
-        size === "compact" ? "p-[2px]" : "p-0.5",
+        size === "compact" ? "p-[2px]" : size === "large" ? "flex p-[3px]" : "p-0.5",
         disabled && "opacity-50",
         className,
       )}

@@ -36,7 +36,7 @@ const ColoredSwitch = ({
   className,
   'aria-label': ariaLabel,
 }: ColoredSwitchProps) => {
-  const { colors, iconStyle, pendingKey } = useWidgetColors();
+  const { colors, iconStyle, pendingKey, tallPanel } = useWidgetColors();
 
   const resolved: TriState = state ?? (checked ? 'on' : 'off');
 
@@ -52,7 +52,10 @@ const ColoredSwitch = ({
       // The tile's own write: the arc round the control runs with the ring
       // round its icon.
       pendingKey={pendingKey}
-      className={className}
+      // Under an open panel's control the words are large and share a 200px
+      // row, as in the chosen design; on a tile they stay tile-sized.
+      size={tallPanel ? 'large' : 'default'}
+      className={tallPanel ? `w-[200px] ${className ?? ''}` : className}
     />
   );
 };

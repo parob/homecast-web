@@ -30,6 +30,8 @@ import { InfoButton } from '@/components/settings/kit';
 import { SCENE_ICONS, sceneColors } from './scene-icons';
 import { RoundAction, RunCard, SlideToAct, WindowCard } from './SceneActionButtons';
 import { sceneActionsComplete, sceneMatch, sceneTargets, type SceneTarget } from './scene-state';
+import { SceneKindPanel } from './SceneKindPanel';
+import { sceneKindOf, type Write } from '@/lib/scene-kind';
 import type { SceneRunState } from './SceneCard';
 
 /**
@@ -274,6 +276,10 @@ export function SceneDetailsDialog({
   const running = runState === 'running';
   const complete = sceneActionsComplete(scene);
   const there = targets.filter(row => row.matches === true).length;
+  // One kind of accessory throughout, every one of them known: the kind's panel.
+  const known = targets.map(row => row.target.accessory).filter((a): a is HomeKitAccessory => !!a);
+  const kind = complete && known.length === targets.length ? sceneKindOf(known) : null;
+  const kindAccessories = kind ? known : null;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -308,6 +314,18 @@ export function SceneDetailsDialog({
           />
           {runState === 'failed' && (
             <p role="status" className="mt-2 text-xs font-medium text-destructive">Did not run last time.</p>
+          )}
+          {kind && kindAccessories && (
+            // All one kind: that kind's panel, working on them directly. Run
+            // above still sets each to the scene's own values.
+            <SceneKindPanel
+              kind={kind}
+              name={scene.name}
+              accessories={kindAccessories}
+              write={(writes) => applyWrites(writers, writes)}
+              disabled={!writers}
+              colors={getIconColor(getPrimaryServiceType(kindAccessories[0]) ?? null)}
+            />
           )}
         </div>
 
@@ -683,6 +701,15 @@ function HomeActionButton({ actionId, action, changing, included, running, runni
 
 const TWO_WAY: ReadonlySet<HomeActionId> = new Set<HomeActionId>(['lights', 'fans', 'switches']);
 
+/** The Homecast scenes that open as their accessories' panel when those are all one kind. */
+const PANEL_SCENES: ReadonlySet<HomeActionId> = new Set<HomeActionId>(['lights', 'fans', 'blinds', 'locks', 'climate-off']);
+
+/** Sends a panel's writes through the dashboard's writer, one accessory at a time. */
+function applyWrites(writers: AccessoryWriters | undefined, writes: Write[]) {
+  if (!writers) return;
+  for (const w of writes) writers.onWrite(w.accessoryId, w.characteristicType, w.value);
+}
+
 /**
  * A Homecast scene's sheet: what running it will do, and nothing to toggle.
  *
@@ -755,6 +782,15 @@ export function HomeActionDetailsDialog({
   const changing = included.filter(m => changingIds.has(m.accessoryId.toLowerCase()));
   const settled = included.filter(m => !changingIds.has(m.accessoryId.toLowerCase()));
 
+  // All one kind of accessory, and a scene that panel is for: the kind's panel
+  // in place of the scene's own button (Rob, 2026-12-04). Switches & outlets,
+  // Security and Everything off keep theirs — no panel of their kind exists.
+  const byId = new Map((homeAccessories ?? []).map(a => [a.id.toLowerCase(), a]));
+  const includedAccessories = included.map(m => byId.get(m.accessoryId.toLowerCase())).filter((a): a is NonNullable<typeof a> => !!a);
+  const kind = PANEL_SCENES.has(actionId) && includedAccessories.length === included.length
+    ? sceneKindOf(includedAccessories)
+    : null;
+
   const chooser = (
     <>
       <div className="shrink-0 px-5 pt-5 pb-3">
@@ -813,7 +849,28 @@ export function HomeActionDetailsDialog({
     : undefined;
 
   // The thing a press does, or why there is nothing to press.
-  const control = action?.toggle ? (
+  const control = kind ? (
+    <SceneKindPanel
+      kind={kind}
+      name={HOME_ACTION_NAMES[actionId]}
+      accessories={includedAccessories}
+      write={(writes) => applyWrites(writers, writes)}
+      disabled={blocked || !writers}
+      power={action?.toggle ? {
+        state: action.toggle.state,
+        onChange: (next) => onRun(action, next),
+        pendingKey: actionKey(actionId),
+      } : undefined}
+      // The scene's own press, where it is the one the panel's word makes:
+      // Lock up locks, the climate scene turns off, Close all blinds closes.
+      primary={action && !twoWay && !(actionId === 'blinds' && action.turningOn) ? {
+        run: () => onPress(action),
+        running,
+        runningLabel: runningText ?? action.runningLabel,
+      } : undefined}
+      colors={colors}
+    />
+  ) : action?.toggle ? (
     <div className="mt-4 flex items-center justify-between gap-3 rounded-xl bg-muted px-3 py-2.5">
       {/* The state only: the scene's name is the title right above. */}
       <p aria-live={running ? 'polite' : undefined} className="min-w-0 text-sm font-medium">
@@ -878,7 +935,7 @@ export function HomeActionDetailsDialog({
             </div>
 
             <div key="scene" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 space-y-4">
-              {twoWay ? (
+              {twoWay || kind ? (
                 <GroupedMemberList
                   heading={HOME_ACTION_TWO_WAY_HEADING}
                   members={included}
