@@ -1,5 +1,6 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
+import { usePendingWrite } from "@/hooks/usePendingWrite";
 import type { TriState } from "@/components/widgets/shared/powerState";
 
 /**
@@ -41,6 +42,15 @@ export interface PowerSegmentsProps {
   description?: string;
   /** The On segment's fill when picked, e.g. a light's yellow. */
   checkedColorClass?: string;
+  /**
+   * The write this control is waiting on, in the pending-write registry
+   * (`accessoryKey`, `groupKey`, `actionKey`). While it is in flight an arc
+   * runs round the control — the same signal as the ring round the tile's
+   * icon, so the two cannot disagree.
+   */
+  pendingKey?: string;
+  /** Or say so outright, for a caller that knows without the registry. */
+  pending?: boolean;
   /** Smaller, for a Scenes-row button, where a phone leaves little room. */
   size?: "default" | "compact";
   className?: string;
@@ -53,10 +63,14 @@ export function PowerSegments({
   label,
   description,
   checkedColorClass,
+  pendingKey,
+  pending,
   size = "default",
   className,
 }: PowerSegmentsProps) {
   const descriptionId = React.useId();
+  const tracked = usePendingWrite(pendingKey);
+  const working = pending ?? tracked;
 
   const segment = (value: boolean, word: string) => {
     // Picked only at its own end; a press there would change nothing.
@@ -99,6 +113,7 @@ export function PowerSegments({
       role="group"
       aria-label={label}
       aria-describedby={description ? descriptionId : undefined}
+      aria-busy={working || undefined}
       className={cn(
         // `tile-ink`: inside a tile, the words take the tile's ink.
         "tile-ink relative inline-flex shrink-0 items-center rounded-full",
@@ -109,6 +124,8 @@ export function PowerSegments({
     >
       {/* The track: the ink itself, faint, so it reads on any surface. */}
       <span aria-hidden className="pointer-events-none absolute inset-0 rounded-full bg-current opacity-[0.16]" />
+      {/* While a press is on its way: an arc running round the control. */}
+      {working && <span aria-hidden data-power-ring="" className="power-ring" />}
       {segment(false, "Off")}
       {segment(true, "On")}
       {description && <span id={descriptionId} className="sr-only">{description}</span>}

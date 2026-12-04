@@ -54,6 +54,11 @@ export interface WidgetColorContextType {
    * answer and children read it rather than guessing.
    */
   onDark: boolean;
+  /**
+   * The tile's accessory in the pending-write registry, so a control inside
+   * it can show the same "on its way" as the ring round its icon.
+   */
+  pendingKey?: string;
 }
 
 export const WidgetColorContext = createContext<WidgetColorContextType>({
@@ -643,6 +648,7 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
     expanded,
     heroDense: showHero && !heroPortrait,
     onDark: tileOnDarkWallpaper,
+    pendingKey: accessory ? accessoryKey(accessory.id) : undefined,
   };
 
   // A widget can pass children that render nothing: a fan whose only secondary

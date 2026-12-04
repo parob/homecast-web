@@ -36,7 +36,7 @@ const ColoredSwitch = ({
   className,
   'aria-label': ariaLabel,
 }: ColoredSwitchProps) => {
-  const { colors, iconStyle } = useWidgetColors();
+  const { colors, iconStyle, pendingKey } = useWidgetColors();
 
   const resolved: TriState = state ?? (checked ? 'on' : 'off');
 
@@ -49,6 +49,9 @@ const ColoredSwitch = ({
       label={ariaLabel}
       description={description}
       checkedColorClass={iconStyle === 'colourful' ? colors.switchBg : 'bg-primary'}
+      // The tile's own write: the arc round the control runs with the ring
+      // round its icon.
+      pendingKey={pendingKey}
       className={className}
     />
   );

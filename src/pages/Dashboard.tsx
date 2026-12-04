@@ -5326,8 +5326,13 @@ const Dashboard = () => {
 
   /** For the rows of a scene's sheet: the same two writes a tile makes. */
   const accessoryWriters = useMemo(
-    () => ({ onToggle: handleToggle, onWrite: writeCharacteristic }),
-    [handleToggle, writeCharacteristic],
+    () => ({
+      onToggle: handleToggle,
+      onWrite: writeCharacteristic,
+      // A group row in a scene's sheet switches the group as its tile does.
+      onGroupToggle: (groupId: string, next: boolean) => { void handleGroupToggle(groupId, next); },
+    }),
+    [handleToggle, writeCharacteristic, handleGroupToggle],
   );
 
   /** The numeric-only face of writeCharacteristic, kept for existing callers. */
@@ -5854,6 +5859,8 @@ const Dashboard = () => {
     updateCharacteristicInCache,
     // A scene's sheet works the accessories it lists, through the tiles' own writes.
     accessoryWriters,
+    // …and lists a two-way scene's lights in the home's accessory groups.
+    serviceGroups,
     layoutEdit: layoutEditState, revealHidden: editingSidebar || showHiddenItems,
     onToggleActionHidden: selectedHomeId && !isViewOnly ? handleToggleHomeActionHidden : undefined,
     onToggleSceneHidden: selectedHomeId && !isViewOnly ? handleToggleSceneHidden : undefined,
