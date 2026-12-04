@@ -87,7 +87,9 @@ export function SlideToAct({ label, hint, runningLabel, running, disabled, onAct
   return (
     <div
       ref={track}
-      className={cn('relative mt-4 h-[56px] select-none overflow-hidden rounded-full bg-muted', disabled && 'opacity-50')}
+      // No wider than a phone's: across a desktop dialog the slide became a
+      // long bar to drag a mouse along (Rob, 2026-12-04: "really wide").
+      className={cn('relative mx-auto mt-4 h-[56px] w-full max-w-[320px] select-none overflow-hidden rounded-full bg-muted', disabled && 'opacity-50')}
       style={{ touchAction: 'pan-y' }}
     >
       <span
