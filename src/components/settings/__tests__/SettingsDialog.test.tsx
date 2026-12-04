@@ -163,11 +163,10 @@ describe('SettingsDialog on a desktop', () => {
     expect(within(rail()).getAllByText('Shared')).toHaveLength(1);
   });
 
-  it('is the homes, then four pages under You', () => {
+  it('is the homes under their heading, then four pages under none', () => {
     open();
-    for (const heading of ['Homes', 'You']) {
-      expect(within(rail()).getByText(heading, { selector: 'p' })).toBeTruthy();
-    }
+    const headings = Array.from(rail().querySelectorAll('p')).map(p => p.textContent);
+    expect(headings).toEqual(['Homes']);
     const pages = Array.from(rail().querySelectorAll('button'))
       .map(b => b.textContent)
       .filter(t => !HOMES.some(h => t?.startsWith(h.name)) && t !== 'All homes');
@@ -406,10 +405,10 @@ describe('SettingsDialog on a phone', () => {
     expect(showing('homes')).toBe(false);
   });
 
-  it('lists the four pages under You', () => {
+  it('lists the four pages in a group of their own, with no heading', () => {
     open();
     const index = screen.getByTestId('settings-index');
-    expect(within(index).getByText('You')).toBeTruthy();
+    expect(within(index).queryByText('You')).toBeNull();
     for (const name of ['Appearance', 'Notifications', 'Account', 'Advanced']) {
       expect(within(index).getByText(name)).toBeTruthy();
     }

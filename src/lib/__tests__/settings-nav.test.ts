@@ -9,10 +9,10 @@ const cloud: SettingsNavFlags = { isCommunity: false, developerMode: false, agen
 const community: SettingsNavFlags = { isCommunity: true, developerMode: false, agentAvailable: false, relayPage: true, planPage: false, relayMac: false };
 
 describe('settingsNav', () => {
-  it('is the homes, then four pages about you', () => {
+  it('is the homes under a heading, then four pages under none', () => {
     expect(settingsNav(cloud).map(g => [g.id, g.label, g.items.map(i => i.id)])).toEqual([
       ['homes', 'Homes', ['homes']],
-      ['you', 'You', ['appearance', 'notifications', 'account', 'advanced']],
+      ['pages', undefined, ['appearance', 'notifications', 'account', 'advanced']],
     ]);
     expect(settingsNav(cloud)[1].items.map(i => i.label)).toEqual(['Appearance', 'Notifications', 'Account', 'Advanced']);
   });
