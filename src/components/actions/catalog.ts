@@ -787,6 +787,12 @@ export interface HomeActionMember {
   on?: boolean;
   /** What a tap on its own row does, from the accessory itself. */
   control: RowControl | null;
+  /**
+   * For a blind: how open it is, 0 (closed) to 100, in openness terms (the
+   * hardware's own direction already undone). A row says "40% closed" from it,
+   * and the scene's window draws their average.
+   */
+  openness?: number;
 }
 
 /**
@@ -806,7 +812,7 @@ export function homeActionMembers(
   exclusions?: HomeActionExclusions,
 ): HomeActionMember[] {
   const list = accessories ?? [];
-  const member = (accessory: HomeKitAccessory, state: string, settled: boolean, on?: boolean): HomeActionMember => ({
+  const member = (accessory: HomeKitAccessory, state: string, settled: boolean, on?: boolean, openness?: number): HomeActionMember => ({
     accessoryId: accessory.id,
     name: getAccessoryDisplayName(accessory),
     roomName: accessory.roomName,
@@ -815,6 +821,7 @@ export function homeActionMembers(
     included: !isAccessoryExcluded(exclusions, id, accessory.id),
     serviceType: getPrimaryServiceType(accessory) ?? null,
     ...(on === undefined ? {} : { on }),
+    ...(openness === undefined ? {} : { openness }),
     control: accessoryRowControl(accessory),
   });
   const powerTypes = POWER_ACTION_TYPES[id];
@@ -826,7 +833,7 @@ export function homeActionMembers(
   }
   switch (id) {
     case 'blinds':
-      return blindTargets(list).map(t => member(t.accessory, t.openness > 1 ? 'Open' : 'Closed', false));
+      return blindTargets(list).map(t => member(t.accessory, t.openness > 1 ? 'Open' : 'Closed', false, undefined, t.openness));
     case 'locks':
       return lockTargets(list).map(t => member(t.accessory, t.locked ? 'Locked' : 'Unlocked', t.locked));
     case 'climate-off':

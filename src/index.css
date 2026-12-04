@@ -1664,8 +1664,8 @@ html.ios-app .selectable {
 }
 
 /* The big buttons at the top of a scene's sheet (SceneActionButtons.tsx).
-   A glint that runs along "Slide to lock", the slats of the blinds card's
-   window, and a sweep across a card while its scene runs. */
+   A glint that runs along "Slide to lock", and a sweep across a card while
+   its scene runs. */
 @keyframes scene-glint { from { background-position: 100% 0; } to { background-position: -150% 0; } }
 .scene-slide-hint {
   background: linear-gradient(90deg, currentColor 0 40%, rgb(203 213 225) 50%, currentColor 60% 100%);
@@ -1675,7 +1675,6 @@ html.ios-app .selectable {
   -webkit-text-fill-color: transparent;
   animation: scene-glint 2.4s linear infinite;
 }
-.scene-blind { background: repeating-linear-gradient(180deg, rgb(255 255 255 / 0.95) 0 4px, rgb(255 255 255 / 0.55) 4px 6px); }
 @keyframes scene-sweep { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
 .scene-sweep::after {
   content: "";
@@ -1689,3 +1688,5 @@ html.ios-app .selectable {
 @media (prefers-reduced-motion: reduce) {
   .scene-slide-hint, .scene-sweep::after { animation-duration: 3s; }
 }
+/* The blinds card's window: slats in the scene's own colour. */
+.scene-window-blind { background: repeating-linear-gradient(180deg, currentColor 0 5px, color-mix(in srgb, currentColor 72%, black) 5px 6px); }
