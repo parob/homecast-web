@@ -284,7 +284,10 @@ export function SceneDetailsDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md max-h-[85vh] flex flex-col gap-0 p-0">
-        <div className="shrink-0 px-5 pt-5 pb-4">
+        {/* Only the name, ⋯ and ✕ stay put. Everything under them scrolls as
+            one: with a panel at the top, a list that scrolled on its own got a
+            sliver of the sheet (Rob, 2026-12-04). */}
+        <div className="shrink-0 px-5 pt-5 pb-1">
           <Header
             Icon={SCENE_ICONS[style.icon]}
             colors={sceneColors(style.color)}
@@ -304,6 +307,10 @@ export function SceneDetailsDialog({
               />
             }
           />
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 space-y-4">
+          <div>
           <RunCard
             verb={running ? 'Running' : match.active ? 'Run again' : 'Run scene'}
             what={complete ? `Sets ${targets.length} ${targets.length === 1 ? 'accessory' : 'accessories'}` : 'Apple Home scene'}
@@ -327,9 +334,7 @@ export function SceneDetailsDialog({
               colors={getIconColor(getPrimaryServiceType(kindAccessories[0]) ?? null)}
             />
           )}
-        </div>
-
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 space-y-4">
+          </div>
           <div>
             {complete ? (
               <>
@@ -914,7 +919,9 @@ export function HomeActionDetailsDialog({
       <DialogContent className="sm:max-w-md max-h-[85vh] flex flex-col gap-0 p-0">
         {choosing ? chooser : (
           <>
-            <div className="shrink-0 px-5 pt-5 pb-4">
+            {/* Only the name, ⋯ and ✕ stay put; the panel and the list under it
+                scroll as one (Rob, 2026-12-04). */}
+            <div className="shrink-0 px-5 pt-5 pb-1">
               <Header
                 Icon={Icon}
                 colors={colors}
@@ -931,10 +938,10 @@ export function HomeActionDetailsDialog({
                   />
                 }
               />
-              {control}
             </div>
 
             <div key="scene" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 space-y-4">
+              <div data-scene-sheet-control="">{control}</div>
               {twoWay || kind ? (
                 <GroupedMemberList
                   heading={HOME_ACTION_TWO_WAY_HEADING}

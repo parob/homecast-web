@@ -7449,16 +7449,14 @@ const Dashboard = () => {
                 </SheetTrigger></div>}
                 {/* The Mac app hides its title bar but the traffic lights still
                     sit there, so the drawer's contents have to clear the same
-                    33px the header reserves. Inset the padding rather than the
+                    inset the header reserves (safe-area-top-window, which every
+                    side sheet now uses). Inset the padding rather than the
                     panel — starting the panel itself at 33 leaves a lighter
                     band above it and the drawer reads as chopped off. */}
                 <SheetContent
                   side="left"
-                  className={`p-0 overflow-x-hidden border-none safe-area-top safe-area-bottom safe-area-left ${isDarkBackground ? 'material-regular-dark' : 'bg-background'}`}
-                  style={{
-                    width: mobileSidebarWidth,
-                    ...(isInMacApp ? { paddingTop: 33 } : {}),
-                  }}
+                  className={`p-0 overflow-x-hidden border-none safe-area-top-window safe-area-bottom safe-area-left ${isDarkBackground ? 'material-regular-dark' : 'bg-background'}`}
+                  style={{ width: mobileSidebarWidth }}
                   aria-describedby={undefined}
                 >
                   <SheetTitle className="sr-only">Navigation Menu</SheetTitle>
@@ -9881,7 +9879,7 @@ const Dashboard = () => {
               {isMobile && (
                 <>
                   <Sheet open={adminSidebarOpen} onOpenChange={setAdminSidebarOpen}>
-                    <SheetContent side="left" className="w-64 p-0 safe-area-top safe-area-bottom safe-area-left selectable" style={{ zIndex: 10020 }}>
+                    <SheetContent side="left" className="w-64 p-0 safe-area-top-window safe-area-bottom safe-area-left selectable" style={{ zIndex: 10020 }}>
                       <SheetTitle className="sr-only">Admin Navigation</SheetTitle>
                       <AdminSidebar onNavigate={() => setAdminSidebarOpen(false)} />
                     </SheetContent>
