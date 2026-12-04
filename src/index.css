@@ -505,6 +505,16 @@ All colors MUST be HSL.
   padding-top: var(--safe-area-top);
 }
 
+/* Clear of whatever sits over the top of the window: a phone's status bar, or
+   the Mac app's traffic lights, which float over the page because the title
+   bar is hidden (--mac-app-inset, set by MacAppInsetVar). Every sheet that
+   opens from the side wants this, not just the one that first got it right —
+   Analytics' menu put its search box under the window controls (Rob,
+   2026-12-04). */
+.safe-area-top-window {
+  padding-top: calc(var(--safe-area-top, 0px) + var(--mac-app-inset, 0px));
+}
+
 .safe-area-bottom {
   padding-bottom: var(--safe-area-bottom);
 }

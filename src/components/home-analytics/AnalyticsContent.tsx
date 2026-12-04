@@ -281,7 +281,8 @@ export default function AnalyticsContent({
           // first thing it finds, which here is the filter box.
           onOpenAutoFocus={(e) => e.preventDefault()}
           style={{
-            paddingTop: 'calc(var(--safe-area-top, 0px) + 0.75rem)',
+            // Below a phone's status bar and the Mac app's window controls.
+            paddingTop: 'calc(var(--safe-area-top, 0px) + var(--mac-app-inset, 0px) + 0.75rem)',
             paddingBottom: 'calc(var(--safe-area-bottom, 0px) + 1rem)',
             paddingLeft: 'calc(var(--safe-area-left, 0px) + 1rem)',
             paddingRight: '1rem',
