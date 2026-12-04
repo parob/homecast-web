@@ -2,6 +2,8 @@ import React from 'react';
 import type { LucideIcon } from 'lucide-react';
 import type { TriState } from './powerState';
 import { cn } from '@/lib/utils';
+import { usePendingWrite } from '@/hooks/usePendingWrite';
+import { useWidgetColors } from '../WidgetCard';
 
 interface VerticalToggleProps {
   checked: boolean;
@@ -57,6 +59,9 @@ export const VerticalToggle: React.FC<VerticalToggleProps> = ({
 }) => {
   const descriptionId = React.useId();
   const resolved: TriState = state ?? (checked ? 'on' : 'off');
+  // The panel's own accessory: an arc runs round On / Off while its write is
+  // on its way, as round the tiles' Off | On.
+  const working = usePendingWrite(useWidgetColors().pendingKey);
 
   const segment = (value: boolean, word: string) => {
     const picked = value ? resolved === 'on' : resolved === 'off';
@@ -92,10 +97,12 @@ export const VerticalToggle: React.FC<VerticalToggleProps> = ({
         role="group"
         aria-label={label}
         aria-describedby={description ? descriptionId : undefined}
+        aria-busy={working || undefined}
         className={cn('tile-ink relative flex flex-col gap-1 rounded-[2.25rem] p-1.5', disabled && 'opacity-55 grayscale')}
         style={{ width, height }}
       >
         <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] bg-current opacity-[0.14]" />
+        {working && <span aria-hidden data-power-ring="" data-tall="" className="power-ring" />}
         {segment(true, onLabel)}
         {segment(false, offLabel)}
         {description && <span id={descriptionId} className="sr-only">{description}</span>}

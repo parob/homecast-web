@@ -156,10 +156,23 @@ export function homeActionPressLabel(
   turningOn: boolean | undefined,
   changing: ReadonlyArray<{ serviceType: string | null }>,
 ): string {
+  const { verb, what } = homeActionPressParts(id, turningOn, changing);
+  return `${verb} ${what}`;
+}
+
+/**
+ * The press label in its two parts — "Close" and "1 blind" — for a button
+ * that sets the verb large and what it covers small.
+ */
+export function homeActionPressParts(
+  id: HomeActionId,
+  turningOn: boolean | undefined,
+  changing: ReadonlyArray<{ serviceType: string | null }>,
+): { verb: string; what: string } {
   const { verb } = homeActionSheetWords(id, turningOn);
   const n = changing.length;
   const kinds = new Set(changing.map(m => m.serviceType ?? ''));
   const [one, many] = kinds.size === 1 && NOUNS[[...kinds][0]] ? NOUNS[[...kinds][0]] : ['accessory', 'accessories'];
-  if (id === 'security' && n === 1) return `${verb} the alarm`;
-  return `${verb} ${n} ${n === 1 ? one : many}`;
+  if (id === 'security' && n === 1) return { verb, what: 'the alarm' };
+  return { verb, what: `${n} ${n === 1 ? one : many}` };
 }

@@ -17,7 +17,7 @@ import { getPrimaryServiceType } from '@/components/widgets/types';
 import { getIconColor, type IconStyle, DEFAULT_ICON_COLOR } from '@/components/widgets/iconColors';
 import { WidgetColorContext, WidgetInteractionContext } from '@/components/widgets/WidgetCard';
 import { PendingRing } from '@/components/widgets/shared/PendingRing';
-import { groupKey } from '@/lib/pending-writes';
+import { accessoryKey, groupKey } from '@/lib/pending-writes';
 import { usePinnedTabs } from '@/contexts/PinnedTabsContext';
 import { useLayoutEdit } from '@/contexts/LayoutEditContext';
 import { useDeveloperMode } from '@/contexts/DeveloperModeContext';
@@ -716,6 +716,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                       className="shrink-0"
                       label={getDisplayName(group.name, roomName)}
                       description={powerDescription}
+                      pendingKey={groupKey(group.id)}
                       checkedColorClass={iconStyle === 'colourful' && iconColor ? iconColor.switchBg : undefined}
                     />
                     {effectiveDisabled && effectiveOnDisabledClick && (
@@ -791,6 +792,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                   className="shrink-0"
                   label={getDisplayName(group.name, roomName)}
                   description={powerDescription}
+                  pendingKey={groupKey(group.id)}
                   checkedColorClass={iconStyle === 'colourful' && iconColor ? iconColor.switchBg : undefined}
                 />
                 {effectiveDisabled && effectiveOnDisabledClick && (
@@ -937,6 +939,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                           onCheckedChange={() => onAccessoryToggle(accessory.id, powerCharType!, accIsOn)}
                           disabled={effectiveDisabled || !accessory.isReachable}
                           size="compact"
+                          pendingKey={accessoryKey(accessory.id)}
                           label={getDisplayName(accessory.name, accessory.roomName)}
                           checkedColorClass={iconStyle === 'colourful' && iconColor ? iconColor.switchBg : undefined}
                         />
@@ -1053,6 +1056,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                 className="shrink-0"
                 label={getDisplayName(group.name, roomName)}
                 description={powerDescription}
+                pendingKey={groupKey(group.id)}
                 checkedColorClass={iconStyle === 'colourful' && iconColor ? iconColor.switchBg : undefined}
               />
               {effectiveDisabled && effectiveOnDisabledClick && (

@@ -73,7 +73,7 @@ test('holds a group off through delayed and partial state until confirmation', a
   await state(page, { on: false, brightness: 60 }, TOPIC, true); // old retained snapshot
   await isOff(panel);
   await expect(panel.getByRole('status')).toHaveText('Updating…');
-  await expect(panel.locator('[aria-busy="true"]')).toHaveCount(2); // controls and icon ring
+  await expect(panel.locator('[aria-busy="true"]')).toHaveCount(3); // controls, icon ring, and the arc round Off | On
   await page.screenshot({ path: testInfo.outputPath('mqtt-pending.png') });
   await state(page, { on: false, brightness: 60 });
   await expect(panel.getByRole('status')).toHaveCount(0);

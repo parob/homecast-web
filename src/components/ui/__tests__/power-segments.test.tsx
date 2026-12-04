@@ -3,10 +3,11 @@
  * Off | On: both commands in words, the state as which one is picked.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
+import { trackWrite, accessoryKey, SHOW_DELAY_MS, __resetPendingWrites } from '@/lib/pending-writes';
 import { PowerSegments } from '../power-segments';
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.useRealTimers(); __resetPendingWrites(); });
 
 const word = (which: 'Off' | 'On') => screen.getByRole('button', { name: which });
 const picked = (which: 'Off' | 'On') => word(which).getAttribute('aria-pressed');
@@ -62,5 +63,28 @@ describe('PowerSegments', () => {
     render(<div onClick={onCard}><PowerSegments state="off" onCheckedChange={vi.fn()} /></div>);
     fireEvent.click(word('On'));
     expect(onCard).not.toHaveBeenCalled();
+  });
+
+  it('runs an arc round the control while its write is on its way, with the icon ring', async () => {
+    vi.useFakeTimers();
+    let settle: () => void = () => {};
+    const { container } = render(<PowerSegments state="off" onCheckedChange={vi.fn()} pendingKey={accessoryKey('lamp')} />);
+    const ring = () => container.querySelector('[data-power-ring]');
+    expect(ring()).toBeNull();
+
+    act(() => { void trackWrite(accessoryKey('lamp'), new Promise<void>(r => { settle = r; })); });
+    // Not for a quick answer: the same delay as the icon ring, so nothing flickers.
+    expect(ring()).toBeNull();
+    await act(async () => { vi.advanceTimersByTime(SHOW_DELAY_MS); });
+    expect(ring()).not.toBeNull();
+    expect(screen.getByRole('group').getAttribute('aria-busy')).toBe('true');
+
+    await act(async () => { settle(); await vi.runAllTimersAsync(); });
+    expect(ring()).toBeNull();
+  });
+
+  it('runs the arc when told outright, without the registry', () => {
+    const { container } = render(<PowerSegments state="on" onCheckedChange={vi.fn()} pending />);
+    expect(container.querySelector('[data-power-ring]')).not.toBeNull();
   });
 });

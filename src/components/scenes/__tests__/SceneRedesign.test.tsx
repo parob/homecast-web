@@ -410,12 +410,13 @@ describe('a Homecast scene\'s details', () => {
     expect(within(sheet).getByText('Already locked · 1')).toBeTruthy();
   });
 
-  it('leave an accessory out from Choose Accessories, with a tick', async () => {
+  it('leave an accessory out from Edit Accessories, with a tick', async () => {
     const { onUpdateLayout, written } = layoutWriter();
     renderSection([], [frontDoor], { onUpdateLayout });
 
     fireEvent.click(await screen.findByLabelText('Lock up details'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Choose accessories' }));
+    // In ⋯, with the scene's other once-in-a-while things.
+    fireEvent.click(within(await openSheetMenu('Lock up')).getByRole('menuitem', { name: 'Edit Accessories' }));
     expect(await screen.findByText('In this scene · 1 of 1')).toBeTruthy();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Include Front Door' }));
 
@@ -435,9 +436,9 @@ describe('a Homecast scene\'s details', () => {
     const sheet = await screen.findByRole('dialog');
     expect(within(sheet).getByText('In this scene · 2')).toBeTruthy();
     expect(within(sheet).getByRole('group', { name: 'Lights' })).toBeTruthy();
-    // Which are in the scene is Choose's job, not a row's.
+    // Which are in the scene is Edit Accessories' job, in ⋯, not a row's.
     expect(within(sheet).queryByLabelText(/^Include /)).toBeNull();
-    expect(within(sheet).getByRole('button', { name: 'Choose accessories' })).toBeTruthy();
+    expect(within(await openSheetMenu('All lights')).getByRole('menuitem', { name: 'Edit Accessories' })).toBeTruthy();
   });
 
   it('work each accessory from its own row', async () => {
@@ -461,6 +462,39 @@ describe('a Homecast scene\'s details', () => {
     // A lock gets the word for what a press does, not a switch.
     fireEvent.click(within(sheet).getByRole('button', { name: 'Lock Front Door' }));
     expect(onWrite).toHaveBeenCalledWith('front', 'lock_target_state', 1);
+  });
+
+  it("list a two-way scene's lights in the home's accessory groups, each group with its own Off | On", async () => {
+    const hall = acc('hall', 'lightbulb', [['power_state', false]], 'Hall Light');
+    const porch = acc('porch', 'lightbulb', [['power_state', true]], 'Porch Light');
+    const onGroupToggle = vi.fn();
+    renderSection([], [lampOn, hall, porch], {
+      ...layoutWriter(), onToggleActionHidden: vi.fn(),
+      accessoryWriters: { onToggle: vi.fn(), onWrite: vi.fn(), onGroupToggle },
+      serviceGroups: [{ id: 'g-down', name: 'Downstairs', accessoryIds: ['hall', 'porch'] }],
+    });
+
+    fireEvent.contextMenu(await screen.findByTestId('action-lights'));
+    fireEvent.click(screen.getByText('Show Details'));
+    const sheet = await screen.findByRole('dialog');
+
+    const group = within(sheet).getByTestId('scene-member-group');
+    expect(within(group).getByText('Downstairs')).toBeTruthy();
+    expect(within(group).getByText('1 of 2 on')).toBeTruthy();
+    // Closed until opened: its lights are not listed yet.
+    const opener = within(group).getByRole('button', { name: 'Downstairs, 1 of 2 on' });
+    expect(opener.getAttribute('aria-expanded')).toBe('false');
+    expect(within(group).queryByText('Hall Light')).toBeNull();
+    fireEvent.click(opener);
+    // Its lights are under it; the one no group holds is not.
+    expect(within(group).getByText('Hall Light')).toBeTruthy();
+    expect(within(group).getByText('Porch Light')).toBeTruthy();
+    expect(within(group).queryByText('Reading Lamp')).toBeNull();
+    expect(within(sheet).getByText('Reading Lamp')).toBeTruthy();
+
+    // The group's own Off | On switches the group, in one go.
+    fireEvent.click(within(within(group).getByRole('group', { name: 'Downstairs' })).getByRole('button', { name: 'On' }));
+    expect(onGroupToggle).toHaveBeenCalledWith('g-down', true);
   });
 
   it('keep Pin and Hide behind ⋯, off the sheet itself', async () => {

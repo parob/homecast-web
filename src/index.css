@@ -1622,3 +1622,70 @@ html.ios-app .selectable {
   .blog-body th { @apply whitespace-nowrap border-b border-border px-3 py-2 text-left font-semibold text-foreground; }
   .blog-body td { @apply border-b border-border/60 px-3 py-2 align-top; }
 }
+
+/* An arc running round Off | On while a press is on its way (Rob, 2026-12-04,
+   option 1 of four mocked). The same signal as the ring round a tile's icon
+   (`PendingRing`), so the two always agree.
+
+   Drawn as a border-shaped mask over a spinning conic gradient rather than
+   by animating the gradient's angle: an animated custom property needs
+   `@property`, which older Safari lacks and would show as a still arc. The
+   square under the mask is three times the control's width (or height, for
+   the tall panel control), enough to cover its corners at every angle.
+   `currentColor`, so it takes the ink of whatever the control sits on. */
+.power-ring {
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  padding: 2px;
+  overflow: hidden;
+  pointer-events: none;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+.power-ring::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 300%;
+  aspect-ratio: 1;
+  background: conic-gradient(transparent 0deg 200deg, currentColor 330deg, transparent 360deg);
+  animation: power-ring-spin 0.9s linear infinite;
+}
+.power-ring[data-tall]::before { width: auto; height: 300%; }
+@keyframes power-ring-spin {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .power-ring::before { animation-duration: 2.4s; }
+}
+
+/* The big buttons at the top of a scene's sheet (SceneActionButtons.tsx).
+   A glint that runs along "Slide to lock", the slats of the blinds card's
+   window, and a sweep across a card while its scene runs. */
+@keyframes scene-glint { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+.scene-slide-hint {
+  background: linear-gradient(90deg, currentColor 0 40%, rgb(203 213 225) 50%, currentColor 60% 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: scene-glint 2.4s linear infinite;
+}
+.scene-blind { background: repeating-linear-gradient(180deg, rgb(255 255 255 / 0.95) 0 4px, rgb(255 255 255 / 0.55) 4px 6px); }
+@keyframes scene-sweep { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+.scene-sweep::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.3), transparent);
+  animation: scene-sweep 1.2s ease-in-out infinite;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .scene-slide-hint, .scene-sweep::after { animation-duration: 3s; }
+}

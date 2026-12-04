@@ -196,6 +196,8 @@ export function ActionCard({
           // Smaller on a Scenes-row button: a phone's button has room for
           // little beside its name.
           size={pill ? 'compact' : 'default'}
+          // The scene's run, as the ring round its icon has it.
+          pendingKey={actionKey(action.id)}
           onCheckedChange={(next) => { if (!inert) onRun(action, next); }}
           disabled={inert}
           // No description: the subtitle beside it already reads "1 of 2 on".

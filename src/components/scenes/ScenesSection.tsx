@@ -242,6 +242,8 @@ interface ScenesSectionProps {
    * failure. Absent, the rows are read-only.
    */
   accessoryWriters?: AccessoryWriters;
+  /** The home's accessory groups: a two-way scene's sheet lists its lights in them. */
+  serviceGroups?: { id: string; name: string; accessoryIds: string[] }[];
 }
 
 /** 'automatic', 'home' or a room id — how a placement is spoken of in the UI. */
@@ -269,7 +271,7 @@ export function useSceneCards({
   homeId, accessories, homeLayout, isDarkBackground, isViewOnly, iconStyle,
   onRunAction, onToggleActionHidden, onReorderCards, onToggleSceneHidden,
   showHidden, tile = false, rooms = [], onPlaceScene, layoutEdit, revealHidden,
-  onUpdateLayout, updateCharacteristicInCache, accessoryWriters,
+  onUpdateLayout, updateCharacteristicInCache, accessoryWriters, serviceGroups,
 }: ScenesSectionProps) {
   /** What the last press of an Apple Home scene came to. One at a time, like the grid. */
   const [sceneRun, setSceneRun] = useState<{ id: string; state: SceneRunState } | null>(null);
@@ -710,6 +712,7 @@ export function useSceneCards({
           : undefined}
         isHidden={!!detailActionId && hiddenActionIds.has(detailActionId)}
         writers={accessoryWriters}
+        groups={serviceGroups}
         onToggleHidden={toggleActionHidden && detailActionId
           ? () => {
               const hidden = hiddenActionIds.has(detailActionId);
