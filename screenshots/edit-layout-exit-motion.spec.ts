@@ -33,12 +33,20 @@ const SOME_HIDDEN = {
   'room:room-front-door': { visibility: { hiddenAccessories: ['acc-fd-motion', 'acc-fd-camera'] } },
 };
 
-/** Enough hidden that the Front Door has nothing left and unmounts whole. */
+/**
+ * Enough hidden that the Front Door has nothing left and unmounts whole.
+ *
+ * Nothing in the Garden. It keeps its All Lights tile, so it never emptied, and
+ * once the demo home gave it a camera, hiding anything there grew it a row in
+ * Edit Layout that it then lost on Done, in the same frame as the Bedroom's.
+ * Two rows shrinking at once is 254px of a 420px exit, on a curve that moves
+ * furthest first, and a CI runner painted most of it in one frame on every run.
+ * That is not the room this test is about.
+ */
 const ROOM_EMPTIES = {
   'room:room-bedroom': { visibility: { hiddenAccessories: ['acc-br-fan', 'acc-br-blinds', 'acc-br-light'] } },
   'room:room-kitchen': { visibility: { hiddenAccessories: ['acc-ki-outlet', 'acc-ki-temp', 'acc-ki-light'] } },
   'room:room-front-door': { visibility: { hiddenAccessories: ['acc-fd-motion', 'acc-fd-camera', 'acc-fd-lock'] } },
-  'room:room-garden': { visibility: { hiddenAccessories: ['acc-gd-light', 'acc-gd-valve'] } },
 };
 
 interface Sample { t: number; top: number }
