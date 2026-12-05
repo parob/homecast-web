@@ -395,11 +395,14 @@ export const GET_AUTOMATIONS = gql`
           afterTime
           beforeEvent
           afterEvent
+          offsetMinutes
           predicateFormat
+          conditions
         }
         recurrences
         executeOnce
         activationState
+        conditionGroups
       }
       actions {
         accessoryId
@@ -465,11 +468,14 @@ export const GET_PUBLIC_ENTITY_AUTOMATIONS = gql`
           afterTime
           beforeEvent
           afterEvent
+          offsetMinutes
           predicateFormat
+          conditions
         }
         recurrences
         executeOnce
         activationState
+        conditionGroups
       }
       actions {
         accessoryId

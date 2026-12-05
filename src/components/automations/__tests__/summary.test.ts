@@ -80,6 +80,19 @@ describe('when an Apple Home automation runs', () => {
     expect(whenHomeKit({ type: 'event', events: [] })).toEqual({ text: 'Set up in Apple Home', glyph: 'none' });
     expect(whenHomeKit({ type: 'event', events: [{ type: 'something-new' }] }).text).toBe('Set up in Apple Home');
   });
+
+  // A trigger with no events says itself through its conditions. An "any of"
+  // says so; a "none of" has no sentence of this kind and so says nothing.
+  it('reads a condition group as what it means', () => {
+    const door = (value: number) => ({
+      type: 'characteristic', accessoryName: 'Front Door', characteristicType: 'contact_state', value,
+    });
+    const group = (operator: string, parts: unknown[]) => ({ type: 'group', operator, conditions: JSON.stringify(parts) });
+    expect(whenHomeKit({ type: 'event', events: [], conditions: [group('or', [door(1), door(0)])] }).text)
+      .toBe('When Front Door opens, or 1 other');
+    expect(whenHomeKit({ type: 'event', events: [], conditions: [group('not', [door(1)])] }).text)
+      .toBe('Set up in Apple Home');
+  });
 });
 
 describe('when a Homecast automation runs', () => {

@@ -548,6 +548,8 @@ function homekitAutomation(v: Json, existing?: Json): Json {
     trigger: {
       type: 'time', fireDate: null, recurrence: null, recurrences: null, timeZone: null, executeOnce: false,
       activationState: 'enabled', conditions: [], endEvents: [],
+      // The demo's relay reads conditions as the tree they are.
+      conditionGroups: true,
       ...(trigger as Json), events: ((trigger as Json)?.events as Json[]) ?? [],
     },
     actions: actions ?? [],

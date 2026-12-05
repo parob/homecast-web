@@ -153,12 +153,28 @@ export interface AutomationEvent {
   durationSeconds?: number;
 }
 
+/**
+ * One condition on an event trigger, as the relay reads it from HomeKit's
+ * predicate. A trigger's list is all-of; a `group` combines its parts with
+ * `operator` "or" (any one holds), "not" (none holds) or "and". Groups nest.
+ * On a characteristic condition `operator` is the comparison ("equalTo",
+ * "greaterThan", ...).
+ */
 export interface AutomationCondition {
-  type: string;
+  type: 'characteristic' | 'time' | 'significantEvent' | 'presence' | 'group' | 'unknown' | string;
   accessoryId?: string;
+  accessoryName?: string;
   characteristicType?: string;
-  comparisonOperator?: string;
+  operator?: string;
   value?: unknown;
+  beforeTime?: { hour?: number; minute?: number };
+  afterTime?: { hour?: number; minute?: number };
+  beforeEvent?: string;
+  afterEvent?: string;
+  /** Minutes after the sun event; negative is before it. */
+  offsetMinutes?: number;
+  predicateFormat?: string;
+  conditions?: AutomationCondition[];
 }
 
 export interface AutomationTrigger {
@@ -168,9 +184,13 @@ export interface AutomationTrigger {
   timeZone?: string;
   events?: AutomationEvent[];
   endEvents?: AutomationEvent[];
+  conditions?: AutomationCondition[];
   recurrences?: Array<Record<string, number>>;
   executeOnce?: boolean;
   activationState?: string;
+  /** Set by relays that read conditions as the tree they are and write groups.
+   *  Older relays flattened any-of and not into the plain list. */
+  conditionGroups?: boolean;
 }
 
 export interface HomeKitAutomation {
@@ -795,10 +815,18 @@ export const HomeKit = {
    * List automations in a home
    */
   async listAutomations(homeId: string): Promise<HomeKitAutomation[]> {
+    return (await HomeKit.listAutomationsResult(homeId)).automations;
+  },
+
+  /**
+   * The whole automations.list answer. `conditionGroups` says this Mac's app
+   * reads and writes condition groups — said even for a home with no
+   * automations, where no trigger could say it.
+   */
+  async listAutomationsResult(homeId: string): Promise<{ automations: HomeKitAutomation[]; conditionGroups?: boolean }> {
     const bridge = getNativeBridge();
     if (!bridge) throw new Error('HomeKit bridge not available');
-    const result = await bridge.call<{ automations: HomeKitAutomation[] }>('automations.list', { homeId });
-    return result.automations;
+    return bridge.call<{ automations: HomeKitAutomation[]; conditionGroups?: boolean }>('automations.list', { homeId });
   },
 
   /**

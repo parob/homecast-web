@@ -317,18 +317,29 @@ export interface AutomationEvent {
   durationSeconds?: number;
 }
 
+/**
+ * One of a trigger's conditions. The trigger's list is all-of; a node of type
+ * "group" combines its parts with `operator` "or" (any one holds), "not" (none
+ * holds) or "and". Read them through `fromGraphQLConditions`
+ * (components/automations/conditions.ts).
+ */
 export interface AutomationTriggerCondition {
   type: string;
   accessoryId?: string;
   accessoryName?: string;
   characteristicType?: string;
+  /** A characteristic condition's comparison, or a group's "and" | "or" | "not". */
   operator?: string;
   value?: string | null;  // JSON-encoded
   beforeTime?: string | null;
   afterTime?: string | null;
   beforeEvent?: string;
   afterEvent?: string;
+  /** Minutes after the sun event; negative is before it. */
+  offsetMinutes?: number | null;
   predicateFormat?: string;
+  /** A group's parts: JSON, in the relay's own shape (values not encoded again). */
+  conditions?: string | null;
 }
 
 export interface AutomationTrigger {
@@ -342,6 +353,9 @@ export interface AutomationTrigger {
   recurrences?: string | null;  // JSON-encoded array of DateComponents
   executeOnce?: boolean;
   activationState?: string;
+  /** Set by relays that read conditions as the tree they are. Without it, two
+   *  or more conditions may be "any of" shown as a list. */
+  conditionGroups?: boolean | null;
 }
 
 export interface HomeKitAutomation {

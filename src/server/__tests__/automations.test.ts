@@ -33,6 +33,7 @@ vi.mock('@/native/homekit-bridge', () => ({
     stopObserving: vi.fn().mockResolvedValue(null),
     resetObservationTimeout: vi.fn().mockResolvedValue(null),
     listAutomations: vi.fn().mockResolvedValue([]),
+    listAutomationsResult: vi.fn(),
     createAutomation: vi.fn().mockResolvedValue(null),
     updateAutomation: vi.fn().mockResolvedValue(null),
     deleteAutomation: vi.fn().mockResolvedValue(null),
@@ -69,6 +70,12 @@ import {
   handleCreateAutomation,
   handleUpdateAutomation,
   handleDeleteAutomation,
+  hasConditionGroup,
+  conditionsCombinationUnknown,
+  relayWritesConditionGroups,
+  CONDITIONS_UNKNOWN_NOTE,
+  CONDITIONS_UNKNOWN_ERROR,
+  CONDITION_GROUPS_UNSUPPORTED_ERROR,
 } from '@/server/local-automations';
 
 // ---------------------------------------------------------------------------
@@ -116,6 +123,12 @@ async function index() {
 beforeEach(() => {
   vi.clearAllMocks();
   resetHomeContextCache();
+  // automations.list answers with the list and, from a relay that reads
+  // condition groups, `conditionGroups: true`. Tests set the list through
+  // listAutomations; this wraps it the way the bridge does.
+  vi.mocked(HomeKit.listAutomationsResult).mockImplementation(
+    async (homeId: string) => ({ automations: await HomeKit.listAutomations(homeId) }),
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -814,5 +827,261 @@ describe('handleDeleteAutomation', () => {
     const result = await handleDeleteAutomation({ home: HOME_SLUG, id: 'AUTO-1' });
     expect(HomeKit.deleteAutomation).toHaveBeenCalledWith('AUTO-1');
     expect(result).toEqual({ success: true, id: 'AUTO-1', home: HOME_SLUG, message: 'Automation deleted' });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Condition groups: any-of and not (mirror test_homes_automations.py)
+//
+// HomeKit conditions are a predicate tree. A relay that reads the tree marks
+// the trigger `conditionGroups: true`; before that, every compound was
+// flattened into the plain all-of list, so "alarm is home OR off" read as
+// "home AND off".
+// ---------------------------------------------------------------------------
+
+const ALARM_ID = ACCESSORIES[2].id;
+const MOTION_ID = ACCESSORIES[1].id;
+const ALARM_HOME = {
+  type: 'characteristic', accessoryId: ALARM_ID, accessoryName: 'Alarm',
+  characteristicType: 'security_system_current_state', operator: 'equalTo', value: 0,
+};
+const ALARM_OFF = { ...ALARM_HOME, value: 3 };
+const MOTION_ON = {
+  type: 'characteristic', accessoryId: MOTION_ID, accessoryName: 'Hall Motion',
+  characteristicType: 'motion_detected', operator: 'equalTo', value: true,
+};
+const AT_FIVE = [{ type: 'calendar', calendarComponents: { hour: 5, minute: 0 } }];
+
+function groupedAutomation(conditions: unknown[], { exact = true, id = 'AUTO-G' } = {}) {
+  const trigger: Record<string, unknown> = { type: 'event', events: AT_FIVE, conditions, activationState: 'enabled' };
+  if (exact) trigger.conditionGroups = true;
+  return {
+    id, name: 'Alert: Check Alarm Armed', isEnabled: true, trigger,
+    actions: [{ accessoryId: ACCESSORIES[0].id, characteristicType: 'power_state', targetValue: true }],
+  };
+}
+
+const mcp = (accessory: string, characteristic: string, value: unknown) =>
+  ({ type: 'characteristic', accessory, characteristic, value });
+
+describe('condition groups: read', () => {
+  it('reads an any-of as an or block', async () => {
+    const n = normalizeAutomation(groupedAutomation([{ type: 'group', operator: 'or', conditions: [ALARM_HOME, ALARM_OFF] }]), await index());
+    expect(n.trigger.conditions).toEqual([{
+      operator: 'or',
+      conditions: [mcp(ALARM_SLUG, 'alarm_state', 'home'), mcp(ALARM_SLUG, 'alarm_state', 'off')],
+    }]);
+    expect(n.editable).toBe(true);
+    expect(n.trigger.conditionsNote).toBeUndefined();
+  });
+
+  it('reads not and nesting', async () => {
+    const nested = { type: 'group', operator: 'not', conditions: [
+      { type: 'group', operator: 'or', conditions: [
+        ALARM_OFF,
+        { type: 'group', operator: 'and', conditions: [ALARM_HOME, MOTION_ON] },
+      ] },
+    ] };
+    const n = normalizeAutomation(groupedAutomation([nested, MOTION_ON]), await index());
+    expect(n.trigger.conditions).toEqual([
+      { operator: 'not', conditions: [
+        { operator: 'or', conditions: [
+          mcp(ALARM_SLUG, 'alarm_state', 'off'),
+          { operator: 'and', conditions: [mcp(ALARM_SLUG, 'alarm_state', 'home'), mcp(MOTION_SLUG, 'motion', true)] },
+        ] },
+      ] },
+      mcp(MOTION_SLUG, 'motion', true),
+    ]);
+  });
+
+  it('reads a plain all-of exactly as it always has', async () => {
+    const n = normalizeAutomation(groupedAutomation([ALARM_HOME, MOTION_ON]), await index());
+    expect(n.trigger.conditions).toEqual([mcp(ALARM_SLUG, 'alarm_state', 'home'), mcp(MOTION_SLUG, 'motion', true)]);
+    expect(n.trigger.conditionsNote).toBeUndefined();
+  });
+
+  it('says an older relay cannot tell all-of from any-of when there are several', async () => {
+    // Exactly what production showed for "Alert: Check Alarm Armed".
+    const n = normalizeAutomation(groupedAutomation([ALARM_HOME, ALARM_OFF], { exact: false }), await index());
+    expect(n.trigger.conditionsNote).toBe(CONDITIONS_UNKNOWN_NOTE);
+    expect(CONDITIONS_UNKNOWN_NOTE).toContain('ALL or ANY');
+    expect(n.editable).toBe(true); // actions, name and enabled still change
+  });
+
+  it('does not flag one condition from an older relay', async () => {
+    const n = normalizeAutomation(groupedAutomation([ALARM_HOME], { exact: false }), await index());
+    expect(n.trigger.conditionsNote).toBeUndefined();
+  });
+
+  it("reads the comparison from the relay's own key", async () => {
+    // The relay sends "operator"; this used to read "comparisonOperator", so an
+    // above/below condition read as an equality and counted as editable.
+    const above = { ...MOTION_ON, characteristicType: 'current_temperature', operator: 'greaterThan', value: 20 };
+    const n = normalizeAutomation(groupedAutomation([above]), await index());
+    expect(n.trigger.conditions[0].operator).toBe('greaterThan');
+    expect(n.editable).toBe(false);
+  });
+
+  it('looks inside groups for editable', async () => {
+    const night = { type: 'group', operator: 'or', conditions: [
+      { type: 'significantEvent', afterEvent: 'sunset', offsetMinutes: -30 },
+      { type: 'significantEvent', beforeEvent: 'sunrise' },
+    ] };
+    const n = normalizeAutomation(groupedAutomation([night]), await index());
+    expect(n.editable).toBe(false);
+    expect(n.trigger.conditions).toEqual([{ operator: 'or', conditions: [
+      { type: 'significantEvent', afterEvent: 'sunset', offsetMinutes: -30 },
+      { type: 'significantEvent', beforeEvent: 'sunrise' },
+    ] }]);
+  });
+});
+
+describe('condition groups: write', () => {
+  it('round-trips exactly', async () => {
+    const idx = await index();
+    const n = normalizeAutomation(groupedAutomation([{ type: 'group', operator: 'or', conditions: [ALARM_HOME, ALARM_OFF] }]), idx);
+    expect(buildTriggerPayload(n.trigger, idx).conditions).toEqual([{ type: 'group', operator: 'or', conditions: [
+      { type: 'characteristic', accessoryId: ALARM_ID, characteristicType: 'security_system_current_state', value: 0 },
+      { type: 'characteristic', accessoryId: ALARM_ID, characteristicType: 'security_system_current_state', value: 3 },
+    ] }]);
+  });
+
+  it('round-trips nesting', async () => {
+    const idx = await index();
+    const nested: any[] = [{ type: 'group', operator: 'not', conditions: [
+      { type: 'group', operator: 'or', conditions: [
+        ALARM_OFF, { type: 'group', operator: 'and', conditions: [ALARM_HOME, MOTION_ON] },
+      ] },
+    ] }, MOTION_ON];
+    const strip = (c: any): any => c.type === 'group'
+      ? { type: 'group', operator: c.operator, conditions: c.conditions.map(strip) }
+      : { type: c.type, accessoryId: c.accessoryId, characteristicType: c.characteristicType, value: c.value };
+    const payload = buildTriggerPayload(normalizeAutomation(groupedAutomation(nested), idx).trigger, idx);
+    expect(payload.conditions).toEqual(nested.map(strip));
+  });
+
+  it('refuses a group without a valid operator', async () => {
+    const idx = await index();
+    for (const bad of [
+      { conditions: [mcp(ALARM_SLUG, 'alarm_state', 'home')] },
+      { operator: 'xor', conditions: [mcp(ALARM_SLUG, 'alarm_state', 'home')] },
+      { operator: 'or', conditions: [] },
+    ]) {
+      expect(() => buildTriggerPayload({ type: 'event', events: AT_FIVE, conditions: [bad] }, idx))
+        .toThrow(/condition group/);
+    }
+  });
+
+  it('refuses a non-equality operator rather than dropping it', async () => {
+    // It used to be ignored, and the relay wrote an equality.
+    const idx = await index();
+    expect(() => buildTriggerPayload({ type: 'event', events: AT_FIVE, conditions: [
+      { ...mcp(MOTION_SLUG, 'current_temp', 20), operator: 'greaterThan' },
+    ] }, idx)).toThrow(/equality only/);
+  });
+
+  it('finds groups', () => {
+    expect(hasConditionGroup([{ type: 'group', operator: 'or', conditions: [] }])).toBe(true);
+    expect(hasConditionGroup([{ operator: 'not', conditions: [ALARM_HOME] }])).toBe(true);
+    expect(hasConditionGroup([ALARM_HOME, MOTION_ON])).toBe(false);
+    expect(hasConditionGroup(undefined)).toBe(false);
+  });
+});
+
+describe('condition groups: older relays', () => {
+  it('knows when the combination is unknown', () => {
+    expect(conditionsCombinationUnknown(groupedAutomation([ALARM_HOME, ALARM_OFF], { exact: false }).trigger)).toBe(true);
+    expect(conditionsCombinationUnknown(groupedAutomation([ALARM_HOME, ALARM_OFF]).trigger)).toBe(false);
+    expect(conditionsCombinationUnknown(groupedAutomation([ALARM_HOME], { exact: false }).trigger)).toBe(false);
+    expect(conditionsCombinationUnknown({ type: 'timer' })).toBe(false);
+  });
+
+  it('knows which relays write groups', () => {
+    expect(relayWritesConditionGroups({ automations: [], conditionGroups: true })).toBe(true);
+    // A relay page older than its app drops the envelope's flag; a trigger still says it.
+    expect(relayWritesConditionGroups({ automations: [groupedAutomation([])] })).toBe(true);
+    expect(relayWritesConditionGroups({ automations: [groupedAutomation([ALARM_HOME], { exact: false })] })).toBe(false);
+    expect(relayWritesConditionGroups({ automations: [] })).toBe(false);
+  });
+});
+
+describe('condition groups: create/update_automation', () => {
+  const GROUP_TRIGGER = { type: 'event', events: AT_FIVE, conditions: [{ operator: 'or', conditions: [
+    mcp(ALARM_SLUG, 'alarm_state', 'home'), mcp(ALARM_SLUG, 'alarm_state', 'off'),
+  ] }] };
+
+  function relay(answer: { automations: any[]; conditionGroups?: boolean }) {
+    mockHome();
+    vi.mocked(HomeKit.listAutomationsResult).mockResolvedValue(answer as any);
+    const echo = (trigger: any) => ({ ...groupedAutomation([]), trigger: { ...trigger, conditionGroups: true } });
+    vi.mocked(HomeKit.updateAutomation).mockImplementation(async (_id: string, params: any) =>
+      echo(params.trigger ?? answer.automations[0].trigger) as any);
+    vi.mocked(HomeKit.createAutomation).mockImplementation(async (_h: string, _n: string, trigger: any) => echo(trigger) as any);
+  }
+
+  it('update refuses a trigger rewrite it cannot read', async () => {
+    relay({ automations: [groupedAutomation([ALARM_HOME, ALARM_OFF], { exact: false })] });
+    const flat = { type: 'event', events: [{ type: 'calendar', calendarComponents: { hour: 6, minute: 0 } }],
+      conditions: [mcp(ALARM_SLUG, 'alarm_state', 'home'), mcp(ALARM_SLUG, 'alarm_state', 'off')] };
+    await expect(handleUpdateAutomation({ home: HOME_SLUG, id: 'AUTO-G', trigger: flat }))
+      .rejects.toThrow(CONDITIONS_UNKNOWN_ERROR);
+    expect(HomeKit.updateAutomation).not.toHaveBeenCalled();
+  });
+
+  it('update still changes actions on an older relay', async () => {
+    relay({ automations: [groupedAutomation([ALARM_HOME, ALARM_OFF], { exact: false })] });
+    const result = await handleUpdateAutomation({ home: HOME_SLUG, id: 'AUTO-G', actions: [{ accessory: LIGHT_SLUG, on: false }] });
+    expect(result.automation).toBeDefined();
+    expect(vi.mocked(HomeKit.updateAutomation).mock.calls[0][1]).not.toHaveProperty('trigger');
+  });
+
+  it('update refuses a group an older relay would drop', async () => {
+    relay({ automations: [groupedAutomation([ALARM_HOME], { exact: false })] });
+    await expect(handleUpdateAutomation({ home: HOME_SLUG, id: 'AUTO-G', trigger: GROUP_TRIGGER }))
+      .rejects.toThrow(CONDITION_GROUPS_UNSUPPORTED_ERROR);
+    expect(HomeKit.updateAutomation).not.toHaveBeenCalled();
+  });
+
+  it('update sends the group to a relay that reads them', async () => {
+    relay({ automations: [groupedAutomation([{ type: 'group', operator: 'or', conditions: [ALARM_HOME, MOTION_ON] }])], conditionGroups: true });
+    const result = await handleUpdateAutomation({ home: HOME_SLUG, id: 'AUTO-G', trigger: GROUP_TRIGGER });
+    const sent = (vi.mocked(HomeKit.updateAutomation).mock.calls[0][1] as any).trigger.conditions;
+    expect(sent[0]).toMatchObject({ type: 'group', operator: 'or' });
+    expect(sent[0].conditions.map((c: any) => c.value)).toEqual([0, 3]);
+    expect(result.automation.trigger.conditions[0].operator).toBe('or');
+  });
+
+  it('create refuses a group an older relay would drop', async () => {
+    relay({ automations: [] });
+    await expect(handleCreateAutomation({
+      home: HOME_SLUG, name: 'Alarm check', trigger: GROUP_TRIGGER, actions: [{ accessory: LIGHT_SLUG, on: true }],
+    })).rejects.toThrow(CONDITION_GROUPS_UNSUPPORTED_ERROR);
+    expect(HomeKit.createAutomation).not.toHaveBeenCalled();
+  });
+
+  it('create sends the group to a relay that reads them', async () => {
+    relay({ automations: [], conditionGroups: true });
+    await handleCreateAutomation({
+      home: HOME_SLUG, name: 'Alarm check', trigger: GROUP_TRIGGER, actions: [{ accessory: LIGHT_SLUG, on: true }],
+    });
+    const trigger = vi.mocked(HomeKit.createAutomation).mock.calls[0][2] as any;
+    expect(trigger.conditions[0]).toMatchObject({ type: 'group', operator: 'or' });
+  });
+
+  it('create without groups does not ask', async () => {
+    relay({ automations: [] });
+    await handleCreateAutomation({
+      home: HOME_SLUG, name: 'Alarm check',
+      trigger: { type: 'event', events: AT_FIVE, conditions: [mcp(ALARM_SLUG, 'alarm_state', 'home')] },
+      actions: [{ accessory: LIGHT_SLUG, on: true }],
+    });
+    expect(HomeKit.listAutomationsResult).not.toHaveBeenCalled();
+    expect(HomeKit.createAutomation).toHaveBeenCalled();
+  });
+
+  it('passes the relay\'s conditionGroups through automations.list', async () => {
+    relay({ automations: [], conditionGroups: true });
+    const { executeHomeKitAction } = await import('@/relay/local-handler');
+    expect(await executeHomeKitAction('automations.list', { homeId: HOME.id })).toEqual({ automations: [], conditionGroups: true });
   });
 });

@@ -31,9 +31,24 @@ import { translateHomeKitError, homeEditPermissionFix, HOMEKIT_EDIT_PERMISSION_A
 import { useHomeRelayKind } from '@/hooks/useRelayCannotEdit';
 import { InfoButton } from '@/components/settings/kit';
 import { changedAutomationParts, type AutomationEditParts } from '@/lib/automation-edit';
+import { ConditionTree } from './ConditionTree';
+import {
+  canRewriteConditions, conditionsCombinationUnknown, editableAsRows, fromGraphQLConditions,
+  rowComparison, ROW_OPERATORS, type HomeKitCondition,
+} from './conditions';
 import type { HomeKitAutomation, HomeKitAccessory, HomeKitHome, CreateAutomationResponse, DeleteAutomationResponse, SetAutomationEnabledResponse, UpdateAutomationResponse } from '@/lib/graphql/types';
 
 type TriggerCategory = 'time' | 'accessory' | 'sensor';
+/**
+ * What the editor does with an automation's conditions.
+ * - rows: a plain all-of list of accessory conditions, edited row by row.
+ * - kept: anything the rows can't show — "any of" groups, times, the sun —
+ *   shown as read and sent back exactly so.
+ * - locked: conditions that can't be sent back unchanged (an older relay that
+ *   can't say whether several are all-of or any-of, or one Homecast can't
+ *   build). A trigger is always sent whole, so its When can't change either.
+ */
+type ConditionMode = 'rows' | 'kept' | 'locked';
 type TimeSubType = 'specific' | 'sun';
 
 const SENSOR_TYPES = ['motion_sensor', 'occupancy_sensor', 'temperature_sensor',
@@ -205,6 +220,9 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
   // Actions + conditions
   const [actions, setActions] = useState<ActionData[]>([]);
   const [conditions, setConditions] = useState<ConditionData[]>([]);
+  const [conditionMode, setConditionMode] = useState<ConditionMode>('rows');
+  // The conditions as the relay read them, for kept and locked.
+  const [conditionsRead, setConditionsRead] = useState<HomeKitCondition[]>([]);
   const [addingDevice, setAddingDevice] = useState(false);
   const [addingConditionDevice, setAddingConditionDevice] = useState(false);
   const [pickingTriggerDevice, setPickingTriggerDevice] = useState(false);
@@ -250,7 +268,8 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
     setTriggerDate(new Date().toISOString().split('T')[0]); setSigEvent('sunset'); setOffsetMinutes(0);
     setAccessoryTrigger({ id: '', name: '', charType: '', value: true, operator: 'equal' });
     setSensorTrigger({ id: '', name: '', charType: '', value: true, operator: 'equal' });
-    setConditions([]); setAddingDevice(false); setAddingConditionDevice(false); setPickingTriggerDevice(false); setErrors({});
+    setConditions([]); setConditionMode('rows'); setConditionsRead([]);
+    setAddingDevice(false); setAddingConditionDevice(false); setPickingTriggerDevice(false); setErrors({});
     // A new automation opens on its first question; an existing one opens as
     // a page of what it already says.
     setOpenPart(automation ? null : 'when'); setEnabledOverride(null); setConfirmingDelete(false);
@@ -305,15 +324,20 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
 
       setActions((automation.actions ?? []).map(a => ({ accessoryId: a.accessoryId, accessoryName: a.accessoryName, characteristicType: canonicalCharacteristic(a.characteristicType), targetValue: a.targetValue != null ? (typeof a.targetValue === 'string' ? JSON.parse(a.targetValue) : a.targetValue) : null })));
 
-      // Populate conditions from trigger.conditions
-      const triggerConditions = automation.trigger?.conditions ?? [];
-      if (triggerConditions.length > 0) {
-        setConditions(triggerConditions.map(c => ({
+      // Conditions. The rows used to take every condition as an accessory
+      // equality, so a save dropped times and sun conditions and turned "any
+      // of" into "all of". Now what the rows can't show is kept as read.
+      const read = fromGraphQLConditions(automation.trigger?.conditions);
+      const mode: ConditionMode = !canRewriteConditions(automation.trigger) ? 'locked' : editableAsRows(read) ? 'rows' : 'kept';
+      setConditionsRead(read);
+      setConditionMode(mode);
+      if (mode === 'rows' && read.length > 0) {
+        setConditions(read.map(c => ({
           accessoryId: c.accessoryId ?? '',
           accessoryName: c.accessoryName ?? '',
           characteristicType: canonicalCharacteristic(c.characteristicType ?? ''),
-          operator: (c.operator === 'greaterThan' || c.operator === 'greater' ? 'greater' : c.operator === 'lessThan' || c.operator === 'less' ? 'less' : 'equal') as 'equal' | 'greater' | 'less',
-          value: c.value != null ? (typeof c.value === 'string' ? (() => { try { return JSON.parse(c.value!); } catch { return c.value; } })() : c.value) : null,
+          operator: rowComparison(c.operator) ?? 'equal',
+          value: c.value ?? null,
         })));
       }
 
@@ -406,9 +430,13 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
   /** The automation as the mutations send it: the trigger carries its conditions. */
   const buildParts = (): AutomationEditParts => {
     const payload: Record<string, unknown> = { ...buildTrigger() };
-    const validConditions = conditions.filter(c => c.accessoryId && c.characteristicType);
-    if (validConditions.length > 0) {
-      payload.conditions = validConditions.map(c => ({ type: 'characteristic', accessoryId: c.accessoryId, characteristicType: c.characteristicType, operator: c.operator, value: c.value }));
+    if (conditionMode === 'rows') {
+      const validConditions = conditions.filter(c => c.accessoryId && c.characteristicType);
+      if (validConditions.length > 0) {
+        payload.conditions = validConditions.map(c => ({ type: 'characteristic', accessoryId: c.accessoryId, characteristicType: c.characteristicType, operator: ROW_OPERATORS[c.operator], value: c.value }));
+      }
+    } else if (conditionsRead.length > 0) {
+      payload.conditions = conditionsRead;
     }
     return { name, trigger: JSON.stringify(payload), actions: JSON.stringify(validActionsOf()) };
   };
@@ -422,6 +450,9 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
       if (isEditing && automation) {
         // Only what the user changed — see automation-edit.ts for why the rest must not be resent
         const changed = changedAutomationParts(initialPartsRef.current, parts);
+        // Locked conditions can't be sent back unchanged, and a trigger is
+        // sent whole — so it isn't sent at all.
+        if (conditionMode === 'locked') delete changed.trigger;
         if (Object.keys(changed).length > 0) {
           await updateAutomation({ variables: { automationId: automation.id, homeId, ...changed } });
         }
@@ -597,13 +628,13 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
               <EditorRow
                 icon={WhenGlyph}
                 title={whenRow.title}
-                detail={whenRow.detail}
+                detail={conditionMode === 'locked' ? "Can't be changed here" : whenRow.detail}
                 empty={whenRow.empty}
                 open={openPart === 'when'}
-                onClick={() => togglePart('when')}
+                onClick={() => { if (conditionMode !== 'locked') togglePart('when'); }}
                 testId="home-when-row"
               />
-              {openPart === 'when' && (
+              {openPart === 'when' && conditionMode !== 'locked' && (
                 <div className="space-y-4 border-t border-border/60 p-3">
               <div className="grid grid-cols-3 gap-2">
                 {([
@@ -773,6 +804,31 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
           {/* ONLY IF */}
           <section className="space-y-2" data-testid="home-automation-only-if">
             <SectionTitle>Only if</SectionTitle>
+            {conditionMode !== 'rows' ? (
+              <Plate>
+                <div className="space-y-2 px-4 py-3" data-testid="home-conditions-kept" data-mode={conditionMode}>
+                  <div className="flex items-center gap-1">
+                    <p className="text-xs font-semibold text-muted-foreground">
+                      {conditionMode === 'locked'
+                        ? (conditionsCombinationUnknown(automation?.trigger) ? 'All or any of these — unknown' : 'Set in Apple Home')
+                        : conditionsRead.length > 1 ? 'All of these' : 'Set in Apple Home'}
+                    </p>
+                    <InfoButton label="About these conditions" className="h-4 w-4">
+                      {conditionMode === 'kept' && (
+                        <p>Homecast keeps these exactly as they are when you save. Change them in the Apple Home app.</p>
+                      )}
+                      {conditionMode === 'locked' && conditionsCombinationUnknown(automation?.trigger) && (
+                        <p>The Homecast app on the relay Mac is too old to say whether all of these must be true or just one, so when this runs can't be changed here. Update Homecast on the Mac, or change it in the Apple Home app. Its name and what it does can still be changed.</p>
+                      )}
+                      {conditionMode === 'locked' && !conditionsCombinationUnknown(automation?.trigger) && (
+                        <p>Homecast can't save these conditions back as they are, so when this runs can only be changed in the Apple Home app. Its name and what it does can still be changed here.</p>
+                      )}
+                    </InfoButton>
+                  </div>
+                  <ConditionTree conditions={conditionsRead} />
+                </div>
+              </Plate>
+            ) : (
             <Plate>
               {conditions.length === 0 && (
                 <p className="px-4 pt-3 text-xs text-muted-foreground">None</p>
@@ -858,6 +914,7 @@ export function AutomationFormDialog({ open, onOpenChange, homeId, automation, o
                 <AddLine label="Add a condition" onClick={() => setAddingConditionDevice(true)} testId="home-add-condition" />
               </div>
             </Plate>
+            )}
           </section>
 
           {/* DO */}

@@ -298,6 +298,21 @@ function homeKitEvent(event: AutomationEvent, locale?: string): WhenSummary | nu
 }
 
 function homeKitCondition(cond: AutomationTriggerCondition): WhenSummary | null {
+  // A group's parts are JSON in the relay's shape; their fields read the same.
+  // "Any of" says its first part and how many others could do instead; a
+  // "none of" has no sentence of this kind, so it says nothing rather than
+  // something it doesn't mean.
+  if (cond.type === 'group') {
+    if (cond.operator === 'not') return null;
+    const parts = parseJson<AutomationTriggerCondition[]>(cond.conditions) ?? [];
+    const first = parts.map(homeKitCondition).find((s): s is WhenSummary => s !== null);
+    if (!first) return null;
+    const more = parts.length - 1;
+    if (more === 0) return first;
+    return cond.operator === 'or'
+      ? { ...first, text: `${first.text}, or ${plural(more, 'other')}` }
+      : { ...first, text: `${first.text}, and ${more} more` };
+  }
   if (cond.type === 'characteristic' && cond.accessoryName) {
     const type = cond.characteristicType || '';
     return {
