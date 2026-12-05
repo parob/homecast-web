@@ -29,6 +29,25 @@ describe('SlideToAct', () => {
     expect(onAct).not.toHaveBeenCalled();
   });
 
+  it('leaves nothing running when the sheet closes inside a tap’s nudge', () => {
+    // The nudge back used to outlive the thumb, and set state on it 260ms
+    // later — in a test run, after jsdom's window was gone (main, 2026-12-05).
+    vi.useFakeTimers();
+    try {
+      const { unmount } = render(
+        <SlideToAct label="Lock 1 door" hint="Slide to lock 1 door" runningLabel="Locking…" running={false} onAct={vi.fn()} colors={colors} Icon={Lock} />,
+      );
+      const thumb = screen.getByRole('button', { name: 'Lock 1 door' });
+      fireEvent.pointerDown(thumb, { clientX: 10, pointerId: 1 });
+      fireEvent.pointerUp(thumb, { clientX: 10, pointerId: 1 });
+      expect(vi.getTimerCount()).toBe(1);
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('runs from the keyboard or a screen reader, which cannot slide', () => {
     const onAct = renderSlide();
     fireEvent.click(screen.getByRole('button', { name: 'Lock 1 door' }), { detail: 0 });
