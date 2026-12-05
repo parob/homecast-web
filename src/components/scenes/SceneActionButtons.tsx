@@ -61,6 +61,12 @@ export function SlideToAct({ label, hint, runningLabel, running, disabled, onAct
   const drag = useRef<{ start: number; dx: number } | null>(null);
   const [x, setX] = useState(0);
   const [spring, setSpring] = useState(false);
+  // The tap's nudge back. Kept so it can be called off: a sheet closed inside
+  // its 260ms set state on a thumb that was gone, which in the unit tests
+  // landed after jsdom's window had been torn down and failed main's run.
+  const nudge = useRef<number>();
+  const cancelNudge = () => { window.clearTimeout(nudge.current); nudge.current = undefined; };
+  useEffect(() => cancelNudge, []);
   const max = () => Math.max(0, (track.current?.clientWidth ?? 0) - THUMB - PAD * 2);
 
   // A run that ends without taking the sheet to "done" (it failed, or there
@@ -81,7 +87,7 @@ export function SlideToAct({ label, hint, runningLabel, running, disabled, onAct
     // laid out reads 0 wide, and "85% of nothing" must not run it.
     if (max() > 0 && d.dx >= max() * 0.85) { setX(max()); onAct(); return; }
     // A tap: a nudge that shows which way it goes, then back.
-    if (d.dx < 4) { setX(22); window.setTimeout(() => setX(0), 260); } else setX(0);
+    if (d.dx < 4) { setX(22); nudge.current = window.setTimeout(() => setX(0), 260); } else setX(0);
   };
 
   return (
@@ -111,6 +117,9 @@ export function SlideToAct({ label, hint, runningLabel, running, disabled, onAct
         onPointerDown={(e) => {
           if (inert) return;
           e.stopPropagation();
+          // A press during the nudge is a new start; the old one must not
+          // snap the thumb home under the finger.
+          cancelNudge();
           drag.current = { start: e.clientX, dx: 0 };
           setSpring(false);
           e.currentTarget.setPointerCapture?.(e.pointerId);
