@@ -21,6 +21,8 @@ import {
 import { Pencil, Trash2, Clock, Zap, Sunrise, MapPin, User } from 'lucide-react';
 import { whenHomeKit } from './summary';
 import { charLabel, formatValue } from './format';
+import { ConditionTree } from './ConditionTree';
+import { conditionsCombinationUnknown, fromGraphQLConditions } from './conditions';
 import { DELETE_AUTOMATION, SET_AUTOMATION_ENABLED } from '@/lib/graphql/mutations';
 import { toast } from 'sonner';
 import { ViewOnlyHomeDialog } from '@/components/shared/ViewOnlyHomeDialog';
@@ -102,7 +104,8 @@ export function AutomationDetailDialog({ open, onOpenChange, automation, onEdit,
 
   const actions = automation.actions ?? [];
   const trigger = automation.trigger;
-  const conditions = trigger?.conditions ?? [];
+  const conditions = fromGraphQLConditions(trigger?.conditions);
+  const combinationUnknown = conditionsCombinationUnknown(trigger);
 
   return (
     <>
@@ -150,23 +153,17 @@ export function AutomationDetailDialog({ open, onOpenChange, automation, onEdit,
             {/* Conditions section */}
             {conditions.length > 0 && (
               <div className="rounded-xl bg-muted/30 p-3 space-y-1">
-                <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">Conditions</p>
-                {conditions.map((cond, i) => (
-                  <div key={i} className="text-sm">
-                    {cond.type === 'characteristic' && cond.accessoryName && (
-                      <span>{cond.accessoryName} {charLabel(cond.characteristicType || '')} {cond.operator === 'equalTo' ? '=' : cond.operator === 'lessThan' ? '<' : '>'} {formatValue(cond.value, cond.characteristicType || undefined)}</span>
-                    )}
-                    {cond.type === 'time' && (
-                      <span>{cond.afterTime ? `After ${(() => { try { const t = JSON.parse(cond.afterTime); return `${t.hour}:${String(t.minute).padStart(2,'0')}`; } catch { return cond.afterTime; } })()}` : ''}{cond.beforeTime ? `Before ${(() => { try { const t = JSON.parse(cond.beforeTime); return `${t.hour}:${String(t.minute).padStart(2,'0')}`; } catch { return cond.beforeTime; } })()}` : ''}</span>
-                    )}
-                    {cond.type === 'significantEvent' && (
-                      <span>{cond.afterEvent ? `After ${cond.afterEvent}` : `Before ${cond.beforeEvent}`}</span>
-                    )}
-                    {cond.type === 'unknown' && cond.predicateFormat && (
-                      <span className="text-xs text-muted-foreground">{cond.predicateFormat}</span>
-                    )}
-                  </div>
-                ))}
+                <div className="flex items-center gap-1">
+                  <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">
+                    {combinationUnknown ? 'Conditions' : conditions.length > 1 ? 'Conditions · all of' : 'Condition'}
+                  </p>
+                  {combinationUnknown && (
+                    <InfoButton label="About these conditions" className="h-4 w-4">
+                      <p>The Homecast app on the relay Mac is too old to say whether all of these must be true or just one. Updating it shows which.</p>
+                    </InfoButton>
+                  )}
+                </div>
+                <ConditionTree conditions={conditions} testId="automation-detail-conditions" />
               </div>
             )}
 

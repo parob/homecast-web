@@ -37,6 +37,90 @@ const HVAC_STATE_VALUES: Record<string, number> = { inactive: 0, idle: 1, heatin
 
 const CREATABLE_EVENT_TYPES = ['characteristic', 'significantTime', 'calendar', 'duration'];
 
+// --- Conditions: a list (all of them) whose entries may be groups ---
+//
+// HomeKit keeps conditions as a predicate tree that combines with AND, OR and
+// NOT. A trigger's `conditions` list is all-of; a group combines its parts:
+//   MCP:   {"operator": "or" | "not" | "and", "conditions": [...]}
+//   relay: {"type": "group", "operator": ..., "conditions": [...]}
+// "or" holds when any one part does, "not" when none does — the same words and
+// meanings as the Homecast engine's condition blocks.
+//
+// Relays before 2026-12 flattened every compound into the plain list and wrote
+// every list back as an AND, so an "any of" read exactly like an "all of" and a
+// round trip turned one into the other. A relay that reads the tree marks every
+// trigger `conditionGroups: true`, and its automations.list says so too. The
+// rules that follow from that:
+//   - read without the mark, more than one condition is of unknown combination:
+//     say so, and refuse to rewrite them (the trigger) rather than guess;
+//   - a group is only ever sent to a relay that has shown the mark — an older
+//     one would drop it and write what was left.
+// Mirrors homes_automations.py; the wording is shared.
+const CONDITION_GROUP_OPERATORS = ['and', 'or', 'not'];
+
+export const CONDITIONS_UNKNOWN_NOTE =
+  'Unknown whether ALL or ANY of these conditions must hold: the Homecast app on ' +
+  'the relay Mac is too old to say, so do not assume either. Updating it lets ' +
+  'Homecast read and change them.';
+
+export const CONDITIONS_UNKNOWN_ERROR =
+  'This automation has more than one condition, and the Homecast app on the relay ' +
+  'Mac is too old to report whether all of them or any one of them must hold — so ' +
+  'changing its trigger could silently turn one into the other. Update Homecast on ' +
+  'the relay Mac first, or change the trigger in the Apple Home app. Its name, ' +
+  'actions and enabled can still be changed.';
+
+export const CONDITION_GROUPS_UNSUPPORTED_ERROR =
+  'Condition groups ({"operator":"or"|"not"|"and",...}) need a newer Homecast app ' +
+  'on the relay Mac: this one would drop the group and keep the rest. Update ' +
+  'Homecast on the relay Mac, use plain conditions (all of which must hold), or ' +
+  'use create_hc_automation, which has AND/OR/NOT conditions everywhere.';
+
+/** A group is whatever carries a `conditions` list (the relay also says type
+ *  "group") — the same test as the Homecast engine's isConditionBlock. */
+function isConditionGroup(cond: unknown): boolean {
+  return !!cond && typeof cond === 'object'
+    && ((cond as any).type === 'group' || Array.isArray((cond as any).conditions));
+}
+
+/** Whether a conditions list holds a group at any depth. */
+export function hasConditionGroup(conditions: unknown): boolean {
+  return Array.isArray(conditions) && conditions.some(isConditionGroup);
+}
+
+/** Every condition that is not a group, however deep. */
+function conditionLeaves(conditions: unknown): Array<Record<string, any>> {
+  if (!Array.isArray(conditions)) return [];
+  return conditions.flatMap((c: any) => {
+    if (!c || typeof c !== 'object') return [];
+    return isConditionGroup(c) ? conditionLeaves(c.conditions) : [c];
+  });
+}
+
+/** Whether the relay that read `trigger` reports its conditions as the tree
+ *  they are, and writes groups back. */
+export function readsConditionsExactly(trigger: Record<string, any> | undefined | null): boolean {
+  return trigger?.conditionGroups === true;
+}
+
+/** More than one condition, read by a relay that flattened any-of and not into
+ *  the plain list: nobody can tell whether all or any of them must hold. */
+export function conditionsCombinationUnknown(trigger: Record<string, any> | undefined | null): boolean {
+  return trigger?.type === 'event'
+    && !readsConditionsExactly(trigger)
+    && Array.isArray(trigger.conditions)
+    && trigger.conditions.length > 1;
+}
+
+/** Whether the relay that answered automations.list builds condition groups.
+ *  The answer says so itself; failing that, any automation it read does. */
+export function relayWritesConditionGroups(automationsResult: Record<string, any> | undefined | null): boolean {
+  if (automationsResult?.conditionGroups === true) return true;
+  return (automationsResult?.automations || []).some(
+    (a: any) => a && typeof a === 'object' && readsConditionsExactly(a.trigger),
+  );
+}
+
 /** Best-effort valid variant of an invalid name, offered in the error. */
 function suggestValidName(name: string): string {
   let suggestion = (name || '').trim();
@@ -237,28 +321,53 @@ export function buildTriggerPayload(trigger: Record<string, any>, index: Accesso
       payload.endEvents = trigger.endEvents.map((e: any) => buildEventPayload(e, index));
     }
     if (Array.isArray(trigger.conditions) && trigger.conditions.length > 0) {
-      payload.conditions = trigger.conditions.map((c: any) => {
-        if (c.type !== 'characteristic') {
-          throw new Error(`Unsupported condition type: ${c.type} (only characteristic equality conditions can be created)`);
-        }
-        const ref = c.accessory || c.accessoryId;
-        const prop = c.characteristic || c.characteristicType;
-        if (!ref || !prop || c.value === undefined) {
-          throw new Error('characteristic condition requires "accessory", "characteristic" and "value"');
-        }
-        return {
-          type: 'characteristic',
-          accessoryId: resolveAccessory(index, ref),
-          characteristicType: simpleToChar(prop),
-          value: convertSimpleValue(prop, c.value),
-        };
-      });
+      payload.conditions = trigger.conditions.map((c: any) => buildConditionPayload(c, index));
     }
     if (Array.isArray(trigger.recurrences)) payload.recurrences = trigger.recurrences;
     if (trigger.executeOnce !== undefined) payload.executeOnce = trigger.executeOnce;
     return payload;
   }
   throw new Error(`Unsupported trigger type: ${trigger.type} (use "timer" or "event")`);
+}
+
+function buildConditionPayload(cond: any, index: AccessoryIndex): Record<string, any> {
+  if (!cond || typeof cond !== 'object' || Array.isArray(cond)) {
+    throw new Error('Each condition must be an object');
+  }
+  if (isConditionGroup(cond)) {
+    const op = cond.operator;
+    if (!CONDITION_GROUP_OPERATORS.includes(op)) {
+      throw new Error(`A condition group needs "operator": "and", "or" or "not" (got ${JSON.stringify(op ?? null)})`);
+    }
+    if (!Array.isArray(cond.conditions) || cond.conditions.length === 0) {
+      throw new Error('A condition group needs a non-empty "conditions" list');
+    }
+    return {
+      type: 'group',
+      operator: op,
+      conditions: cond.conditions.map((c: any) => buildConditionPayload(c, index)),
+    };
+  }
+  if (cond.type !== 'characteristic') {
+    throw new Error(`Unsupported condition type: ${cond.type} (only characteristic equality conditions can be created)`);
+  }
+  if (!isEqualityOperator(cond.operator)) {
+    throw new Error(
+      `Unsupported condition operator: ${cond.operator} (HomeKit conditions here test equality only; ` +
+      'use create_hc_automation for above/below)'
+    );
+  }
+  const ref = cond.accessory || cond.accessoryId;
+  const prop = cond.characteristic || cond.characteristicType;
+  if (!ref || !prop || cond.value === undefined || cond.value === null) {
+    throw new Error('characteristic condition requires "accessory", "characteristic" and "value"');
+  }
+  return {
+    type: 'characteristic',
+    accessoryId: resolveAccessory(index, ref),
+    characteristicType: simpleToChar(prop),
+    value: convertSimpleValue(prop, cond.value),
+  };
 }
 
 export function buildActionsPayload(
@@ -314,7 +423,20 @@ function normalizeEvent(event: Record<string, any>, index: AccessoryIndex): Reco
   return passthrough;
 }
 
+/** A characteristic condition's comparison. The relay calls it `operator`;
+ *  this read `comparisonOperator`, which the relay never sends, so every
+ *  above/below condition used to read as an equality. */
+function comparisonOperator(condition: Record<string, any>): unknown {
+  return condition.operator || condition.comparisonOperator;
+}
+
 function normalizeCondition(condition: Record<string, any>, index: AccessoryIndex): Record<string, any> {
+  if (isConditionGroup(condition)) {
+    return {
+      operator: condition.operator,
+      conditions: (condition.conditions || []).map((c: any) => normalizeCondition(c, index)),
+    };
+  }
   if (condition.type === 'characteristic') {
     const prop = charToSimple(condition.characteristicType || '');
     const normalized: Record<string, any> = {
@@ -325,8 +447,9 @@ function normalizeCondition(condition: Record<string, any>, index: AccessoryInde
     if (condition.value !== undefined && condition.value !== null) {
       normalized.value = formatValue(condition.value, prop);
     }
-    if (condition.comparisonOperator && !isEqualityOperator(condition.comparisonOperator)) {
-      normalized.operator = condition.comparisonOperator;
+    const op = comparisonOperator(condition);
+    if (op && !isEqualityOperator(op)) {
+      normalized.operator = op;
     }
     return normalized;
   }
@@ -347,8 +470,7 @@ function isEditable(trigger: Record<string, any>): boolean {
   if (type !== 'event') return false;
   const events = [...(trigger.events || []), ...(trigger.endEvents || [])];
   if (events.some((e: any) => !CREATABLE_EVENT_TYPES.includes(e.type))) return false;
-  const conditions = trigger.conditions || [];
-  if (conditions.some((c: any) => c.type !== 'characteristic' || !isEqualityOperator(c.comparisonOperator))) {
+  if (conditionLeaves(trigger.conditions).some((c) => c.type !== 'characteristic' || !isEqualityOperator(comparisonOperator(c)))) {
     return false;
   }
   return true;
@@ -380,6 +502,7 @@ export function normalizeAutomation(raw: Record<string, any>, index: AccessoryIn
     }
     if (Array.isArray(trigger.conditions) && trigger.conditions.length > 0) {
       t.conditions = trigger.conditions.map((c: any) => normalizeCondition(c, index));
+      if (conditionsCombinationUnknown(trigger)) t.conditionsNote = CONDITIONS_UNKNOWN_NOTE;
     }
     if (Array.isArray(trigger.recurrences) && trigger.recurrences.length > 0) {
       t.recurrences = trigger.recurrences;
@@ -477,6 +600,12 @@ export async function handleCreateAutomation(args: {
   const trigger = buildTriggerPayload(args.trigger, index);
   const actions = buildActionsPayload(args.actions, index);
 
+  if (hasConditionGroup(trigger.conditions)) {
+    // An older relay drops a group and writes the rest: ask first.
+    const automationsResult = await executeHomeKitAction('automations.list', { homeId }) as any;
+    if (!relayWritesConditionGroups(automationsResult)) throw new Error(CONDITION_GROUPS_UNSUPPORTED_ERROR);
+  }
+
   const result = await executeAutomationWrite('automation.create', {
     homeId,
     name,
@@ -501,9 +630,10 @@ export async function handleUpdateAutomation(args: {
   const index = await buildAccessoryIndex(homeId);
 
   const changesTriggerOrActions = args.trigger !== undefined || args.actions !== undefined;
+  let automationsResult: any = null;
   if (changesTriggerOrActions) {
     // Guard: opaque/read-only automations only allow name/enabled changes
-    const automationsResult = await executeHomeKitAction('automations.list', { homeId }) as any;
+    automationsResult = await executeHomeKitAction('automations.list', { homeId }) as any;
     const existing = (automationsResult?.automations || []).find((a: any) => a.id === args.id);
     if (!existing) {
       throw new Error(`Automation not found: ${args.id} in ${homeKey}`);
@@ -514,12 +644,23 @@ export async function handleUpdateAutomation(args: {
         'Only name and enabled can be changed; delete and recreate it to alter its behavior.'
       );
     }
+    // Conditions travel inside the trigger. Read by an older relay, several of
+    // them may be "any of" shown as a list — and the relay would write the
+    // list back as "all of".
+    if (args.trigger !== undefined && conditionsCombinationUnknown(existing.trigger)) {
+      throw new Error(CONDITIONS_UNKNOWN_ERROR);
+    }
   }
 
   const payload: Record<string, any> = { automationId: args.id };
   if (args.name !== undefined) payload.name = validateAutomationName(args.name);
   if (args.enabled !== undefined) payload.enabled = args.enabled;
-  if (args.trigger !== undefined) payload.trigger = buildTriggerPayload(args.trigger, index);
+  if (args.trigger !== undefined) {
+    payload.trigger = buildTriggerPayload(args.trigger, index);
+    if (hasConditionGroup(payload.trigger.conditions) && !relayWritesConditionGroups(automationsResult)) {
+      throw new Error(CONDITION_GROUPS_UNSUPPORTED_ERROR);
+    }
+  }
   if (args.actions !== undefined) payload.actions = buildActionsPayload(args.actions, index);
   if (Object.keys(payload).length === 1) {
     throw new Error('Provide at least one of: name, trigger, actions, enabled');

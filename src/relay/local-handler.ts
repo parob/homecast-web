@@ -617,7 +617,10 @@ async function executeHomeKitActionInner(
 
     case 'automations.list': {
       const { homeId } = payload as { homeId: string };
-      return { automations: await HomeKit.listAutomations(homeId) };
+      const { automations, conditionGroups } = await HomeKit.listAutomationsResult(homeId);
+      // conditionGroups is what tells the cloud this Mac can be sent condition
+      // groups; re-wrapping the answer used to drop anything but the list.
+      return conditionGroups === true ? { automations, conditionGroups } : { automations };
     }
 
     case 'automation.get': {

@@ -319,6 +319,11 @@ const TOOLS = [
       'Each automation has id, name, enabled, editable, trigger, actions, and last_fired. ' +
       'trigger and actions are returned in exactly the format create_automation/update_automation accept, ' +
       'so you can copy one, edit it, and send it back. ' +
+      'trigger.conditions is a list ALL of which must hold. An entry {"operator":"or","conditions":[...]} holds when ' +
+      'ANY ONE of its conditions does, {"operator":"not","conditions":[...]} when NONE does, and ' +
+      '{"operator":"and",...} groups inside those; they nest. So [{"operator":"or","conditions":[A,B]}] means A or B, ' +
+      'never A and B. trigger.conditionsNote means the relay could not say how its conditions combine: do not read ' +
+      'them as all or as any. ' +
       'editable=false means the trigger was created outside Homecast (presence, location, or app-specific) ' +
       'and cannot be recreated: the automation can still be renamed, enabled/disabled (update_automation) or deleted, ' +
       'but its trigger/actions cannot be changed. ' +
@@ -364,8 +369,13 @@ const TOOLS = [
       'Virtual accessories CANNOT appear anywhere in a HomeKit automation — not as an event, a condition or an ' +
       'action — because HomeKit cannot see them, so their slug will not resolve. If the automation needs to remember ' +
       'state, use create_hc_automation with a virtual accessory instead; that is what they are for. ' +
-      'CONDITIONS must ALL be true for actions to run and support equality only ' +
+      'CONDITIONS is a list that must ALL be true for actions to run, and support equality only ' +
       '(e.g. only while alarm_state is "away"): {"type":"characteristic","accessory":"<slug>","characteristic":"<property>","value":<v>}. ' +
+      'For "any of" put them in a group: {"operator":"or","conditions":[...]} holds when ANY ONE does, ' +
+      '{"operator":"not","conditions":[...]} when NONE does, {"operator":"and","conditions":[...]} when all do ' +
+      '(for use inside those); groups nest. E.g. only while the alarm is home or off: ' +
+      '[{"operator":"or","conditions":[{...alarm_state "home"},{...alarm_state "off"}]}]. ' +
+      'Groups need an up-to-date Homecast app on the relay Mac; an older one refuses them with an error that says so. ' +
       'No greater/less-than or time-window conditions — if the user asked for a threshold ("above 65%", "below 5°C"), ' +
       'HomeKit cannot express it: use create_hc_automation with a "numeric" trigger rather than reporting it as ' +
       'impossible. ' +
@@ -427,11 +437,14 @@ const TOOLS = [
       'trigger and actions use exactly the create_automation format; supplying actions REPLACES all existing actions. ' +
       'Names must end with a letter or number (HomeKit rejects trailing punctuation). ' +
       'Send only what you are changing: to rename it or change its actions, leave trigger out. A trigger you do send is the ' +
-      'whole trigger, conditions included (omitted conditions mean none). Each part is compared with HomeKit and edited in ' +
+      'whole trigger, conditions included (omitted conditions mean none), so copy them, groups and all, from ' +
+      'get_automations when changing something else. Each part is compared with HomeKit and edited in ' +
       'place, so the automation keeps its id — except when the trigger switches between timer and event, or on older relays, ' +
       'which recreate it whenever the trigger changes. Always use the id from the response afterwards. ' +
       'Actions of an automation made in the Apple Home app can only be changed there. ' +
       'Automations with editable=false (presence/location/app-specific triggers) accept only name and enabled changes. ' +
+      'A trigger with a conditionsNote cannot be changed until the relay\'s Homecast app is updated; its name, ' +
+      'actions and enabled still can. ' +
       'Requires the Homecast relay\'s Apple ID to have edit access in Apple Home ' +
       '("Add & Edit Accessories" / "Allow Editing"); if it doesn\'t, the error will say so.',
     inputSchema: {

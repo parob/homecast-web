@@ -349,6 +349,9 @@ function toHomeKitAutomation(a: any) {
           endEvents: (a.trigger.endEvents || []).map(event),
           conditions: (a.trigger.conditions || []).map((c: any) => ({
             ...c,
+            // A group's parts travel as JSON, as the cloud sends them: a
+            // GraphQL selection only goes so many levels deep.
+            ...(Array.isArray(c.conditions) && { conditions: JSON.stringify(c.conditions) }),
             __typename: 'AutomationTriggerCondition',
           })),
           __typename: 'AutomationTrigger',
