@@ -470,7 +470,33 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   );
 
   // Compact mode header content - vertical layout matching preview style
-  const compactHeaderContent = (
+  // Declared up here because the camera tile's layout below reads it.
+  const sized = size !== 'regular';
+
+  // A camera tile (camera tile design 1, Rob, 2026-12-04): the picture is the
+  // tile, the name sits at its foot on the shade the picture already carries,
+  // and how old the picture is sits top right. No icon over the sky.
+  //
+  // The same two rows as every other tile — one the icon's height, then the
+  // name and a line — so a camera at Regular is exactly as tall as the tiles
+  // beside it at any text size. At Tall or Large the rows spread to the top
+  // and the foot. Not positioned itself: the picture fills the card header,
+  // and a positioned box here would hold it inside the padding.
+  const previewTileContent = (
+    <div data-camera-tile-layout="" className={`flex flex-col justify-between gap-2 ${sized ? 'h-full' : ''}`}>
+      <div className={`flex min-w-0 items-start justify-end ${effectiveCompact ? 'h-8' : 'h-9'}`}>{collapsedPreview}</div>
+      <div className="relative z-10 min-w-0">
+        <CardTitle className={`truncate font-semibold ${sized ? 'text-base leading-tight' : 'text-xs'}`}>
+          {displayTitle}
+        </CardTitle>
+        <CardDescription className={`mt-0.5 truncate ${sized ? 'text-xs' : 'text-[10px]'}`}>
+          {effectiveSubtitle || '\u00A0'}
+        </CardDescription>
+      </div>
+    </div>
+  );
+
+  const compactHeaderContent = showTilePreview ? previewTileContent : (
     <div className="space-y-2">
       <div className="flex items-start justify-between">
         <div className={showTilePreview ? 'relative z-10 shrink-0' : undefined}>{iconElement}</div>
@@ -603,7 +629,6 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   // `sized` is deliberately not `size !== 'regular'` at every call site — the
   // card is asked for one decision and reuses it, so the card, the wrapper and
   // the header cannot end up disagreeing about whether this tile stretches.
-  const sized = size !== 'regular';
   const offeredSizes = sizeOptions ?? [];
   const canResize = !!onSizeChange && offeredSizes.length > 1;
   // One round button in a cluster of round buttons, so it cycles rather than
@@ -816,26 +841,40 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   const immersive = showHero && heroImmersive;
 
   const immersiveInner = (
+    // Dark: the picture's own black runs on into the rows under it, so a
+    // portrait doorbell's side bars and the room below read as one surface
+    // (Rob, 2026-12-04, camera view A: "the picture is the panel").
     <div
-      className="relative overflow-hidden rounded-[inherit]"
+      className="relative overflow-hidden rounded-[inherit] bg-[#0b0f14]"
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <div className={`${noResponseClass} ${hiddenClass}`}>{hero}</div>
-      {/* One bar, top-aligned: name on the left, actions and the close control
-          on the right. The gradient is what keeps a white name legible over a
-          daylit doorway — the image underneath is not ours to choose. */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-2 bg-gradient-to-b from-black/75 via-black/40 to-transparent px-3 pb-10 pt-2 [&_.text-muted-foreground]:!text-white/80 [&_h3]:!text-white [&_p]:!text-white/80">
-        <div className="pointer-events-auto min-w-0 flex-1">{renderHeaderContent(false)}</div>
-        <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
-          {/* `mt-0` undoes the row's stacked-layout top margin: here it is not
-              sitting under anything. */}
-          {expandedActions.length > 0 && (
-            <div className="[&>div]:!mt-0"><ExpandedActionBar actions={expandedActions} onDark /></div>
-          )}
-          {effectiveHeaderAction}
+      <div className={`relative ${noResponseClass} ${hiddenClass}`}>
+        {hero}
+        {/* One bar, top-aligned: name on the left, ⋯ and the close control on
+            the right. The gradient is what keeps a white name legible over a
+            daylit doorway — the image underneath is not ours to choose. */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-2 bg-gradient-to-b from-black/75 via-black/40 to-transparent px-3 pb-10 pt-2 [&_.text-muted-foreground]:!text-white/80 [&_h3]:!text-[18px] [&_h3]:!font-semibold [&_h3]:!text-white [&_p]:!text-white/80">
+          <div className="pointer-events-auto min-w-0 flex-1 pl-1 pt-1">{renderHeaderContent(false)}</div>
+          <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
+            {expandedActions.length > 0 && (
+              <ExpandedActionMenu actions={expandedActions} title={displayTitle} onDark />
+            )}
+            {effectiveHeaderAction}
+          </div>
         </div>
       </div>
+      {/* What sits under the picture: a camera's room. White ink on the dark
+          card, whatever the tile around it would have chosen. */}
+      {children && showChildren && (
+        <div
+          data-immersive-below=""
+          style={{ ['--tile-ink' as string]: '#ffffff', ['--tile-secondary' as string]: 'rgba(255,255,255,0.68)', ['--tile-alert' as string]: '#fcd34d' }}
+          className="text-white"
+        >
+          {children}
+        </div>
+      )}
     </div>
   );
 
@@ -892,7 +931,8 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
         {effectiveCompact ? (
           // Compact mode - vertical layout with switch inside
           <div
-            className={`${noResponseClass} ${hiddenClass} ${isDragging ? '!cursor-grabbing' : '!cursor-pointer'}`}
+            // Full height on a resized tile, so a camera's name can sit at the foot.
+            className={`${sized ? 'h-full' : ''} ${noResponseClass} ${hiddenClass} ${isDragging ? '!cursor-grabbing' : '!cursor-pointer'}`}
             {...(dragHandle?.attributes || {})}
             {...(dragHandle?.listeners || {})}
           >

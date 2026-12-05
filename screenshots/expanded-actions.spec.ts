@@ -156,18 +156,17 @@ test.describe('expanded panel actions', () => {
     // above, which already writes `issue-173/panel-after.png`.
   });
 
-  test('a landscape camera keeps its name beside the words', async ({ page }) => {
-    // 568 is the narrowest landscape a phone actually reports, and this fixture
-    // carries MORE pills than an immersive camera can (a camera is never a
-    // virtual accessory, so Edit and Delete are not on offer there) — so it
-    // fails before the real thing would.
+  test('a landscape camera keeps its name beside ⋯ and ✕', async ({ page }) => {
+    // 568 is the narrowest landscape a phone actually reports. Since camera
+    // view A (2026-12-04) the picture is the panel and its actions are behind
+    // ⋯, so the row on the picture is the name, ⋯ and ✕: no words to crowd it.
     await open(page, 'sizes=1&virtual=1&immersive=1&w=568');
     const { pills, cardRight, titleWidth, titleClipped } = await cluster(page);
-    expect(pills.length).toBeGreaterThan(0);
-    for (const pill of pills) {
-      expect(pill.right, `${pill.word} runs past the panel`).toBeLessThanOrEqual(cardRight);
-      expect(pill.clipped, `${pill.word} is cut off`).toBe(false);
-    }
+    expect(pills).toHaveLength(0);
+    const more = page.getByRole('button', { name: /^More for / });
+    await expect(more).toBeVisible();
+    const right = await more.evaluate(el => el.getBoundingClientRect().right);
+    expect(right).toBeLessThanOrEqual(cardRight);
     expect(titleClipped).toBe(false);
     expect(titleWidth).toBeGreaterThan(60);
     await frame(page).screenshot({ path: evidence('immersive-after.png') });

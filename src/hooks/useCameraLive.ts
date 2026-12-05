@@ -28,6 +28,11 @@ export function useCameraLive(accessory: HomeKitAccessory, expanded: boolean) {
   const supported = accessory.camera?.stream === true;
   const [state, setState] = useState<LiveState>({ key, generation, phase: 'idle' });
   const [resume, setResume] = useState(0);
+  // Pause is the viewer's own choice to stop watching, not a failure: it
+  // releases the stream exactly as closing does and keeps the last frame up.
+  // Closing the viewer forgets it, so the next open is live again.
+  const [paused, setPaused] = useState(false);
+  useEffect(() => { if (!expanded) setPaused(false); }, [expanded]);
   const [visible, setVisible] = useState(() => document.visibilityState !== 'hidden');
   const [connected, setConnected] = useState(() => serverConnection.getState().connectionState === 'connected');
   const current = state.key === key && state.generation === generation ? state : { key, generation, phase: 'idle' as const };
@@ -40,7 +45,7 @@ export function useCameraLive(accessory: HomeKitAccessory, expanded: boolean) {
   }, []);
 
   useEffect(() => {
-    if (!expanded || !supported || !visible || !connected || !cameraSnapshotAccount()) return;
+    if (!expanded || paused || !supported || !visible || !connected || !cameraSnapshotAccount()) return;
     const watchId = randomUUID();
     const payload = { watchId, homeId: accessory.homeId, accessoryId: accessory.id };
     let closed = false;
@@ -151,14 +156,18 @@ export function useCameraLive(accessory: HomeKitAccessory, expanded: boolean) {
       unsubscribeCache();
       release();
     };
-  }, [key, accessory.id, accessory.homeId, supported, expanded, visible, connected, generation, resume]);
+  }, [key, accessory.id, accessory.homeId, supported, expanded, paused, visible, connected, generation, resume]);
 
   // A hidden tab / dropped socket is never labelled Live using its last frame.
-  const phase: CameraLivePhase = !expanded || !visible ? 'idle' : !connected && supported ? 'connecting' : current.phase;
+  const phase: CameraLivePhase = !expanded || !visible ? 'idle'
+    : paused && supported ? 'stopped'
+    : !connected && supported ? 'connecting' : current.phase;
   return {
     ...current, phase,
     image: current.image,
+    paused,
     usesLive: expanded && supported && !['unavailable', 'error', 'stopped'].includes(phase),
-    resume: () => setResume(n => n + 1),
+    pause: () => setPaused(true),
+    resume: () => { setPaused(false); setResume(n => n + 1); },
   };
 }

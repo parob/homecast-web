@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CameraCloseButton, CameraSnapshotHero } from '../../src/components/widgets/CameraWidget';
+import { CameraRoomRows } from '../../src/components/widgets/CameraRoomRows';
+import { HomeAccessoriesProvider } from '../../src/contexts/HomeAccessoriesContext';
+import type { HomeKitAccessory } from '../../src/lib/graphql/types';
 import { WidgetCard } from '../../src/components/widgets/WidgetCard';
 import { ExpandedOverlay } from '../../src/components/shared/ExpandedOverlay';
 import { useOverlayViewport } from '../../src/hooks/useOverlayViewport';
@@ -16,8 +19,10 @@ import '../../src/index.css';
 setCameraSnapshotAccount('camera-live-browser-test');
 const canvas = document.createElement('canvas');
 const params = new URLSearchParams(location.search);
-canvas.width = params.has('landscape') ? 960 : 540;
-canvas.height = params.has('landscape') ? 540 : 960;
+// `?w=&h=` draws any camera's shape — a square camera, a 360° panorama, a
+// doorbell's tall frame — so the view can be checked against each.
+canvas.width = Number(params.get('w')) || (params.has('landscape') ? 960 : 540);
+canvas.height = Number(params.get('h')) || (params.has('landscape') ? 540 : 960);
 const ctx = canvas.getContext('2d')!;
 ctx.fillStyle = '#497d88'; ctx.fillRect(0, 0, canvas.width, canvas.height);
 ctx.fillStyle = '#e8ad5c'; ctx.fillRect(20, 20, canvas.width - 40, 40); ctx.fillRect(20, canvas.height - 60, canvas.width - 40, 40);
@@ -81,21 +86,35 @@ function Fixture() {
     </section>)}
   </main>;
 }
+/** `?rows`: a lock and a porch light in the camera's room, as the dashboard would know them. */
+const char = (type: string, value: unknown) => ({ id: type, characteristicType: type, value, isReadable: true, isWritable: true });
+const ROOM: HomeKitAccessory[] = params.has('rows') ? [
+  { id: 'lock-1', homeId: 'home', name: 'Front Door Lock', roomName: 'Front Door', isReachable: true, category: 'DoorLock',
+    services: [{ id: 'lock-1:s', name: 'Front Door Lock', serviceType: 'lock', characteristics: [char('lock_current_state', 0), char('lock_target_state', 0)] }] },
+  { id: 'light-1', homeId: 'home', name: 'Porch Light', roomName: 'Front Door', isReachable: true, category: 'Lightbulb',
+    services: [{ id: 'light-1:s', name: 'Porch Light', serviceType: 'lightbulb', characteristics: [char('power_state', true), char('brightness', 100)] }] },
+] as unknown as HomeKitAccessory[] : [];
+
 function OverlayFixture() {
   const [opened, setOpened] = useState(false);
-  const accessory = { id: 'camera-0', homeId: 'home', name: 'Front Door', services: [], isReachable: true, camera: { snapshot: true, stream: true } };
-  // Mirrors CameraWidget's own two lines, so the fixture exercises the same
-  // decision the app makes rather than a fixture-only one.
+  const accessory = { id: 'camera-0', homeId: 'home', name: 'Front Door', roomName: 'Front Door', services: [], isReachable: true, camera: { snapshot: true, stream: true } };
+  // Mirrors CameraWidget's own lines, so the fixture exercises the same
+  // decision the app makes rather than a fixture-only one: the picture is
+  // always the panel, and a short screen keeps the whole card for it.
   const viewport = useOverlayViewport(opened);
-  const immersive = opened && prefersImmersiveCamera(viewport);
-  return <main style={{ padding: '55vh 24px 24px' }}>
+  const shortScreen = opened && prefersImmersiveCamera(viewport);
+  const immersive = opened;
+  return <HomeAccessoriesProvider value={ROOM}><main style={{ padding: '55vh 24px 24px' }}>
     <button onClick={() => setOpened(true)}>Open camera</button>
     <ExpandedOverlay isExpanded={opened} onClose={() => setOpened(false)} bottomInset={Number(params.get('inset') ?? 0)}>
-      <WidgetCard title={accessory.name} subtitle="Doorbell camera · 96%" icon={<Video />} expanded isReachable
-        headerAction={<CameraCloseButton onImage={immersive} />}
+      <WidgetCard title={accessory.name} subtitle="Front Door · Doorbell · Battery 96%" icon={<Video />} expanded isReachable
+        headerAction={<CameraCloseButton onImage />}
         heroShape="block" heroStack onShare={() => {}} heroImmersive={immersive}
-        hero={<CameraSnapshotHero accessory={accessory} expanded={opened} immersive={immersive} />} />
+        childrenVisible={immersive && !shortScreen}
+        hero={<CameraSnapshotHero accessory={accessory} expanded={opened} immersive={immersive} />}>
+        {immersive && !shortScreen && <CameraRoomRows camera={accessory as HomeKitAccessory} onToggle={() => {}} onSlider={() => {}} />}
+      </WidgetCard>
     </ExpandedOverlay>
-  </main>;
+  </main></HomeAccessoriesProvider>;
 }
 createRoot(document.getElementById('root')!).render(params.has('overlay') ? <OverlayFixture /> : <Fixture />);
