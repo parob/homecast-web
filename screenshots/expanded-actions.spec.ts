@@ -3,172 +3,125 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const evidence = (name: string) => path.join(__dirname, 'evidence', 'issue-162', name);
-const evidence173 = (name: string) => path.join(__dirname, 'evidence', 'issue-173', name);
+const evidence = (name: string) => path.join(__dirname, 'evidence', 'panel-menu', name);
 
 /**
- * The expanded panel's action cluster, as reported in homecast-cloud#162:
- * "Remove the expand button from this view … the buttons on the screen are just
- * icons it's not clear enough what they'll do." — and again in #173: "Remove pin
- * from the options when you expand any widget … this should only be accessible
- * in editing mode and that's enough".
+ * An open panel's actions — Analytics, Price & Deals, Edit, Share, Ask Agent,
+ * Delete — live behind one ⋯ in its top corner, on every panel.
  *
- * Three separate claims, so three separate guards.
+ * They lived in two places: behind ⋯ on the tall panels and cameras, and as a
+ * row of words at the foot of everything else. Reported as "sometimes under 3
+ * dots sometimes at the bottom left sometimes not there atall" (Rob,
+ * 2026-12-05), who chose ⋯ everywhere from a mock
+ * (https://claude.ai/artifact/C8bzU7d8wTMWM3UQ66nMfe, option A).
  *
- * The first two are that Size and Pin are gone from the panel. Each is asserted
- * with the thing ON OFFER — the three sizes through `?sizes=1`, pinning through
- * the fixture's `PinnedTabsProvider` — because the interesting failure is not
- * "a tile that can't resize has no size button", it is a tile that can, and
- * still doesn't offer it here. The routes that remain are Edit Layout's badge
- * (`edit-badge-hit-target.spec.ts` guards it, and `edit-mode-tile.test.tsx`
- * asserts Pin is on it), the tab bar's own unpin badge
- * (`tab-bar-unpin-badge.spec.ts`), and, for Size, the desktop context menu.
- *
- * The third is that each button says what it does in a word. A label is worth
- * nothing if the panel then cuts it in half, so the words are measured for
- * clipping and the cluster for overflow rather than merely being present in the
- * DOM — `textContent` would pass on a pill one character wide.
+ * The older guards still hold, now about the menu: no Size and no Pin on the
+ * panel (homecast-cloud#162, #173 — Edit Layout's badge is their route), and
+ * every action named in words (#162 reported the icon-only version as
+ * unreadable). They are asserted with Size and pinning ON OFFER, through
+ * `?sizes=1` and the fixture's `PinnedTabsProvider`, so an absence means the
+ * panel left them out rather than that nothing asked.
  */
 
 const frame = (page: Page) => page.locator('[data-panel-frame]');
-const buttons = (page: Page) => page.locator('[data-panel-frame] button');
+const more = (page: Page) => page.getByRole('button', { name: /^More for / });
 
 async function open(page: Page, query: string) {
   await page.goto(`/screenshots/fixtures/expanded-actions.html?${query}`);
-  await expect(buttons(page).first()).toBeVisible();
+  await expect(more(page)).toBeVisible();
   await page.waitForTimeout(200);
 }
 
-/** Every action pill: its word, whether that word is cut off, and where it sits. */
-function cluster(page: Page) {
+/** The panel's own geometry, and every button in it that carries a word. */
+function layout(page: Page) {
   return page.evaluate(() => {
     const card = document.querySelector('[data-panel-frame] [class*="rounded"]')!.getBoundingClientRect();
-    const pills = [...document.querySelectorAll('[data-panel-frame] button')]
-      .filter(b => b.textContent?.trim())
-      .map(b => {
-        const r = b.getBoundingClientRect();
-        return {
-          word: b.textContent!.trim(),
-          name: b.getAttribute('aria-label'),
-          // A pill whose text does not fit is the failure this change was made
-          // to prevent, so it is measured rather than assumed.
-          clipped: b.scrollWidth > b.clientWidth + 1,
-          left: r.left,
-          right: r.right,
-          top: r.top,
-          width: r.width,
-        };
-      });
+    const menu = document.querySelector('[data-panel-menu]')!.getBoundingClientRect();
     const title = document.querySelector('[data-panel-frame] h3');
+    const t = title?.getBoundingClientRect();
+    const worded = [...document.querySelectorAll('[data-panel-frame] button')]
+      .map(b => b.textContent?.trim())
+      .filter(Boolean);
     return {
-      pills,
-      // How many lines the cluster occupies, by distinct pill top edge.
-      rows: new Set(pills.map(p => Math.round(p.top))).size,
-      cardLeft: card.left,
-      cardRight: card.right,
-      titleWidth: title ? title.getBoundingClientRect().width : 0,
+      card: { left: card.left, right: card.right, top: card.top },
+      menu: { left: menu.left, right: menu.right, top: menu.top, bottom: menu.bottom },
+      title: t ? { top: t.top, bottom: t.bottom, width: t.width } : null,
       titleClipped: title ? title.scrollWidth > title.clientWidth + 1 : false,
+      worded,
     };
   });
 }
 
-test.describe('expanded panel actions', () => {
-  test('the panel offers no Size button even when the tile can be resized', async ({ page }) => {
+async function menuItems(page: Page) {
+  await more(page).click();
+  const menu = page.getByRole('menu');
+  await expect(menu).toBeVisible();
+  return menu.getByRole('menuitem').allTextContents().then(items => items.map(i => i.trim()));
+}
+
+test.describe('an open panel’s actions', () => {
+  test('are behind ⋯ in the top corner, with no row of words at the foot', async ({ page }) => {
     await open(page, 'sizes=1&virtual=1');
-    const names = await buttons(page).evaluateAll(els => els.map(e => e.getAttribute('aria-label')));
-    expect(names).not.toContain(expect.stringContaining('Size'));
-    expect(names.some(n => /size/i.test(n ?? ''))).toBe(false);
-    // The actions it does keep, so a future edit cannot satisfy this by
-    // emptying the cluster.
-    expect(names).toEqual(['Analytics', 'Edit', 'Share', 'Delete Virtual Accessory']);
-    await frame(page).screenshot({ path: evidence('panel-after.png') });
+    const { card, menu, title, worded } = await layout(page);
+    // Nothing in the panel carries a word: the row is gone.
+    expect(worded).toEqual([]);
+    // The corner: on the title's line, at the right-hand edge.
+    expect(card.right - menu.right).toBeLessThan(32);
+    expect(menu.top - card.top).toBeLessThan(40);
+    expect(title).not.toBeNull();
+    expect(menu.bottom).toBeGreaterThan(title!.top);
+    await frame(page).screenshot({ path: evidence('panel-closed.png') });
   });
 
-  test('the panel offers no Pin button even though pinning is on offer', async ({ page }) => {
-    // The fixture wraps the card in a `PinnedTabsProvider` with `enabled: true`,
-    // which is what used to put `Pin` in this row — so an empty cluster or a
-    // missing provider cannot be what makes this pass. homecast-cloud#173.
+  test('name every action in words, Delete last, and offer no Size or Pin', async ({ page }) => {
     await open(page, 'sizes=1&virtual=1');
-    const names = await buttons(page).evaluateAll(els => els.map(e => e.getAttribute('aria-label')));
-    expect(names.some(n => /pin/i.test(n ?? ''))).toBe(false);
-    expect(names).toEqual(['Analytics', 'Edit', 'Share', 'Delete Virtual Accessory']);
-    await frame(page).screenshot({ path: evidence173('panel-after.png') });
+    const items = await menuItems(page);
+    expect(items).toEqual(['Analytics', 'Edit', 'Share', 'Delete Virtual Accessory']);
+    expect(items.some(i => /size|pin/i.test(i))).toBe(false);
+    // Delete is set apart from the everyday actions.
+    const menu = page.getByRole('menu');
+    await expect(menu.getByRole('separator')).toHaveCount(1);
+    // Past the menu's opening animation, so the picture shows the words.
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: evidence('panel-menu-open.png') });
   });
 
-  test('every action reads as a word, uncut, inside the panel', async ({ page }) => {
-    await open(page, 'sizes=1&virtual=1');
-    const { pills, cardLeft, cardRight } = await cluster(page);
-    expect(pills.map(p => p.word)).toEqual(['Analytics', 'Edit', 'Share', 'Delete']);
-    for (const pill of pills) {
-      expect(pill.clipped, `${pill.word} is cut off`).toBe(false);
-      expect(pill.left, `${pill.word} starts outside the panel`).toBeGreaterThanOrEqual(cardLeft);
-      expect(pill.right, `${pill.word} runs past the panel`).toBeLessThanOrEqual(cardRight);
-    }
-    // The long phrasing is not lost, it moves to the accessible name.
-    expect(pills.find(p => p.word === 'Delete')?.name).toBe('Delete Virtual Accessory');
+  test('an ordinary accessory offers what it has, behind the same ⋯', async ({ page }) => {
+    await open(page, 'w=320');
+    expect(await menuItems(page)).toEqual(['Analytics', 'Share']);
+    await expect(page.getByRole('menu').getByRole('separator')).toHaveCount(0);
   });
 
-  // Asked on review of #210: "in the example it wraps to two lines is this
-  // defo necessary?" — a fair question, because the example was `?virtual=1`,
-  // the widest the cluster ever gets. These three pin the answer so nobody has
-  // to re-measure it: an ordinary accessory never wraps; the widest one still
-  // cannot fit 320px; and since #173 took Pin off the row, the widest one no
-  // longer wraps at the 440px the panel was reported from. The first two are
-  // asserted at 320px, the narrowest phone width there is, because that is
-  // where an answer of "it fits" would fail.
-  test('an ordinary accessory keeps its actions on one row, down to 320px', async ({ page }) => {
-    await open(page, 'sizes=1&w=320');
-    const { pills, rows, cardRight } = await cluster(page);
-    // What the reported doorbell actually offers: no Edit and no Delete,
-    // because those are a virtual accessory's and a camera is never one — and
-    // no Pin, which #173 took off this row.
-    expect(pills.map(p => p.word)).toEqual(['Analytics', 'Share']);
-    expect(rows).toBe(1);
-    for (const pill of pills) expect(pill.right).toBeLessThanOrEqual(cardRight);
-  });
-
-  test('the widest cluster still wraps at 320px — the narrowest phone there is', async ({ page }) => {
+  test('keeps the name whole at 320px, the narrowest phone there is', async ({ page }) => {
     await open(page, 'sizes=1&virtual=1&w=320');
-    const { pills, rows, cardLeft, cardRight } = await cluster(page);
-    expect(pills.map(p => p.word)).toEqual(['Analytics', 'Edit', 'Share', 'Delete']);
-    expect(rows).toBeGreaterThan(1);
-    // The arithmetic behind that, measured rather than asserted as a constant
-    // so a future change to the pills re-measures itself: the four words and
-    // their gaps are wider than the panel's content box, so they cannot share
-    // a line whatever the padding is.
-    const wanted = pills.reduce((sum, p) => sum + p.width, 0) + (pills.length - 1) * 6;
-    expect(wanted).toBeGreaterThan(cardRight - cardLeft);
+    const { card, menu, titleClipped } = await layout(page);
+    expect(titleClipped).toBe(false);
+    expect(menu.right).toBeLessThanOrEqual(card.right);
   });
 
-  test('at the reported 440px the widest cluster now fits on one row', async ({ page }) => {
-    // It did not before #173 — five pills measured 377px against a ~368px
-    // content box, which is the wrap that was queried on review of #210.
-    // Dropping Pin takes the widest case to 314px, so it fits with room over.
-    await open(page, 'sizes=1&virtual=1');
-    const { pills, rows, cardRight } = await cluster(page);
-    expect(pills.map(p => p.word)).toEqual(['Analytics', 'Edit', 'Share', 'Delete']);
-    expect(rows).toBe(1);
-    for (const pill of pills) {
-      expect(pill.clipped, `${pill.word} is cut off`).toBe(false);
-      expect(pill.right, `${pill.word} runs past the panel`).toBeLessThanOrEqual(cardRight);
-    }
-    // No separate capture: this is the same fixture state as the no-Pin test
-    // above, which already writes `issue-173/panel-after.png`.
+  test('moves a header Off | On under the header, so ⋯ has the corner', async ({ page }) => {
+    await open(page, 'power=1&w=320');
+    const powerBox = await page.locator('[data-power]').boundingBox();
+    const { card, menu, title, titleClipped } = await layout(page);
+    expect(powerBox).not.toBeNull();
+    // Below the name, centred in the panel.
+    expect(powerBox!.y).toBeGreaterThanOrEqual(title!.bottom);
+    const centre = powerBox!.x + powerBox!.width / 2;
+    expect(Math.abs(centre - (card.left + card.right) / 2)).toBeLessThan(24);
+    expect(menu.top).toBeLessThan(powerBox!.y);
+    expect(titleClipped).toBe(false);
+    await frame(page).screenshot({ path: evidence('panel-power-below.png') });
   });
 
   test('a landscape camera keeps its name beside ⋯ and ✕', async ({ page }) => {
-    // 568 is the narrowest landscape a phone actually reports. Since camera
-    // view A (2026-12-04) the picture is the panel and its actions are behind
-    // ⋯, so the row on the picture is the name, ⋯ and ✕: no words to crowd it.
+    // 568 is the narrowest landscape a phone actually reports. The picture is
+    // the panel (camera view A, 2026-12-04), so the row on the picture is the
+    // name, ⋯ and ✕.
     await open(page, 'sizes=1&virtual=1&immersive=1&w=568');
-    const { pills, cardRight, titleWidth, titleClipped } = await cluster(page);
-    expect(pills).toHaveLength(0);
-    const more = page.getByRole('button', { name: /^More for / });
-    await expect(more).toBeVisible();
-    const right = await more.evaluate(el => el.getBoundingClientRect().right);
-    expect(right).toBeLessThanOrEqual(cardRight);
+    const { card, menu, title, titleClipped, worded } = await layout(page);
+    expect(worded).toEqual([]);
+    expect(menu.right).toBeLessThanOrEqual(card.right);
     expect(titleClipped).toBe(false);
-    expect(titleWidth).toBeGreaterThan(60);
-    await frame(page).screenshot({ path: evidence('immersive-after.png') });
+    expect(title!.width).toBeGreaterThan(60);
   });
 });
