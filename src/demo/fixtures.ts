@@ -82,6 +82,11 @@ function accessory(
   };
 }
 
+/** A camera with stills and a live view, as the relay reports one. */
+function withCamera<T extends object>(accessory: T) {
+  return { ...accessory, camera: { snapshot: true, stream: true } };
+}
+
 // ── My Home: Accessories ─────────────────────────────────────────────────────
 
 export const MY_HOME_ACCESSORIES = [
@@ -130,6 +135,10 @@ export const MY_HOME_ACCESSORIES = [
       char('mute', false),
     ]),
   ]),
+  // A 360° camera: the whole room in one long, unrolled picture.
+  withCamera(accessory('acc-lr-360', 'Living Room 360', 'IP Camera', ROOMS.livingRoom, 'Living Room', [
+    service('Living Room 360', 'camera_rtp_stream_management', []),
+  ])),
 
   // Bedroom
   accessory('acc-br-light', 'Bedside Lamp', 'Lightbulb', ROOMS.bedroom, 'Bedroom', [
@@ -152,6 +161,10 @@ export const MY_HOME_ACCESSORIES = [
       char('rotation_speed', 50, { min: 0, max: 100, step: 25 }),
     ]),
   ]),
+  // A square camera, seeing in infrared at night.
+  withCamera(accessory('acc-br-camera', 'Bedroom Camera', 'IP Camera', ROOMS.bedroom, 'Bedroom', [
+    service('Bedroom Camera', 'camera_rtp_stream_management', []),
+  ])),
 
   // Kitchen
   accessory('acc-ki-light', 'Kitchen Light', 'Lightbulb', ROOMS.kitchen, 'Kitchen', [
@@ -184,11 +197,13 @@ export const MY_HOME_ACCESSORIES = [
       char('name', 'Front Door Lock', { writable: false }),
     ]),
   ]),
-  accessory('acc-fd-camera', 'Doorbell Camera', 'IP Camera', ROOMS.frontDoor, 'Front Door', [
+  // The demo's cameras each draw their own picture (demo/cameras.ts), one of
+  // each shape: a doorbell's tall frame, 16:9, square and a 360° panorama.
+  withCamera(accessory('acc-fd-camera', 'Doorbell Camera', 'IP Camera', ROOMS.frontDoor, 'Front Door', [
     service('Doorbell Camera', 'doorbell', [
       char('programmable_switch_event', null, { writable: false }),
     ]),
-  ]),
+  ])),
   accessory('acc-fd-motion', 'Motion Sensor', 'Other', ROOMS.frontDoor, 'Front Door', [
     service('Motion Sensor', 'motion_sensor', [
       char('motion_detected', false, { writable: false }),
@@ -209,6 +224,13 @@ export const MY_HOME_ACCESSORIES = [
       char('brightness', 70, { min: 0, max: 100, step: 1 }),
     ]),
   ]),
+  // An ordinary 16:9 camera, which has just seen something move.
+  withCamera(accessory('acc-gd-camera', 'Garden Camera', 'IP Camera', ROOMS.garden, 'Garden', [
+    service('Garden Camera', 'camera_rtp_stream_management', []),
+    service('Garden Camera Motion', 'motion_sensor', [
+      char('motion_detected', true, { writable: false }),
+    ]),
+  ])),
 ];
 
 // ── Shared Home (Beach House): Accessories ───────────────────────────────────
