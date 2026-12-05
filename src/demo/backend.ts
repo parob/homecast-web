@@ -31,6 +31,7 @@ import { getProfile } from '../history/policy';
 import { mockHistoryData } from '../history/mock';
 import { toVirtualAccessory } from '../relay/virtual-accessories';
 import type { VirtualAccessoryDefinition } from '../automation/types/automation';
+import { demoCameraFrame, keepDemoLive, startDemoLive, stopDemoLive } from './cameras';
 
 type Json = Record<string, unknown>;
 
@@ -98,7 +99,9 @@ const sessions: Json[] = [{
 const mqttBrokers: Record<string, Json[]> = {};
 /** Per-home switches. Recording is on, so Analytics has something to show; the rest start off. */
 const homeFlags: Record<string, { history: boolean; sharedAnalytics: boolean; mqtt: boolean; cameras: boolean }> = {};
-const flags = (homeId: unknown) => (homeFlags[String(homeId)] ??= { history: true, sharedAnalytics: false, mqtt: false, cameras: false });
+// Cameras on: the demo home has cameras with pictures (demo/cameras.ts), and a
+// camera with its switch off shows nothing at all.
+const flags = (homeId: unknown) => (homeFlags[String(homeId)] ??= { history: true, sharedAnalytics: false, mqtt: false, cameras: true });
 /** What a visitor changed about how one reading is recorded, keyed "accessory|type". */
 const seriesConfig: Record<string, Json> = {};
 let userName: string | null = MOCK_USER.name;
@@ -318,6 +321,20 @@ export function demoRelay(action: string, payload: Json): Json {
 
     case 'subscriptions.list':
       return { subscriptions: [] };
+
+    // The demo's cameras draw their own pictures (demo/cameras.ts).
+    case 'camera.snapshot': {
+      const frame = demoCameraFrame(String(payload.accessoryId ?? ''));
+      return frame
+        ? { ...frame, capturedAt: new Date().toISOString(), source: 'stream', mimeType: 'image/jpeg' }
+        : { success: false };
+    }
+    case 'camera.live.start':
+      return startDemoLive(payload, broadcast);
+    case 'camera.live.keepalive':
+      return keepDemoLive(payload.watchId);
+    case 'camera.live.stop':
+      return stopDemoLive(payload.watchId);
 
     default:
       return { success: true };
