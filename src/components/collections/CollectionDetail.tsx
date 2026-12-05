@@ -841,6 +841,7 @@ export function CollectionDetail({
           onRemove={onRemove}
           removeLabel={onRemove ? 'Remove from Collection' : undefined}
           onShare={() => setShareServiceGroup({ group: serviceGroup, homeId })}
+          onShareAccessory={(member) => setShareAccessory({ accessory: member, homeId: member.homeId || homeId })}
           iconStyle={iconStyle}
         />
       </div>

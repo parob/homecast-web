@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 //
-// "Ask Agent" in an accessory's expanded panel. It names the accessory so the
-// person can finish the sentence, and it takes the panel down first because
-// Agent's pane sits underneath it.
+// "Ask Agent" in an accessory's expanded panel, behind its ⋯ like the panel's
+// other actions. It names the accessory so the person can finish the sentence,
+// and it takes the panel down first because Agent's pane sits underneath it.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import type { HomeKitAccessory } from '@/lib/graphql/types';
@@ -53,30 +53,38 @@ function renderPanel(target: HomeKitAccessory = accessory) {
   );
 }
 
+/** Choose Ask Agent from the panel's ⋯. */
+async function askAgent() {
+  fireEvent.pointerDown(screen.getByRole('button', { name: 'More for Heating' }), { button: 0, ctrlKey: false });
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Ask Agent' }));
+}
+
 describe('Ask Agent on an accessory', () => {
   it('is absent where there is no Agent', () => {
     renderPanel();
-    expect(screen.queryByLabelText('Ask Agent')).toBeNull();
+    // This accessory offers nothing else, so there is no ⋯ to hold it either.
+    expect(screen.queryByRole('button', { name: 'More for Heating' })).toBeNull();
+    expect(screen.queryByText('Ask Agent')).toBeNull();
   });
 
-  it('opens Agent with the accessory named and the sentence left open', () => {
+  it('opens Agent with the accessory named and the sentence left open', async () => {
     agent.available = true;
     renderPanel();
-    fireEvent.click(screen.getByLabelText('Ask Agent'));
+    await askAgent();
     expect(agent.launch).toHaveBeenCalledWith({ text: 'About Heating in Hallway: ', send: false });
   });
 
-  it('takes the panel down before Agent opens, so Agent is not hidden under it', () => {
+  it('takes the panel down before Agent opens, so Agent is not hidden under it', async () => {
     agent.available = true;
     renderPanel();
-    fireEvent.click(screen.getByLabelText('Ask Agent'));
+    await askAgent();
     expect(agent.order).toEqual(['dismiss', 'launch']);
   });
 
-  it('leaves the room out when the accessory has none', () => {
+  it('leaves the room out when the accessory has none', async () => {
     agent.available = true;
     renderPanel({ ...accessory, roomName: undefined } as unknown as HomeKitAccessory);
-    fireEvent.click(screen.getByLabelText('Ask Agent'));
+    await askAgent();
     expect(agent.launch).toHaveBeenCalledWith({ text: 'About Heating: ', send: false });
   });
 });

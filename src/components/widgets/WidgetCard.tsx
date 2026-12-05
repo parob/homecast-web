@@ -31,7 +31,7 @@ import { useDeals } from '@/contexts/DealsContext';
 import { useHistory } from '@/contexts/HistoryContext';
 import { usePinnedTabs } from '@/contexts/PinnedTabsContext';
 import { WidgetWrapper } from './WidgetWrapper';
-import ExpandedActionBar, { ExpandedActionMenu, type ExpandedAction } from './ExpandedActionBar';
+import { ExpandedActionMenu, type ExpandedAction } from './ExpandedActionMenu';
 import { launchAgent, useAgentAvailable } from '@/lib/agent-launch';
 import { dismissExpandedOverlays, useExpandedOverlayWidth } from '@/components/shared/ExpandedOverlay';
 import { WIDGET_SIZE_LABELS, type WidgetSize } from '@/lib/widget-sizes';
@@ -918,6 +918,29 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
     </div>
   );
 
+  // An open classic panel — a switch, a sensor, a speaker, a virtual
+  // accessory — carries the same ⋯ as the tall ones, in the header's corner.
+  // When it does, a control that used to stand there (an Off | On) moves to
+  // its own centred row under the header, as on the tall panels: the corner
+  // holding both cut the name short on a phone.
+  const panelMenu = expanded && !effectiveCompact && expandedActions.length > 0;
+  const headerActionBelow = panelMenu && !!effectiveHeaderAction && !showTilePreview;
+  const headerActionNode = effectiveHeaderAction && (
+    <div
+      className={`relative z-10 shrink-0 ${effectiveDisabled ? 'pointer-events-none' : ''}`}
+      onClick={headerActionBelow ? (e) => e.stopPropagation() : undefined}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      {effectiveHeaderAction}
+      {effectiveDisabled && effectiveOnDisabledClick && (
+        <div
+          className="absolute inset-0 z-50 pointer-events-auto cursor-default"
+          onClick={(e) => { e.stopPropagation(); effectiveOnDisabledClick(); }}
+        />
+      )}
+    </div>
+  );
+
   const cardInner = tallPanel ? tallInner : immersive ? immersiveInner : (
     <>
       {/* `h-full` on a sized tile is what turns a bigger cell into a bigger
@@ -948,31 +971,23 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
             >
               {headerContent}
             </div>
-            {(effectiveHeaderAction || showTilePreview) && (
+            {((effectiveHeaderAction && !headerActionBelow) || showTilePreview) && (
               <div className={`min-w-0 shrink-0 ${showTilePreview ? 'flex max-w-[35%] flex-col items-end' : ''}`}>
-                {effectiveHeaderAction && <div
-                  className={`relative z-10 shrink-0 ${effectiveDisabled ? 'pointer-events-none' : ''}`}
-                  onPointerDown={(e) => e.stopPropagation()}
-                >
-                  {effectiveHeaderAction}
-                  {effectiveDisabled && effectiveOnDisabledClick && (
-                    <div
-                      className="absolute inset-0 z-50 pointer-events-auto cursor-default"
-                      onClick={(e) => { e.stopPropagation(); effectiveOnDisabledClick(); }}
-                    />
-                  )}
-                </div>}
+                {!headerActionBelow && headerActionNode}
                 {showTilePreview && collapsedPreview}
               </div>
+            )}
+            {panelMenu && (
+              <ExpandedActionMenu actions={expandedActions} title={displayTitle} onDark={tileOnDarkWallpaper} />
             )}
           </div>
         )}
       </CardHeader>
-      {expanded && expandedActions.length > 0 && !children && !showHero && (
-        // Content-less widgets (a plain switch, a sensor tile) render no
-        // CardContent at all — they still get their actions.
-        <div className="px-5 pb-5 -mt-2">
-          <ExpandedActionBar actions={expandedActions} onDark={tileOnDarkWallpaper} />
+      {headerActionBelow && (
+        // Above the content, not after it: a speaker's volume or a purifier's
+        // modes follow from whether it is on at all.
+        <div className={`flex justify-center px-5 ${(children || showHero) && showChildren ? 'pb-1' : 'pb-5'}`}>
+          {headerActionNode}
         </div>
       )}
       {(children || showHero) && (
@@ -1024,11 +1039,6 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
                 />
               )}
             </div>
-            {expanded && expandedActions.length > 0 && (
-              // Corner cluster, not a header icon: the top-right slot belongs
-              // to the widget's own control.
-              <ExpandedActionBar actions={expandedActions} onDark={tileOnDarkWallpaper} />
-            )}
           </CardContent>
         </AnimatedCollapse>
       )}

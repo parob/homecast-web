@@ -56,6 +56,14 @@ interface AccessorySearchProps {
   selectedHomeId?: string | null;
   selectedRoomName?: string | null;
   collectionItemIds?: Set<string> | null;
+  /**
+   * Sharing for one result, or nothing where the person may not share in its
+   * home (results span homes, so the answer is per result). A result opened
+   * from Search offered no Share, though the same accessory opened from the
+   * dashboard did.
+   */
+  shareAccessory?: (accessory: HomeKitAccessory) => (() => void) | undefined;
+  shareGroup?: (group: HomeKitServiceGroup, members: HomeKitAccessory[]) => (() => void) | undefined;
 }
 
 export function AccessorySearch({
@@ -77,6 +85,8 @@ export function AccessorySearch({
   selectedHomeId: selectedHomeIdProp,
   selectedRoomName,
   collectionItemIds,
+  shareAccessory,
+  shareGroup,
 }: AccessorySearchProps) {
   const [search, setSearch] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
@@ -422,6 +432,8 @@ export function AccessorySearch({
                                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
                                     {catGroups.map(group => {
                                       const groupAccessories = getGroupAccessories(group);
+                                      // A group's members share its home, so they share where it does.
+                                      const shareThisGroup = shareGroup?.(group, groupAccessories);
                                       return (
                                         <ServiceGroupWidget
                                           key={group.id}
@@ -435,6 +447,8 @@ export function AccessorySearch({
                                           getEffectiveValue={getEffectiveValue}
                                           iconStyle={iconStyle}
                                           disabled={disabled}
+                                          onShare={shareThisGroup}
+                                          onShareAccessory={shareThisGroup && shareAccessory ? (member) => shareAccessory(member)?.() : undefined}
                                         />
                                       );
                                     })}
@@ -475,6 +489,7 @@ export function AccessorySearch({
                                               expanded
                                               iconStyle={iconStyle}
                                               disabled={disabled}
+                                              onShare={shareAccessory?.(acc)}
                                             />
                                           </ExpandedOverlay>
                                         </div>

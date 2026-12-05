@@ -3755,6 +3755,17 @@ const Dashboard = () => {
     return homes.find(h => h.id === homeId)?.role === 'view';
   }, [homes, isViewOnly]);
 
+  /**
+   * Whether sharing is offered for a named home — the same owner-or-admin rule
+   * as `canShare`, for the places (Search, a pinned tab) that open an accessory
+   * from a home other than the one on screen.
+   */
+  const canShareHome = useCallback((homeId?: string | null) => {
+    if (!homeId) return canShare;
+    const role = (homes.find(h => h.id === homeId)?.role as string) || 'owner';
+    return role === 'owner' || role === 'admin';
+  }, [homes, canShare]);
+
   // Whether the selected home is unreachable, from the one serving fact.
   //
   // Routing through SetupState pre-empts the accessoriesError path so the user
@@ -5418,6 +5429,11 @@ const Dashboard = () => {
             compact={false}
             expanded
             iconStyle={activeIconStyle}
+            // The same Share its panel has on the dashboard, for the pin's own
+            // home: a tab can hold an accessory from a home not on screen.
+            onShare={accessory.homeId && canShareHome(accessory.homeId)
+              ? () => setSidebarShareAccessory({ accessory, homeId: accessory.homeId! })
+              : undefined}
           />
         </PinnedControl>
       );
@@ -5426,6 +5442,7 @@ const Dashboard = () => {
       const group = resolvePinnedGroup(tab);
       if (!group) return null;
       const members = getAccessoriesInGroupAllHomes(group);
+      const pinnedGroupHome = group.homeId ?? members[0]?.homeId;
       return (
         <PinnedControl context={pinnedContextLabel({
           // A group has no room of its own — its members carry them.
@@ -5444,6 +5461,12 @@ const Dashboard = () => {
             onAccessorySlider={handleSlider}
             getEffectiveValue={getEffectiveValue}
             iconStyle={activeIconStyle}
+            onShare={pinnedGroupHome && canShareHome(pinnedGroupHome)
+              ? () => setSidebarShareServiceGroup({ group, accessories: members, homeId: pinnedGroupHome })
+              : undefined}
+            onShareAccessory={pinnedGroupHome && canShareHome(pinnedGroupHome)
+              ? (member) => setSidebarShareAccessory({ accessory: member, homeId: member.homeId || pinnedGroupHome })
+              : undefined}
           />
         </PinnedControl>
       );
@@ -5481,7 +5504,7 @@ const Dashboard = () => {
     }
 
     return null;
-  }, [resolvePinnedAccessory, resolvePinnedGroup, handleToggle, handleSlider, writeCharacteristic,
+  }, [resolvePinnedAccessory, resolvePinnedGroup, handleToggle, handleSlider, writeCharacteristic, canShareHome,
       getEffectiveValue, handleGroupToggle, handleGroupSlider, getAccessoriesInGroupAllHomes,
       activeIconStyle, getHomeName, allAccessoriesData, isHomeViewOnly, runHomeAction]);
 
@@ -7942,6 +7965,14 @@ const Dashboard = () => {
         selectedHomeId={selectedHomeId}
         selectedRoomName={selectedRoomName}
         collectionItemIds={searchCollectionItemIds}
+        shareAccessory={(accessory) => {
+          const homeId = accessory.homeId || selectedHomeId;
+          return homeId && canShareHome(homeId) ? () => setSidebarShareAccessory({ accessory, homeId }) : undefined;
+        }}
+        shareGroup={(group, members) => {
+          const homeId = group.homeId || members[0]?.homeId || selectedHomeId;
+          return homeId && canShareHome(homeId) ? () => setSidebarShareServiceGroup({ group, accessories: members, homeId }) : undefined;
+        }}
       />
 
       <div className={`${shellScrolls ? 'absolute inset-0' : isInMobileApp || isInMacApp ? 'relative' : 'relative min-h-[100dvh]'} flex justify-center`}>
@@ -8877,6 +8908,7 @@ const Dashboard = () => {
                                   showHiddenItems={showHiddenItems}
                                   iconStyle={activeIconStyle}
                                   onShare={canShare ? () => selectedHomeId && setSidebarShareServiceGroup({ group, accessories: groupAccessories, homeId: groupAccessories[0]?.homeId || selectedHomeId }) : undefined}
+                                  onShareAccessory={canShare ? (member) => selectedHomeId && setSidebarShareAccessory({ accessory: member, homeId: member.homeId || selectedHomeId }) : undefined}
                                   disableTooltip={editMode}
                                   editMode={editMode}
                                 />

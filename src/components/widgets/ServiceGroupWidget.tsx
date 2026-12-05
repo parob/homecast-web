@@ -34,7 +34,7 @@ import { useDeals } from '@/contexts/DealsContext';
 import { findDealForAccessory, pickGroupPriceAccessory } from '@/lib/deals';
 // Direct from source, like AccessoryWidget above — the barrel export cycles.
 import { DealBadge } from '@/components/widgets/DealBadge';
-import ExpandedActionBar, { type ExpandedAction } from './ExpandedActionBar';
+import { ExpandedActionMenu, type ExpandedAction } from './ExpandedActionMenu';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -216,7 +216,13 @@ export interface ServiceGroupWidgetProps {
   iconStyle?: IconStyle;
   /** Callback to share this service group */
   onShare?: () => void;
-  /** The caller's own pills, always showing at the foot of the expanded panel. */
+  /**
+   * Share one member, from the panel it opens into here. Without it a light
+   * opened from inside its group offered no Share, though the same light
+   * opened from the dashboard did.
+   */
+  onShareAccessory?: (accessory: HomeKitAccessory) => void;
+  /** The caller's own actions, added to the panel's ⋯ menu after the group's. */
   extraActions?: ExpandedAction[];
   /** Callback to debug this service group */
   onDebug?: () => void;
@@ -249,6 +255,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
   showHiddenItems,
   iconStyle = 'standard',
   onShare,
+  onShareAccessory,
   extraActions,
   onDebug,
   disabled = false,
@@ -998,6 +1005,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                         iconStyle={iconStyle}
                         disabled={effectiveDisabled}
                         expanded={true}
+                        onShare={onShareAccessory ? () => onShareAccessory(accessory) : undefined}
                       />
                     </ExpandedOverlay>
                   )}
@@ -1016,7 +1024,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
   }, []);
 
   // Expanded card content for the overlay (non-compact, shares state with parent)
-  // Group panels carry the same corner cluster as accessory panels.
+  // Group panels offer the same actions as accessory panels.
   const groupActions: ExpandedAction[] = [];
   if (canShowHistory) {
     groupActions.push({ key: 'analytics', icon: 'analytics', label: 'Analytics', onClick: () => openGroupHistory(group, accessories) });
@@ -1030,6 +1038,11 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
   // No Pin here, for the reason WidgetCard states at length: Edit Layout's
   // badge is where a phone pins from, and the panel was a second route to it.
   // homecast-cloud#173.
+  //
+  // All of it behind the header's ⋯, whether the members are showing or not.
+  // It was a row of words after the member tiles, inside their collapse — so a
+  // group with its accessories folded away offered none of it at all.
+  const menuActions = extraActions?.length ? [...groupActions, ...extraActions] : groupActions;
 
   const expandedCardContent = (
     <Card className={`relative ${expandedCardBgClass} ${noResponseClass} cursor-pointer`} onClick={handleExpandedCardClick}>
@@ -1064,30 +1077,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
               </CardDescription>
             </div>
           </div>
-          {!isBlindsGroup && (
-            <div
-              className={`relative shrink-0 ${effectiveDisabled ? 'pointer-events-none' : ''}`}
-              onClick={(e) => e.stopPropagation()}
-              onPointerDown={(e) => e.stopPropagation()}
-            >
-              <PowerSegments
-                state={groupState}
-                onCheckedChange={onToggle}
-                disabled={effectiveDisabled}
-                className="shrink-0"
-                label={getDisplayName(group.name, roomName)}
-                description={powerDescription}
-                pendingKey={groupKey(group.id)}
-                checkedColorClass={iconStyle === 'colourful' && iconColor ? iconColor.switchBg : undefined}
-              />
-              {effectiveDisabled && effectiveOnDisabledClick && (
-                <div
-                  className="absolute inset-0 z-50 pointer-events-auto cursor-default"
-                  onClick={(e) => { e.stopPropagation(); effectiveOnDisabledClick(); }}
-                />
-              )}
-            </div>
-          )}
+          <ExpandedActionMenu actions={menuActions} title={getDisplayName(group.name, roomName)} onDark={groupOnDark} />
         </div>
       </CardHeader>
       <AnimatedCollapse open={!allNoResponse && (isBlindsGroup || (isLightsGroup && groupOn && brightness !== null))}>
@@ -1191,6 +1181,34 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
           )}
         </CardContent>
       </AnimatedCollapse>
+      {!isBlindsGroup && (
+        // Off | On under the bars, as on a light's own tall panel: the header's
+        // corner is ⋯'s now, and holding both cut the group's name short.
+        <div className="flex justify-center px-5 pb-4">
+          <div
+            className={`relative shrink-0 ${effectiveDisabled ? 'pointer-events-none' : ''}`}
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <PowerSegments
+              state={groupState}
+              onCheckedChange={onToggle}
+              disabled={effectiveDisabled}
+              className="shrink-0"
+              label={getDisplayName(group.name, roomName)}
+              description={powerDescription}
+              pendingKey={groupKey(group.id)}
+              checkedColorClass={iconStyle === 'colourful' && iconColor ? iconColor.switchBg : undefined}
+            />
+            {effectiveDisabled && effectiveOnDisabledClick && (
+              <div
+                className="absolute inset-0 z-50 pointer-events-auto cursor-default"
+                onClick={(e) => { e.stopPropagation(); effectiveOnDisabledClick(); }}
+              />
+            )}
+          </div>
+        </div>
+      )}
       <AnimatedCollapse open={isExpanded}>
         {/* px-5, the same inset as the header above and the bars between them.
             This was px-4 with a pr-1 on the grid below, and 16 + 4 happens to
@@ -1251,6 +1269,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                           expanded
                           iconStyle={iconStyle}
                           disabled={effectiveDisabled}
+                          onShare={onShareAccessory ? () => onShareAccessory(accessory) : undefined}
                         />
                       </ExpandedOverlay>
                     </>
@@ -1265,18 +1284,8 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
               onClick={(e) => { e.stopPropagation(); effectiveOnDisabledClick(); }}
             />
           )}
-          <ExpandedActionBar actions={groupActions} onDark={groupOnDark} />
         </CardContent>
       </AnimatedCollapse>
-      {/* The caller's own pills, below the fold rather than inside it. The
-          cluster above only exists while the members are showing, which is a
-          fine place for Analytics and a poor one for "what is this" — the
-          question comes before you have opened anything. */}
-      {extraActions && extraActions.length > 0 && (
-        <div className="px-5 pb-4">
-          <ExpandedActionBar actions={extraActions} onDark={groupOnDark} />
-        </div>
-      )}
     </Card>
   );
 
