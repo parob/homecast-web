@@ -59,12 +59,47 @@ for (const inner of [false, true]) {
 
 for (const name of ['Home title', 'Header menu']) {
   test(`${name} dismisses the widget without swallowing its menu interaction`, async ({ page }) => {
-    await open(page);
+    // A panel that leaves the header clear. One that covers the header is
+    // drawn over it (see below), and what it covers is not there to tap.
+    await page.goto('/screenshots/fixtures/expanded-overlay.html?short');
+    await page.getByRole('button', { name: 'Open widget', exact: true }).click();
+    await expect(panels(page)).toHaveCount(1);
+    await page.waitForTimeout(300);
     await page.getByRole('button', { name, exact: true }).click();
     await expect(page.getByRole('menuitem', { name: `${name} action` })).toBeVisible();
     await expect(panels(page)).toHaveCount(0);
   });
 }
+
+test('a widget opened under the header is drawn over it, not under it', async ({ page }) => {
+  // The header is raised while a widget is open so it stays tappable, but no
+  // higher than the panel itself: "Home ⌄" was drawn across a phone panel's
+  // own name and controls (Rob, 2026-12-05).
+  await page.goto('/screenshots/fixtures/expanded-overlay.html?top');
+  await page.getByRole('button', { name: 'Open widget', exact: true }).click();
+  await expect(panels(page)).toHaveCount(1);
+  await page.waitForTimeout(300);
+  const hit = await page.evaluate(() => {
+    const panel = document.querySelector('[data-expanded-overlay="open"]')!.getBoundingClientRect();
+    const header = document.querySelector('header')!;
+    const title = [...header.querySelectorAll('button')].find(b => b.textContent === 'Home title')!.getBoundingClientRect();
+    // A point both of them cover.
+    const x = Math.max(panel.left, title.left) + 4;
+    const y = Math.max(panel.top, title.top) + 4;
+    const overlaps = x < Math.min(panel.right, title.right) && y < Math.min(panel.bottom, title.bottom);
+    const top = document.elementFromPoint(x, y);
+    return {
+      overlaps,
+      onPanel: !!top?.closest('[data-expanded-overlay="open"]'),
+      // Still raised over the scrim: sharp, and what a tap there reaches.
+      headerZ: Number(getComputedStyle(header).zIndex),
+    };
+  });
+  expect(hit.overlaps).toBe(true);
+  expect(hit.onPanel).toBe(true);
+  expect(hit.headerZ).toBeGreaterThan(10017);
+  expect(hit.headerZ).toBeLessThan(10050);
+});
 
 test('nested widgets and dialogs remain scrollable without unlocking the page', async ({ page }) => {
   await open(page);

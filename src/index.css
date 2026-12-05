@@ -8,11 +8,20 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Header navigation remains reachable over an expanded widget, but below
-   dialogs (10050). Activating it dismisses the widget without eating the menu
-   click. Only the marked header/title is raised, never the background tiles. */
+/* Header navigation stays reachable while a widget is expanded: activating it
+   dismisses the widget without eating the menu click (#176). Only the marked
+   header and title are raised, never the background tiles.
+
+   Raised to the panel's own rung (ExpandedOverlay's DEFAULT_Z + 1), not past
+   it. That is above the scrim (DEFAULT_Z), so it is sharp and tappable, but on
+   the panel's level, and the panel is portalled to the end of <body>: at equal
+   z-index the later element paints on top, so a panel opened near the top of
+   a phone covers the title instead of the title being drawn across the panel.
+   It was 10040, which put "Home ⌄" over the panel's own name and controls
+   (Rob, 2026-12-05). Still below dialogs (10050). A nested panel's scrim
+   (+2) now covers it too: one tap on that scrim closes the nested panel. */
 body:has([data-expanded-overlay="open"]) [data-expanded-overlay-dismiss] {
-  z-index: 10040;
+  z-index: 10018;
 }
 body:has([data-expanded-overlay="open"]) button[data-expanded-overlay-dismiss] {
   position: relative;
