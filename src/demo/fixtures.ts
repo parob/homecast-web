@@ -136,8 +136,8 @@ export const MY_HOME_ACCESSORIES = [
     ]),
   ]),
   // A 360° camera: the whole room in one long, unrolled picture.
-  withCamera(accessory('acc-lr-360', 'Living Room 360', 'IP Camera', ROOMS.livingRoom, 'Living Room', [
-    service('Living Room 360', 'camera_rtp_stream_management', []),
+  withCamera(accessory('acc-lr-360', 'Living Room 360 Camera', 'IP Camera', ROOMS.livingRoom, 'Living Room', [
+    service('Living Room 360 Camera', 'camera_rtp_stream_management', []),
   ])),
 
   // Bedroom
