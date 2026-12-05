@@ -222,12 +222,17 @@ function CameraFullScreen({ image, name, label, live, width, height, onClose }: 
       onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
       <img src={image} alt={`${name} ${live ? 'live view' : 'snapshot'}`} width={width} height={height}
         className="h-full w-full object-contain" draggable={false} />
-      <div className="absolute left-4 top-[calc(env(safe-area-inset-top,0px)+12px)] text-[17px] font-semibold text-white drop-shadow">{name}</div>
+      {/* Clear of whatever owns the screen's edges: a phone's notch and home
+          bar, Android's bars (Tauri sets the same variables), and in the Mac
+          app the window's own controls, which sit over the page because its
+          title bar is hidden — the name was drawn through them (Rob,
+          2026-12-05). */}
+      <div data-camera-full-screen-name className="absolute left-[calc(var(--safe-area-left,0px)+16px)] top-[calc(var(--safe-area-top,0px)+var(--mac-app-inset,0px)+12px)] text-[17px] font-semibold text-white drop-shadow">{name}</div>
       <button type="button" aria-label="Close full screen" onClick={onClose}
-        className="absolute right-3 top-[calc(env(safe-area-inset-top,0px)+4px)] flex h-11 w-11 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md">
+        className="absolute right-[calc(var(--safe-area-right,0px)+12px)] top-[calc(var(--safe-area-top,0px)+var(--mac-app-inset,0px)+4px)] flex h-11 w-11 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md">
         <X className="h-5 w-5" aria-hidden="true" />
       </button>
-      <span className={`absolute bottom-[calc(env(safe-area-inset-bottom,0px)+16px)] left-4 flex h-[30px] items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-white ${live ? 'bg-red-500' : 'bg-black/45'}`}>
+      <span className={`absolute bottom-[calc(var(--safe-area-bottom,0px)+16px)] left-[calc(var(--safe-area-left,0px)+16px)] flex h-[30px] items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-white ${live ? 'bg-red-500' : 'bg-black/45'}`}>
         {live && <span className="camera-live-dot h-1.5 w-1.5 rounded-full bg-white" aria-hidden="true" />}{label}
       </span>
     </div>

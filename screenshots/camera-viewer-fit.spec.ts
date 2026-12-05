@@ -306,6 +306,22 @@ test('pauses the live view, and plays it again', async ({ page }) => {
   await expect(page.getByText('Live', { exact: true })).toBeVisible();
 });
 
+// Rob, 2026-12-05: in the Mac app the name was drawn through the window's
+// controls. Its title bar is hidden, so the traffic lights sit over the page,
+// and `--mac-app-inset` (set by MacAppInsetVar) is how tall they are.
+test('full screen keeps the name and ✕ clear of the Mac window controls', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.goto('/screenshots/fixtures/camera-live.html?overlay');
+  await page.evaluate(() => document.documentElement.style.setProperty('--mac-app-inset', '33px'));
+  await page.getByRole('button', { name: 'Open camera' }).click();
+  await expect(page.getByAltText('Front Door live view')).toBeVisible();
+  await page.getByRole('button', { name: 'Full screen' }).click();
+  const name = await page.locator('[data-camera-full-screen-name]').boundingBox();
+  const close = await page.getByRole('button', { name: 'Close full screen' }).boundingBox();
+  expect(name!.y).toBeGreaterThanOrEqual(33);
+  expect(close!.y).toBeGreaterThanOrEqual(33);
+});
+
 test('opens the picture full screen, and closes it again', async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 852 });
   await page.goto('/screenshots/fixtures/camera-live.html?overlay');
