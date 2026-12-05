@@ -27,6 +27,8 @@ import { setupMocks, overrideEntityLayouts } from './mocks';
 import { HOME_ID } from './fixtures';
 
 const LIVING_ROOM = 'room-living-room';
+/** How long a worker's first page may take on a cold dev server. */
+const COLD_START_MS = 25_000;
 const CEILING_LIGHT = 'acc-lr-ceiling';
 
 /** A tile in the view, by the name it renders. Scoped to `main` — the left
@@ -98,7 +100,10 @@ test.describe('hidden items on the way out of Edit Layout', () => {
     });
     await setupMocks(page);
     await page.goto(`/portal?home=${HOME_ID}`);
-    await expect(tile(page, 'Coffee Maker')).toBeVisible();
+    // The first page a worker opens can be the dev server's cold compile: on CI
+    // it has taken 7s to load and 11s for the home to arrive. That is the
+    // runner, not the app, so this first look waits for it.
+    await expect(tile(page, 'Coffee Maker')).toBeVisible({ timeout: COLD_START_MS });
     await enterEditLayout(page);
     await expect(tile(page, 'Ceiling Light')).toBeVisible();
     // Hold the actual transitions, so re-entry exercises cancellation even on
@@ -199,8 +204,10 @@ test.describe('hidden items on the way out of Edit Layout', () => {
     await setupMocks(page);
 
     await page.goto(`/portal?home=${HOME_ID}`);
+    // Waits out a cold compile (see above), then lets the page settle before
+    // the fade is sampled, so the sampler is not sharing the CPU with it.
+    await expect(tile(page, 'Thermostat')).toBeVisible({ timeout: COLD_START_MS });
     await page.waitForTimeout(3500);
-    await expect(tile(page, 'Thermostat')).toBeVisible();
     await expect(tileCount(page, 'Coffee Maker')).toHaveCount(0);
 
     await enterEditLayout(page);
