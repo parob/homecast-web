@@ -295,6 +295,27 @@ for (const [shape, size] of [['a doorbell’s tall frame', 'w=720&h=1280'], ['a 
   }
 }
 
+// Rob, 2026-12-06: "they're all individual lights rather than the accessory
+// group for the lights". A group is one row, as it is one tile on the
+// dashboard, with its own Off | On; its lights are inside it.
+test('the room under the picture shows a group as one row, its lights inside it', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.goto('/screenshots/fixtures/camera-live.html?overlay&rows&group&w=1080&h=1080');
+  await page.getByRole('button', { name: 'Open camera' }).click();
+  const group = page.getByRole('button', { name: 'Lights, 1 of 2 on' });
+  await expect(group).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Path Light' })).toHaveCount(0);
+  await expect(page.locator('[data-camera-room-row]')).toHaveCount(3);
+  // The group's own switch: one request for the whole group.
+  await page.getByRole('group', { name: 'Lights' }).getByRole('button', { name: 'On' }).click();
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.groupToggle)).toBe('g-door:true');
+  // Opened, each light with its own control.
+  await group.click();
+  await expect(group).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('group', { name: 'Path Light' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Wall Light' })).toBeVisible();
+});
+
 test('pauses the live view, and plays it again', async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 852 });
   await page.goto('/screenshots/fixtures/camera-live.html?overlay');

@@ -1,0 +1,133 @@
+// @vitest-environment jsdom
+//
+// Under a camera's picture, the room reads as the dashboard does: a group is
+// one row with its own Off | On, not each light in it (Rob, 2026-12-06:
+// "they're all individual lights rather than the accessory group for the
+// lights").
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
+import { CameraRoomRows } from '../CameraRoomRows';
+import { HomeAccessoriesProvider, type HomeAccessories } from '@/contexts/HomeAccessoriesContext';
+import type { HomeKitAccessory, HomeKitServiceGroup } from '@/lib/graphql/types';
+
+const char = (type: string, value: unknown) => ({ id: type, characteristicType: type, value, isReadable: true, isWritable: true });
+
+function bulb(id: string, name: string, on: boolean, room = 'Garden', homeId = 'home-1'): HomeKitAccessory {
+  return {
+    id, name, homeId, roomName: room, isReachable: true, category: 'Lightbulb',
+    services: [{ id: `${id}:s`, name, serviceType: 'lightbulb', characteristics: [char('power_state', on), char('brightness', 70)] }],
+  } as unknown as HomeKitAccessory;
+}
+
+function blind(id: string, name: string, position: number): HomeKitAccessory {
+  return {
+    id, name, homeId: 'home-1', roomName: 'Garden', isReachable: true, category: 'WindowCovering',
+    services: [{ id: `${id}:s`, name, serviceType: 'window_covering', characteristics: [char('current_position', position), char('target_position', position)] }],
+  } as unknown as HomeKitAccessory;
+}
+
+const camera = {
+  id: 'cam', name: 'Garden Camera', homeId: 'home-1', roomName: 'Garden', isReachable: true,
+  services: [], camera: { snapshot: true, stream: true },
+} as unknown as HomeKitAccessory;
+
+const group = (id: string, name: string, accessoryIds: string[], homeId = 'home-1'): HomeKitServiceGroup =>
+  ({ id, name, homeId, serviceIds: [], accessoryIds });
+
+function renderRows(value: Partial<HomeAccessories>, writers = { onToggle: vi.fn(), onSlider: vi.fn() }) {
+  render(
+    <HomeAccessoriesProvider value={{ accessories: [], groups: [], ...value }}>
+      <CameraRoomRows camera={camera} onToggle={writers.onToggle} onSlider={writers.onSlider} />
+    </HomeAccessoriesProvider>,
+  );
+  return writers;
+}
+
+describe('the rows under a camera', () => {
+  afterEach(cleanup);
+
+  it('show a group as one row, in place of its lights', () => {
+    renderRows({
+      accessories: [camera, bulb('path', 'Path Light', true), bulb('wall', 'Wall Light', false), bulb('pond', 'Pond Light', false)],
+      groups: [group('g-garden', 'Garden Lights', ['path', 'wall'])],
+      onGroupToggle: vi.fn(),
+    });
+    // One row for the group, named as its tile is in this room; the loose light after it.
+    const rows = document.querySelectorAll('[data-camera-room] > *');
+    expect(rows).toHaveLength(3); // the room's heading, the group, the loose light
+    expect(screen.getByRole('button', { name: 'Lights, 1 of 2 on' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Pond Light' })).toBeTruthy();
+    // Its members are inside it, not beside it.
+    expect(screen.queryByRole('group', { name: 'Path Light' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Wall Light' })).toBeNull();
+  });
+
+  it('switch the whole group in one request, as its tile does', () => {
+    const onGroupToggle = vi.fn();
+    const { onToggle } = renderRows({
+      accessories: [camera, bulb('path', 'Path Light', false), bulb('wall', 'Wall Light', false)],
+      groups: [group('g-garden', 'Garden Lights', ['path', 'wall'])],
+      onGroupToggle,
+    });
+    fireEvent.click(within(screen.getByRole('group', { name: 'Lights' })).getByRole('button', { name: 'On' }));
+    expect(onGroupToggle).toHaveBeenCalledWith('g-garden', true, 'home-1');
+    expect(onToggle).not.toHaveBeenCalled();
+  });
+
+  it('count and switch the group’s members in other rooms too, as its tile does', () => {
+    renderRows({
+      accessories: [camera, bulb('path', 'Path Light', true), bulb('hall', 'Hall Light', true, 'Hall'), bulb('desk', 'Desk Light', false, 'Study')],
+      groups: [group('g-all', 'All Lights', ['path', 'hall', 'desk'])],
+      onGroupToggle: vi.fn(),
+    });
+    expect(screen.getByRole('button', { name: 'All Lights, 2 of 3 on' })).toBeTruthy();
+  });
+
+  it('open to the members in this room, each with its own control', () => {
+    const { onToggle } = renderRows({
+      accessories: [camera, bulb('path', 'Path Light', true), bulb('hall', 'Hall Light', true, 'Hall')],
+      groups: [group('g-all', 'All Lights', ['path', 'hall'])],
+      onGroupToggle: vi.fn(),
+    });
+    const opener = screen.getByRole('button', { name: /^All Lights/ });
+    expect(opener.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(opener);
+    expect(opener.getAttribute('aria-expanded')).toBe('true');
+    // The light in this room, alone; not the one in the hall.
+    fireEvent.click(within(screen.getByRole('group', { name: 'Path Light' })).getByRole('button', { name: 'Off' }));
+    expect(onToggle).toHaveBeenCalledWith('path', 'power_state', true);
+    expect(screen.queryByRole('group', { name: 'Hall Light' })).toBeNull();
+  });
+
+  it('close a group of blinds each in its own direction', () => {
+    const { onSlider } = renderRows({
+      accessories: [camera, blind('b1', 'Left Blind', 100), blind('b2', 'Right Blind', 0)],
+      groups: [group('g-blinds', 'Garden Blinds', ['b1', 'b2'])],
+    });
+    expect(screen.getByRole('button', { name: 'Blinds, 1 of 2 closed' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close Blinds' }));
+    // Most hardware counts 0 as open: the left one is closed already, so only the right is sent.
+    expect(onSlider).toHaveBeenCalledTimes(1);
+    expect(onSlider.mock.calls[0][0]).toBe('b2');
+  });
+
+  it('count a group once against the limit of four rows', () => {
+    const lights = ['a', 'b', 'c', 'd', 'e'].map(id => bulb(id, `Light ${id}`, false));
+    renderRows({
+      accessories: [camera, ...lights, bulb('lone', 'Lone Light', true)],
+      groups: [group('g', 'Garden Lights', lights.map(l => l.id))],
+      onGroupToggle: vi.fn(),
+    });
+    expect(screen.getByRole('button', { name: 'Lights, Off' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Lone Light' })).toBeTruthy();
+  });
+
+  it('leave out a group from another home', () => {
+    renderRows({
+      accessories: [camera, bulb('path', 'Path Light', true)],
+      groups: [group('g-other', 'Garden Lights', ['path'], 'home-2')],
+      onGroupToggle: vi.fn(),
+    });
+    expect(screen.getByRole('group', { name: 'Path Light' })).toBeTruthy();
+  });
+});

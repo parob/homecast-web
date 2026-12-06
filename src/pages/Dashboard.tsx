@@ -361,6 +361,7 @@ import { HomecastMark } from '@/components/HomecastMark';
 
 /** One empty list, so the provider's value does not change identity before accessories load. */
 const NO_ACCESSORIES: HomeKitAccessory[] = [];
+const NO_GROUPS: HomeKitServiceGroup[] = [];
 
 const formatTimeAgo = (date: Date): string => {
   const now = new Date();
@@ -5350,6 +5351,16 @@ const Dashboard = () => {
     [handleToggle, writeCharacteristic, handleGroupToggle],
   );
 
+  /**
+   * What a camera's view lists under its picture: the room it is in, with
+   * its groups as groups — one row and one Off | On, as on the dashboard.
+   */
+  const homeAccessories = useMemo(() => ({
+    accessories: (allAccessoriesData as HomeKitAccessory[] | null) ?? NO_ACCESSORIES,
+    groups: allServiceGroupsData ?? NO_GROUPS,
+    onGroupToggle: (groupId: string, next: boolean, homeId?: string) => { void handleGroupToggle(groupId, next, homeId); },
+  }), [allAccessoriesData, allServiceGroupsData, handleGroupToggle]);
+
   /** The numeric-only face of writeCharacteristic, kept for existing callers. */
   const handleSlider = useCallback(
     (accessoryId: string, characteristicType: string, value: number) =>
@@ -7240,7 +7251,7 @@ const Dashboard = () => {
       onOpenPriceHistory={setPriceHistoryTarget}
     >
     {/* What a camera's view lists beside its picture: the room it is in. */}
-    <HomeAccessoriesProvider value={(allAccessoriesData as HomeKitAccessory[] | null) ?? NO_ACCESSORIES}>
+    <HomeAccessoriesProvider value={homeAccessories}>
     <DashboardHistory
         onRecordingHomesChange={setRecordingHomeIds} homeId={selectedHomeId} homeIds={allHomeIds} onOpenHistory={setHistoryTarget} onOpenAnalytics={openAnalyticsScoped}>
     <BackgroundContext.Provider value={backgroundContextValue}>
