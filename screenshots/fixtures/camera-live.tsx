@@ -94,6 +94,12 @@ const ROOM: HomeKitAccessory[] = params.has('rows') ? [
   { id: 'light-1', homeId: 'home', name: 'Porch Light', roomName: 'Front Door', isReachable: true, category: 'Lightbulb',
     services: [{ id: 'light-1:s', name: 'Porch Light', serviceType: 'lightbulb', characteristics: [char('power_state', true), char('brightness', 100)] }] },
 ] as unknown as HomeKitAccessory[] : [];
+/** `?group`: two more lights at the door, in one of the home's accessory groups. */
+const light = (id: string, name: string, on: boolean) => ({ id, homeId: 'home', name, roomName: 'Front Door', isReachable: true, category: 'Lightbulb',
+  services: [{ id: `${id}:s`, name, serviceType: 'lightbulb', characteristics: [char('power_state', on), char('brightness', 60)] }] });
+if (params.has('group')) ROOM.push(...[light('path-1', 'Path Light', true), light('wall-1', 'Wall Light', false)] as unknown as HomeKitAccessory[]);
+const GROUPS = params.has('group') ? [{ id: 'g-door', name: 'Front Door Lights', homeId: 'home', serviceIds: [], accessoryIds: ['path-1', 'wall-1'] }] : [];
+const onGroupToggle = (groupId: string, next: boolean) => { document.documentElement.dataset.groupToggle = `${groupId}:${next}`; };
 
 function OverlayFixture() {
   const [opened, setOpened] = useState(false);
@@ -104,7 +110,7 @@ function OverlayFixture() {
   const viewport = useOverlayViewport(opened);
   const shortScreen = opened && prefersImmersiveCamera(viewport);
   const immersive = opened;
-  return <HomeAccessoriesProvider value={ROOM}><main style={{ padding: '55vh 24px 24px' }}>
+  return <HomeAccessoriesProvider value={{ accessories: ROOM, groups: GROUPS, onGroupToggle }}><main style={{ padding: '55vh 24px 24px' }}>
     <button onClick={() => setOpened(true)}>Open camera</button>
     <ExpandedOverlay isExpanded={opened} onClose={() => setOpened(false)} bottomInset={Number(params.get('inset') ?? 0)}>
       <WidgetCard title={accessory.name} subtitle="Front Door · Doorbell · Battery 96%" icon={<Video />} expanded isReachable

@@ -1,13 +1,19 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { ChevronRight } from 'lucide-react';
 import { PowerSegments } from '@/components/ui/power-segments';
 import { getAccessoryIcon } from '@/components/AccessoryPicker';
 import { accessoryRowControl } from '@/components/actions/catalog';
-import { useRoomAccessories } from '@/contexts/HomeAccessoriesContext';
-import { accessoryKey } from '@/lib/pending-writes';
-import type { HomeKitAccessory } from '@/lib/graphql/types';
+import { useRoomRows, type RoomRow } from '@/contexts/HomeAccessoriesContext';
+import { accessoryKey, groupKey } from '@/lib/pending-writes';
+import { blindsOf, blindsWrites } from '@/lib/scene-kind';
+import { getDisplayName, type HomeKitAccessory } from '@/lib/graphql/types';
 import { getIconColor } from './iconColors';
 import { getAccessoryDisplayName, getCharacteristic, getPrimaryServiceType } from './types';
+import { powerCountDescription, triState } from './shared/powerState';
 import { cn } from '@/lib/utils';
+
+type Toggle = (accessoryId: string, characteristicType: string, currentValue: boolean) => void;
+type Slider = (accessoryId: string, characteristicType: string, value: number) => void;
 
 /** "Locked", "80%", "Open": the row's state, in the words its tile uses. */
 function stateOf(accessory: HomeKitAccessory): { text: string; alert?: boolean } {
@@ -26,70 +32,210 @@ function stateOf(accessory: HomeKitAccessory): { text: string; alert?: boolean }
   return { text: '' };
 }
 
+const ROW = 'flex items-center justify-between gap-2.5 rounded-2xl bg-white/[0.07] px-2.5 py-2';
+const SET_BUTTON = 'h-8 shrink-0 rounded-full bg-white/15 px-3.5 text-[12px] font-semibold text-white transition-colors hover:bg-white/25 active:scale-95 disabled:opacity-50';
+
+function Glyph({ accessory, alert }: { accessory: HomeKitAccessory; alert?: boolean }) {
+  const colors = getIconColor(getPrimaryServiceType(accessory));
+  const Icon = getAccessoryIcon(accessory);
+  return (
+    <div className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-full', alert ? 'bg-amber-500 text-white' : cn(colors.bg, colors.text))}>
+      <Icon className="h-4 w-4" aria-hidden="true" />
+    </div>
+  );
+}
+
+function Words({ name, state, alert, after }: { name: string; state?: string; alert?: boolean; after?: React.ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <div className="flex min-w-0 items-center gap-1">
+        <span className="tile-ink truncate text-[14px] font-semibold">{name}</span>
+        {after}
+      </div>
+      {state && (
+        <div className={cn('truncate text-[12px]', alert ? 'font-semibold text-[color:var(--tile-alert)]' : 'tile-ink-secondary')}>{state}</div>
+      )}
+    </div>
+  );
+}
+
+function AccessoryRow({ accessory, onToggle, onSlider, disabled }: {
+  accessory: HomeKitAccessory; onToggle: Toggle; onSlider: Slider; disabled?: boolean;
+}) {
+  const control = accessoryRowControl(accessory)!;
+  const colors = getIconColor(getPrimaryServiceType(accessory));
+  const name = getAccessoryDisplayName(accessory);
+  const state = stateOf(accessory);
+  return (
+    <div data-camera-room-row className={ROW}>
+      <div className="flex min-w-0 items-center gap-2.5">
+        <Glyph accessory={accessory} alert={state.alert} />
+        <Words name={name} state={state.text} alert={state.alert} />
+      </div>
+      {control.kind === 'power' ? (
+        <PowerSegments
+          state={control.on ? 'on' : 'off'}
+          onCheckedChange={() => onToggle(accessory.id, control.characteristicType, control.on)}
+          pendingKey={accessoryKey(accessory.id)}
+          disabled={disabled || !accessory.isReachable}
+          label={name}
+          checkedColorClass={colors.switchBg}
+        />
+      ) : (
+        <button
+          type="button"
+          disabled={disabled || !accessory.isReachable}
+          onClick={(e) => { e.stopPropagation(); onSlider(accessory.id, control.characteristicType, Number(control.value)); }}
+          aria-label={`${control.label} ${name}`}
+          className={SET_BUTTON}
+        >
+          {control.label}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A group, as its tile is: its name, how many are on, and its own Off | On,
+ * which switches the whole group in one request. Opening it lists its members
+ * in this room, each with its own control — the porch light alone, without the
+ * rest of the group.
+ */
+function GroupRow({ row, roomName, homeId, open, onOpen, onToggle, onSlider, onGroupToggle, disabled }: {
+  row: Extract<RoomRow, { kind: 'group' }>;
+  roomName?: string | null;
+  homeId?: string | null;
+  open: boolean;
+  onOpen: () => void;
+  onToggle: Toggle;
+  onSlider: Slider;
+  onGroupToggle?: (groupId: string, next: boolean, homeId?: string) => void;
+  disabled?: boolean;
+}) {
+  const { group, members, everyMember } = row;
+  const name = getDisplayName(group.name, roomName ?? undefined);
+  const reachable = everyMember.some(a => a.isReachable);
+
+  const powered = everyMember
+    .map(a => accessoryRowControl(a))
+    .filter((c): c is Extract<NonNullable<ReturnType<typeof accessoryRowControl>>, { kind: 'power' }> => c?.kind === 'power');
+  const on = powered.filter(c => c.on).length;
+  const power = triState(on, powered.length);
+
+  const blinds = everyMember.filter(a => getPrimaryServiceType(a) === 'window_covering');
+  const blindsReading = blinds.length > 0 ? blindsOf(blinds, a => a.name) : null;
+  const allClosed = !!blindsReading && blindsReading.closed === blindsReading.total;
+
+  const state = powered.length > 0
+    ? (power === 'mixed' ? powerCountDescription(on, powered.length) : power === 'on' ? 'On' : 'Off')
+    : blindsReading
+      ? (allClosed ? 'Closed' : blindsReading.closed === 0 ? 'Open' : `${blindsReading.closed} of ${blindsReading.total} closed`)
+      : `${everyMember.length} ${everyMember.length === 1 ? 'accessory' : 'accessories'}`;
+
+  const colors = getIconColor(getPrimaryServiceType(members[0]));
+  return (
+    <div data-camera-room-group className="flex flex-col gap-1.5">
+      <div data-camera-room-row className={ROW}>
+        {/* The row opens it; the control beside it is a sibling, never inside. */}
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); onOpen(); }}
+          aria-expanded={open}
+          aria-label={`${name}, ${state}`}
+          className="-my-1 flex min-w-0 flex-1 items-center gap-2.5 rounded-xl py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+        >
+          <Glyph accessory={members[0]} />
+          <Words
+            name={name}
+            state={state}
+            after={<ChevronRight aria-hidden className={cn('tile-ink-secondary h-3.5 w-3.5 shrink-0 transition-transform duration-fast', open && 'rotate-90')} />}
+          />
+        </button>
+        {powered.length > 0 && onGroupToggle ? (
+          <PowerSegments
+            state={power}
+            onCheckedChange={(next) => onGroupToggle(group.id, next, group.homeId ?? homeId ?? undefined)}
+            pendingKey={groupKey(group.id)}
+            disabled={disabled || !reachable}
+            label={name}
+            description={power === 'mixed' ? powerCountDescription(on, powered.length) : undefined}
+            checkedColorClass={colors.switchBg}
+          />
+        ) : blindsReading ? (
+          <button
+            type="button"
+            disabled={disabled || !reachable}
+            // Each blind in its own direction: most hardware counts 0 as open.
+            onClick={(e) => {
+              e.stopPropagation();
+              for (const w of blindsWrites(blinds, allClosed ? 100 : 0)) onSlider(w.accessoryId, w.characteristicType, Number(w.value));
+            }}
+            aria-label={`${allClosed ? 'Open' : 'Close'} ${name}`}
+            className={SET_BUTTON}
+          >
+            {allClosed ? 'Open' : 'Close'}
+          </button>
+        ) : null}
+      </div>
+      {open && (
+        <div className="ml-6 flex flex-col gap-1.5 border-l border-white/15 pl-2.5">
+          {members.map(accessory => (
+            <AccessoryRow key={accessory.id} accessory={accessory} onToggle={onToggle} onSlider={onSlider} disabled={disabled} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /**
  * Under a camera's picture, the things in the same room, each with its own
  * control: who is at the door, and the lock and the porch light to answer
  * with, without closing the picture (Rob, 2026-12-04, camera view A).
  *
+ * In the room's own shape: a group is one row, as it is one tile on the
+ * dashboard, with its members inside it (Rob, 2026-12-06).
+ *
  * Writes go through the widget's own writers — the dashboard's, so a row here
- * is the same write as the accessory's tile, optimistic and tracked alike.
+ * is the same write as the accessory's tile, optimistic and tracked alike; a
+ * group's Off | On is the same request as the group's tile.
  */
 export function CameraRoomRows({ camera, onToggle, onSlider, disabled }: {
   camera: HomeKitAccessory;
-  onToggle: (accessoryId: string, characteristicType: string, currentValue: boolean) => void;
-  onSlider: (accessoryId: string, characteristicType: string, value: number) => void;
+  onToggle: Toggle;
+  onSlider: Slider;
   disabled?: boolean;
 }) {
-  const rows = useRoomAccessories(camera, true);
+  const { rows, onGroupToggle } = useRoomRows(camera, true);
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   if (rows.length === 0) return null;
+  const flip = (id: string) => setOpen(prev => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
   return (
     <div data-camera-room className="flex flex-col gap-1.5 px-3 pb-3 pt-3">
       {camera.roomName && (
         <div className="tile-ink-secondary px-1 pb-1 text-[11px] font-bold uppercase tracking-wider">{camera.roomName}</div>
       )}
-      {rows.map(accessory => {
-        const control = accessoryRowControl(accessory)!;
-        const type = getPrimaryServiceType(accessory);
-        const colors = getIconColor(type);
-        const Icon = getAccessoryIcon(accessory);
-        const name = getAccessoryDisplayName(accessory);
-        const state = stateOf(accessory);
-        return (
-          <div key={accessory.id} data-camera-room-row className="flex items-center justify-between gap-2.5 rounded-2xl bg-white/[0.07] px-2.5 py-2">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <div className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-full', state.alert ? 'bg-amber-500 text-white' : cn(colors.bg, colors.text))}>
-                <Icon className="h-4 w-4" aria-hidden="true" />
-              </div>
-              <div className="min-w-0">
-                <div className="tile-ink truncate text-[14px] font-semibold">{name}</div>
-                {state.text && (
-                  <div className={cn('truncate text-[12px]', state.alert ? 'font-semibold text-[color:var(--tile-alert)]' : 'tile-ink-secondary')}>{state.text}</div>
-                )}
-              </div>
-            </div>
-            {control.kind === 'power' ? (
-              <PowerSegments
-                state={control.on ? 'on' : 'off'}
-                onCheckedChange={() => onToggle(accessory.id, control.characteristicType, control.on)}
-                pendingKey={accessoryKey(accessory.id)}
-                disabled={disabled || !accessory.isReachable}
-                label={name}
-                checkedColorClass={colors.switchBg}
-              />
-            ) : (
-              <button
-                type="button"
-                disabled={disabled || !accessory.isReachable}
-                onClick={(e) => { e.stopPropagation(); onSlider(accessory.id, control.characteristicType, Number(control.value)); }}
-                aria-label={`${control.label} ${name}`}
-                className="h-8 shrink-0 rounded-full bg-white/15 px-3.5 text-[12px] font-semibold text-white transition-colors hover:bg-white/25 active:scale-95 disabled:opacity-50"
-              >
-                {control.label}
-              </button>
-            )}
-          </div>
-        );
-      })}
+      {rows.map(row => row.kind === 'group' ? (
+        <GroupRow
+          key={`group-${row.group.id}`}
+          row={row}
+          roomName={camera.roomName}
+          homeId={camera.homeId}
+          open={open.has(row.group.id)}
+          onOpen={() => flip(row.group.id)}
+          onToggle={onToggle}
+          onSlider={onSlider}
+          onGroupToggle={onGroupToggle}
+          disabled={disabled}
+        />
+      ) : (
+        <AccessoryRow key={row.accessory.id} accessory={row.accessory} onToggle={onToggle} onSlider={onSlider} disabled={disabled} />
+      ))}
     </div>
   );
 }
