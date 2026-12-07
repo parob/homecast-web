@@ -84,6 +84,9 @@
             'homecast-token': 'demo',
             'homecast-device-id': 'web_demo',
             'homecast-selected-home': '11111111-1111-1111-1111-111111111111',
+            // The left menu starts hidden, so the home has the width (Rob,
+            // 2026-12-06). Its ☰ brings it back, as on any desktop.
+            'homecast-left-menu-hidden': '1',
             'cookie-consent': 'granted'
           }) });
           Object.defineProperty(window, 'sessionStorage', { configurable: true, value: memory({}) });

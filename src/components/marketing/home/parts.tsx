@@ -140,7 +140,8 @@ export function AppWithAgent() {
           </div>
         </div>
       </div>
-      <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+      {/* The names under the switch, not beside it (Rob, 2026-12-06). */}
+      <div className="flex flex-col items-center gap-2">
         <FormSwitch form={form} onChange={change} />
         <Platforms form={form} />
       </div>
