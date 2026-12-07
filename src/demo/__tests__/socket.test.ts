@@ -44,7 +44,7 @@ describe('DemoWebSocket', () => {
   it('passes on what the sandbox broadcasts, until it is closed', async () => {
     const { socket, received } = await open();
     await vi.advanceTimersByTimeAsync(50);
-    demoSetCharacteristic('acc-br-fan', 'rotation_speed', 75);
+    demoSetCharacteristic('acc-lr-ceiling', 'brightness', 75);
     expect(received.some((m) => m.type === 'characteristic_update' && m.value === 75)).toBe(true);
 
     const closed = vi.fn();
@@ -52,7 +52,7 @@ describe('DemoWebSocket', () => {
     socket.close();
     expect(closed).toHaveBeenCalledTimes(1);
     const count = received.length;
-    demoSetCharacteristic('acc-br-fan', 'rotation_speed', 50);
+    demoSetCharacteristic('acc-lr-ceiling', 'brightness', 80);
     socket.send(JSON.stringify({ type: 'ping' }));
     expect(received).toHaveLength(count);
   });

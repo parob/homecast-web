@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { DEMO_ONLY, demoGraphQL, demoRelay, demoSetCharacteristic, onDemoBroadcast } from '../backend';
-import { HOME_ID, MY_HOME_ACCESSORIES, SERVICE_GROUPS, SHARED_HOME_ID } from '../fixtures';
+import { HOME_ID, MY_HOME_ACCESSORIES, SHARED_HOME_ID } from '../fixtures';
 
 interface Listed { id: string; services: { characteristics: { characteristicType: string; value: string | null }[] }[] }
 const listed = (homeId = HOME_ID) => (demoRelay('accessories.list', { homeId }).accessories as Listed[]);
@@ -18,10 +18,10 @@ describe('the demo sandbox', () => {
   });
 
   it('remembers a write, so the next read agrees with what was just done', () => {
-    expect(value('acc-br-fan', 'rotation_speed')).toBe('50');
-    expect(demoRelay('characteristic.set', { accessoryId: 'acc-br-fan', characteristicType: 'rotation_speed', value: 25 })).toEqual({ success: true });
-    expect(value('acc-br-fan', 'rotation_speed')).toBe('25');
-    demoSetCharacteristic('acc-br-fan', 'rotation_speed', 50);
+    expect(value('acc-lr-ceiling', 'brightness')).toBe('80');
+    expect(demoRelay('characteristic.set', { accessoryId: 'acc-lr-ceiling', characteristicType: 'brightness', value: 25 })).toEqual({ success: true });
+    expect(value('acc-lr-ceiling', 'brightness')).toBe('25');
+    demoSetCharacteristic('acc-lr-ceiling', 'brightness', 80);
   });
 
   it('never changes the fixtures themselves', () => {
@@ -44,19 +44,26 @@ describe('the demo sandbox', () => {
 
   it('refuses a write to something that is not there', () => {
     expect(demoRelay('characteristic.set', { accessoryId: 'nope', characteristicType: 'power_state', value: true })).toEqual({ success: false });
-    expect(demoSetCharacteristic('acc-br-fan', 'not_a_characteristic', 1)).toBe(false);
+    expect(demoSetCharacteristic('acc-lr-ceiling', 'not_a_characteristic', 1)).toBe(false);
   });
 
-  it('sets every member of a group, and says the group was set', () => {
-    const group = SERVICE_GROUPS[0];
-    const heard = vi.fn();
-    const stop = onDemoBroadcast(heard);
-    const answer = demoRelay('serviceGroup.set', { homeId: HOME_ID, groupId: group.id.toUpperCase(), characteristicType: 'power_state', value: false });
-    expect(answer).toEqual({ success: true, affectedCount: group.accessoryIds.length });
-    for (const id of group.accessoryIds) expect(value(id, 'power_state')).toBe('false');
-    expect(heard.mock.calls.map(([m]) => m.type).filter((t: string) => t === 'service_group_update')).toHaveLength(1);
-    stop();
-    demoRelay('serviceGroup.set', { groupId: group.id, characteristicType: 'power_state', value: true });
+  // Rob, 2026-12-06: "the demo website is showing too many scenes and other
+  // accessories (it's too busy)", then "less scenes, less rooms, one room with
+  // 4 accessories at least". The fixtures keep everything for the tests.
+  it('is a calm home: three rooms, one of them with four things in it', () => {
+    const rooms = (demoRelay('rooms.list', { homeId: HOME_ID }).rooms as { id: string; name: string }[]);
+    expect(rooms.map((r) => r.name).sort()).toEqual(['Bedroom', 'Front Door', 'Living Room']);
+    const living = rooms.find((r) => r.name === 'Living Room')!;
+    const inLiving = listed().filter((a) => (a as unknown as { roomId: string }).roomId === living.id);
+    expect(inLiving.length).toBeGreaterThanOrEqual(4);
+    // No helpers and no group drawn in every room.
+    expect(listed().some((a) => a.id.startsWith('helper-'))).toBe(false);
+    expect(demoRelay('serviceGroups.list', { homeId: HOME_ID }).serviceGroups).toEqual([]);
+    // Two of Apple Home's scenes, each with steps only for what is here.
+    const scenes = demoRelay('scenes.list', { homeId: HOME_ID }).scenes as { name: string; actions: { accessoryId: string }[] }[];
+    expect(scenes.map((s) => s.name)).toEqual(['Good Morning', 'Good Night']);
+    const here = new Set(listed().map((a) => a.id));
+    for (const scene of scenes) for (const action of scene.actions) expect(here.has(action.accessoryId)).toBe(true);
   });
 
   it('answers the account as a paying one with nothing to sell it', () => {

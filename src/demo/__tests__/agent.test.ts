@@ -35,12 +35,12 @@ describe("the demo home's Agent", () => {
 
   it('answers from the home as it stands, not from a fixed line', async () => {
     const first = await start();
-    expect(said(await first.ask('whats-on'))).toContain('Kitchen Light');
+    expect(said(await first.ask('whats-on'))).toContain('Ceiling Light');
 
-    demoSandbox.set('acc-ki-light', 'power_state', false);
+    demoSandbox.set('acc-lr-ceiling', 'power_state', false);
     const second = await start();
-    expect(said(await second.ask('whats-on'))).not.toContain('Kitchen Light');
-    demoSandbox.set('acc-ki-light', 'power_state', true);
+    expect(said(await second.ask('whats-on'))).not.toContain('Ceiling Light');
+    demoSandbox.set('acc-lr-ceiling', 'power_state', true);
   });
 
   it('writes a turn in the order the server does: the question, what it did, then what it says', async () => {
