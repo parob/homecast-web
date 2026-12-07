@@ -16,15 +16,14 @@ import {
   HOMES, CACHED_HOMES,
   MY_HOME_ROOMS, SHARED_HOME_ROOMS,
   MY_HOME_ACCESSORIES, SHARED_HOME_ACCESSORIES,
-  SCENES, SERVICE_GROUPS,
+  SCENES,
   HOME_MEMBERS, COLLECTIONS,
   MOCK_USER, MOCK_SETTINGS, MOCK_ACCOUNT,
   MOCK_ACCESS_TOKENS, MOCK_WEBHOOKS, MOCK_WEBHOOK_DELIVERIES,
   MOCK_AUTHORIZED_APPS, MOCK_ENTITY_ACCESS, MOCK_SHARING_INFO,
   MOCK_DEALS, MOCK_DEAL_PRICE_HISTORY,
   MOCK_HC_AUTOMATIONS, MOCK_HOMEKIT_AUTOMATIONS,
-  MOCK_VIRTUAL_ACCESSORIES, MOCK_VIRTUAL_STATES,
-  HELPER_ACCESSORIES,
+  MOCK_VIRTUAL_STATES,
 } from './fixtures';
 import { canonicalHistoryType } from '../history/keys';
 import { getProfile } from '../history/policy';
@@ -51,8 +50,42 @@ interface DemoAccessory { id: string; name?: string; roomId?: string; services: 
 
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
+/**
+ * The public demo is a calm home, not every kind of tile Homecast can draw
+ * (Rob, 2026-12-06: "the demo website is showing too many scenes and other
+ * accessories (it's too busy)", then "less scenes, less rooms, one room with 4
+ * accessories at least"). The fixtures keep all of it, because they are what
+ * the browser tests photograph; the sandbox leaves some out.
+ *
+ * Three rooms: the Living Room full (two lights, the thermostat, the HomePod),
+ * the Bedroom's lamp and blinds, and the Front Door's lock and doorbell
+ * camera. No helpers (Home Mode, Guest Staying, Door Opens Today) and no
+ * groups; a visitor can make either.
+ */
+const DEMO_ROOMS = MY_HOME_ROOMS.filter((room) => room.name !== 'Kitchen' && room.name !== 'Garden');
+const LEFT_OUT_OF_DEMO = new Set(['acc-lr-360', 'acc-br-fan', 'acc-br-camera']);
+const demoHome = MY_HOME_ACCESSORIES.filter((accessory) =>
+  DEMO_ROOMS.some((room) => room.id === accessory.roomId) && !LEFT_OUT_OF_DEMO.has(accessory.id));
+const inDemo = new Set(demoHome.map((accessory) => accessory.id));
+/** None: the fixtures' "All Lights" spans four rooms, and drew the same tile in each. */
+const DEMO_GROUPS: Array<{ id: string; homeId: string; accessoryIds: string[] }> = [];
+const roomsOf = (homeId: string) => (homeId === SHARED_HOME_ID ? SHARED_HOME_ROOMS : DEMO_ROOMS);
+
+/** Good Morning and Good Night on the shelf; their steps only for what is here. */
+const DEMO_SCENES = SCENES
+  .filter((scene) => scene.id === 'scene-morning' || scene.id === 'scene-night' || scene.homeId !== HOME_ID)
+  .map((scene) => ({ ...scene, actions: scene.actions.filter((action) => scene.homeId !== HOME_ID || inDemo.has(action.accessoryId)) }));
+
+/** A collection holds only what the demo home still has. */
+const DEMO_COLLECTIONS = COLLECTIONS.map((row) => {
+  const data = parsed<{ items?: Array<{ room_id?: string; accessory_id?: string }> }>(row.dataJson, {});
+  const items = (data.items ?? []).filter((item) =>
+    item.accessory_id ? inDemo.has(item.accessory_id) : !item.room_id || DEMO_ROOMS.some((room) => room.id === item.room_id));
+  return { ...row, dataJson: JSON.stringify({ ...data, items }) };
+});
+
 const homeAccessories: Record<string, DemoAccessory[]> = {
-  [HOME_ID]: copy([...MY_HOME_ACCESSORIES, ...HELPER_ACCESSORIES]) as unknown as DemoAccessory[],
+  [HOME_ID]: copy(demoHome) as unknown as DemoAccessory[],
   [SHARED_HOME_ID]: copy(SHARED_HOME_ACCESSORIES) as unknown as DemoAccessory[],
 };
 let settings: { data: string } = copy(MOCK_SETTINGS);
@@ -80,10 +113,11 @@ function parsed<T>(value: unknown, otherwise: T): T {
 // What a visitor can make and change. Each starts as the fixtures have it and
 // is then the sandbox's own, so a thing created here is there on the next read.
 const rows = <T>(value: readonly T[]): Json[] => copy(value) as unknown as Json[];
-const collections = rows(COLLECTIONS);
-const scenes = rows(SCENES.map((scene) => ({ actionCount: 4, actions: [], actionSetType: 'userDefined', automationName: null, ...scene })));
+const collections = rows(DEMO_COLLECTIONS);
+const scenes = rows(DEMO_SCENES.map((scene) => ({ actionCount: 4, actions: [], actionSetType: 'userDefined', automationName: null, ...scene })));
 const homekitAutomations = rows(MOCK_HOMEKIT_AUTOMATIONS).map((row) => homekitAutomation({}, row));
-const virtualAccessories = rows(MOCK_VIRTUAL_ACCESSORIES);
+// None to start with: see LEFT_OUT_OF_DEMO. A visitor can still make one.
+const virtualAccessories: Json[] = [];
 const accessTokens = rows(MOCK_ACCESS_TOKENS);
 const webhooks = rows(MOCK_WEBHOOKS).map((row) => webhookRow({}, row));
 const entityAccess: Json[] = rows(MOCK_ENTITY_ACCESS).map((row) => ({ userEmail: null, hasPasscode: !!row.passcodeHash, entityName: null, ...row }));
@@ -116,7 +150,15 @@ export const DEMO_ONLY = 'This is a demo home. Sign up to do this with your own.
 
 /** Layouts the household has saved, keyed "type:id". The home wears the beach. */
 const layouts: Record<string, Json> = {
-  [`home:${HOME_ID}`]: { background: { type: 'preset', presetId: 'nature-beach', blur: 20, brightness: 55 } },
+  [`home:${HOME_ID}`]: {
+    background: { type: 'preset', presetId: 'nature-beach', blur: 20, brightness: 55 },
+    // Three scenes on the shelf: Lights, Good Morning, Good Night. The other
+    // shortcuts are hidden as a household hides one, so Edit still shows them
+    // dimmed and one tap brings them back.
+    visibility: { hiddenActions: ['blinds', 'locks', 'fans', 'switches', 'climate-off', 'security', 'everything-off'] },
+    // Good Morning's steps are all in the Bedroom now; it stays on the shelf.
+    sceneRooms: { 'scene-morning': null },
+  },
 };
 
 function layoutRow(key: string) {
@@ -169,7 +211,7 @@ function demoHomes(): Json[] {
       isPrimary: index === 0,
       isAdmin: home.id !== SHARED_HOME_ID,
       role: home.id === SHARED_HOME_ID ? 'control' : 'owner',
-      roomCount: (home.id === SHARED_HOME_ID ? SHARED_HOME_ROOMS : MY_HOME_ROOMS).length,
+      roomCount: roomsOf(home.id).length,
       accessoryCount: accessories.length,
       relayConnected: true,
       serving: { state: 'served', by: 'demo-relay', kind: 'cloud', since: null, graceEndsAt: null },
@@ -281,7 +323,7 @@ export function demoRelay(action: string, payload: Json): Json {
       return { homes: demoHomes() };
 
     case 'rooms.list':
-      return { rooms: shared ? SHARED_HOME_ROOMS : MY_HOME_ROOMS };
+      return { rooms: shared ? SHARED_HOME_ROOMS : DEMO_ROOMS };
 
     case 'accessories.list':
       return { accessories: homeAccessories[shared ? SHARED_HOME_ID : HOME_ID].map((accessory) => listed(accessory, shared ? SHARED_HOME_ID : HOME_ID)) };
@@ -290,7 +332,7 @@ export function demoRelay(action: string, payload: Json): Json {
       return { scenes: scenes.filter((scene) => sameId(scene.homeId, shared ? SHARED_HOME_ID : HOME_ID)) };
 
     case 'serviceGroups.list':
-      return { serviceGroups: shared ? [] : SERVICE_GROUPS };
+      return { serviceGroups: shared ? [] : DEMO_GROUPS };
 
     case 'zones.list':
       return { zones: [] };
@@ -300,7 +342,7 @@ export function demoRelay(action: string, payload: Json): Json {
 
     case 'serviceGroup.set': {
       const wanted = String(payload.groupId ?? '').toLowerCase();
-      const group = SERVICE_GROUPS.find((g) => g.id.toLowerCase() === wanted);
+      const group = DEMO_GROUPS.find((g) => g.id.toLowerCase() === wanted);
       const members = group?.accessoryIds ?? [];
       const affected = members.filter((id) => demoSetCharacteristic(id, payload.characteristicType, payload.value)).length;
       if (group) {
@@ -640,7 +682,7 @@ function demoChange(opName: string, v: Json): Json | undefined {
     case 'GetRooms': {
       const shared = sameId(v.homeId, SHARED_HOME_ID);
       const inHome = homeAccessories[shared ? SHARED_HOME_ID : HOME_ID];
-      return { rooms: (shared ? SHARED_HOME_ROOMS : MY_HOME_ROOMS).map((room) => ({
+      return { rooms: (shared ? SHARED_HOME_ROOMS : DEMO_ROOMS).map((room) => ({
         id: room.id, name: room.name, accessoryCount: inHome.filter((a) => sameId(a.roomId, room.id)).length,
       })) };
     }
