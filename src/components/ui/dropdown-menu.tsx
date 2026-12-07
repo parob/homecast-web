@@ -158,6 +158,21 @@ function prepareClose(node: HTMLElement): ((done: () => void) => void) | null {
 
 /** How long after opening a release in place is the click that opened it. */
 const OPENING_CLICK_MS = 450;
+
+/**
+ * When an event happened, on `performance.now()`'s clock: not when a handler
+ * got round to it. A page busy rendering handles input late, and timed by the
+ * handler an ordinary click read as a press held on purpose, so its release
+ * chose the row under it. Seen in CI on 2026-12-06: the release came about a
+ * quarter of a second after the home menu opened, and was handled nearly half
+ * a second after. Where an event is stamped on another clock (jsdom uses
+ * `Date.now()`), the handler's time is all there is.
+ */
+function happenedAt(event: { timeStamp: number }): number {
+  const now = performance.now();
+  const stamp = event.timeStamp;
+  return Number.isFinite(stamp) && stamp > 0 && stamp <= now ? stamp : now;
+}
 /** Travel, in px, past which a release is a choice and not that click. */
 const OPENING_CLICK_SLOP = 6;
 /** Where the last press landed — the press that opened a menu, when one just did. */
@@ -407,7 +422,7 @@ const DropdownMenuContent = React.forwardRef<
     onPointerUpCapture?.(event);
     endPress(event);
     if (!covering) return;
-    if (!lastPress || performance.now() - openedAt.current > OPENING_CLICK_MS) return;
+    if (!lastPress || happenedAt(event) - openedAt.current > OPENING_CLICK_MS) return;
     if (Math.hypot(event.clientX - lastPress.x, event.clientY - lastPress.y) <= OPENING_CLICK_SLOP) event.stopPropagation();
   };
 
