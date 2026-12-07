@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, createEvent } from '@testing-library/react';
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 } from '../dropdown-menu';
@@ -128,6 +128,34 @@ describe('native menu', () => {
     mount();
     fireEvent.pointerUp(screen.getByRole('menuitem', { name: 'Rename' }), { clientX: 96, clientY: 70 });
     expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  // CI, 2026-12-06: on a page busy rendering, the release of an ordinary
+  // click was handled nearly half a second after the menu opened, read as a
+  // press held on purpose, and chose the home under it.
+  it('times the release by when it happened, not by when a busy page got to it', () => {
+    const onSelect = vi.fn();
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    try {
+      render(
+        <BackgroundContext.Provider value={{ hasBackground: true, isDarkBackground: true, effectiveLuminance: null }}>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild><Button aria-label="More">⋮</Button></DropdownMenuTrigger>
+            <DropdownMenuContent native cover><DropdownMenuItem onSelect={onSelect}>Rename</DropdownMenuItem></DropdownMenuContent>
+          </DropdownMenu>
+        </BackgroundContext.Provider>,
+      );
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'More' }), { button: 0, ctrlKey: false, clientX: 100, clientY: 20 });
+      // Released 200ms after the menu opened, and handled 600ms after.
+      now.mockReturnValue(1600);
+      const row = screen.getByRole('menuitem', { name: 'Rename' });
+      const release = createEvent.pointerUp(row, { clientX: 100, clientY: 20 });
+      Object.defineProperty(release, 'timeStamp', { value: 1200 });
+      fireEvent(row, release);
+      expect(onSelect).not.toHaveBeenCalled();
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it('marks its section titles for the stylesheet', () => {
