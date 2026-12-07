@@ -61,6 +61,15 @@ async function dragTile(page: Page, fromText: string, toText: string) {
 }
 
 /**
+ * The message as a notification. The same words are also the hint shown over
+ * a tile in another room while the drag is in flight, and in a tall window
+ * that hint is still fading out when the drop's toast arrives (main, after
+ * #383): two matches, and a strict locator fails on them.
+ */
+const toast = (page: Page, text: string) =>
+  page.getByRole('region', { name: /^Notifications/ }).getByText(text, { exact: true });
+
+/**
  * Order matters: Playwright matches route handlers last-registered-first, so
  * the capture has to be installed AFTER setupMocks or the mock fulfils every
  * request and the capture never runs — which made the "no save happened"
@@ -90,7 +99,7 @@ test.describe('cross-room drag', () => {
     // Home Mode lives at the top of the home (no room). Drag it into Bedroom.
     await dragTile(page, 'Home Mode', 'Ceiling Fan');
 
-    await expect(page.getByText('Edit the virtual accessory to change its location', { exact: true })).toBeVisible();
+    await expect(toast(page, 'Edit the virtual accessory to change its location')).toBeVisible();
     expect(saves, 'the refused drop must not rewrite the accessory').toHaveLength(0);
   });
 
@@ -101,7 +110,7 @@ test.describe('cross-room drag', () => {
     // Ceiling Fan is a HomeKit device in Bedroom; drag it at the Garden tiles.
     await dragTile(page, 'Ceiling Fan', 'Irrigation');
 
-    await expect(page.getByText('Use the Apple Home app to move accessories between rooms', { exact: true })).toBeVisible();
+    await expect(toast(page, 'Use the Apple Home app to move accessories between rooms')).toBeVisible();
     expect(saves, 'a HomeKit accessory must never be written a new room').toHaveLength(0);
   });
 
