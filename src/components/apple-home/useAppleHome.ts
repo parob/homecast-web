@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@apollo/client/react';
 import type { VirtualAccessoryDefinition } from '@/automation/types/automation';
 import { readAppleHome, readTile, shouldAnnounce, type AppleHomeWire } from '@/lib/apple-home/info';
@@ -155,15 +155,24 @@ const ANNOUNCE_REST_MS = 90_000;
  * device that is not at home announces to a network with nobody on it who
  * cares, which costs nothing.
  */
-export function useAppleHomeAnnouncer(info: AppleHomeInfo): { announce: () => Promise<string | null> } {
+export function useAppleHomeAnnouncer(info: AppleHomeInfo): { announce: () => Promise<string | null>; announcing: boolean } {
   const last = useRef(0);
   const announcement = info.announcement;
+  // True for as long as this device goes on saying where the bridge is.
+  const [announcing, setAnnouncing] = useState(false);
+  const quiet = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (quiet.current) clearTimeout(quiet.current); }, []);
 
   const announce = useCallback(async (): Promise<string | null> => {
     if (!announcement) return 'Nothing to announce.';
     if (!canAnnounceFromThisDevice()) return 'Open Homecast on your iPhone at home.';
     last.current = Date.now();
     const result = await HomeKit.appleHomeAnnounce(announcement, ANNOUNCE_SECONDS);
+    if (result.announcing) {
+      setAnnouncing(true);
+      if (quiet.current) clearTimeout(quiet.current);
+      quiet.current = setTimeout(() => setAnnouncing(false), ANNOUNCE_SECONDS * 1000);
+    }
     return result.announcing ? null : (result.error ?? 'Could not reach your home hub from this device.');
   }, [announcement]);
 
@@ -174,5 +183,5 @@ export function useAppleHomeAnnouncer(info: AppleHomeInfo): { announce: () => Pr
     void announce();
   }, [wanted, announce]);
 
-  return { announce };
+  return { announce, announcing };
 }

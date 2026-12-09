@@ -100,6 +100,33 @@ export function shouldAnnounce(info: AppleHomeInfo): boolean {
     && (info.state === 'disconnected' || info.state === 'waiting_for_hub');
 }
 
+export type AppleHomeNotice = 'disconnected' | 'reconnecting' | 'reconnected';
+
+/**
+ * What to say on the dashboard about a home's Apple Home connection, if
+ * anything. Nothing while all is well, nothing for a home that was never
+ * connected (Settings says that), and nothing when a connection is simply
+ * seen for the first time.
+ *
+ * `was` is the state this screen last saw for the same home, or null.
+ */
+export function appleHomeNotice(
+  was: AppleHomeState | null, info: AppleHomeInfo, announcing: boolean,
+): AppleHomeNotice | null {
+  if (!info.available) return null;
+  if (info.state === 'disconnected') return announcing ? 'reconnecting' : 'disconnected';
+  if (info.state === 'connected' && was === 'disconnected') return 'reconnected';
+  return null;
+}
+
+export function noticeLabel(notice: AppleHomeNotice): string {
+  switch (notice) {
+    case 'disconnected': return 'Apple Home tiles are disconnected';
+    case 'reconnecting': return 'Reconnecting Apple Home';
+    case 'reconnected': return 'Apple Home reconnected';
+  }
+}
+
 /** A stored tile row's definition, or null if it is not one. */
 export function readTile(dataJson: string | null | undefined, entityId: string): TileDefinition | null {
   if (!dataJson) return null;

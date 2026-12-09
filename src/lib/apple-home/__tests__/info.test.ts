@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { eventLabel, readAppleHome, readTile, shouldAnnounce, stateLabel, stateTone } from '../info';
+import { appleHomeNotice, eventLabel, noticeLabel, readAppleHome, readTile, shouldAnnounce, stateLabel, stateTone } from '../info';
 
 const said = JSON.stringify({ name: 'Homecast', type: '_hap._tcp', host: '203.0.113.7', port: 20001, txt: { id: 'AA:BB', sf: '0' } });
 
@@ -63,5 +63,29 @@ describe('a stored tile', () => {
     expect(readTile(JSON.stringify({ homeId: 'h', kind: 'reading' }), 'x')).toBeNull();
     expect(readTile(JSON.stringify({ name: 'n', homeId: 'h', kind: 'chart' }), 'x')).toBeNull();
     expect(readTile('not json', 'x')).toBeNull();
+  });
+});
+
+describe('what the dashboard says about a home in Apple Home', () => {
+  const at = (state: string) => readAppleHome({ available: true, state });
+
+  it('says nothing while all is well, or for a home that was never there', () => {
+    expect(appleHomeNotice(null, at('connected'), false)).toBeNull();
+    expect(appleHomeNotice('connected', at('connected'), false)).toBeNull();
+    expect(appleHomeNotice(null, at('not_added'), false)).toBeNull();
+    // Still to be picked up by the hub: Settings says that, where it was added.
+    expect(appleHomeNotice(null, at('waiting_for_hub'), false)).toBeNull();
+    expect(appleHomeNotice('disconnected', readAppleHome(null), false)).toBeNull();
+  });
+
+  it('says it is disconnected, or that this device is bringing it back', () => {
+    expect(appleHomeNotice('connected', at('disconnected'), false)).toBe('disconnected');
+    expect(appleHomeNotice('connected', at('disconnected'), true)).toBe('reconnecting');
+    expect(noticeLabel('disconnected')).toBe('Apple Home tiles are disconnected');
+  });
+
+  it('says it is back only to someone who saw it away', () => {
+    expect(appleHomeNotice('disconnected', at('connected'), false)).toBe('reconnected');
+    expect(appleHomeNotice(null, at('connected'), true)).toBeNull();
   });
 });

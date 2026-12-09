@@ -88,6 +88,7 @@ import { mergeVisibleOrder } from '@/lib/scene-rooms';
 import { VirtualAccessoryEditorDialog } from '@/components/virtual-accessories/VirtualAccessoryEditorDialog';
 import { useVirtualAccessories, type VirtualTimerInfo } from '@/components/virtual-accessories/useVirtualAccessories';
 import { useAppleHome, useAppleHomeAnnouncer } from '@/components/apple-home/useAppleHome';
+import { AppleHomeNotice } from '@/components/apple-home/AppleHomeNotice';
 import { VirtualAccessoryEditProvider } from '@/components/widgets/VirtualAccessoryEditContext';
 
 /**
@@ -4889,7 +4890,7 @@ const Dashboard = () => {
   // what brings a dropped connection back: a device that might be at home
   // says where the home's bridge is, once, and its hub reconnects in seconds.
   const appleHome = useAppleHome(selectedHomeId ?? undefined);
-  useAppleHomeAnnouncer(appleHome.info);
+  const appleHomeAnnouncer = useAppleHomeAnnouncer(appleHome.info);
 
   /**
    * Room grids, by container id. Populated during render so the single
@@ -9848,6 +9849,17 @@ const Dashboard = () => {
           onViewAllSharedItems={() => openSettingsTo('sharing')}
           availableCharacteristics={sidebarShareServiceGroup.accessories.flatMap(a => a.services?.flatMap(s => s.characteristics?.map(c => c.characteristicType) || []) || [])}
           developerMode={developerMode}
+        />
+      )}
+
+      {/* Said once when the home on screen drops out of Apple Home, and once
+          when it is back. Not for a link holder, who has no say in it. */}
+      {!isShare && (
+        <AppleHomeNotice
+          homeId={selectedHomeId}
+          info={appleHome.info}
+          announcing={appleHomeAnnouncer.announcing}
+          onOpen={selectedHomeId ? () => { setSettingsInitialHome({ homeId: selectedHomeId }); openSettingsTo('homes'); } : undefined}
         />
       )}
 
