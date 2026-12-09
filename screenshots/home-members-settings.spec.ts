@@ -29,11 +29,12 @@ async function openHomesSettings(page: Page, mobile: boolean) {
   await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
   const dialog = page.locator('[role="dialog"]').first();
   await expect(dialog).toBeVisible();
-  // A desktop opens on Homes already; a phone opens on the index.
-  const homesRow = mobile
-    ? dialog.getByTestId('settings-index').getByRole('button', { name: 'All homes', exact: true })
-    : dialog.locator('nav button', { hasText: 'All homes' }).first();
-  await homesRow.click();
+  // The menu lists the homes: a desktop's rail, a phone's index. There is no
+  // page that lists them again, so the home's own page is one tap away.
+  const homeRow = mobile
+    ? dialog.getByTestId('settings-index').getByRole('button', { name: /My Home/ }).first()
+    : dialog.locator('nav button', { hasText: 'My Home' }).first();
+  await homeRow.click();
   return dialog;
 }
 
@@ -45,16 +46,8 @@ test.describe('Settings → Homes → members', () => {
 
     const dialog = await openHomesSettings(page, mobile);
 
-    // The list: the home you own says who else has it. Riley and Sam have not
-    // accepted yet, so they are counted rather than named.
-    const line = dialog.getByTestId('home-members-line');
-    await expect(line).toHaveCount(1); // Beach House is shared to us as Control — no list to show.
-    await expect(line).toHaveText('Jordan · 2 invited');
-    await page.waitForTimeout(400);
-    await page.screenshot({ path: shot('1-homes-list') });
-
-    // The home's page: owner first, then everyone the server lists.
-    await dialog.getByTestId('settings-page').getByRole('button', { name: /My Home/ }).first().click();
+    // The home's page: owner first, then everyone the server lists. Riley and
+    // Sam have not accepted yet.
     const members = dialog.getByTestId('home-members');
     await expect(members).toBeVisible();
     await expect(members).toContainText('alex@example.com (you)');

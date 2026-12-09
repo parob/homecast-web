@@ -44,7 +44,7 @@ import {
  * There used to be a Sharing page that listed every home's people and every
  * link in one place. Both are a home's: its people are the People group on its
  * page, and its links are listed right under them. What spans homes — a link
- * to a collection, or one whose home cannot be told — is listed on All homes,
+ * to a collection, or one whose home cannot be told — is listed on Account,
  * the one page that is about every home at once.
  *
  * A link opens its own page, as a home does from the rail: the Share dialog's
@@ -213,8 +213,8 @@ export function HomeShareLinks({ home, onOpen }: {
 
 /**
  * The links that are not one home's: collections, which can hold accessories
- * from several homes, and any share whose home cannot be told. They are on All
- * homes — the page about every home at once.
+ * from several homes, and any share whose home cannot be told. They are on
+ * Account: they are the person's, not any one home's.
  */
 export function CrossHomeShareLinks({ onOpen }: { onOpen: (key: string, title: string) => void }) {
   const { groups } = useShareLinks();
@@ -289,7 +289,7 @@ function HomePeopleGroup({ peopleHome, entityType, onOpen }: {
  * One link's page: the Share dialog's editor, as Settings groups.
  *
  * `home` is the home it was opened from, for the breadcrumb and the way back;
- * null when it was opened from All homes.
+ * null when it was opened from Account.
  */
 export function ShareLinkPage({ linkKey, home, developerMode, onUnresolved }: {
   linkKey: string;

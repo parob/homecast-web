@@ -69,6 +69,11 @@ interface HomesSectionProps {
    * link is open, as it holds which home is.
    */
   onOpenShare?: (key: string, title: string) => void;
+  /**
+   * Changes each time "Add a home" is chosen in the menu, and is 0 otherwise:
+   * the page opens showing how to add one, not waiting for a second tap.
+   */
+  openChooser?: number;
 }
 
 const ROLE_LABELS: Record<string, string> = { owner: 'Owner', admin: 'Admin', control: 'Control', view: 'View' };
@@ -276,7 +281,7 @@ function HomeListProblem({ home }: { home: HomeKitHome }) {
   return <p className="mt-1 text-xs text-amber-700 dark:text-amber-400" data-testid="home-list-problem">{problem}</p>;
 }
 
-export function HomesSection({ homes: homesProp, autoOpenEnroll, accountType, handleUpgradeForCloudRelay, cloudSignupsAvailable = true, developerMode, onSelectHome, onOpenShare }: HomesSectionProps) {
+export function HomesSection({ homes: homesProp, autoOpenEnroll, accountType, handleUpgradeForCloudRelay, cloudSignupsAvailable = true, developerMode, onSelectHome, onOpenShare, openChooser = 0 }: HomesSectionProps) {
   // Keep the list fresh so each row's status reflects the live server state
   // rather than the snapshot captured at dialog-open time.
   const { data: liveHomes, refetch: refetchHomes } = useHomes();
@@ -293,6 +298,9 @@ export function HomesSection({ homes: homesProp, autoOpenEnroll, accountType, ha
   // "Add a home" says how each way in works; only the cloud relay's goes on to
   // the setup dialog below.
   const [chooserOpen, setChooserOpen] = useState(false);
+  useEffect(() => {
+    if (openChooser) setChooserOpen(true);
+  }, [openChooser]);
   const [region, setRegion] = useState(guessRegion());
   const [appleId, setAppleId] = useState('');
   const [loading, setLoading] = useState(false);
@@ -533,9 +541,9 @@ export function HomesSection({ homes: homesProp, autoOpenEnroll, accountType, ha
           </SettingsCard>
         )}
 
-        {/* A home's links are on its own page. A collection can hold
-            accessories from several homes, so its links are here, on the page
-            about every home. */}
+        {/* A home's links are on its own page. A collection's, which can hold
+            accessories from several homes, are on Account; a host that still
+            asks for them here gets them. */}
         {onOpenShare && <CrossHomeShareLinks onOpen={onOpenShare} />}
 
         {/* Basic runs on your own Mac. The cloud relay is the reason to move up,

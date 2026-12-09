@@ -44,11 +44,20 @@ vi.mock('@/lib/cloud', () => {
   return { getCloud: () => (state.cloud ? panes : null) };
 });
 
-vi.mock('../AccountSection', () => ({
-  AccountSection: ({ plan }: { plan?: { name: string | null } | null }) => (
-    <div data-testid="page-account" data-plan={plan ? plan.name ?? '' : 'none'} />
-  ),
-}));
+vi.mock('../AccountSection', async () => {
+  const { useSettingsLayout } = await import('../kit');
+  return {
+    // The links that are no one home's are listed here, as on the real page.
+    AccountSection: ({ plan }: { plan?: { name: string | null } | null }) => {
+      const { navigate } = useSettingsLayout();
+      return (
+        <div data-testid="page-account" data-plan={plan ? plan.name ?? '' : 'none'}>
+          <button onClick={() => navigate('homes', { item: { key: 'collection-C1', title: 'Evening Lights' } })}>open evening lights</button>
+        </div>
+      );
+    },
+  };
+});
 vi.mock('../AdvancedSection', () => ({
   AdvancedSection: ({ pages, showLocalMode }: { pages: { id: string; label: string; onOpen: () => void }[]; showLocalMode: boolean }) => (
     <div data-testid="page-advanced">
@@ -60,10 +69,9 @@ vi.mock('../AdvancedSection', () => ({
 vi.mock('../CommunityRelaySection', () => ({ CommunityRelaySection: page('community-relay') }));
 vi.mock('../AppearanceSection', () => ({ AppearanceSection: page('appearance') }));
 vi.mock('../HomesSection', () => ({
-  HomesSection: ({ onSelectHome, onOpenShare }: { onSelectHome: (id: string) => void; onOpenShare?: (key: string, title: string) => void }) => (
-    <div data-testid="page-homes">
+  HomesSection: ({ onSelectHome, openChooser }: { onSelectHome: (id: string) => void; openChooser?: number }) => (
+    <div data-testid="page-homes" data-adding={openChooser ? 'yes' : 'no'}>
       <button onClick={() => onSelectHome('h2')}>open beach house</button>
-      <button onClick={() => onOpenShare?.('collection-C1', 'Evening Lights')}>open evening lights</button>
     </div>
   ),
 }));
@@ -150,10 +158,25 @@ beforeEach(() => { Object.assign(state, { mobile: false, community: false, relay
 afterEach(cleanup);
 
 describe('SettingsDialog on a desktop', () => {
-  it('opens on Homes', () => {
+  it('opens on the first home, with no row for all of them', () => {
+    // The menu lists the homes; a page that listed them again was a second copy.
     open();
+    expect(screen.getByTestId('page-home').textContent).toContain('County Hall');
+    expect(within(rail()).queryByRole('button', { name: 'All homes' })).toBeNull();
+    expect(within(rail()).getByRole('button', { name: /County Hall/ }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('adds a home from the menu, under the homes', () => {
+    open();
+    const add = within(rail()).getByRole('button', { name: 'Add a home' });
+    // Last in the Homes group: after every home, before the pages.
+    const buttons = Array.from(rail().querySelectorAll('button')).map(b => b.textContent ?? '');
+    expect(buttons.indexOf('Add a home')).toBe(HOMES.length);
+    fireEvent.click(add);
     expect(showing('homes')).toBe(true);
-    expect(within(rail()).getByRole('button', { name: 'All homes' }).getAttribute('aria-current')).toBe('page');
+    // The page opens showing how, not waiting for a second tap.
+    expect(screen.getByTestId('page-homes').getAttribute('data-adding')).toBe('yes');
+    expect(add.getAttribute('aria-current')).toBe('page');
   });
 
   it('lists every home in the rail, with its status and who it belongs to', () => {
@@ -169,20 +192,20 @@ describe('SettingsDialog on a desktop', () => {
     expect(headings).toEqual(['Homes']);
     const pages = Array.from(rail().querySelectorAll('button'))
       .map(b => b.textContent)
-      .filter(t => !HOMES.some(h => t?.startsWith(h.name)) && t !== 'All homes');
+      .filter(t => !HOMES.some(h => t?.startsWith(h.name)) && t !== 'Add a home');
     expect(pages).toEqual(['Appearance', 'Notifications', 'Account', 'Advanced']);
   });
 
-  it('opens a home from the rail and comes back to the list', () => {
+  it('opens a home from the rail', () => {
     open();
     fireEvent.click(within(rail()).getByText('Beach House'));
     expect(screen.getByTestId('page-home').textContent).toContain('Beach House');
-    fireEvent.click(screen.getByText('back to homes'));
-    expect(showing('homes')).toBe(true);
+    expect(within(rail()).getByRole('button', { name: /Beach House/ }).getAttribute('aria-current')).toBe('page');
   });
 
-  it('opens a home from the list', () => {
+  it('opens a home from the page behind Add a home', () => {
     open();
+    fireEvent.click(within(rail()).getByRole('button', { name: 'Add a home' }));
     fireEvent.click(screen.getByText('open beach house'));
     expect(screen.getByTestId('page-home').textContent).toContain('Beach House');
   });
@@ -205,20 +228,22 @@ describe('SettingsDialog on a desktop', () => {
     expect(screen.getByTestId('page-home').textContent).toContain('Beach House');
   });
 
-  it('opens a collection link from All homes', () => {
+  it('opens a collection link from Account, where the links of no one home are', () => {
     open();
+    fireEvent.click(within(rail()).getByRole('button', { name: 'Account' }));
     fireEvent.click(screen.getByText('open evening lights'));
     expect(screen.getByTestId('page-link').getAttribute('data-home')).toBe('');
-    fireEvent.click(within(rail()).getByRole('button', { name: 'All homes' }));
-    expect(showing('homes')).toBe(true);
+    fireEvent.click(within(rail()).getByRole('button', { name: 'Account' }));
+    expect(showing('account')).toBe(true);
   });
 
   it('does not carry an open link to another page', () => {
     open();
+    fireEvent.click(within(rail()).getByRole('button', { name: 'Account' }));
     fireEvent.click(screen.getByText('open evening lights'));
     fireEvent.click(within(rail()).getByRole('button', { name: 'Appearance' }));
-    fireEvent.click(within(rail()).getByRole('button', { name: 'All homes' }));
-    expect(showing('homes')).toBe(true);
+    fireEvent.click(within(rail()).getByText('Beach House'));
+    expect(screen.getByTestId('page-home').textContent).toContain('Beach House');
     expect(showing('link')).toBe(false);
   });
 
@@ -277,9 +302,9 @@ describe('SettingsDialog on a desktop', () => {
     expect(showing('appearance')).toBe(true);
   });
 
-  it('lands an old Sharing link on Homes', () => {
+  it('lands an old Sharing link on a home, whose page holds its people and links', () => {
     open({ initialTab: 'sharing' });
-    expect(showing('homes')).toBe(true);
+    expect(screen.getByTestId('page-home').textContent).toContain('County Hall');
   });
 
   it('lands an old App link on Advanced', () => {
@@ -305,7 +330,7 @@ describe('SettingsDialog on a desktop', () => {
 
   it('goes to a page a link asked for once it appears, as Agent does after the server answers', () => {
     const view = open({ initialTab: 'agent', agentAvailable: false });
-    expect(showing('homes')).toBe(true);
+    expect(showing('home')).toBe(true);
     view.rerender(<SettingsDialog {...(lastProps as SettingsDialogProps)} agentAvailable />);
     expect(showing('agent')).toBe(true);
   });
@@ -317,8 +342,13 @@ describe('SettingsDialog on a desktop', () => {
     expect(showing('appearance')).toBe(true);
   });
 
-  it('lands an unknown page on Homes rather than on nothing', () => {
+  it('lands an unknown page on a home rather than on nothing', () => {
     open({ initialTab: 'nonsense' as SettingsDialogProps['initialTab'] });
+    expect(showing('home')).toBe(true);
+  });
+
+  it('with no homes yet, opens on the page that says so and offers to add one', () => {
+    open({ homes: [] });
     expect(showing('homes')).toBe(true);
   });
 
@@ -477,7 +507,7 @@ describe('SettingsDialog on a phone', () => {
     expect(showing('account')).toBe(true);
   });
 
-  it("names an open link in the bar and steps back to its home, then to Homes", () => {
+  it("names an open link in the bar and steps back to its home, then to the index", () => {
     open();
     fireEvent.click(within(screen.getByTestId('settings-index')).getByText('Beach House'));
     fireEvent.click(screen.getByText('open kitchen'));
@@ -485,16 +515,24 @@ describe('SettingsDialog on a phone', () => {
     expect(screen.getByRole('heading', { name: 'Kitchen' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Beach House' }));
     expect(screen.getByTestId('page-home').textContent).toContain('Beach House');
-    fireEvent.click(screen.getByRole('button', { name: 'Homes' }));
-    expect(showing('homes')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.getByTestId('settings-index')).toBeTruthy();
   });
 
-  it('pops a home back to the homes list, not to the index', () => {
+  it('pops a home back to the index, which is where the homes are listed', () => {
     open();
     fireEvent.click(within(screen.getByTestId('settings-index')).getByText('Beach House'));
     expect(screen.getByTestId('page-home')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Homes' }));
-    expect(showing('homes')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.getByTestId('settings-index')).toBeTruthy();
+  });
+
+  it('offers Add a home in the index, where All homes was', () => {
+    open();
+    const index = within(screen.getByTestId('settings-index'));
+    expect(index.queryByText('All homes')).toBeNull();
+    fireEvent.click(index.getByText('Add a home'));
+    expect(screen.getByTestId('page-homes').getAttribute('data-adding')).toBe('yes');
   });
 
   it('opens a deep link on its page, not on the index', () => {

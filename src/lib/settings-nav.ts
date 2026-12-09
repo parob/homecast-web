@@ -194,7 +194,7 @@ export interface ResolvedSettingsTarget {
 const LEGACY_TARGETS: Record<LegacySettingsTab, ResolvedSettingsTarget> = {
   display: { tab: 'appearance' },
   // Sharing listed every home's people and links; each home's page holds its
-  // own now, and the links that span homes are on All homes.
+  // own now, and the links that are no one home's are on Account.
   sharing: { tab: 'homes' },
   app: { tab: 'advanced' },
   'api-access': { tab: 'integrations', anchor: 'access-tokens' },

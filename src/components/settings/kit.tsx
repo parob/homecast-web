@@ -118,6 +118,8 @@ export interface SettingsLayout {
 export interface SettingsTarget {
   anchor?: string;
   homeId?: string;
+  /** On Homes: open the way to add one. */
+  add?: boolean;
   item?: { key: string; title: string };
 }
 

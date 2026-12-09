@@ -2,7 +2,7 @@
  * Share links must actually render under the harness, where they live now.
  *
  * There is no Sharing page any more. A home's links are on that home's page,
- * under its People; a collection's are on All homes; and each opens its own
+ * under its People; a collection's are on Account; and each opens its own
  * page with the Share dialog's editor. The apps you have signed in to are on
  * Advanced → Integrations. These assert unconditionally: a crash into the
  * error boundary takes the dialog away and fails them.
