@@ -29,6 +29,7 @@ const UNREACHABLE: [RegExp, string][] = [
   [/^(Relay[A-Z]|RescanRelayHomes|ReloadRelay|ResendRelayInviteEmail|MyRelayInviteBoard|GetMyManagedRelayInfo|ConfirmInviteSent|ResetInviteStatus)/, 'a relay Mac only'],
   [/^(UpdateEnrollmentAppleId|VerifyCloudManagedHome|ResolveCloudManagedHomeId|UpdateCloudManagedHomeName|GetPendingEnrollments|CreateCloudManagedCheckoutOnRelay)$/, 'cloud relay enrolment, which the demo account has none of'],
   [/^(DowngradeToStandard)$/, 'retired: nothing in the app sends it'],
+  [/^(BeginAppleHome|RemoveAppleHome)$/, 'the Apple Home connection itself, which needs a real iPhone at a real home: refused'],
   [/^(HealthCheck|Health)$/, 'a connection probe, not part of any screen'],
   [/^(GetManagedRelay|GetMqttHomes$)/, 'the managed relay dashboard and the MQTT browser, which are other pages'],
   [/^(GetStagingEnvironment|WakeStaging|GetIsWaitlistMode)$/, 'staging and the waiting list, which the demo account is on neither of'],
@@ -59,6 +60,7 @@ function variables(operation: OperationDefinitionNode): Json {
     scope: 'device', deviceFingerprint: 'web-demo', roomIds: [], series: [], fromTs: Date.now() - 3_600_000, toTs: Date.now(),
     data: '{"name":"Demo"}', actions: '[]', trigger: '{"type":"time"}', payload: '{"items":[]}', layoutJson: '{}', homePermissions: '{}',
     dealId: 'deal-1', manufacturer: 'Philips', model: 'Hue',
+    tileId: 'tile-lights',
   };
   const given: Json = {};
   for (const definition of operation.variableDefinitions ?? []) {

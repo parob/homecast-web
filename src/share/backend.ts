@@ -396,6 +396,11 @@ export function shareGraphQL(opName: string | null | undefined, variables?: Json
       return open.transport.readHcAutomations().then((hcAutomations) => ({ hcAutomations }));
     case 'VirtualAccessories':
       return { virtualAccessories: [] };
+    // A share link shows what it shares and nothing about how the home is set up.
+    case 'Tiles':
+      return { tiles: [] };
+    case 'GetAppleHome':
+      return { appleHome: null };
     case 'GetAccessTokens':
       return { accessTokens: [] };
     case 'GetWebhooks':

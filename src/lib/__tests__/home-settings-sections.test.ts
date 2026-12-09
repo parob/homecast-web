@@ -31,6 +31,7 @@ describe('visibleHomeSettingsSections', () => {
       'members',
       'analytics',
       'cameras',
+      'appleHome',
       'notifications',
     ]);
   });
@@ -90,7 +91,7 @@ describe('visibleHomeSettingsSections', () => {
 describe('homeSettingsGroups', () => {
   it('cuts the list into the People group and the Features rows', () => {
     const groups = homeSettingsGroups(visibleHomeSettingsSections(flags({ developerMode: true })));
-    expect(groups).toEqual({ people: true, features: ['analytics', 'cameras', 'notifications', 'mqtt'] });
+    expect(groups).toEqual({ people: true, features: ['analytics', 'cameras', 'appleHome', 'notifications', 'mqtt'] });
   });
 
   it('has no People group for someone who cannot manage the home', () => {
