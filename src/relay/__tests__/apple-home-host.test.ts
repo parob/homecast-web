@@ -93,6 +93,21 @@ describe('what a hosted home\'s bridge is told to hold', () => {
   });
 });
 
+describe('a Mac app from before Apple Home existed', () => {
+  // Every relay is told what to host each time it connects, so this is what
+  // nearly every relay sees: nothing to host, and an app that has no such call.
+  it('told to host nothing, is hosting nothing, and says so without failing', async () => {
+    native.appleHomeServeAll.mockRejectedValueOnce(new Error('Unknown method: appleHome.serveAll'));
+    await expect(host.serveAll([], [])).resolves.toEqual({ hosting: [] });
+    expect(host.hostedHomes()).toEqual([]);
+  });
+
+  it('told to host a bridge it cannot, says it failed so the server hears', async () => {
+    native.appleHomeServeAll.mockRejectedValueOnce(new Error('Unknown method: appleHome.serveAll'));
+    await expect(host.serveAll([{ homeId: HOME }], [])).rejects.toThrow('Unknown method');
+  });
+});
+
 describe('a value changing in Homecast', () => {
   it('is passed to Apple Home for a thing shown there, in the bridge\'s terms', async () => {
     await host.serveAll([{ homeId: HOME }], []);

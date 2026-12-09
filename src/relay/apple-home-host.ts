@@ -110,7 +110,19 @@ interface Serving { homeId?: string }
 
 /** Host exactly these bridges, and none that is not listed. */
 export async function serveAll(bridges: Serving[], ownSerials: string[]): Promise<{ hosting: string[] }> {
-  const result = await HomeKit.appleHomeServeAll(bridges, ownSerials);
+  let result: { hosting: string[] };
+  try {
+    result = await HomeKit.appleHomeServeAll(bridges, ownSerials);
+  } catch (error) {
+    // Every relay is told what to host each time it connects, and for nearly
+    // all of them that is nothing. A Mac app from before this existed does not
+    // know the call. Told to host nothing, that is no failure: it is hosting
+    // nothing. Told to host something, it is, and the server must hear so.
+    if (bridges.length > 0) throw error;
+    hosted.clear();
+    keepDrawing();
+    return { hosting: [] };
+  }
   hosted.clear();
   for (const bridge of bridges) {
     if (typeof bridge.homeId === 'string' && bridge.homeId) hosted.set(key(bridge.homeId), bridge.homeId);
