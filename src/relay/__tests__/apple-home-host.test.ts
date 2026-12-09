@@ -1,0 +1,128 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { VirtualAccessoryDefinition } from '@/automation/types/automation';
+
+const HOME = 'AAAAAAAA-0000-4000-8000-000000000001';
+const OTHER = 'BBBBBBBB-0000-4000-8000-000000000002';
+
+const native = vi.hoisted(() => ({
+  appleHomeServeAll: vi.fn(async (bridges: Array<{ homeId: string }>) => ({ hosting: bridges.map((b) => b.homeId) })),
+  appleHomeServe: vi.fn(async () => ({ running: true })),
+  appleHomeStop: vi.fn(async () => ({ stopped: true })),
+  appleHomeSetThings: vi.fn(async () => ({ shown: [] })),
+  appleHomeSetValue: vi.fn(async () => ({ ok: true })),
+  appleHomeSetPicture: vi.fn(async () => ({ ok: true })),
+  listAccessories: vi.fn(async () => []),
+}));
+const engine = vi.hoisted(() => ({
+  accessories: [] as unknown[],
+  states: {} as Record<string, unknown>,
+  operated: [] as unknown[],
+}));
+
+vi.mock('../../native/homekit-bridge', () => ({ HomeKit: native }));
+vi.mock('../../automation', () => ({
+  getAutomationEngine: () => ({
+    virtualManager: { getAllVirtualAccessories: () => engine.accessories },
+    getVirtualStates: () => engine.states,
+    getVirtualAccessory: (id: string) => (engine.accessories as VirtualAccessoryDefinition[]).find((a) => a.id === id),
+    operateVirtualAccessory: (id: string, operation: string, options: unknown) => {
+      engine.operated.push([id, operation, options]);
+    },
+  }),
+}));
+
+import * as host from '../apple-home-host';
+
+const guest: VirtualAccessoryDefinition = { id: 'guest', name: 'Guest Mode', homeId: HOME.toLowerCase(), type: 'input_boolean', appleHome: true };
+const mode: VirtualAccessoryDefinition = { id: 'mode', name: 'Home Mode', homeId: HOME, type: 'input_select', options: ['Home', 'Away'], appleHome: true };
+const hidden: VirtualAccessoryDefinition = { id: 'hidden', name: 'Hidden', homeId: HOME, type: 'input_boolean' };
+
+async function settled() {
+  await vi.advanceTimersByTimeAsync(400);
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  host.resetAppleHomeHost();
+  Object.values(native).forEach((mock) => mock.mockClear());
+  engine.accessories = [guest, mode, hidden];
+  engine.states = { guest: true, mode: 'Away' };
+  engine.operated = [];
+});
+
+describe('what a hosted home\'s bridge is told to hold', () => {
+  it('holds the things switched on for that home, with their values, and nothing else', async () => {
+    await host.serveAll([{ homeId: HOME }], ['E0990D03E488']);
+    host.syncTiles([
+      { id: 'energy', name: 'Energy', homeId: HOME, kind: 'reading', appleHome: true },
+      { id: 'private', name: 'Private', homeId: HOME, kind: 'reading' },
+      { id: 'elsewhere', name: 'Elsewhere', homeId: OTHER, kind: 'reading', appleHome: true },
+    ]);
+    await settled();
+    expect(native.appleHomeServeAll).toHaveBeenCalledWith([{ homeId: HOME }], ['E0990D03E488']);
+    const [homeId, things] = native.appleHomeSetThings.mock.calls.at(-1) as unknown as [string, Array<{ id: string; kind: string; value?: unknown }>];
+    expect(homeId).toBe(HOME);
+    expect(things.map((thing) => [thing.id, thing.kind, thing.value])).toEqual([
+      ['energy', 'tile', undefined], ['guest', 'switch', true], ['mode', 'mode', 1],
+    ]);
+  });
+
+  it('is told again when a virtual accessory is switched on to show, and when a tile goes', async () => {
+    await host.serveAll([{ homeId: HOME }], []);
+    host.syncTiles([{ id: 'energy', name: 'Energy', homeId: HOME, kind: 'reading', appleHome: true }]);
+    await settled();
+    native.appleHomeSetThings.mockClear();
+
+    engine.accessories = [guest, mode, { ...hidden, appleHome: true }];
+    host.definitionsChanged();
+    host.removeTile('energy');
+    await settled();
+    expect(native.appleHomeSetThings).toHaveBeenCalledTimes(1);
+    const things = (native.appleHomeSetThings.mock.calls[0] as unknown as [string, Array<{ id: string }>])[1];
+    expect(things.map((thing) => thing.id)).toEqual(['guest', 'mode', 'hidden']);
+  });
+
+  it('a relay told to host nothing holds nothing', async () => {
+    await host.serveAll([{ homeId: HOME }], []);
+    await host.serveAll([], []);
+    native.appleHomeSetThings.mockClear();
+    host.definitionsChanged();
+    await settled();
+    expect(host.hostedHomes()).toEqual([]);
+    expect(native.appleHomeSetThings).not.toHaveBeenCalled();
+  });
+});
+
+describe('a value changing in Homecast', () => {
+  it('is passed to Apple Home for a thing shown there, in the bridge\'s terms', async () => {
+    await host.serveAll([{ homeId: HOME }], []);
+    host.valueChanged('guest', false);
+    host.valueChanged('mode', 'Home');
+    expect(native.appleHomeSetValue.mock.calls).toEqual([[HOME, 'guest', false], [HOME, 'mode', 0]]);
+  });
+
+  it('is not passed on for a thing that is not shown, or a home this relay does not host', async () => {
+    await host.serveAll([{ homeId: OTHER }], []);
+    host.valueChanged('guest', false);
+    host.valueChanged('hidden', true);
+    expect(native.appleHomeSetValue).not.toHaveBeenCalled();
+  });
+});
+
+describe('a change made in the Apple Home app', () => {
+  it('is applied to the virtual accessory it was', async () => {
+    await host.serveAll([{ homeId: HOME }], []);
+    host.written('guest', false);
+    host.written('mode', 0);
+    expect(engine.operated).toEqual([
+      ['guest', 'turn_off', { value: undefined }],
+      ['mode', 'set', { value: 'Home' }],
+    ]);
+  });
+
+  it('is ignored for a thing that is not shown in Apple Home', async () => {
+    host.written('hidden', true);
+    host.written('nobody', true);
+    expect(engine.operated).toEqual([]);
+  });
+});

@@ -619,6 +619,17 @@ interface BaseVirtualAccessory {
    * automations; it just isn't something to prod by hand.
    */
   controllable?: boolean;
+  /**
+   * Also show it in the Apple Home app, through the home's Apple Home bridge.
+   *
+   * Undefined means no, so every accessory made before this existed stays
+   * where it was. It says where the accessory is shown and changes nothing
+   * about what it is: it works the same in Homecast either way, and the switch
+   * can be set before the home has been added to Apple Home at all, in which
+   * case the accessory simply appears once it has. Only the kinds Apple Home
+   * has an accessory for can be shown; see `lib/apple-home/things.ts`.
+   */
+  appleHome?: boolean;
 }
 
 export interface BooleanVirtualAccessory extends BaseVirtualAccessory {

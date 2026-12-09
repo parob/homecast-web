@@ -1,0 +1,214 @@
+/**
+ * The relay's side of Apple Home: what each home's bridge should hold.
+ *
+ * The Mac hosts the bridges (AppleHomeManager.swift). This decides what goes
+ * in them. For every home it is told to host a bridge for, it works out which
+ * of Homecast's own things are switched on to show there, tells the bridge,
+ * keeps their values current, draws the tiles, and applies what a person
+ * changes in the Apple Home app back to the virtual accessory it was.
+ *
+ * It holds no secrets and makes no decisions about who may do what: the
+ * server tells it which bridges to host (`appleHome.serveAll`, which replaces,
+ * so a relay that is standing by hosts none), and whatever a bridge reports
+ * goes straight back to the server.
+ *
+ * Runs only where the automation engine runs: on the relay. A phone in Local
+ * Mode never hosts.
+ */
+
+import { getAutomationEngine } from '../automation';
+import { appleHomeValue, thingsToShow, valueFromAppleHome } from '../lib/apple-home/things';
+import { drawTile, tileContent } from '../lib/apple-home/tile-render';
+import type { TileDefinition } from '../lib/apple-home/types';
+import { HomeKit } from '../native/homekit-bridge';
+import { applyVirtualWrite } from './virtual-accessories';
+
+/** How often tiles are drawn again. A tile is a glance, not a live feed. */
+const DRAW_EVERY_MS = 30_000;
+/** Several changes close together (a sync delivers them one after another) are told to the bridge once. */
+const SETTLE_MS = 250;
+
+/** The homes this relay hosts a bridge for, by id as the server gave it, uppercase. */
+const hosted = new Map<string, string>();
+const tiles = new Map<string, TileDefinition>();
+/** What was last drawn for each tile, so an unchanged tile is not sent again. */
+const drawn = new Map<string, string>();
+let settle: ReturnType<typeof setTimeout> | null = null;
+let drawTimer: ReturnType<typeof setInterval> | null = null;
+
+function key(homeId: string): string {
+  return homeId.toUpperCase();
+}
+
+function schedule(): void {
+  if (settle) clearTimeout(settle);
+  settle = setTimeout(() => {
+    settle = null;
+    void refreshAll();
+  }, SETTLE_MS);
+}
+
+function keepDrawing(): void {
+  if (hosted.size === 0) {
+    if (drawTimer) clearInterval(drawTimer);
+    drawTimer = null;
+    return;
+  }
+  if (!drawTimer) drawTimer = setInterval(() => void drawAll(), DRAW_EVERY_MS);
+}
+
+/** Tell one home's bridge everything it should hold now. */
+async function refresh(homeId: string): Promise<void> {
+  const engine = getAutomationEngine();
+  const accessories = engine?.virtualManager.getAllVirtualAccessories() ?? [];
+  const states = engine?.getVirtualStates() ?? {};
+  const things = thingsToShow(homeId, [...tiles.values()], accessories, states);
+  try {
+    await HomeKit.appleHomeSetThings(homeId, things);
+  } catch (error) {
+    console.warn('[AppleHome] the bridge was not told what to hold:', error);
+  }
+}
+
+async function refreshAll(): Promise<void> {
+  for (const homeId of hosted.values()) await refresh(homeId);
+  await drawAll();
+}
+
+/** Draw every tile shown in a hosted home, and hand over the ones that changed. */
+async function drawAll(): Promise<void> {
+  for (const homeId of hosted.values()) {
+    const shown = [...tiles.values()].filter((tile) => tile.appleHome && key(tile.homeId) === key(homeId));
+    if (shown.length === 0) continue;
+    let accessories;
+    try {
+      accessories = await HomeKit.listAccessories({ homeId, includeValues: true });
+    } catch {
+      continue;   // the next round will have them
+    }
+    const now = new Date();
+    for (const tile of shown) {
+      const content = tileContent(tile, accessories);
+      // The picture carries the minute it was drawn, so that is part of what makes it new.
+      const signature = `${JSON.stringify(content)}|${now.getHours()}:${now.getMinutes()}`;
+      if (drawn.get(tile.id) === signature) continue;
+      const pictures = drawTile(content, now);
+      if (!pictures) continue;
+      try {
+        await HomeKit.appleHomeSetPicture(homeId, tile.id, pictures.picture, pictures.glance);
+        drawn.set(tile.id, signature);
+      } catch (error) {
+        console.warn('[AppleHome] a tile was not handed over:', error);
+      }
+    }
+  }
+}
+
+// --- what the server tells the relay ---------------------------------------
+
+interface Serving { homeId?: string }
+
+/** Host exactly these bridges, and none that is not listed. */
+export async function serveAll(bridges: Serving[], ownSerials: string[]): Promise<{ hosting: string[] }> {
+  const result = await HomeKit.appleHomeServeAll(bridges, ownSerials);
+  hosted.clear();
+  for (const bridge of bridges) {
+    if (typeof bridge.homeId === 'string' && bridge.homeId) hosted.set(key(bridge.homeId), bridge.homeId);
+  }
+  keepDrawing();
+  schedule();
+  return result;
+}
+
+export async function serve(serving: Serving & Record<string, unknown>): Promise<unknown> {
+  const result = await HomeKit.appleHomeServe(serving);
+  if (typeof serving.homeId === 'string' && serving.homeId) hosted.set(key(serving.homeId), serving.homeId);
+  keepDrawing();
+  schedule();
+  return result;
+}
+
+export async function stop(homeId: string): Promise<unknown> {
+  hosted.delete(key(homeId));
+  keepDrawing();
+  return HomeKit.appleHomeStop(homeId);
+}
+
+/** Every tile the relay should know of, replacing what it knew. */
+export function syncTiles(list: TileDefinition[]): void {
+  tiles.clear();
+  for (const tile of list) {
+    if (tile && typeof tile.id === 'string') tiles.set(tile.id, tile);
+  }
+  for (const id of [...drawn.keys()]) {
+    if (!tiles.has(id)) drawn.delete(id);
+  }
+  schedule();
+}
+
+export function upsertTile(tile: TileDefinition): void {
+  tiles.set(tile.id, tile);
+  drawn.delete(tile.id);
+  schedule();
+}
+
+export function removeTile(tileId: string): void {
+  tiles.delete(tileId);
+  drawn.delete(tileId);
+  schedule();
+}
+
+// --- what changes inside Homecast -----------------------------------------
+
+/** A virtual accessory was added, changed or removed: what is shown may have changed. */
+export function definitionsChanged(): void {
+  if (hosted.size > 0) schedule();
+}
+
+/** A virtual accessory's value changed: tell Apple Home, if it is shown there. */
+export function valueChanged(accessoryId: string, state: unknown): void {
+  if (hosted.size === 0) return;
+  const accessory = getAutomationEngine()?.getVirtualAccessory(accessoryId);
+  if (!accessory?.appleHome) return;
+  const homeId = hosted.get(key(accessory.homeId));
+  if (!homeId) return;
+  const value = appleHomeValue(accessory, state);
+  if (value === undefined) return;
+  void HomeKit.appleHomeSetValue(homeId, accessoryId, value).catch((error) => {
+    console.warn('[AppleHome] a value was not passed on:', error);
+  });
+}
+
+// --- what a person does in the Apple Home app ----------------------------------
+
+/**
+ * Someone changed one of Homecast's things in the Apple Home app. It is
+ * applied to the virtual accessory exactly as a change made in Homecast is,
+ * so automations watching it fire the same way.
+ */
+export function written(id: string, value: unknown): void {
+  const accessory = getAutomationEngine()?.getVirtualAccessory(id);
+  if (!accessory?.appleHome) return;
+  const next = valueFromAppleHome(accessory, value);
+  if (next === undefined) return;
+  try {
+    applyVirtualWrite(id, next);
+  } catch (error) {
+    console.warn('[AppleHome] a change made in Apple Home was not applied:', error);
+  }
+}
+
+/** For tests. */
+export function resetAppleHomeHost(): void {
+  hosted.clear();
+  tiles.clear();
+  drawn.clear();
+  if (settle) clearTimeout(settle);
+  settle = null;
+  if (drawTimer) clearInterval(drawTimer);
+  drawTimer = null;
+}
+
+export function hostedHomes(): string[] {
+  return [...hosted.values()];
+}

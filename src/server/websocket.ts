@@ -1426,6 +1426,10 @@ export class ServerWebSocket {
         (action, payload) => this.request(action, payload),
       ),
       subscribeToHomeKit: (handler) => HomeKit.onEvent(handler),
+      // A virtual accessory shown in Apple Home has to say so there too.
+      onVirtualStateChange: (accessoryId, state) => {
+        void import('../relay/apple-home-host').then((host) => host.valueChanged(accessoryId, state));
+      },
       onNotify: (message, title, data, automationId) => {
         // The automation's home scopes both the member fan-out and per-device
         // home mutes on the server. Without it the server guesses from
@@ -2274,6 +2278,21 @@ export class ServerWebSocket {
             console.error('[ServerWS] Failed to re-declare relay homes:', err);
           });
         }, 2000);
+        return;
+      }
+
+      // Apple Home. A bridge this Mac hosts reporting on itself goes to the
+      // server as it is (who is paired, whether the hub is connected, what the
+      // bridge now remembers); a change a person made in the Apple Home app is
+      // applied here, to the virtual accessory it was.
+      if (event.type === 'appleHome.changed') {
+        const { type: _type, ...report } = event as unknown as Record<string, unknown>;
+        this.sendEvent({ id: `evt_${Date.now()}_apple_home`, type: 'event', action: 'appleHome.changed', payload: report });
+        return;
+      }
+      if (event.type === 'appleHome.write') {
+        const { id, value } = event as unknown as { id?: string; value?: unknown };
+        if (id) void import('../relay/apple-home-host').then((host) => host.written(id, value));
         return;
       }
 

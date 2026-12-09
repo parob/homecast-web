@@ -710,8 +710,8 @@ async function executeHomeKitActionInner(
     // change instead of assuming it. The event-based path is kept on the sync
     // manager for older servers.
     case 'automation.sync_all': {
-      const { automations, virtualAccessories } = payload as {
-        automations?: unknown[]; virtualAccessories?: unknown[];
+      const { automations, virtualAccessories, tiles } = payload as {
+        automations?: unknown[]; virtualAccessories?: unknown[]; tiles?: unknown[];
       };
       const virtuals = virtualAccessories;
       const { getAutomationEngine } = await import('../automation');
@@ -745,7 +745,49 @@ async function executeHomeKitActionInner(
       }
       const list = (automations ?? []) as Parameters<typeof engine.loadAutomations>[0];
       engine.loadAutomations(list);
+      // Tiles ride the same push, and Apple Home shows whatever of all this is
+      // switched on to show there. Absent is not empty, as for helpers: an
+      // older server sends no tiles, and that must not clear them.
+      const appleHome = await import('./apple-home-host');
+      if (Array.isArray(tiles)) appleHome.syncTiles(tiles as Parameters<typeof appleHome.syncTiles>[0]);
+      appleHome.definitionsChanged();
       return { loaded: list.length, helpers: syncedHelpers };
+    }
+
+    // Apple Home. The server says which bridges this relay hosts; the Mac
+    // hosts them; `apple-home-host.ts` keeps them holding the right things.
+    case 'appleHome.serveAll': {
+      const { bridges, ownSerials } = payload as { bridges?: unknown[]; ownSerials?: string[] };
+      const appleHome = await import('./apple-home-host');
+      return appleHome.serveAll((bridges ?? []) as Parameters<typeof appleHome.serveAll>[0], ownSerials ?? []);
+    }
+
+    case 'appleHome.serve': {
+      const appleHome = await import('./apple-home-host');
+      return appleHome.serve(payload as Parameters<typeof appleHome.serve>[0]);
+    }
+
+    case 'appleHome.stop': {
+      const { homeId } = payload as { homeId?: string };
+      if (!homeId) throw Object.assign(new Error('homeId required'), { code: ErrorCode.INVALID_REQUEST });
+      const appleHome = await import('./apple-home-host');
+      return appleHome.stop(homeId);
+    }
+
+    case 'automation.tile_sync': {
+      const { tile } = payload as { tile?: { id?: string } };
+      if (!tile?.id) throw Object.assign(new Error('tile.id required'), { code: ErrorCode.INVALID_REQUEST });
+      const appleHome = await import('./apple-home-host');
+      appleHome.upsertTile(tile as Parameters<typeof appleHome.upsertTile>[0]);
+      return { synced: tile.id };
+    }
+
+    case 'automation.tile_unload': {
+      const { tileId } = payload as { tileId?: string };
+      if (!tileId) throw Object.assign(new Error('tileId required'), { code: ErrorCode.INVALID_REQUEST });
+      const appleHome = await import('./apple-home-host');
+      appleHome.removeTile(tileId);
+      return { deleted: tileId };
     }
 
     case 'automation.virtual_sync': {
@@ -759,6 +801,8 @@ async function executeHomeKitActionInner(
         throw Object.assign(new Error('virtualAccessory.id required'), { code: ErrorCode.INVALID_REQUEST });
       }
       engine.upsertVirtualAccessory(virtualAccessory as Parameters<typeof engine.upsertVirtualAccessory>[0]);
+      // It may have just been switched on, or off, to show in Apple Home.
+      (await import('./apple-home-host')).definitionsChanged();
       return { synced: virtualAccessory.id };
     }
 
@@ -832,6 +876,7 @@ async function executeHomeKitActionInner(
         throw Object.assign(new Error('accessoryId required'), { code: ErrorCode.INVALID_REQUEST });
       }
       engine.removeVirtualAccessory(accessoryId);
+      (await import('./apple-home-host')).definitionsChanged();
       return { deleted: accessoryId };
     }
 
