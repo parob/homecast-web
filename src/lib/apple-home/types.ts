@@ -97,6 +97,21 @@ export interface AppleHomeThing {
   value?: unknown;
 }
 
+/**
+ * What an iPhone can tell, before anything is created, about whether a home
+ * can be added to Apple Home from where it is.
+ */
+export interface AppleHomeReadiness {
+  /** The home's hub, as Apple reports it. Unknown when this device has not matched the home. */
+  hub: 'connected' | 'disconnected' | 'none' | 'unknown';
+  /** On Wi-Fi, not mobile data. Null when it could not be told. */
+  wifi: boolean | null;
+  /** Apple TVs and HomePods seen on this network. Only these can be a home hub. */
+  here: Array<{ name: string; model: string }>;
+  /** Those of them whose name is a thing in this home: the home's own. */
+  matched: string[];
+}
+
 /** What the Mac says about a bridge it hosts. */
 export interface AppleHomeBridgeReport {
   homeId: string;

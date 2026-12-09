@@ -25,7 +25,7 @@ export interface HomeKitHome {
   isAdmin?: boolean | null;
 }
 
-import type { AppleHomeAnnouncement, AppleHomeBridgeReport, AppleHomeThing } from '@/lib/apple-home/types';
+import type { AppleHomeAnnouncement, AppleHomeBridgeReport, AppleHomeReadiness, AppleHomeThing } from '@/lib/apple-home/types';
 
 export interface HomeKitRoom {
   id: string;
@@ -1066,6 +1066,30 @@ export const HomeKit = {
       return await bridge.call('appleHome.addAccessory', homeId ? { homeId } : {});
     } catch (error) {
       return { added: false, error: error instanceof Error ? error.message : 'Not available on this device.' };
+    }
+  },
+
+  /**
+   * Whether this home can be added to Apple Home from where this device is:
+   * its hub, and whether this is the network that hub is on. Null where it
+   * cannot be asked (an older app, a Mac, a browser), which is not a refusal.
+   */
+  async appleHomeReadiness(homeId?: string): Promise<AppleHomeReadiness | null> {
+    const bridge = getNativeBridge();
+    if (!bridge) return null;
+    try {
+      const said = await bridge.call<Partial<AppleHomeReadiness> & { supported?: boolean }>(
+        'appleHome.readiness', homeId ? { homeId } : {},
+      );
+      if (!said || said.supported !== true) return null;
+      return {
+        hub: said.hub === 'connected' || said.hub === 'disconnected' || said.hub === 'none' ? said.hub : 'unknown',
+        wifi: typeof said.wifi === 'boolean' ? said.wifi : null,
+        here: Array.isArray(said.here) ? said.here.filter(d => d && typeof d.name === 'string') : [],
+        matched: Array.isArray(said.matched) ? said.matched.filter(n => typeof n === 'string') : [],
+      };
+    } catch {
+      return null;
     }
   },
 
