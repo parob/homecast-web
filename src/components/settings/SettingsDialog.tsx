@@ -3,7 +3,7 @@ import {
 } from 'react';
 import {
   Bell, ChevronLeft, ChevronRight, Cloud, CreditCard, Home as HomeIcon, Laptop,
-  Plug, Router, Type, User, Wrench, X,
+  Plug, Plus, Router, Type, User, Wrench, X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -171,6 +171,8 @@ interface Selection {
   item: { key: string; title: string } | null;
   /** A group on the page to scroll to. */
   anchor?: string;
+  /** Within Homes, with no home: adding one was asked for. */
+  adding?: boolean;
   /** Bumped on every navigation, so going to the same anchor twice scrolls twice. */
   nonce: number;
 }
@@ -293,6 +295,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
       // Only for the page that was asked for: an item is that page's own.
       item: resolved.tab === tab ? target?.item ?? null : null,
       anchor: resolved.tab === tab ? target?.anchor : resolved.anchor,
+      adding: resolved.tab === 'homes' && tab === 'homes' && !!target?.add,
       nonce: prev.nonce + 1,
     }));
     setPhoneIndex(false);
@@ -342,9 +345,16 @@ export function SettingsDialog(props: SettingsDialogProps) {
   // case (the relay and dashboard cache use uppercase, the cloud lowercase).
   // Resolving to nothing is a real state — a cloud-relay removal shrinks the
   // list under us — and falls back to the homes list rather than a blank pane.
+  //
+  // There is no page that lists the homes: the menu does that. So on a desktop,
+  // Homes with nothing more specific asked for is the first home. The page
+  // behind it still exists for what belongs to no one home: adding one, a
+  // setup that is under way, and somewhere to be when there are none yet.
+  const overviewAsked = !!sel.adding || !!sel.anchor || !!sel.item || !!props.autoOpenEnroll || !!props.cloudRelayPrefilledHome;
+  const landingHome = !phone && sel.tab === 'homes' && !sel.homeId && !overviewAsked ? props.homes[0] ?? null : null;
   const selectedHome = sel.tab === 'homes' && sel.homeId
-    ? props.homes.find(h => h.id.toUpperCase() === sel.homeId!.toUpperCase()) ?? null
-    : null;
+    ? props.homes.find(h => h.id.toUpperCase() === sel.homeId!.toUpperCase()) ?? landingHome
+    : landingHome;
   const selectedHomeRole = selectedHome?.role;
   const homeSections = useMemo(
     () => visibleHomeSettingsSections({
@@ -396,8 +406,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
     .filter(tab => SETTINGS_PARENT[tab] === 'advanced')
     .map(tab => ({ id: tab, label: pageLabel(tab), icon: iconFor(tab), onOpen: () => navigate(tab) }));
 
-  // Back from a share link: to the home it is one of, or to All homes.
-  const backFromLink = () => (selectedHome ? navigate('homes', { homeId: selectedHome.id }) : navigate('homes'));
+  // Back from a share link: to the home it is one of, or, for a collection's,
+  // to Account, where the links that are no one home's are listed.
+  const backFromLink = () => (selectedHome ? navigate('homes', { homeId: selectedHome.id }) : navigate('account'));
 
   const renderPage = (): ReactNode => {
     switch (sel.tab) {
@@ -423,7 +434,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
               developerMode={developerMode}
               sections={homeSections}
               cloudManaged={isCloudManagedHome(selectedHome, props.accountType)}
-              onBack={() => navigate('homes')}
+              // One step up from a home is the phone's index, which lists
+              // them. A desktop has the homes beside the page already, so
+              // "Homes" in its breadcrumb is a label and leads nowhere.
+              onBack={phone ? () => setPhoneIndex(true) : undefined}
               onOpenShare={(key, title) => navigate('homes', { homeId: selectedHome.id, item: { key, title } })}
               onCloudRelayRemoved={() => {
                 navigate('homes');
@@ -447,7 +461,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
             cloudSignupsAvailable={props.cloudSignupsAvailable}
             developerMode={developerMode}
             onSelectHome={homeId => navigate('homes', { homeId })}
-            onOpenShare={(key, title) => navigate('homes', { item: { key, title } })}
+            openChooser={sel.adding ? sel.nonce : 0}
           />
         );
       case 'appearance':
@@ -636,17 +650,8 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 if (item.id === 'homes') {
                   return (
                     <div key={item.id}>
-                      <button
-                        type="button"
-                        onClick={() => navigate('homes')}
-                        aria-current={sel.tab === 'homes' && !selectedHome ? 'page' : undefined}
-                        className={railRow(sel.tab === 'homes' && !selectedHome)}
-                      >
-                        <Icon className="h-4 w-4 shrink-0" />
-                        <span className="min-w-0 flex-1 truncate">All homes</span>
-                      </button>
-                      {/* Every home, always — not folded behind the row above.
-                          The dot is the dashboard's own status for that home. */}
+                      {/* Every home, always. The dot is the dashboard's own
+                          status for that home. */}
                       {props.homes.map(home => {
                         const active = selectedHome?.id === home.id;
                         return (
@@ -667,6 +672,26 @@ export function SettingsDialog(props: SettingsDialogProps) {
                           </button>
                         );
                       })}
+                      <SetupIndexRows
+                        enabled={!isCommunity && isPaidPlan(props.accountType)}
+                        row={(key, label, value) => (
+                          <button key={key} type="button" title={value} onClick={() => navigate('homes', { anchor: 'setup' })} className={railRow(false)}>
+                            <Cloud className="h-4 w-4 shrink-0" />
+                            <span className="min-w-0 flex-1 truncate">{label}</span>
+                            <span className="shrink-0 text-[11px] font-normal text-muted-foreground">Setting up</span>
+                          </button>
+                        )}
+                      />
+                      <button
+                        type="button"
+                        data-testid="settings-add-home"
+                        onClick={() => navigate('homes', { add: true })}
+                        aria-current={sel.tab === 'homes' && !selectedHome ? 'page' : undefined}
+                        className={railRow(sel.tab === 'homes' && !selectedHome)}
+                      >
+                        <Plus className="h-4 w-4 shrink-0" />
+                        <span className="min-w-0 flex-1 truncate">Add a home</span>
+                      </button>
                     </div>
                   );
                 }
@@ -702,9 +727,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
   // to Homes, a page inside another to that page, a page to the index.
   const phoneTitle = sel.item?.title || (selectedHome ? selectedHome.name : pageLabel(sel.tab));
   const phoneBack = sel.item
-    ? { label: selectedHome ? selectedHome.name : SETTINGS_PAGE_META.homes.label, go: backFromLink }
+    ? { label: selectedHome ? selectedHome.name : SETTINGS_PAGE_META.account.label, go: backFromLink }
     : selectedHome
-      ? { label: SETTINGS_PAGE_META.homes.label, go: () => navigate('homes') }
+      // The index lists the homes, so that is one step up from a home.
+      ? { label: 'Settings', go: () => setPhoneIndex(true) }
       : parentTab
         ? { label: SETTINGS_PAGE_META[parentTab].label, go: () => navigate(parentTab) }
         : { label: 'Settings', go: () => setPhoneIndex(true) };
@@ -793,10 +819,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
                     />,
                     indexRow(
                       'homes',
-                      <Icon className="h-4 w-4" />,
-                      props.homes.length > 0 ? 'All homes' : SETTINGS_PAGE_META.homes.label,
+                      <Plus className="h-4 w-4" />,
+                      'Add a home',
                       null,
-                      () => navigate('homes'),
+                      () => navigate('homes', { add: true }),
                     ),
                   ];
                 })}

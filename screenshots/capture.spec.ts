@@ -744,7 +744,7 @@ test.describe('MQTT screenshots', () => {
     });
 
     await gotoMyHome(page);
-    await openSettings(page, 'All homes');
+    await openSettings(page, 'My Home');
     // Click "My Home" in the Homes section to open its detail view
     const homeRow = page.locator('[role="dialog"] button').filter({ hasText: /My Home/ }).first();
     if (await homeRow.isVisible()) {

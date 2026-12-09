@@ -41,7 +41,7 @@ import {
 
 /**
  * Share links live where they belong: a home's on its page under People, a
- * collection's on All homes, and each opens its own page — the Share dialog's
+ * collection's on Account, and each opens its own page — the Share dialog's
  * editor, drawn as Settings groups, under a breadcrumb back to where it was
  * opened from. There is no Sharing page any more.
  */
@@ -110,7 +110,7 @@ describe('a home\'s share links', () => {
 });
 
 describe('links that span homes', () => {
-  it('lists a collection\'s links on All homes', () => {
+  it('lists a collection\'s links apart from any home\'s', () => {
     const onOpen = vi.fn();
     inShell(<CrossHomeShareLinks onOpen={onOpen} />);
     expect(screen.getByRole('heading', { name: 'Collection links' })).toBeTruthy();

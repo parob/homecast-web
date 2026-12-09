@@ -1,3 +1,4 @@
+import { CrossHomeShareLinks } from './ShareLinks';
 import { useState, useEffect, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -147,6 +148,10 @@ export function AccountSection({ userEmail, logout, resetAndUninstall, plan }: A
           />
         </SettingsGroup>
       )}
+
+      {/* Links that are no one home's: a collection's. Each home's own are on
+          that home's page. */}
+      <CrossHomeShareLinks onOpen={(key, title) => navigate('homes', { item: { key, title } })} />
 
       {onRelayMac ? (
         <SettingsGroup title="Reset" id="reset">
