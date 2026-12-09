@@ -155,6 +155,9 @@ export interface EnrollmentCancelled {
   homeName: string;
 }
 
+/** Fired on `window` when the server says a home's Apple Home connection changed. */
+export const APPLE_HOME_UPDATE_EVENT = 'homecast:apple-home-update';
+
 /** A Community relay turned authentication on; guest sessions are sent to login. */
 export interface AuthRequired {
   type: 'auth_required';
@@ -1643,6 +1646,11 @@ export class ServerWebSocket {
                  message.type === 'auth_required') {
         // Broadcast messages from server - forward to callback
         this.callbacks.onBroadcast?.(message as BroadcastMessage);
+      } else if (message.type === 'apple_home_update') {
+        // Something about a home's Apple Home connection changed. It carries
+        // no state: whoever is showing one asks again, which is where the
+        // server checks what this person may see.
+        window.dispatchEvent(new CustomEvent(APPLE_HOME_UPDATE_EVENT));
       } else if (message.type === 'subscription_invalidated') {
         // Subscription was invalidated by server - forward to callback
         this.callbacks.onBroadcast?.(message as BroadcastMessage);

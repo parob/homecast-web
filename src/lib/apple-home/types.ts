@@ -104,6 +104,9 @@ export interface AppleHomeBridgeReport {
   hosted?: 'in_home' | 'front_door';
   paired?: boolean;
   controllers?: number;
+  /** Sessions that have lasted a minute or more: how a hub is told from a phone looking at a tile. */
+  steady?: number;
+  supported?: boolean;
   sessions?: number;
   serial?: string;
   setupCode?: string;

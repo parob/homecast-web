@@ -1,3 +1,4 @@
+import { localIdentity } from '@/server/local-identity';
 import { useState } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import { toast } from 'sonner';
@@ -162,6 +163,10 @@ export function HomeAppleHomeSection({ home }: Props) {
         onOpenChange={setConnecting}
         info={info}
         begin={begin}
+        // Apple's sheet opens on this home, by the id this device knows it
+        // by. A device that has not matched the home yet passes Homecast's
+        // id, which Apple does not know, and the sheet then asks which home.
+        homeKitHomeId={localIdentity.toLive(home.id)}
         onChoose={() => setChoosing(true)}
       />
       <AppleHomeChooser

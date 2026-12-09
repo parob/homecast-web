@@ -1,3 +1,4 @@
+import { APPLE_HOME_UPDATE_EVENT } from '@/server/websocket';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@apollo/client/react';
 import type { VirtualAccessoryDefinition } from '@/automation/types/automation';
@@ -35,6 +36,16 @@ export function useAppleHome(homeId: string | undefined, options: { skip?: boole
   const [removeMutation, { loading: removing }] = useMutation(REMOVE_APPLE_HOME);
 
   const info: AppleHomeInfo = useMemo(() => readAppleHome(data?.appleHome), [data]);
+
+  // Told at once when the relay reports a change, so "connected" does not
+  // wait for the next poll. The polling stays: a page that missed the message
+  // (a socket that was reconnecting) must still catch up.
+  useEffect(() => {
+    if (skip) return undefined;
+    const again = () => { void refetch(); };
+    window.addEventListener(APPLE_HOME_UPDATE_EVENT, again);
+    return () => window.removeEventListener(APPLE_HOME_UPDATE_EVENT, again);
+  }, [skip, refetch]);
 
   const watching = info.state === 'adding' || info.state === 'waiting_for_hub';
   useEffect(() => {
