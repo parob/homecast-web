@@ -155,6 +155,9 @@ export interface EnrollmentCancelled {
   homeName: string;
 }
 
+/** Fired on `window` when the server says a home's Apple Home connection changed. */
+export const APPLE_HOME_UPDATE_EVENT = 'homecast:apple-home-update';
+
 /** A Community relay turned authentication on; guest sessions are sent to login. */
 export interface AuthRequired {
   type: 'auth_required';
@@ -1426,6 +1429,10 @@ export class ServerWebSocket {
         (action, payload) => this.request(action, payload),
       ),
       subscribeToHomeKit: (handler) => HomeKit.onEvent(handler),
+      // A virtual accessory shown in Apple Home has to say so there too.
+      onVirtualStateChange: (accessoryId, state) => {
+        void import('../relay/apple-home-host').then((host) => host.valueChanged(accessoryId, state));
+      },
       onNotify: (message, title, data, automationId) => {
         // The automation's home scopes both the member fan-out and per-device
         // home mutes on the server. Without it the server guesses from
@@ -1639,6 +1646,11 @@ export class ServerWebSocket {
                  message.type === 'auth_required') {
         // Broadcast messages from server - forward to callback
         this.callbacks.onBroadcast?.(message as BroadcastMessage);
+      } else if (message.type === 'apple_home_update') {
+        // Something about a home's Apple Home connection changed. It carries
+        // no state: whoever is showing one asks again, which is where the
+        // server checks what this person may see.
+        window.dispatchEvent(new CustomEvent(APPLE_HOME_UPDATE_EVENT));
       } else if (message.type === 'subscription_invalidated') {
         // Subscription was invalidated by server - forward to callback
         this.callbacks.onBroadcast?.(message as BroadcastMessage);
@@ -2274,6 +2286,21 @@ export class ServerWebSocket {
             console.error('[ServerWS] Failed to re-declare relay homes:', err);
           });
         }, 2000);
+        return;
+      }
+
+      // Apple Home. A bridge this Mac hosts reporting on itself goes to the
+      // server as it is (who is paired, whether the hub is connected, what the
+      // bridge now remembers); a change a person made in the Apple Home app is
+      // applied here, to the virtual accessory it was.
+      if (event.type === 'appleHome.changed') {
+        const { type: _type, ...report } = event as unknown as Record<string, unknown>;
+        this.sendEvent({ id: `evt_${Date.now()}_apple_home`, type: 'event', action: 'appleHome.changed', payload: report });
+        return;
+      }
+      if (event.type === 'appleHome.write') {
+        const { id, value } = event as unknown as { id?: string; value?: unknown };
+        if (id) void import('../relay/apple-home-host').then((host) => host.written(id, value));
         return;
       }
 

@@ -1358,3 +1358,42 @@ export const GET_ANALYTICS_STATUS = gql`
     historyStorageStats(homeId: $homeId) { enabled }
   }
 `;
+
+// A home's Apple Home connection: whether its Homecast tiles and virtual
+// accessories can be shown in the Apple Home app, and how that is going.
+// Read with `errorPolicy: 'ignore'`: a server that does not know the field
+// answers nothing, and nothing reads as "not offered" (lib/apple-home).
+export const GET_APPLE_HOME = gql`
+  query GetAppleHome($homeId: String!) {
+    appleHome(homeId: $homeId) {
+      available
+      state
+      hosted
+      canManage
+      since
+      serial
+      setupCode
+      announcementJson
+      events {
+        kind
+        detail
+        at
+      }
+    }
+  }
+`;
+
+// A home's tiles: pictures Homecast draws. Stored like virtual accessories,
+// as a definition in `dataJson`.
+export const TILES = gql`
+  query Tiles($homeId: String!) {
+    tiles(homeId: $homeId) {
+      id
+      entityType
+      entityId
+      parentId
+      dataJson
+      updatedAt
+    }
+  }
+`;

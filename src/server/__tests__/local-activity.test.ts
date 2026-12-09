@@ -301,3 +301,26 @@ describe('fault retention', () => {
     expect(dump.faults).toBe(1);
   });
 });
+
+describe('what a relay is told to be for Apple Home', () => {
+  // It holds the bridge's setup code and signing key, and this buffer is
+  // pulled off the device by an admin. That it happened is kept; what was in
+  // it is not, however small.
+  const told = { bridges: [{ homeId: 'H', state: { identity: { setupCode: '000-00-000', signingKey: 'c2VjcmV0' } } }] };
+
+  it('is recorded without its contents, for the request, the answer and the report', () => {
+    for (const action of ['appleHome.serveAll', 'appleHome.serve', 'appleHome.changed']) {
+      const kept = mod.withholdSecrets(socketEntry(1, { action, phase: 'ok', request: told, response: told } as Partial<RelayActivityEntry>));
+      const text = JSON.stringify(kept);
+      expect(text).not.toContain('000-00-000');
+      expect(text).not.toContain('c2VjcmV0');
+      expect(kept.action).toBe(action);
+      expect((kept as { request?: unknown }).request).toEqual({ withheld: 'holds secrets' });
+    }
+  });
+
+  it('leaves every other entry exactly as it was', () => {
+    const entry = socketEntry(2, { action: 'appleHome.setThings', request: { homeId: 'H', things: [] } } as Partial<RelayActivityEntry>);
+    expect(mod.withholdSecrets(entry)).toBe(entry);
+  });
+});

@@ -15,6 +15,8 @@ import {
 } from '@/automation/virtual-accessories/catalogue';
 import { VirtualAccessoryTypeIcon } from './VirtualAccessoryTypeIcon';
 import type { VirtualAccessoryDefinition } from '@/automation/types/automation';
+import { canShowInAppleHome } from '@/lib/apple-home/things';
+import { appleHomeKindLabel } from '@/components/apple-home/AppleHomeChooser';
 
 interface VirtualAccessoryEditorDialogProps {
   open: boolean;
@@ -28,6 +30,8 @@ interface VirtualAccessoryEditorDialogProps {
   defaultRoomId?: string;
   /** Everything already in this home, so a duplicate name can be refused. */
   siblings?: VirtualAccessoryDefinition[];
+  /** Whether this home can show things in Apple Home, and so whether that switch is offered. */
+  appleHomeOffered?: boolean;
   /** Undefined when creating. */
   existing?: VirtualAccessoryDefinition;
   onSave: (helper: VirtualAccessoryDefinition) => Promise<void>;
@@ -49,6 +53,7 @@ interface VirtualAccessoryEditorDialogProps {
  */
 export function VirtualAccessoryEditorDialog({
   open, onOpenChange, homeId, homeName, rooms = [], defaultRoomId, siblings = [], existing, onSave, onDelete,
+  appleHomeOffered = false,
 }: VirtualAccessoryEditorDialogProps) {
   const [draft, setDraft] = useState<VirtualAccessoryDefinition | null>(null);
   const [saving, setSaving] = useState(false);
@@ -166,6 +171,26 @@ export function VirtualAccessoryEditorDialog({
                 onCheckedChange={v => patch({ controllable: v })}
               />
             </div>
+
+            {/* Only where the home can show things there, and only for the
+                kinds Apple Home has an accessory for. It says where the
+                accessory is shown and changes nothing about what it is. */}
+            {appleHomeOffered && canShowInAppleHome(draft) && (
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <Label htmlFor="helper-apple-home">Show in Apple Home</Label>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                    {draft.appleHome ? `As a ${appleHomeKindLabel(draft).toLowerCase()}.` : 'Only in Homecast.'}
+                  </p>
+                </div>
+                <Switch
+                  id="helper-apple-home"
+                  data-testid="helper-apple-home"
+                  checked={draft.appleHome === true}
+                  onCheckedChange={v => patch({ appleHome: v })}
+                />
+              </div>
+            )}
 
             {problem && (
               <p className="text-xs text-destructive" role="alert">{problem}</p>

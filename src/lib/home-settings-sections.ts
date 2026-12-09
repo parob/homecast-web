@@ -21,6 +21,7 @@ export type HomeSettingsSectionId =
   | 'members'
   | 'analytics'
   | 'cameras'
+  | 'appleHome'
   | 'notifications'
   | 'mqtt';
 
@@ -35,6 +36,7 @@ export const HOME_SETTINGS_SECTION_ORDER: HomeSettingsSectionId[] = [
   'members',
   'analytics',
   'cameras',
+  'appleHome',
   'notifications',
   'mqtt',
 ];
@@ -81,6 +83,13 @@ export function visibleHomeSettingsSections(flags: HomeSettingsSectionFlags): Ho
         // Captured by the Cloud Relay's engine window, so CE has nothing to
         // offer. Every cloud home gets the row: one that is not cloud-managed
         // sees the switch off and why, rather than no feature at all.
+        return !isCommunity;
+      case 'appleHome':
+        // Homecast's own things shown in the Apple Home app. Whether a
+        // particular home is offered it is the server's answer, which the
+        // section asks for itself: it renders nothing, heading included, where
+        // the answer is no. So it is listed for every cloud home and is simply
+        // absent on most of them until the feature is switched on.
         return !isCommunity;
       case 'mqtt':
         return developerMode && (!isCommunity || mqttBridgeAvailable);

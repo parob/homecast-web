@@ -1,0 +1,117 @@
+/**
+ * Apple Home: a home's Homecast tiles and virtual accessories, shown in the
+ * Apple Home app.
+ *
+ * Three separate things, kept apart everywhere:
+ *
+ *   1. Homecast's own things. Tiles (pictures Homecast draws) and virtual
+ *      accessories are made and changed inside Homecast and work with no Apple
+ *      Home at all.
+ *   2. A switch on each. `appleHome: true` on a tile or a virtual accessory
+ *      says it is also shown in Apple Home. It says where a thing is shown,
+ *      not what it is.
+ *   3. The connection. A HomeKit bridge, added to the person's Apple Home
+ *      once and added empty. Whatever is switched on appears afterwards.
+ *
+ * This file is the shapes; nothing here knows React, Apollo or the Mac.
+ */
+
+/** How the connection stands, as the server reports it. */
+export type AppleHomeState =
+  | 'unavailable'      // not offered for this home (or an older server)
+  | 'not_added'        // offered, never added, or removed in the Apple Home app
+  | 'adding'           // the setup code is being shown
+  | 'waiting_for_hub'  // the phone added it; the home's hub has not picked it up
+  | 'connected'
+  | 'disconnected';
+
+/**
+ * What to announce on the home's own network for Apple Home to find the
+ * bridge. Not secret, and the setup code is never in it.
+ */
+export interface AppleHomeAnnouncement {
+  name: string;
+  type: string;
+  /** Always numbers: a name with no number left a phone unable to add anything. */
+  host: string;
+  port: number;
+  txt: Record<string, string>;
+}
+
+export interface AppleHomeEvent {
+  kind: 'added' | 'removed' | 'connected' | 'disconnected' | 'woke_announcer' | 'told_owner' | string;
+  detail?: string | null;
+  at: string;
+}
+
+export interface AppleHomeInfo {
+  available: boolean;
+  state: AppleHomeState;
+  /** Where the bridge runs: on the person's own Mac, or behind the front door. */
+  hosted?: 'in_home' | 'front_door' | null;
+  canManage: boolean;
+  since?: string | null;
+  serial?: string | null;
+  /** Present only for an admin, only while the home is being added. */
+  setupCode?: string | null;
+  announcement?: AppleHomeAnnouncement | null;
+  events: AppleHomeEvent[];
+}
+
+export const APPLE_HOME_UNAVAILABLE: AppleHomeInfo = {
+  available: false, state: 'unavailable', canManage: false, events: [],
+};
+
+/** What a tile draws. */
+export type TileKind = 'reading' | 'list';
+
+/**
+ * A tile: a picture Homecast draws, shown wherever a picture can be shown.
+ * It is Homecast's own, like a virtual accessory, and stored the same way.
+ */
+export interface TileDefinition {
+  id: string;
+  name: string;
+  homeId: string;
+  kind: TileKind;
+  /** Show it in Apple Home as well. Absent means no. */
+  appleHome?: boolean;
+  /** `reading`: the one value drawn large. */
+  accessoryId?: string;
+  characteristicType?: string;
+  unit?: string;
+  /** `list`: the accessories listed with whether each is on. */
+  accessoryIds?: string[];
+}
+
+/** One thing as the Mac's bridge is told to declare it. */
+export interface AppleHomeThing {
+  id: string;
+  name: string;
+  kind: 'tile' | 'switch' | 'sensor' | 'mode' | 'number';
+  choices?: string[];
+  minimum?: number;
+  maximum?: number;
+  live?: boolean;
+  /** Its value now, in the shape the bridge takes for its kind. */
+  value?: unknown;
+}
+
+/** What the Mac says about a bridge it hosts. */
+export interface AppleHomeBridgeReport {
+  homeId: string;
+  running: boolean;
+  hosted?: 'in_home' | 'front_door';
+  paired?: boolean;
+  controllers?: number;
+  /** Sessions that have lasted a minute or more: how a hub is told from a phone looking at a tile. */
+  steady?: number;
+  supported?: boolean;
+  sessions?: number;
+  serial?: string;
+  setupCode?: string;
+  setupURI?: string;
+  announcement?: { name: string; port: number; txt: Record<string, string> };
+  shown?: string[];
+  state?: unknown;
+}

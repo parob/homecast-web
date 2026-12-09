@@ -1,0 +1,198 @@
+import { APPLE_HOME_UPDATE_EVENT } from '@/server/websocket';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useMutation, useQuery } from '@apollo/client/react';
+import type { VirtualAccessoryDefinition } from '@/automation/types/automation';
+import { readAppleHome, readTile, shouldAnnounce, type AppleHomeWire } from '@/lib/apple-home/info';
+import { canShowInAppleHome } from '@/lib/apple-home/things';
+import type { AppleHomeInfo, TileDefinition } from '@/lib/apple-home/types';
+import {
+  BEGIN_APPLE_HOME, REMOVE_APPLE_HOME, SAVE_TILE, SAVE_VIRTUAL_ACCESSORY,
+} from '@/lib/graphql/mutations';
+import { GET_APPLE_HOME, TILES, VIRTUAL_ACCESSORIES } from '@/lib/graphql/queries';
+import { HomeKit, isLocalCapable, isRelayCapable } from '@/native/homekit-bridge';
+
+/** While a home is being added, or its hub is awaited, the page keeps up closely. */
+const WATCHING_MS = 3_000;
+const RESTING_MS = 20_000;
+
+interface StoredRow { entityId: string; dataJson: string }
+
+/**
+ * A home's Apple Home connection.
+ *
+ * Not offered (an older server, the feature off, a home the person cannot
+ * reach) reads as `available: false`, and callers render nothing.
+ */
+export function useAppleHome(homeId: string | undefined, options: { skip?: boolean } = {}) {
+  const skip = options.skip || !homeId;
+  const { data, refetch, startPolling, stopPolling, loading } = useQuery<{ appleHome: AppleHomeWire | null }>(GET_APPLE_HOME, {
+    variables: { homeId },
+    skip,
+    fetchPolicy: 'cache-and-network',
+    // An older server does not know the field. That is not an error to show.
+    errorPolicy: 'ignore',
+  });
+  const [beginMutation, { loading: beginning }] = useMutation<{ beginAppleHome: AppleHomeWire }>(BEGIN_APPLE_HOME);
+  const [removeMutation, { loading: removing }] = useMutation(REMOVE_APPLE_HOME);
+
+  const info: AppleHomeInfo = useMemo(() => readAppleHome(data?.appleHome), [data]);
+
+  // Told at once when the relay reports a change, so "connected" does not
+  // wait for the next poll. The polling stays: a page that missed the message
+  // (a socket that was reconnecting) must still catch up.
+  useEffect(() => {
+    if (skip) return undefined;
+    const again = () => { void refetch(); };
+    window.addEventListener(APPLE_HOME_UPDATE_EVENT, again);
+    return () => window.removeEventListener(APPLE_HOME_UPDATE_EVENT, again);
+  }, [skip, refetch]);
+
+  const watching = info.state === 'adding' || info.state === 'waiting_for_hub';
+  useEffect(() => {
+    if (skip || !info.available) return undefined;
+    startPolling(watching ? WATCHING_MS : RESTING_MS);
+    return () => stopPolling();
+  }, [skip, info.available, watching, startPolling, stopPolling]);
+
+  /** Start adding the home, or carry on. Resolves with why not, or null. */
+  const begin = useCallback(async (): Promise<string | null> => {
+    if (!homeId) return 'No home.';
+    try {
+      await beginMutation({ variables: { homeId } });
+      await refetch();
+      return null;
+    } catch (error) {
+      return error instanceof Error ? error.message : 'Could not start.';
+    }
+  }, [homeId, beginMutation, refetch]);
+
+  const remove = useCallback(async (): Promise<string | null> => {
+    if (!homeId) return 'No home.';
+    try {
+      await removeMutation({ variables: { homeId } });
+      await refetch();
+      return null;
+    } catch (error) {
+      return error instanceof Error ? error.message : 'Could not remove it.';
+    }
+  }, [homeId, removeMutation, refetch]);
+
+  return { info, begin, remove, refetch, loading: loading && !data, busy: beginning || removing };
+}
+
+/**
+ * Homecast's own things in a home, and the switch on each that shows it in
+ * Apple Home. The switch is part of the thing's own definition, so flipping
+ * it saves the thing: there is no separate list to keep in step.
+ */
+export function useAppleHomeThings(homeId: string | undefined, options: { skip?: boolean } = {}) {
+  const skip = options.skip || !homeId;
+  const accessoriesQuery = useQuery<{ virtualAccessories: StoredRow[] }>(VIRTUAL_ACCESSORIES, {
+    variables: { homeId }, skip, fetchPolicy: 'cache-and-network', errorPolicy: 'ignore',
+  });
+  const tilesQuery = useQuery<{ tiles: StoredRow[] }>(TILES, {
+    variables: { homeId }, skip, fetchPolicy: 'cache-and-network', errorPolicy: 'ignore',
+  });
+  const [saveAccessory] = useMutation(SAVE_VIRTUAL_ACCESSORY);
+  const [saveTile] = useMutation(SAVE_TILE);
+
+  const accessories = useMemo(() => {
+    const list: VirtualAccessoryDefinition[] = [];
+    for (const row of accessoriesQuery.data?.virtualAccessories ?? []) {
+      try {
+        const definition = JSON.parse(row.dataJson) as VirtualAccessoryDefinition;
+        if (definition && typeof definition === 'object') list.push({ ...definition, id: definition.id ?? row.entityId });
+      } catch {
+        // A row that does not parse is not something to offer.
+      }
+    }
+    return list;
+  }, [accessoriesQuery.data]);
+
+  const tiles = useMemo(() => {
+    const list: TileDefinition[] = [];
+    for (const row of tilesQuery.data?.tiles ?? []) {
+      const tile = readTile(row.dataJson, row.entityId);
+      if (tile) list.push(tile);
+    }
+    return list;
+  }, [tilesQuery.data]);
+
+  /** The accessories Apple Home has something for. The rest are never offered the switch. */
+  const showable = useMemo(() => accessories.filter(canShowInAppleHome), [accessories]);
+
+  const setAccessoryShown = useCallback(async (accessory: VirtualAccessoryDefinition, shown: boolean) => {
+    if (!homeId) return;
+    // The stored definition also carries the running value (`currentState`),
+    // which the server keeps when a definition without one is saved.
+    await saveAccessory({
+      variables: { homeId, accessoryId: accessory.id, data: JSON.stringify({ ...accessory, appleHome: shown }) },
+    });
+    await accessoriesQuery.refetch();
+  }, [homeId, saveAccessory, accessoriesQuery]);
+
+  const setTileShown = useCallback(async (tile: TileDefinition, shown: boolean) => {
+    if (!homeId) return;
+    await saveTile({ variables: { homeId, tileId: tile.id, data: JSON.stringify({ ...tile, appleHome: shown }) } });
+    await tilesQuery.refetch();
+  }, [homeId, saveTile, tilesQuery]);
+
+  const shownCount = tiles.filter((tile) => tile.appleHome).length + showable.filter((accessory) => accessory.appleHome).length;
+
+  return { tiles, accessories: showable, shownCount, setAccessoryShown, setTileShown };
+}
+
+/** Whether this device is the Homecast app on an iPhone or iPad: the only place a home can be added from. */
+export function canAddFromThisDevice(): boolean {
+  return isLocalCapable() && !isRelayCapable();
+}
+
+/** Whether this device can announce a bridge on the network it is on. */
+export function canAnnounceFromThisDevice(): boolean {
+  return isLocalCapable();
+}
+
+/** How long one announcement lasts. A hub that hears it connects within seconds. */
+export const ANNOUNCE_SECONDS = 20;
+/** Not again for this long: Apple Home needs to hear it once, and a phone that keeps announcing keeps the bridge for itself. */
+const ANNOUNCE_REST_MS = 90_000;
+
+/**
+ * Help a home's hub find its bridge again, from a device inside the house.
+ *
+ * A bridge behind the front door cannot announce itself on the home's network.
+ * When its hub is not connected, any Homecast app that might be at home says
+ * where it is, once, and the hub reconnects within seconds if it hears. A
+ * device that is not at home announces to a network with nobody on it who
+ * cares, which costs nothing.
+ */
+export function useAppleHomeAnnouncer(info: AppleHomeInfo): { announce: () => Promise<string | null>; announcing: boolean } {
+  const last = useRef(0);
+  const announcement = info.announcement;
+  // True for as long as this device goes on saying where the bridge is.
+  const [announcing, setAnnouncing] = useState(false);
+  const quiet = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (quiet.current) clearTimeout(quiet.current); }, []);
+
+  const announce = useCallback(async (): Promise<string | null> => {
+    if (!announcement) return 'Nothing to announce.';
+    if (!canAnnounceFromThisDevice()) return 'Open Homecast on your iPhone at home.';
+    last.current = Date.now();
+    const result = await HomeKit.appleHomeAnnounce(announcement, ANNOUNCE_SECONDS);
+    if (result.announcing) {
+      setAnnouncing(true);
+      if (quiet.current) clearTimeout(quiet.current);
+      quiet.current = setTimeout(() => setAnnouncing(false), ANNOUNCE_SECONDS * 1000);
+    }
+    return result.announcing ? null : (result.error ?? 'Could not reach your home hub from this device.');
+  }, [announcement]);
+
+  const wanted = shouldAnnounce(info);
+  useEffect(() => {
+    if (!wanted || !canAnnounceFromThisDevice()) return;
+    if (Date.now() - last.current < ANNOUNCE_REST_MS) return;
+    void announce();
+  }, [wanted, announce]);
+
+  return { announce, announcing };
+}

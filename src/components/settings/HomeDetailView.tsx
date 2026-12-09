@@ -9,6 +9,7 @@ import { HomeOverviewSection } from './home/HomeOverviewSection';
 import { HomeNotificationsSection } from './home/HomeNotificationsSection';
 import { HomeMQTTSection } from './home/HomeMQTTSection';
 import { HomeCamerasSection } from './home/HomeCamerasSection';
+import { HomeAppleHomeSection } from './home/HomeAppleHomeSection';
 import { RemoveFromCloudRelay, useCloudEnrollment } from './home/RemoveFromCloudRelay';
 import { HomeMembers } from '@/components/home-members/HomeMembers';
 import { HomeShareLinks } from './ShareLinks';
@@ -113,6 +114,9 @@ export function HomeDetailView({
             <HomeCamerasSection home={home} isAdmin={isAdmin} cloudManaged={cloudManaged} />
           </SettingsGroup>
         );
+      case 'appleHome':
+        // Brings its own group, so that it can be absent altogether.
+        return <HomeAppleHomeSection key={feature} home={home} />;
       case 'notifications':
         return (
           <SettingsGroup key={feature} title="Notifications">

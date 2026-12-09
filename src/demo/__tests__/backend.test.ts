@@ -202,3 +202,39 @@ describe('what a visitor makes on the demo', () => {
     expect(broker).not.toHaveProperty('password');
   });
 });
+
+describe('Apple Home on the demo home', () => {
+  const ask = (name: string, variables: Record<string, unknown> = {}) => demoGraphQL(name, variables) as Record<string, any>;
+
+  it('shows the demo home connected, with tiles drawn from accessories it really has', () => {
+    const shown = ask('GetAppleHome', { homeId: HOME_ID }).appleHome;
+    expect(shown).toMatchObject({ available: true, state: 'connected', canManage: true, setupCode: null });
+    const tiles = ask('Tiles', { homeId: HOME_ID }).tiles.map((row: { dataJson: string }) => JSON.parse(row.dataJson));
+    expect(tiles.length).toBeGreaterThan(0);
+    const accessories = new Set(MY_HOME_ACCESSORIES.map((accessory) => accessory.id));
+    for (const tile of tiles) {
+      expect(tile.appleHome).toBe(true);
+      for (const id of [tile.accessoryId, ...(tile.accessoryIds ?? [])].filter(Boolean)) {
+        expect(accessories.has(id)).toBe(true);
+      }
+    }
+  });
+
+  it('lets a visitor switch a tile off and on, and make and delete one', () => {
+    const [first] = ask('Tiles', { homeId: HOME_ID }).tiles;
+    const definition = JSON.parse(first.dataJson);
+    ask('SaveTile', { homeId: HOME_ID, tileId: first.entityId, data: JSON.stringify({ ...definition, appleHome: false }) });
+    const after = ask('Tiles', { homeId: HOME_ID }).tiles.find((row: { entityId: string }) => row.entityId === first.entityId);
+    expect(JSON.parse(after.dataJson).appleHome).toBe(false);
+
+    const made = ask('SaveTile', { homeId: HOME_ID, data: JSON.stringify({ name: 'Mine', kind: 'list', accessoryIds: [] }) }).saveTile;
+    expect(ask('Tiles', { homeId: HOME_ID }).tiles.some((row: { entityId: string }) => row.entityId === made.entityId)).toBe(true);
+    expect(ask('DeleteTile', { tileId: made.entityId }).deleteTile).toBe(true);
+  });
+
+  it('refuses to add or remove the connection itself, and offers nothing for a home shared with the visitor', () => {
+    expect(demoGraphQL('BeginAppleHome', { homeId: HOME_ID })).toBeUndefined();
+    expect(demoGraphQL('RemoveAppleHome', { homeId: HOME_ID })).toBeUndefined();
+    expect(ask('GetAppleHome', { homeId: SHARED_HOME_ID }).appleHome.available).toBe(false);
+  });
+});

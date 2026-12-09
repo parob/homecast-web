@@ -118,6 +118,10 @@ const scenes = rows(DEMO_SCENES.map((scene) => ({ actionCount: 4, actions: [], a
 const homekitAutomations = rows(MOCK_HOMEKIT_AUTOMATIONS).map((row) => homekitAutomation({}, row));
 // None to start with: see LEFT_OUT_OF_DEMO. A visitor can still make one.
 const virtualAccessories: Json[] = [];
+// Tiles: pictures Homecast draws. The demo home starts with two, both shown
+// in Apple Home, drawn from accessories it really has so that what a visitor
+// sees listed is something they can find on the dashboard.
+const tiles: Json[] = [];
 const accessTokens = rows(MOCK_ACCESS_TOKENS);
 const webhooks = rows(MOCK_WEBHOOKS).map((row) => webhookRow({}, row));
 const entityAccess: Json[] = rows(MOCK_ENTITY_ACCESS).map((row) => ({ userEmail: null, hasPasscode: !!row.passcodeHash, entityName: null, ...row }));
@@ -525,6 +529,10 @@ export function demoGraphQL(opName: string | null | undefined, variables?: Json)
       return { hcAutomations: hcAutomations.filter((row) => !variables?.homeId || sameId(row.parentId, variables.homeId)) };
     case 'VirtualAccessories':
       return { virtualAccessories: virtualAccessories.filter((row) => !variables?.homeId || sameId(row.parentId, variables.homeId)) };
+    case 'Tiles':
+      return { tiles: demoTiles().filter((row) => !variables?.homeId || sameId(row.parentId, variables.homeId)) };
+    case 'GetAppleHome':
+      return { appleHome: demoAppleHome(variables?.homeId) };
 
     case 'ExecuteScene':
       return { executeScene: { success: true, sceneId: variables?.sceneId ?? null } };
@@ -552,6 +560,56 @@ function storedRow(entityType: string, entityId: string, homeId: unknown, data: 
   return {
     __typename: 'StoredEntity', id: `se-${entityId}`, entityType, entityId, parentId: homeId ?? HOME_ID,
     dataJson: JSON.stringify(data), layoutJson: null, updatedAt: stamp(),
+  };
+}
+
+/** The demo home's tiles, made the first time they are asked for. */
+function demoTiles(): Json[] {
+  if (tiles.length > 0 || tilesSeeded) return tiles;
+  tilesSeeded = true;
+  const here = homeAccessories[HOME_ID] ?? [];
+  const has = (accessory: DemoAccessory, type: string) =>
+    accessory.services.some((service) => service.characteristics.some((characteristic) => characteristic.characteristicType === type));
+  const warm = here.find((accessory) => has(accessory, 'current_temperature'));
+  if (warm) {
+    tiles.push(storedRow('hc_tile', 'tile-temperature', HOME_ID, {
+      id: 'tile-temperature', name: warm.name, homeId: HOME_ID, kind: 'reading',
+      accessoryId: warm.id, characteristicType: 'current_temperature', appleHome: true,
+    }));
+  }
+  const lights = here.filter((accessory) => has(accessory, 'power_state')).slice(0, 4);
+  if (lights.length > 0) {
+    tiles.push(storedRow('hc_tile', 'tile-lights', HOME_ID, {
+      id: 'tile-lights', name: 'Lights', homeId: HOME_ID, kind: 'list',
+      accessoryIds: lights.map((accessory) => accessory.id), appleHome: true,
+    }));
+  }
+  return tiles;
+}
+let tilesSeeded = false;
+
+/**
+ * The demo home's Apple Home connection. It is shown connected, as the demo
+ * home is shown lived-in everywhere else: the things switched on to show are
+ * real and can be changed, and only the connection itself is pretend (adding
+ * or removing it is refused, like anything that needs a real home behind it).
+ * The home shared with the visitor is someone else's, so it offers nothing.
+ */
+function demoAppleHome(homeId: unknown): Json {
+  const off = {
+    __typename: 'AppleHomeInfo', available: false, state: 'unavailable', hosted: null, canManage: false,
+    since: null, serial: null, setupCode: null, announcementJson: null, events: [],
+  };
+  if (String(homeId ?? '').toLowerCase() === SHARED_HOME_ID.toLowerCase()) return off;
+  const hour = 3_600_000;
+  return {
+    ...off, available: true, state: 'connected', hosted: 'front_door', canManage: true,
+    since: new Date(Date.now() - 5 * hour).toISOString(), serial: 'D0E1F2A3B4C5',
+    events: [
+      { __typename: 'AppleHomeEventInfo', kind: 'connected', detail: '8s', at: new Date(Date.now() - 5 * hour).toISOString() },
+      { __typename: 'AppleHomeEventInfo', kind: 'disconnected', detail: null, at: new Date(Date.now() - 5 * hour - 8_000).toISOString() },
+      { __typename: 'AppleHomeEventInfo', kind: 'added', detail: null, at: new Date(Date.now() - 9 * 24 * hour).toISOString() },
+    ],
   };
 }
 
@@ -763,6 +821,16 @@ function demoChange(opName: string, v: Json): Json | undefined {
       showVirtualAccessory(null, String(v.accessoryId));
       return { deleteVirtualAccessory: remove(virtualAccessories, (row) => sameId(row.entityId, v.accessoryId)) };
     }
+
+    // ── Tiles ──
+    // Made, changed and switched on to show in Apple Home, all for real: a
+    // tile is Homecast's own. BeginAppleHome and RemoveAppleHome have no case
+    // on purpose: the connection needs a real iPhone at a real home, so they
+    // are refused in the sandbox's usual words.
+    case 'SaveTile':
+      return { saveTile: saveStored(demoTiles(), 'hc_tile', v, v.tileId) };
+    case 'DeleteTile':
+      return { deleteTile: remove(demoTiles(), (row) => sameId(row.entityId, v.tileId)) };
 
     // ── Collections ──
     case 'CreateCollection': {
