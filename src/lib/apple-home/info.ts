@@ -3,7 +3,7 @@
  * few words each state is shown as. Pure.
  */
 
-import type { AppleHomeAnnouncement, AppleHomeEvent, AppleHomeInfo, AppleHomeState, TileDefinition } from './types';
+import type { AppleHomeAnnouncement, AppleHomeEvent, AppleHomeInfo, AppleHomeReadiness, AppleHomeState, TileDefinition } from './types';
 import { APPLE_HOME_UNAVAILABLE } from './types';
 
 const STATES: ReadonlySet<string> = new Set([
@@ -98,6 +98,65 @@ export function eventLabel(event: AppleHomeEvent): string {
 export function shouldAnnounce(info: AppleHomeInfo): boolean {
   return info.available && info.hosted === 'front_door' && !!info.announcement
     && (info.state === 'disconnected' || info.state === 'waiting_for_hub');
+}
+
+export interface ReadinessLine {
+  /** `ok` is checked and fine, `stop` cannot go on, `ask` could not be confirmed, `plain` was not checked. */
+  state: 'ok' | 'stop' | 'ask' | 'plain';
+  title: string;
+  detail: string;
+}
+
+export interface ReadinessVerdict {
+  hub: ReadinessLine;
+  wifi: ReadinessLine;
+  /** Something is known to be wrong: adding now would fail. */
+  blocked: boolean;
+  /** Nothing is known to be wrong, and the right network could not be confirmed. */
+  unsure: boolean;
+}
+
+/**
+ * What to say, before a home is added, about its hub and the network.
+ *
+ * Only what is *known* to be wrong stops it: a home with no hub, a hub Apple
+ * says is not connected, a phone on mobile data. Which network a hub is on is
+ * something Apple does not say, so that is evidence either way, and evidence
+ * asks; it does not refuse. A network that keeps devices from seeing each
+ * other looks exactly like being somewhere else.
+ *
+ * `report` is null where it cannot be asked (an older app, a browser), and
+ * the lines then say what is needed without claiming to have checked.
+ */
+export function readinessVerdict(report: AppleHomeReadiness | null): ReadinessVerdict {
+  const hub: ReadinessLine = !report || report.hub === 'unknown'
+    ? { state: 'plain', title: 'A home hub', detail: 'Apple TV or HomePod' }
+    : report.hub === 'connected'
+      ? { state: 'ok', title: 'Home hub', detail: 'Connected' }
+      : report.hub === 'none'
+        ? { state: 'stop', title: 'This home has no home hub', detail: 'It needs an Apple TV or HomePod' }
+        : { state: 'stop', title: 'Your home hub is not responding', detail: 'Check your Apple TV or HomePod is on' };
+
+  let wifi: ReadinessLine;
+  if (!report) {
+    wifi = { state: 'plain', title: 'Your home Wi-Fi', detail: 'The one your home hub is on' };
+  } else if (report.wifi === false) {
+    wifi = { state: 'stop', title: 'Connect to your home Wi-Fi', detail: 'This device is not on Wi-Fi' };
+  } else if (report.matched.length > 0) {
+    wifi = { state: 'ok', title: 'Your home Wi-Fi', detail: `${report.matched[0]} is on this network` };
+  } else if (report.here.length > 0) {
+    wifi = { state: 'ask', title: 'Is this your home Wi-Fi?', detail: `Found ${report.here[0].name}, which may be your home hub` };
+  } else {
+    wifi = { state: 'ask', title: 'Is this your home Wi-Fi?', detail: 'No Apple TV or HomePod found on this network' };
+  }
+
+  const lines = [hub, wifi];
+  return {
+    hub,
+    wifi,
+    blocked: lines.some(line => line.state === 'stop'),
+    unsure: !lines.some(line => line.state === 'stop') && lines.some(line => line.state === 'ask'),
+  };
 }
 
 export type AppleHomeNotice = 'disconnected' | 'reconnecting' | 'reconnected';

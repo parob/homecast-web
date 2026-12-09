@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appleHomeNotice, eventLabel, noticeLabel, readAppleHome, readTile, shouldAnnounce, stateLabel, stateTone } from '../info';
+import { appleHomeNotice, eventLabel, readinessVerdict, noticeLabel, readAppleHome, readTile, shouldAnnounce, stateLabel, stateTone } from '../info';
 
 const said = JSON.stringify({ name: 'Homecast', type: '_hap._tcp', host: '203.0.113.7', port: 20001, txt: { id: 'AA:BB', sf: '0' } });
 
@@ -87,5 +87,49 @@ describe('what the dashboard says about a home in Apple Home', () => {
   it('says it is back only to someone who saw it away', () => {
     expect(appleHomeNotice('disconnected', at('connected'), false)).toBe('reconnected');
     expect(appleHomeNotice(null, at('connected'), true)).toBeNull();
+  });
+});
+
+
+describe('whether a home can be added from here, before anything is made', () => {
+  const report = (over: object = {}) => ({ hub: 'connected' as const, wifi: true, here: [], matched: [], ...over });
+
+  it('goes ahead when the hub is connected and the home\'s own Apple TV is on this network', () => {
+    const verdict = readinessVerdict(report({ here: [{ name: 'Living', model: 'AppleTV11,1' }], matched: ['Living'] }));
+    expect(verdict.blocked).toBe(false);
+    expect(verdict.unsure).toBe(false);
+    expect(verdict.hub).toMatchObject({ state: 'ok', detail: 'Connected' });
+    expect(verdict.wifi).toMatchObject({ state: 'ok', detail: 'Living is on this network' });
+  });
+
+  it('stops for what is known to be wrong: no hub, a hub that is away, mobile data', () => {
+    expect(readinessVerdict(report({ hub: 'none' })).hub.title).toBe('This home has no home hub');
+    expect(readinessVerdict(report({ hub: 'none' })).blocked).toBe(true);
+    expect(readinessVerdict(report({ hub: 'disconnected' })).blocked).toBe(true);
+    const mobile = readinessVerdict(report({ wifi: false }));
+    expect(mobile.blocked).toBe(true);
+    expect(mobile.wifi.title).toBe('Connect to your home Wi-Fi');
+  });
+
+  it('asks, and does not refuse, when the network cannot be confirmed', () => {
+    // Apple does not say which network a hub is on. A hub that cannot be
+    // matched by name, or a network that hides devices, is not known to be wrong.
+    const other = readinessVerdict(report({ here: [{ name: 'Bedroom', model: 'AudioAccessory5,1' }] }));
+    expect(other.blocked).toBe(false);
+    expect(other.unsure).toBe(true);
+    expect(other.wifi.detail).toBe('Found Bedroom, which may be your home hub');
+    const none = readinessVerdict(report());
+    expect(none.unsure).toBe(true);
+    expect(none.wifi.detail).toBe('No Apple TV or HomePod found on this network');
+  });
+
+  it('claims nothing where it cannot be asked', () => {
+    const verdict = readinessVerdict(null);
+    expect(verdict.blocked).toBe(false);
+    expect(verdict.unsure).toBe(false);
+    expect(verdict.hub.state).toBe('plain');
+    expect(verdict.wifi.state).toBe('plain');
+    // A device that has not matched the home yet knows the network, not the hub.
+    expect(readinessVerdict(report({ hub: 'unknown', wifi: null })).hub.state).toBe('plain');
   });
 });

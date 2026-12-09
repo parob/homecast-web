@@ -4,7 +4,8 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { InfoButton } from '@/components/settings/kit';
-import type { AppleHomeInfo } from '@/lib/apple-home/types';
+import { readinessVerdict } from '@/lib/apple-home/info';
+import type { AppleHomeInfo, AppleHomeReadiness } from '@/lib/apple-home/types';
 import { HomeKit } from '@/native/homekit-bridge';
 import { ANNOUNCE_SECONDS, canAddFromThisDevice } from './useAppleHome';
 
@@ -41,7 +42,7 @@ interface Props {
   onChoose: () => void;
 }
 
-function Tick({ state, title, detail }: { state: 'done' | 'waiting' | 'problem'; title: string; detail?: string }) {
+function Tick({ state, title, detail }: { state: 'done' | 'waiting' | 'problem' | 'ask'; title: string; detail?: string }) {
   return (
     <div className="flex min-h-14 items-center gap-3 px-4 py-2">
       <span
@@ -51,12 +52,15 @@ function Tick({ state, title, detail }: { state: 'done' | 'waiting' | 'problem';
             ? 'flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white'
             : state === 'problem'
               ? 'flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-red-600 text-white'
-              : 'flex h-6 w-6 shrink-0 items-center justify-center text-muted-foreground'
+              : state === 'ask'
+                ? 'flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-500 text-sm font-semibold text-white'
+                : 'flex h-6 w-6 shrink-0 items-center justify-center text-muted-foreground'
         }
       >
         {state === 'done' && <Check className="h-3.5 w-3.5" />}
         {state === 'problem' && <CircleAlert className="h-3.5 w-3.5" />}
         {state === 'waiting' && <Loader2 className="h-5 w-5 animate-spin" />}
+        {state === 'ask' && '?'}
       </span>
       <div className="min-w-0">
         <div className="text-sm font-medium">{title}</div>
@@ -75,6 +79,16 @@ export function AppleHomeConnectDialog({ open, onOpenChange, info, begin, homeKi
   const [problem, setProblem] = useState<string | null>(null);
   const [waitedTooLong, setWaitedTooLong] = useState(false);
   const here = canAddFromThisDevice();
+  // Before anything is made: does this home have a hub, and is this the
+  // network that hub is on? Null until asked, and where it cannot be asked.
+  const [readiness, setReadiness] = useState<AppleHomeReadiness | null>(null);
+  const [checking, setChecking] = useState(false);
+  const check = useCallback(async () => {
+    setChecking(true);
+    setReadiness(await HomeKit.appleHomeReadiness(homeKitHomeId));
+    setChecking(false);
+  }, [homeKitHomeId]);
+  const verdict = readinessVerdict(readiness);
   const frontDoor = info.hosted === 'front_door';
   const announcement = info.announcement;
   const announcing = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -88,6 +102,10 @@ export function AppleHomeConnectDialog({ open, onOpenChange, info, begin, homeKi
     else if (info.state === 'adding') setStep((current) => (current === 'checks' ? 'code' : current));
     else if (info.state === 'not_added') setStep((current) => (current === 'finishing' ? 'code' : current));
   }, [open, info.state]);
+
+  useEffect(() => {
+    if (open && step === 'checks' && here) void check();
+  }, [open, step, here, check]);
 
   const stopAnnouncing = useCallback(() => {
     if (announcing.current) clearInterval(announcing.current);
@@ -162,23 +180,37 @@ export function AppleHomeConnectDialog({ open, onOpenChange, info, begin, homeKi
               </InfoButton>
             </div>
             <DialogDescription className="sr-only">What is needed to add this home to Apple Home.</DialogDescription>
-            <div className={CARD}>
-              <div className="px-4 py-3">
-                <div className="text-sm font-medium">A home hub</div>
-                <div className="text-xs text-muted-foreground">Apple TV or HomePod</div>
-              </div>
-              <div className="px-4 py-3">
-                <div className="text-sm font-medium">Your home Wi-Fi</div>
-                <div className="text-xs text-muted-foreground">The one your home hub is on</div>
-              </div>
+            <div className={CARD} data-testid="apple-home-readiness">
+              {[verdict.hub, verdict.wifi].map((line, index) => (
+                checking
+                  ? <Tick key={index} state="waiting" title={index === 0 ? 'Home hub' : 'Your home Wi-Fi'} detail="Checking" />
+                  : line.state === 'plain'
+                    ? (
+                      <div key={index} className="px-4 py-3">
+                        <div className="text-sm font-medium">{line.title}</div>
+                        <div className="text-xs text-muted-foreground">{line.detail}</div>
+                      </div>
+                    )
+                    : <Tick key={index} state={line.state === 'ok' ? 'done' : line.state === 'stop' ? 'problem' : 'ask'} title={line.title} detail={line.detail} />
+              ))}
               {!here && (
                 <Tick state="problem" title="Your iPhone or iPad" detail="Open Homecast there to add it" />
               )}
             </div>
             {problem && <p className="text-xs text-red-500" role="alert">{problem}</p>}
-            <Button className="w-full" disabled={!here || working || !info.canManage} onClick={() => void start()}>
-              {working ? 'Getting ready…' : 'Continue'}
-            </Button>
+            {verdict.blocked && !checking ? (
+              // Known to be wrong: adding now would make a bridge nothing can reach.
+              <Button className="w-full" onClick={() => void check()}>Check again</Button>
+            ) : (
+              <Button className="w-full" disabled={!here || working || checking || !info.canManage} onClick={() => void start()}>
+                {working ? 'Getting ready…' : verdict.unsure ? 'Continue anyway' : 'Continue'}
+              </Button>
+            )}
+            {verdict.unsure && !checking && (
+              <button type="button" className="mx-auto text-xs text-muted-foreground underline-offset-2 hover:underline" onClick={() => void check()}>
+                Check again
+              </button>
+            )}
           </>
         )}
 
