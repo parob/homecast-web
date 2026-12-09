@@ -10,6 +10,7 @@ import { aggregateNumericSeries, aggregateToSeries } from '@/history/aggregate';
 import { launchAgent, useAgentAvailable } from '@/lib/agent-launch';
 import { saveTextFile } from '@/lib/saveFile';
 import { AgentIcon } from '@/components/icons/AgentIcon';
+import { ShowInAppleHomeChip } from '@/components/apple-home/ShowInAppleHomeChip';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ChartKey, TimeChart, type ChartKeyRow } from '@/components/charts/TimeChart';
@@ -409,6 +410,7 @@ export default function RoomStackView({
           to={toTs}
           settings={settings}
           place={here}
+          homeId={homeId}
           toggled={toggled[measure] ?? EMPTY}
           onToggle={(key) => setToggled((prev) => {
             const next = new Set(prev[measure] ?? []);
@@ -558,9 +560,11 @@ function MeasureCard({ sheet, colourIndex, from, to, moment, onMoment, onOpen }:
  * measure at a time.
  */
 function MeasureFocus({
-  sheet, title, compared, comparedFrom, comparing, colourIndex, from, to, settings, place,
+  sheet, title, compared, comparedFrom, comparing, colourIndex, from, to, settings, place, homeId,
   toggled, onToggle, targetsOn, onTargets, onBack, onCompare, onLeave,
 }: {
+  /** The home these readings are from, when there is one to save a tile to. */
+  homeId?: string | null;
   sheet: Sheet | null;
   title: string;
   /** The same measure over the other stretch, when one is being compared. */
@@ -648,6 +652,18 @@ function MeasureFocus({
     };
   });
 
+  // A tile shows one reading. A line that is one accessory's can be one; a
+  // line averaged over a room is no single reading, and neither is a target.
+  const single = sheet.lines.filter(line => !line.setpoint && !line.data.accessoryId.startsWith('room:')
+    && shown.some(series => series.key === line.key));
+  const tileOf = single.length > 0
+    ? {
+      name: single.length === 1 && sheet.lines.filter(line => !line.setpoint).length === 1 ? `${place} ${sheet.title}` : `${single[0].label} ${sheet.title}`,
+      accessoryId: single[0].data.accessoryId,
+      characteristicType: single[0].data.characteristicType,
+    }
+    : null;
+
   const exportIt = async () => {
     const name = `${place} ${sheet.title} ${new Date(from).toISOString().slice(0, 10)}`.replace(/[^\w.-]+/g, '-').toLowerCase();
     const outcome = await saveTextFile(`${name}.csv`, chartCsv({ series: shown }), 'text/csv');
@@ -690,6 +706,17 @@ function MeasureFocus({
             <button type="button" onClick={askAgent} className={CHIP}>
               <AgentIcon className="h-3.5 w-3.5" /> Ask Agent
             </button>
+          )}
+          {homeId && tileOf && (
+            <ShowInAppleHomeChip
+              homeId={homeId}
+              name={tileOf.name}
+              accessoryId={tileOf.accessoryId}
+              characteristicType={tileOf.characteristicType}
+              unit={sheet?.unit}
+              className={CHIP}
+              pressedClassName={CHIP_ON}
+            />
           )}
         </div>
       </div>

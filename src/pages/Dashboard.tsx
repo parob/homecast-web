@@ -87,6 +87,7 @@ import { useSceneCards, cardKey, AddSceneTile, type Card as SceneGridCard } from
 import { mergeVisibleOrder } from '@/lib/scene-rooms';
 import { VirtualAccessoryEditorDialog } from '@/components/virtual-accessories/VirtualAccessoryEditorDialog';
 import { useVirtualAccessories, type VirtualTimerInfo } from '@/components/virtual-accessories/useVirtualAccessories';
+import { useAppleHome, useAppleHomeAnnouncer } from '@/components/apple-home/useAppleHome';
 import { VirtualAccessoryEditProvider } from '@/components/widgets/VirtualAccessoryEditContext';
 
 /**
@@ -4884,6 +4885,11 @@ const Dashboard = () => {
 
   // Filter by selected room, apply visibility, and sort by custom order
   const helperAccessories = useVirtualAccessories(selectedHomeId);
+  // Apple Home for the home on screen. Opening Homecast inside the house is
+  // what brings a dropped connection back: a device that might be at home
+  // says where the home's bridge is, once, and its hub reconnects in seconds.
+  const appleHome = useAppleHome(selectedHomeId ?? undefined);
+  useAppleHomeAnnouncer(appleHome.info);
 
   /**
    * Room grids, by container id. Populated during render so the single
@@ -9860,6 +9866,7 @@ const Dashboard = () => {
           existing={editingHelper}
           onSave={helperAccessories.save}
           onDelete={helperAccessories.remove}
+          appleHomeOffered={appleHome.info.available}
         />
       )}
 
