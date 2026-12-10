@@ -192,28 +192,23 @@ export function settingsNav(flags: SettingsNavFlags): SettingsNavGroup[] {
  * The menu as a phone's index lists it.
  *
  * With `accountCard`, who is signed in is a card at the head of the index, as
- * on iOS, and opens the Account page — so Account is not also a row. What is
- * left of its group (Plan) would be a card of one row, so the account's other
- * page, Connected apps, moves up beside it.
+ * on iOS. It names the plan and opens the Account page, and Plan is a row
+ * there — so neither Account nor Plan is also a row of the index.
  *
  * Without it (nobody to name: a relay's own owner, a browser on the LAN with
  * no login) the index is the menu as it stands.
  */
 export function settingsPhoneIndex(groups: SettingsNavGroup[], accountCard: boolean): SettingsNavGroup[] {
   if (!accountCard) return groups;
-  const itemsOf = (id: SettingsGroupId) => groups.find(group => group.id === id)?.items ?? [];
-  const beside = itemsOf('account').filter(entry => entry.id !== 'account');
-  const apps = itemsOf('more').find(entry => entry.id === 'integrations');
-  // Only beside Plan: with nothing to sit with, Connected apps stays where the menu has it.
-  const move = beside.length > 0 && apps;
   return groups
-    .map(group => {
-      if (group.id === 'account') return { ...group, items: move ? [...beside, apps] : beside };
-      if (group.id === 'more' && move) return { ...group, items: group.items.filter(entry => entry !== apps) };
-      return group;
-    })
+    .map(group => (group.id === 'account'
+      ? { ...group, items: group.items.filter(entry => entry.id !== 'account' && entry.id !== 'plan') }
+      : group))
     .filter(group => group.items.length > 0);
 }
+
+/** On a phone with the account card, Plan opens from Account and steps back to it. */
+export const PHONE_PLAN_PARENT: SettingsTab = 'account';
 
 /** Every page this session can reach, in the menu's order. */
 export function visibleSettingsTabs(flags: SettingsNavFlags): SettingsTab[] {

@@ -11,7 +11,8 @@ import type { MyCloudManagedEnrollmentsResponse } from '@/lib/graphql/types';
 import { isPaidPlan } from '@/lib/plan';
 import { DELETE_MY_ACCOUNT } from '@/lib/graphql/mutations';
 import { openManageSubscriptions } from '@/lib/purchase';
-import { SettingsGroup, SettingsRow } from './kit';
+import { cn } from '@/lib/utils';
+import { SettingsGroup, SettingsRow, useSettingsLayout } from './kit';
 
 /**
  * Deleting your account from inside the app — App Store guideline 5.1.1(v),
@@ -63,6 +64,7 @@ export function DeleteAccountView({
   onManageAppleSubscription,
   variant = 'row',
 }: DeleteAccountViewProps) {
+  const { phone } = useSettingsLayout();
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -111,12 +113,14 @@ export function DeleteAccountView({
   if (variant === 'button') return <div className="contents">{trigger}{dialog}</div>;
   if (variant === 'link') {
     return (
-      <div id="delete" data-settings-group="delete" className="scroll-mt-4 px-0.5">
+      <div id="delete" data-settings-group="delete" className={cn('scroll-mt-4 px-0.5', phone && 'text-center')}>
         <button
           type="button"
           onClick={() => reset(true)}
           data-testid="delete-account-link"
-          className="text-sm text-destructive hover:underline"
+          // Quiet on a phone, at the foot under the ways out: the question it
+          // asks is what says how serious it is.
+          className={cn('text-sm hover:underline', phone ? 'text-muted-foreground' : 'text-destructive')}
         >
           Delete account
         </button>

@@ -51,11 +51,13 @@ vi.mock('../AccountSection', async () => {
   const { useSettingsLayout } = await import('../kit');
   return {
     // The links that are no one home's are listed here, as on the real page.
-    AccountSection: () => {
+    // And, on a phone, the plan: the row that opens the Plan page.
+    AccountSection: ({ plan }: { plan?: string | null }) => {
       const { navigate } = useSettingsLayout();
       return (
-        <div data-testid="page-account">
+        <div data-testid="page-account" data-plan={plan ?? ''}>
           <button onClick={() => navigate('homes', { item: { key: 'collection-C1', title: 'Evening Lights' } })}>open evening lights</button>
+          <button onClick={() => navigate('plan')}>open plan</button>
         </div>
       );
     },
@@ -72,10 +74,15 @@ vi.mock('../HelpSection', () => ({
 vi.mock('../CommunityRelaySection', () => ({ CommunityRelaySection: page('community-relay') }));
 vi.mock('../AppearanceSection', () => ({ AppearanceSection: page('appearance') }));
 vi.mock('../HomesSection', () => ({
-  HomesSection: ({ onSelectHome, openChooser }: { onSelectHome: (id: string) => void; openChooser?: number }) => (
-    <div data-testid="page-homes" data-adding={openChooser ? 'yes' : 'no'}>
-      <button onClick={() => onSelectHome('h2')}>open beach house</button>
-    </div>
+  HomesSection: ({ onSelectHome, openChooser, dialogsOnly }: { onSelectHome: (id: string) => void; openChooser?: number; dialogsOnly?: boolean }) => (
+    dialogsOnly
+      // The pop-ups alone, over whatever page is showing.
+      ? <div data-testid="add-home-popups" data-opened={String(openChooser ?? 0)} />
+      : (
+        <div data-testid="page-homes" data-adding={openChooser ? 'yes' : 'no'}>
+          <button onClick={() => onSelectHome('h2')}>open beach house</button>
+        </div>
+      )
   ),
 }));
 // The home's pages are the server's answer for that home; here they are given.
@@ -233,7 +240,7 @@ describe('SettingsDialog on a desktop', () => {
     expect(within(rail()).queryByTestId('settings-home-page-appleHome')).toBeNull();
   });
 
-  it('adds a home from the menu, under the homes', () => {
+  it('adds a home from the menu, under the homes, as a pop-up over the page that is showing', () => {
     open();
     const add = within(rail()).getByRole('button', { name: 'Add a home' });
     // Last in the Homes group: after every home and the open home's pages,
@@ -241,38 +248,26 @@ describe('SettingsDialog on a desktop', () => {
     const buttons = Array.from(rail().querySelectorAll('button')).map(b => b.textContent ?? '');
     expect(buttons.indexOf('Add a home')).toBe(HOMES.length + DEFAULT_HOME_PAGES.length);
     expect(buttons[buttons.indexOf('Add a home') + 1]).toBe('Appearance');
+    // Nothing is asked of the server about adding until it is pressed.
+    expect(screen.queryByTestId('add-home-popups')).toBeNull();
     fireEvent.click(add);
-    expect(showing('homes')).toBe(true);
-    // The page opens showing how, not waiting for a second tap.
-    expect(screen.getByTestId('page-homes').getAttribute('data-adding')).toBe('yes');
-    expect(add.getAttribute('aria-current')).toBe('page');
-    // No home is open, so no home's pages are listed.
-    expect(screen.queryByTestId('settings-home-pages')).toBeNull();
+    // No page of its own in between: the home that was open still is.
+    expect(screen.getByTestId('add-home-popups').getAttribute('data-opened')).toBe('1');
+    expect(showing('homes')).toBe(false);
+    expect(screen.getByTestId('page-home').textContent).toContain('County Hall');
+    expect(homePage()).toBe('overview');
+    expect(add.getAttribute('aria-current')).toBeNull();
+    // Pressed again after closing them, they open again.
+    fireEvent.click(add);
+    expect(screen.getByTestId('add-home-popups').getAttribute('data-opened')).toBe('2');
   });
 
-  it('lists every home in the menu, with its status and who it belongs to', () => {
+  it('opens them over any other page too, and leaves that page showing', () => {
     open();
-    for (const home of HOMES) expect(within(rail()).getByText(home.name)).toBeTruthy();
-    expect(within(rail()).getAllByTestId('home-status-dot')).toHaveLength(HOMES.length);
-    expect(within(rail()).getAllByText('Shared')).toHaveLength(1);
-  });
-
-  it('is the homes under their heading, then every other page by name', () => {
-    open();
-    const headings = Array.from(rail().querySelectorAll('p')).map(p => p.textContent);
-    expect(headings).toEqual(['Homes']);
-    const buttons = Array.from(rail().querySelectorAll('button')).map(b => b.textContent);
-    const pages = buttons.slice(buttons.indexOf('Add a home') + 1);
-    // Nothing is inside anything: Plan, Agent and Connected apps are rows of
-    // their own, and there is no Advanced to keep them in.
-    expect(pages).toEqual(['Appearance', 'Notifications', 'Agent', 'Plan', 'Account', 'Connected apps', 'Help & About']);
-  });
-
-  it('opens a home from the page behind Add a home', () => {
-    open();
+    fireEvent.click(within(rail()).getByRole('button', { name: 'Appearance' }));
     fireEvent.click(within(rail()).getByRole('button', { name: 'Add a home' }));
-    fireEvent.click(screen.getByText('open beach house'));
-    expect(screen.getByTestId('page-home').textContent).toContain('Beach House');
+    expect(screen.getByTestId('add-home-popups')).toBeTruthy();
+    expect(showing('appearance')).toBe(true);
   });
 
   it('opens straight onto a home, whatever case its id arrives in', () => {
@@ -552,16 +547,34 @@ describe('SettingsDialog on a phone', () => {
   it('lists every other page by name, each on a tile of its own colour', () => {
     open();
     expect(index().queryByText('You')).toBeNull();
-    const rows = ['appearance', 'notifications', 'agent', 'plan', 'integrations', 'help'];
-    expect(rows.map(id => index().getByTestId(`settings-index-${id}`).textContent?.replace(/(Medium text|On · 1 silenced|Standard|abc1234)$/, '')))
-      .toEqual(['Appearance', 'Notifications', 'Agent', 'Plan', 'Connected apps', 'Help & About']);
+    const rows = ['appearance', 'notifications', 'agent', 'integrations', 'help'];
+    expect(rows.map(id => index().getByTestId(`settings-index-${id}`).textContent?.replace(/(Medium text|On · 1 silenced|abc1234)$/, '')))
+      .toEqual(['Appearance', 'Notifications', 'Agent', 'Connected apps', 'Help & About']);
     const tone = (id: string) => index().getByTestId(`settings-index-${id}`).querySelector('[data-tone]')?.getAttribute('data-tone');
-    expect(rows.map(tone)).toEqual(['blue', 'red', 'purple', 'green', 'mint', 'cyan']);
-    // With Account at the head, Plan and Connected apps share a card.
-    expect(index().getByTestId('settings-index-plan').parentElement)
-      .toBe(index().getByTestId('settings-index-integrations').parentElement);
-    expect(index().getByTestId('settings-index-help').parentElement)
-      .not.toBe(index().getByTestId('settings-index-plan').parentElement);
+    expect(rows.map(tone)).toEqual(['blue', 'red', 'purple', 'mint', 'cyan']);
+  });
+
+  it('leaves Plan to the account card, which names it, and to Account, which lists it', () => {
+    open();
+    expect(index().queryByTestId('settings-index-plan')).toBeNull();
+    fireEvent.click(index().getByTestId('settings-index-account'));
+    // The Account page is given the plan to list.
+    expect(screen.getByTestId('page-account').getAttribute('data-plan')).toBe('Standard');
+    fireEvent.click(screen.getByText('open plan'));
+    expect(screen.getByRole('heading', { name: 'Plan' })).toBeTruthy();
+    // And Plan steps back to Account, where it was opened from.
+    back('Account');
+    expect(showing('account')).toBe(true);
+    back('Settings');
+    expect(screen.getByTestId('settings-index')).toBeTruthy();
+  });
+
+  it('keeps Plan a row of the index when there is no card to lead to it', () => {
+    state.userName = null;
+    open({ userEmail: undefined });
+    fireEvent.click(index().getByTestId('settings-index-plan'));
+    back('Settings');
+    expect(screen.getByTestId('settings-index')).toBeTruthy();
   });
 
   it('writes Add a home as an action: no tile, no arrow', () => {
@@ -570,7 +583,8 @@ describe('SettingsDialog on a phone', () => {
     expect(add.querySelector('[data-tone]')).toBeNull();
     expect(index().getAllByTestId('settings-index-home')[0].querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('orange');
     fireEvent.click(add);
-    expect(showing('homes')).toBe(true);
+    expect(screen.getByTestId('add-home-popups')).toBeTruthy();
+    expect(screen.getByTestId('settings-index')).toBeTruthy();
   });
 
   it('leaves the bar unnamed on a home\'s menu, which the home itself heads', () => {
@@ -586,7 +600,6 @@ describe('SettingsDialog on a phone', () => {
     open();
     expect(index().getByText('Medium text')).toBeTruthy();
     expect(index().getByText('On · 1 silenced')).toBeTruthy();
-    expect(index().getByText('Standard')).toBeTruthy();
     expect(index().getByText('abc1234')).toBeTruthy();
   });
 
@@ -616,14 +629,12 @@ describe('SettingsDialog on a phone', () => {
     expect(screen.getByTestId('settings-index')).toBeTruthy();
   });
 
-  it('pops Plan and Connected apps straight back to the index: nothing is inside anything', () => {
+  it('pops Connected apps straight back to the index', () => {
     open();
-    for (const name of ['Plan', 'Connected apps']) {
-      fireEvent.click(index().getByText(name));
-      expect(screen.getByRole('heading', { name })).toBeTruthy();
-      back('Settings');
-      expect(screen.getByTestId('settings-index')).toBeTruthy();
-    }
+    fireEvent.click(index().getByText('Connected apps'));
+    expect(screen.getByRole('heading', { name: 'Connected apps' })).toBeTruthy();
+    back('Settings');
+    expect(screen.getByTestId('settings-index')).toBeTruthy();
   });
 
   it("opens a home on its menu, a row of it on that page, and steps back through both", () => {
@@ -663,11 +674,13 @@ describe('SettingsDialog on a phone', () => {
     expect(homePage()).toBe('menu');
   });
 
-  it('offers Add a home in the index, where All homes was', () => {
+  it('offers Add a home in the index, and opens it over the index', () => {
     open();
     expect(index().queryByText('All homes')).toBeNull();
     fireEvent.click(index().getByText('Add a home'));
-    expect(screen.getByTestId('page-homes').getAttribute('data-adding')).toBe('yes');
+    expect(screen.getByTestId('add-home-popups').getAttribute('data-opened')).toBe('1');
+    expect(screen.getByTestId('settings-index')).toBeTruthy();
+    expect(screen.queryByTestId('page-homes')).toBeNull();
   });
 
   it('opens a deep link on its page, not on the index', () => {

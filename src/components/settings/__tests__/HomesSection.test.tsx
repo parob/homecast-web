@@ -219,6 +219,16 @@ describe('Settings → Homes', () => {
     expect(upgrade).toHaveBeenCalled();
   });
 
+  it('can be the pop-ups alone, opened at once, with no page under them', () => {
+    // What "Add a home" in the menu mounts, over whatever page is showing.
+    renderHomes([home()], { dialogsOnly: true, openChooser: 1 });
+    expect(screen.queryByTestId('homes-settings')).toBeNull();
+    const chooser = within(screen.getByTestId('add-home-chooser'));
+    expect(chooser.getByText('On the cloud relay')).toBeTruthy();
+    fireEvent.click(chooser.getByRole('button', { name: 'Set up' }));
+    expect(screen.getByText('Which Apple ID will you invite the relay from?')).toBeTruthy();
+  });
+
   it('explains every way to add a home, and starts the cloud relay setup from its row', () => {
     renderHomes([home()]);
     fireEvent.click(screen.getByRole('button', { name: 'Add a home' }));

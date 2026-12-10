@@ -71,9 +71,16 @@ interface HomesSectionProps {
   onOpenShare?: (key: string, title: string) => void;
   /**
    * Changes each time "Add a home" is chosen in the menu, and is 0 otherwise:
-   * the page opens showing how to add one, not waiting for a second tap.
+   * the ways to add one open at once, not waiting for a second tap.
    */
   openChooser?: number;
+  /**
+   * Only the pop-ups: the ways to add a home and the setup that follows, with
+   * no page under them. "Add a home" in the menu opens them over whatever is
+   * showing; it used to leave for this page first, which was a screen nobody
+   * asked for between the press and the thing pressed for.
+   */
+  dialogsOnly?: boolean;
 }
 
 const ROLE_LABELS: Record<string, string> = { owner: 'Owner', admin: 'Admin', control: 'Control', view: 'View' };
@@ -281,7 +288,7 @@ function HomeListProblem({ home }: { home: HomeKitHome }) {
   return <p className="mt-1 text-xs text-amber-700 dark:text-amber-400" data-testid="home-list-problem">{problem}</p>;
 }
 
-export function HomesSection({ homes: homesProp, autoOpenEnroll, accountType, handleUpgradeForCloudRelay, cloudSignupsAvailable = true, developerMode, onSelectHome, onOpenShare, openChooser = 0 }: HomesSectionProps) {
+export function HomesSection({ homes: homesProp, autoOpenEnroll, accountType, handleUpgradeForCloudRelay, cloudSignupsAvailable = true, developerMode, onSelectHome, onOpenShare, openChooser = 0, dialogsOnly = false }: HomesSectionProps) {
   // Keep the list fresh so each row's status reflects the live server state
   // rather than the snapshot captured at dialog-open time.
   const { data: liveHomes, refetch: refetchHomes } = useHomes();
@@ -463,6 +470,7 @@ export function HomesSection({ homes: homesProp, autoOpenEnroll, accountType, ha
 
   return (
     <>
+      {!dialogsOnly && (
       <div className="space-y-6" data-testid="homes-settings">
         {/* No description: the rows say how each home connects and who has
             it, which is all a sentence up here would have said. */}
@@ -568,6 +576,7 @@ export function HomesSection({ homes: homesProp, autoOpenEnroll, accountType, ha
           </SettingsGroup>
         )}
       </div>
+      )}
 
       <AddHomeChooser
         open={chooserOpen}
