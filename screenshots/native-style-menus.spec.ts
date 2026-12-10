@@ -40,6 +40,25 @@ async function openDashboard(page: Page) {
   await page.waitForTimeout(800);
 }
 
+/**
+ * Press and let go where the pointer is, as a hand does: the release comes
+ * 150ms after the press whatever the page is doing.
+ *
+ * `await page.mouse.down()` does not return until the page has finished with
+ * the press, and opening a menu is the slowest thing a press does here. On a
+ * slow runner that took 300ms, the release came 485ms after the press, and the
+ * menu rightly read a press that long as a choice: the test failed on the
+ * machine's speed, not on the app. Measured with the CPU slowed fourteen
+ * times: waiting for the press, the menu stayed open 0 times in 6; released
+ * like this, 6 in 6. With the guard switched off it still fails, every time.
+ */
+async function click(page: Page) {
+  const pressed = page.mouse.down();
+  await page.waitForTimeout(150);
+  await page.mouse.up();
+  await pressed;
+}
+
 const rect = (page: Page, selector: string) => page.evaluate((sel) => {
   const b = document.querySelector(sel)!.getBoundingClientRect();
   return { left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: b.width, height: b.height };
@@ -96,9 +115,7 @@ test.describe('native-style menus', () => {
     const box = (await trigger.boundingBox())!;
     // Press and release without moving: the menu opens under the pointer.
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.down();
-    await page.waitForTimeout(150);
-    await page.mouse.up();
+    await click(page);
     const menu = page.getByRole('menu');
     await expect(menu).toBeVisible();
     await page.waitForTimeout(700);
@@ -118,10 +135,8 @@ test.describe('native-style menus', () => {
     await openDashboard(page);
     const words = await rect(page, '[data-tour="home-selector"] span');
     await page.mouse.move(words.left + 30, words.top + words.height / 2);
-    await page.mouse.down();
-    // As long as a hand holds a click: by now the menu is under the pointer.
-    await page.waitForTimeout(150);
-    await page.mouse.up();
+    // As long as a hand holds a click: by then the menu is under the pointer.
+    await click(page);
     const menu = page.locator('[data-tour="home-navigation-menu"]');
     await expect(menu).toBeVisible();
     await page.waitForTimeout(700);
