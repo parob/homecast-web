@@ -63,7 +63,19 @@ export const APPLE_HOME_UNAVAILABLE: AppleHomeInfo = {
 };
 
 /** What a tile draws. */
-export type TileKind = 'reading' | 'list';
+export type TileKind = 'reading' | 'readings' | 'list' | 'timer' | 'message';
+
+/** Every kind, for reading a stored tile: one of a kind this build does not know is not offered. */
+export const TILE_KIND_NAMES: readonly TileKind[] = ['reading', 'readings', 'list', 'timer', 'message'];
+
+/** One reading among a few. */
+export interface TileReading {
+  accessoryId: string;
+  characteristicType: string;
+  unit?: string;
+  /** What it is called on the tile. Absent means the accessory's own name. */
+  label?: string;
+}
 
 /**
  * A tile: a picture Homecast draws, shown wherever a picture can be shown.
@@ -76,12 +88,17 @@ export interface TileDefinition {
   kind: TileKind;
   /** Show it in Apple Home as well. Absent means no. */
   appleHome?: boolean;
-  /** `reading`: the one value drawn large. */
+  /**
+   * `reading`: the one value drawn large. `timer`: the virtual timer whose
+   * time left is drawn. `message`: the virtual text accessory whose words are.
+   */
   accessoryId?: string;
   characteristicType?: string;
   unit?: string;
   /** `list`: the accessories listed with whether each is on. */
   accessoryIds?: string[];
+  /** `readings`: up to four values, side by side. */
+  readings?: TileReading[];
 }
 
 /** One thing as the Mac's bridge is told to declare it. */

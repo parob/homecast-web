@@ -62,6 +62,10 @@ describe('a stored tile', () => {
   it('is not a tile without a name, a home or a known kind', () => {
     expect(readTile(JSON.stringify({ homeId: 'h', kind: 'reading' }), 'x')).toBeNull();
     expect(readTile(JSON.stringify({ name: 'n', homeId: 'h', kind: 'chart' }), 'x')).toBeNull();
+    // Every kind this build draws is one.
+    for (const kind of ['reading', 'readings', 'list', 'timer', 'message']) {
+      expect(readTile(JSON.stringify({ name: 'n', homeId: 'h', kind }), 'x')).toMatchObject({ kind });
+    }
     expect(readTile('not json', 'x')).toBeNull();
   });
 });

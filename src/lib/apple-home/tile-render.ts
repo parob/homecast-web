@@ -35,6 +35,12 @@ export interface TileRow {
   on: boolean;
 }
 
+export interface TileCell {
+  label: string;
+  figure: string;
+  unit: string;
+}
+
 /** What a tile says, before anything is drawn. */
 export interface TileContent {
   title: string;
@@ -44,6 +50,12 @@ export interface TileContent {
   caption?: string;
   /** `list`: one row for each accessory. */
   rows?: TileRow[];
+  /** `readings`: a few values, side by side. */
+  cells?: TileCell[];
+  /** `timer`: how far through it is, from 0 to 1. Drawn as a bar under the figure. */
+  progress?: number;
+  /** `message`: the words, drawn as large as they fit. */
+  message?: string;
   /** Nothing could be read: said plainly, not drawn as a zero. */
   empty?: string;
 }
@@ -121,9 +133,78 @@ export function formatReading(value: unknown): string {
   return '';
 }
 
-export function tileContent(tile: TileDefinition, accessories: HomeKitAccessory[]): TileContent {
+/** What a reading of an accessory says: its figure, and the unit after it. */
+function readingOf(
+  accessory: HomeKitAccessory, characteristicType: string | undefined, unit: string | undefined,
+): { figure: string; unit: string } | null {
+  const characteristic = characteristicOf(accessory, characteristicType);
+  if (!characteristic) return null;
+  const value = read(characteristic.value);
+  const word = stateWord(accessory, characteristic.characteristicType, value);
+  return {
+    figure: word ?? formatReading(value),
+    unit: word ? '' : unit ?? UNITS[characteristic.characteristicType] ?? '',
+  };
+}
+
+/** A virtual timer as the relay publishes it among the home's accessories. */
+interface TimerFields {
+  virtualTimerState?: 'idle' | 'active' | 'paused';
+  virtualDurationMs?: number;
+  virtualEndsAt?: number;
+  virtualRemainingMs?: number;
+}
+
+/** Time left, as a person would say it: minutes under an hour, then hours and minutes. */
+export function formatTimeLeft(ms: number): { figure: string; unit: string } {
+  const seconds = Math.max(0, Math.ceil(ms / 1000));
+  if (seconds < 60) return { figure: String(seconds), unit: 'sec' };
+  const minutes = Math.ceil(seconds / 60);
+  if (minutes < 60) return { figure: String(minutes), unit: 'min' };
+  const hours = Math.floor(minutes / 60);
+  return { figure: `${hours}:${String(minutes % 60).padStart(2, '0')}`, unit: 'h' };
+}
+
+export function tileContent(tile: TileDefinition, accessories: HomeKitAccessory[], now: number = Date.now()): TileContent {
   const byId = new Map(accessories.map((accessory) => [accessory.id.toUpperCase(), accessory]));
   const find = (id: string | undefined) => (id ? byId.get(id.toUpperCase()) : undefined);
+
+  if (tile.kind === 'readings') {
+    const cells: TileCell[] = [];
+    for (const reading of (tile.readings ?? []).slice(0, 4)) {
+      const accessory = find(reading.accessoryId);
+      if (!accessory) continue;
+      const said = accessory.isReachable ? readingOf(accessory, reading.characteristicType, reading.unit) : null;
+      // One that cannot be read keeps its place and says so, so the others do not move.
+      cells.push({ label: reading.label ?? accessory.name, figure: said?.figure ?? '–', unit: said?.unit ?? '' });
+    }
+    return cells.length ? { title: tile.name, cells } : { title: tile.name, empty: 'No reading' };
+  }
+
+  if (tile.kind === 'timer') {
+    const accessory = find(tile.accessoryId) as (HomeKitAccessory & TimerFields) | undefined;
+    if (!accessory) return { title: tile.name, empty: 'No timer' };
+    const state = accessory.virtualTimerState ?? 'idle';
+    const duration = accessory.virtualDurationMs ?? 0;
+    const left = state === 'active' && accessory.virtualEndsAt !== undefined
+      ? accessory.virtualEndsAt - now
+      : accessory.virtualRemainingMs;
+    if (state === 'idle' || left === undefined) return { title: tile.name, empty: 'Not running' };
+    if (left <= 0) return { title: tile.name, empty: 'Finished' };
+    return {
+      title: tile.name,
+      ...formatTimeLeft(left),
+      caption: state === 'paused' ? 'Paused' : 'left',
+      progress: duration > 0 ? Math.min(1, Math.max(0, 1 - left / duration)) : undefined,
+    };
+  }
+
+  if (tile.kind === 'message') {
+    const accessory = find(tile.accessoryId);
+    const characteristic = characteristicOf(accessory, 'virtual_text') ?? characteristicOf(accessory, undefined);
+    const words = characteristic ? String(read(characteristic.value) ?? '').trim() : '';
+    return words ? { title: tile.name, message: words } : { title: tile.name, empty: 'No message' };
+  }
 
   if (tile.kind === 'list') {
     const rows: TileRow[] = [];
@@ -141,17 +222,10 @@ export function tileContent(tile: TileDefinition, accessories: HomeKitAccessory[
   }
 
   const accessory = find(tile.accessoryId);
-  const characteristic = characteristicOf(accessory, tile.characteristicType);
-  if (!accessory || !characteristic) return { title: tile.name, empty: 'No reading' };
+  const said = accessory ? readingOf(accessory, tile.characteristicType, tile.unit) : null;
+  if (!accessory || !said) return { title: tile.name, empty: 'No reading' };
   if (!accessory.isReachable) return { title: tile.name, empty: 'No Response' };
-  const value = read(characteristic.value);
-  const word = stateWord(accessory, characteristic.characteristicType, value);
-  return {
-    title: tile.name,
-    figure: word ?? formatReading(value),
-    unit: word ? '' : tile.unit ?? UNITS[characteristic.characteristicType] ?? '',
-    caption: accessory.name,
-  };
+  return { title: tile.name, ...said, caption: accessory.name };
 }
 
 // --- drawing -------------------------------------------------------------
@@ -217,8 +291,76 @@ function drawInto(
     return;
   }
 
+  if (content.cells) {
+    const cells = content.cells.slice(0, 4);
+    const columns = cells.length === 1 ? 1 : 2;
+    const rows = Math.ceil(cells.length / columns);
+    const top = y + height * 0.18;
+    const cellWidth = width / columns;
+    const cellHeight = (height * 0.82) / rows;
+    cells.forEach((cell, index) => {
+      const left = x + cellWidth * (index % columns);
+      const base = top + cellHeight * Math.floor(index / columns);
+      let size = Math.round(cellHeight * (rows === 1 ? 0.5 : 0.52));
+      const fits = () => {
+        context.font = `700 ${size}px ${FONT}`;
+        const figureWidth = context.measureText(cell.figure).width;
+        context.font = `600 ${Math.round(size * 0.42)}px ${FONT}`;
+        return figureWidth + (cell.unit ? context.measureText(cell.unit).width + size * 0.06 : 0) <= cellWidth * 0.9;
+      };
+      while (size > 28 && !fits()) size -= 6;
+      const baseline = base + cellHeight * 0.6;
+      context.fillStyle = INK;
+      context.textAlign = 'left';
+      context.font = `700 ${size}px ${FONT}`;
+      context.fillText(cell.figure, left, baseline);
+      if (cell.unit) {
+        const figureWidth = context.measureText(cell.figure).width;
+        context.fillStyle = MUTED;
+        context.font = `600 ${Math.round(size * 0.42)}px ${FONT}`;
+        context.fillText(cell.unit, left + figureWidth + size * 0.06, baseline);
+      }
+      context.fillStyle = MUTED;
+      context.font = `500 ${Math.round(Math.min(cellHeight * 0.15, height * 0.075))}px ${FONT}`;
+      context.fillText(clip(context, cell.label, cellWidth * 0.9), left, base + cellHeight * 0.86);
+    });
+    return;
+  }
+
+  if (content.message !== undefined) {
+    // As large as lets the words fit in four lines; a long message ends in an ellipsis.
+    const words = content.message.split(/\s+/).filter(Boolean);
+    let size = Math.round(height * 0.24);
+    let lines: string[] = [];
+    const wrap = () => {
+      context.font = `700 ${size}px ${FONT}`;
+      lines = [];
+      let line = '';
+      for (const word of words) {
+        const next = line ? `${line} ${word}` : word;
+        if (line && context.measureText(next).width > width) {
+          lines.push(line);
+          line = word;
+        } else {
+          line = next;
+        }
+      }
+      if (line) lines.push(line);
+      return lines.length <= 4 && lines.every((entry) => context.measureText(entry).width <= width);
+    };
+    while (!wrap() && size > Math.round(height * 0.1)) size -= 6;
+    if (lines.length > 4) lines = [...lines.slice(0, 3), `${lines[3]}…`];
+    context.fillStyle = INK;
+    context.textAlign = 'left';
+    context.font = `700 ${size}px ${FONT}`;
+    const lineHeight = size * 1.18;
+    const first = y + height * 0.2 + ((height * 0.8) - lineHeight * lines.length) / 2 + size * 0.9;
+    lines.forEach((line, index) => context.fillText(clip(context, line, width), x, first + lineHeight * index));
+    return;
+  }
+
   const figure = content.figure ?? '';
-  let size = Math.round(height * 0.5);
+  let size = Math.round(height * (content.progress === undefined ? 0.5 : 0.42));
   context.font = `700 ${size}px ${FONT}`;
   const unitRatio = 0.42;
   const measure = () => {
@@ -228,7 +370,16 @@ function drawInto(
     return figureWidth + (content.unit ? context.measureText(content.unit).width + size * 0.06 : 0);
   };
   while (size > 40 && measure() > width) size -= 8;
-  const baseline = y + height * 0.72;
+  const baseline = y + height * (content.progress === undefined ? 0.72 : 0.62);
+  if (content.progress !== undefined) {
+    // How far through, as a bar between the figure and what it is.
+    const barTop = y + height * 0.72;
+    const barHeight = Math.max(8, height * 0.045);
+    context.fillStyle = '#2a3140';
+    context.fillRect(x, barTop, width, barHeight);
+    context.fillStyle = ACCENT;
+    context.fillRect(x, barTop, width * content.progress, barHeight);
+  }
   context.fillStyle = INK;
   context.textAlign = 'left';
   context.font = `700 ${size}px ${FONT}`;

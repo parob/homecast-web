@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
-import { GLANCE_SAFE, TILE_HEIGHT, TILE_WIDTH, formatReading, tileContent } from '../tile-render';
+import { GLANCE_SAFE, TILE_HEIGHT, TILE_WIDTH, formatReading, formatTimeLeft, tileContent } from '../tile-render';
 import type { TileDefinition } from '../types';
 
 const HOME = 'aaaaaaaa-0000-4000-8000-000000000001';
@@ -76,6 +76,82 @@ describe('what a tile says', () => {
   it('says there is nothing to show for a list of accessories that are all gone', () => {
     const tile: TileDefinition = { id: 't', name: 'Downstairs', homeId: HOME, kind: 'list', accessoryIds: ['missing'] };
     expect(tileContent(tile, [lamp])).toEqual({ title: 'Downstairs', empty: 'Nothing to show' });
+  });
+});
+
+describe('a few readings', () => {
+  it('puts each beside the others under the accessory\'s name, or the label it was given', () => {
+    const tile: TileDefinition = {
+      id: 't', name: 'Upstairs', homeId: HOME, kind: 'readings',
+      readings: [
+        { accessoryId: 'BBBB', characteristicType: 'current_temperature' },
+        { accessoryId: 'AAAA', characteristicType: 'power', unit: 'W', label: 'Whole house' },
+      ],
+    };
+    expect(tileContent(tile, [meter, hall]).cells).toEqual([
+      { label: 'Hall', figure: '20.5', unit: '°' },
+      { label: 'Whole house', figure: '3180', unit: 'W' },
+    ]);
+  });
+
+  it('keeps the place of one that does not answer, and leaves out one that is gone', () => {
+    const tile: TileDefinition = {
+      id: 't', name: 'Doors', homeId: HOME, kind: 'readings',
+      readings: [
+        { accessoryId: 'EEEE', characteristicType: 'contact_state' },
+        { accessoryId: 'gone', characteristicType: 'contact_state' },
+        { accessoryId: 'BBBB', characteristicType: 'current_temperature' },
+      ],
+    };
+    expect(tileContent(tile, [door, hall]).cells).toEqual([
+      { label: 'Back Door', figure: '–', unit: '' },
+      { label: 'Hall', figure: '20.5', unit: '°' },
+    ]);
+    expect(tileContent({ ...tile, readings: [] }, [hall])).toEqual({ title: 'Doors', empty: 'No reading' });
+  });
+});
+
+describe('time left on a virtual timer', () => {
+  const NOW = 1_800_000_000_000;
+  const timer = (fields: object) => ({ ...accessory('T1', 'Laundry', [['virtual_timer', 'active']]), virtualType: 'timer', ...fields }) as HomeKitAccessory;
+  const tile: TileDefinition = { id: 't', name: 'Laundry', homeId: HOME, kind: 'timer', accessoryId: 't1' };
+
+  it('counts down from when it ends, and says how far through it is', () => {
+    const running = timer({ virtualTimerState: 'active', virtualDurationMs: 60 * 60_000, virtualEndsAt: NOW + 42 * 60_000 });
+    const content = tileContent(tile, [running], NOW);
+    expect(content).toMatchObject({ title: 'Laundry', figure: '42', unit: 'min', caption: 'left' });
+    expect(content.progress).toBeCloseTo(0.3);
+  });
+
+  it('says paused, with what was left', () => {
+    const paused = timer({ virtualTimerState: 'paused', virtualDurationMs: 60 * 60_000, virtualRemainingMs: 15 * 60_000 });
+    expect(tileContent(tile, [paused], NOW)).toMatchObject({ figure: '15', unit: 'min', caption: 'Paused', progress: 0.75 });
+  });
+
+  it('says so when it is not running, has finished, or is not there', () => {
+    expect(tileContent(tile, [timer({ virtualTimerState: 'idle' })], NOW)).toEqual({ title: 'Laundry', empty: 'Not running' });
+    expect(tileContent(tile, [timer({ virtualTimerState: 'active', virtualEndsAt: NOW - 1 })], NOW)).toEqual({ title: 'Laundry', empty: 'Finished' });
+    expect(tileContent(tile, [], NOW)).toEqual({ title: 'Laundry', empty: 'No timer' });
+  });
+
+  it('writes the time as a person would say it', () => {
+    expect(formatTimeLeft(42_000)).toEqual({ figure: '42', unit: 'sec' });
+    expect(formatTimeLeft(42 * 60_000)).toEqual({ figure: '42', unit: 'min' });
+    expect(formatTimeLeft(65 * 60_000)).toEqual({ figure: '1:05', unit: 'h' });
+  });
+});
+
+describe('a message', () => {
+  const tile: TileDefinition = { id: 't', name: 'Note', homeId: HOME, kind: 'message', accessoryId: 'M1' };
+
+  it('is the words a virtual text accessory holds', () => {
+    const note = accessory('M1', 'Note', [['virtual_text', 'Bins out tonight']]);
+    expect(tileContent(tile, [note])).toEqual({ title: 'Note', message: 'Bins out tonight' });
+  });
+
+  it('says so when there are none', () => {
+    expect(tileContent(tile, [accessory('M1', 'Note', [['virtual_text', '  ']])])).toEqual({ title: 'Note', empty: 'No message' });
+    expect(tileContent(tile, [])).toEqual({ title: 'Note', empty: 'No message' });
   });
 });
 

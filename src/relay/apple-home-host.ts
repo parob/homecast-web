@@ -21,7 +21,7 @@ import { appleHomeValue, thingsToShow, valueFromAppleHome } from '../lib/apple-h
 import { drawTile, tileContent } from '../lib/apple-home/tile-render';
 import type { TileDefinition } from '../lib/apple-home/types';
 import { HomeKit } from '../native/homekit-bridge';
-import { applyVirtualWrite } from './virtual-accessories';
+import { applyVirtualWrite, listVirtualAccessories } from './virtual-accessories';
 
 /** How often tiles are drawn again. A tile is a glance, not a live feed. */
 const DRAW_EVERY_MS = 30_000;
@@ -82,7 +82,12 @@ async function drawAll(): Promise<void> {
     if (shown.length === 0) continue;
     let accessories;
     try {
-      accessories = await HomeKit.listAccessories({ homeId, includeValues: true });
+      // The home's own accessories and Homecast's virtual ones, as one list:
+      // a tile can show a virtual number, a timer's time left or a message.
+      accessories = [
+        ...await HomeKit.listAccessories({ homeId, includeValues: true }),
+        ...listVirtualAccessories({ homeId }),
+      ];
     } catch {
       continue;   // the next round will have them
     }

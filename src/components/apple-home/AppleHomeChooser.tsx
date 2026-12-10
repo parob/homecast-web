@@ -2,6 +2,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Switch } from '@/components/ui/switch';
 import type { VirtualAccessoryDefinition } from '@/automation/types/automation';
 import { appleHomeKind } from '@/lib/apple-home/things';
+import { tileKindInfo } from '@/lib/apple-home/tiles';
 import type { TileDefinition } from '@/lib/apple-home/types';
 import { InfoButton } from '@/components/settings/kit';
 
@@ -75,7 +76,7 @@ export function AppleHomeChooser({ open, onOpenChange, tiles, accessories, canMa
                 <Row
                   key={tile.id}
                   name={tile.name}
-                  what={tile.kind === 'list' ? 'List' : 'Reading'}
+                  what={tileKindInfo(tile.kind).name}
                   checked={tile.appleHome === true}
                   disabled={!canManage}
                   onChange={(shown) => onTile(tile, shown)}

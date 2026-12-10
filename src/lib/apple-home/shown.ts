@@ -22,7 +22,7 @@ export interface ShownRow {
   /** Where it is and what it is, in a few words. */
   detail: string;
   /** What it is in Apple Home, for the row's icon. */
-  kind: 'reading' | 'list' | Exclude<AppleHomeThing['kind'], 'tile'>;
+  kind: TileDefinition['kind'] | Exclude<AppleHomeThing['kind'], 'tile'>;
 }
 
 interface NamedAccessory {
@@ -42,6 +42,12 @@ export function shownTileRow(
     const count = tile.accessoryIds?.length ?? 0;
     return { title: tile.name, detail: count > 0 ? `List of ${count} ${count === 1 ? 'accessory' : 'accessories'}` : 'List', kind: 'list' };
   }
+  if (tile.kind === 'readings') {
+    const count = tile.readings?.length ?? 0;
+    return { title: tile.name, detail: count === 1 ? '1 reading' : `${count} readings`, kind: 'readings' };
+  }
+  if (tile.kind === 'timer') return { title: tile.name, detail: 'Time left', kind: 'timer' };
+  if (tile.kind === 'message') return { title: tile.name, detail: 'Message', kind: 'message' };
   // Ids are UUIDs, and the relay and the server spell them in different cases.
   const wanted = tile.accessoryId?.toUpperCase();
   const accessory = wanted ? accessories.find(a => a.id.toUpperCase() === wanted) : undefined;

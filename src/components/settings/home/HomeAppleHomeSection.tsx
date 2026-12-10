@@ -1,7 +1,8 @@
 import { localIdentity } from '@/server/local-identity';
 import { useState, type ComponentType, type ReactNode } from 'react';
 import {
-  ChevronDown, ChevronRight, Gauge, List, ListChecks, MoreHorizontal, Radar, SlidersHorizontal, ToggleLeft,
+  ChevronDown, ChevronRight, Gauge, LayoutGrid, List, ListChecks, MessageSquare, MoreHorizontal, Radar, SlidersHorizontal, Timer,
+  ToggleLeft,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -32,7 +33,10 @@ interface Props {
 
 const KIND_ICON: Record<ShownRow['kind'], ComponentType<{ className?: string }>> = {
   reading: Gauge,
+  readings: LayoutGrid,
   list: List,
+  timer: Timer,
+  message: MessageSquare,
   switch: ToggleLeft,
   sensor: Radar,
   mode: ListChecks,

@@ -12,10 +12,12 @@ import {
 } from '@/components/automations/characteristics';
 import { canonicalHistoryType } from '@/history/keys';
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
-import type { TileDefinition, TileKind } from './types';
+import type { TileDefinition, TileKind, TileReading } from './types';
 
 /** The most accessories a list tile names. A sixth would not be readable at tile size. */
 export const LIST_TILE_LIMIT = 5;
+/** The most readings a tile shows side by side. */
+export const READINGS_TILE_LIMIT = 4;
 
 export interface TileKindInfo {
   kind: TileKind;
@@ -23,13 +25,25 @@ export interface TileKindInfo {
   name: string;
   /** What it draws, in a few words. */
   detail: string;
+  /** What the home must have before the kind can be made, said when it has none. */
+  needs?: string;
 }
 
 /** The kinds of tile, in the order the gallery offers them. */
 export const TILE_KINDS: readonly TileKindInfo[] = [
   { kind: 'reading', name: 'One reading', detail: 'A value, drawn large' },
+  { kind: 'readings', name: 'A few readings', detail: `Up to ${READINGS_TILE_LIMIT}` },
   { kind: 'list', name: 'What is on', detail: `Up to ${LIST_TILE_LIMIT} accessories` },
+  { kind: 'timer', name: 'Time left', detail: 'A virtual timer', needs: 'Make a virtual timer first' },
+  { kind: 'message', name: 'A message', detail: 'Text you or an automation set', needs: 'Make a virtual text accessory first' },
 ];
+
+/** How many things a tile of this kind shows: one, or up to a few. */
+export function tileLimit(kind: TileKind): number {
+  if (kind === 'list') return LIST_TILE_LIMIT;
+  if (kind === 'readings') return READINGS_TILE_LIMIT;
+  return 1;
+}
 
 export function tileKindInfo(kind: TileKind): TileKindInfo {
   return TILE_KINDS.find((entry) => entry.kind === kind) ?? TILE_KINDS[0];
@@ -45,11 +59,21 @@ export interface ReadingChoice {
   readingName: string;
   roomName?: string;
   unit?: string;
+  /** An amount (a temperature, a level), not a state (on, locked). */
+  amount: boolean;
 }
 
 const sameId = (a: string | undefined, b: string | undefined) => !!a && !!b && a.toUpperCase() === b.toUpperCase();
 
+/** A virtual accessory, as the relay publishes it among the home's accessories. */
+type Published = HomeKitAccessory & { isVirtual?: boolean; virtualType?: string };
+
+/** The virtual accessories whose value is an amount, and so can be read like a sensor's. */
+const VIRTUAL_AMOUNTS: Record<string, string> = { input_number: 'virtual_number', counter: 'virtual_count' };
+
 function readingsOf(accessory: HomeKitAccessory): WritableChar[] {
+  const amount = VIRTUAL_AMOUNTS[(accessory as Published).virtualType ?? ''];
+  if (amount) return [{ type: amount, label: 'Value', kind: 'number' }];
   return sortByHistoryImportance(getRecordableCharacteristics(accessory));
 }
 
@@ -62,6 +86,7 @@ function asChoice(accessory: HomeKitAccessory, reading: WritableChar): ReadingCh
     readingName: reading.label,
     roomName: accessory.roomName,
     unit: reading.unit,
+    amount: reading.kind === 'number' || reading.kind === 'range',
   };
 }
 
@@ -89,6 +114,26 @@ export function listChoices(accessories: readonly HomeKitAccessory[]): HomeKitAc
     service.characteristics.some((characteristic) => ON_TYPES.includes(characteristic.characteristicType))));
 }
 
+/** The virtual accessories of one type, which is what a timer or a message tile shows. */
+function virtualOf(accessories: readonly HomeKitAccessory[], type: string): HomeKitAccessory[] {
+  return accessories.filter((accessory) => (accessory as Published).virtualType === type);
+}
+
+/** The virtual timers a "Time left" tile can show. */
+export function timerChoices(accessories: readonly HomeKitAccessory[]): HomeKitAccessory[] {
+  return virtualOf(accessories, 'timer');
+}
+
+/** The virtual text accessories a message tile can show. */
+export function messageChoices(accessories: readonly HomeKitAccessory[]): HomeKitAccessory[] {
+  return virtualOf(accessories, 'input_text');
+}
+
+/** One reading as a tile of several keeps it. */
+export function asTileReading(choice: ReadingChoice): TileReading {
+  return { accessoryId: choice.accessoryId, characteristicType: choice.characteristicType, unit: choice.unit, label: choice.accessoryName };
+}
+
 /** The tile, if there is one, that already shows this reading. */
 export function findReadingTile(
   tiles: readonly TileDefinition[], accessoryId: string, characteristicType: string,
@@ -114,8 +159,22 @@ export function sampleTile(kind: TileKind, homeId: string, accessories: readonly
     if (chosen.length === 0) return null;
     return { name: 'What is on', homeId, kind: 'list', accessoryIds: chosen.map((accessory) => accessory.id) };
   }
+  if (kind === 'timer' || kind === 'message') {
+    const [first] = kind === 'timer' ? timerChoices(accessories) : messageChoices(accessories);
+    return first ? { name: first.name, homeId, kind, accessoryId: first.id } : null;
+  }
   const choices = readingChoices(accessories.filter((accessory) => accessory.isReachable));
   const all = choices.length ? choices : readingChoices(accessories);
+  if (kind === 'readings') {
+    // One reading from each of the first few accessories: an accessory's own
+    // readings side by side say less than four rooms' temperatures do.
+    // Amounts before states: four temperatures read better side by side than four "On"s.
+    const amountsFirst = [...all.filter((entry) => entry.amount), ...all.filter((entry) => !entry.amount)];
+    const firsts = amountsFirst.filter((entry, index) => amountsFirst.findIndex((other) => other.accessoryId === entry.accessoryId) === index);
+    const chosen = (firsts.length >= 2 ? firsts : amountsFirst).slice(0, READINGS_TILE_LIMIT);
+    if (chosen.length < 2) return null;
+    return { name: 'Readings', homeId, kind: 'readings', readings: chosen.map(asTileReading) };
+  }
   // A temperature is what most homes have and what reads best large.
   const choice = all.find((entry) => canonicalHistoryType(entry.characteristicType) === 'current_temperature') ?? all[0];
   return choice ? readingDraft(homeId, choice) : null;
@@ -138,6 +197,8 @@ export function whyNotSaveable(tile: TileDraft): string | null {
   if (!tile.name.trim()) return 'Give it a name';
   if (tile.kind === 'reading' && !(tile.accessoryId && tile.characteristicType)) return 'Choose what it shows';
   if (tile.kind === 'list' && !(tile.accessoryIds && tile.accessoryIds.length > 0)) return 'Choose what it shows';
+  if (tile.kind === 'readings' && !(tile.readings && tile.readings.length > 0)) return 'Choose what it shows';
+  if ((tile.kind === 'timer' || tile.kind === 'message') && !tile.accessoryId) return 'Choose what it shows';
   return null;
 }
 

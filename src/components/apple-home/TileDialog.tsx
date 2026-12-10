@@ -10,7 +10,8 @@ import { Switch } from '@/components/ui/switch';
 import { InfoButton } from '@/components/settings/kit';
 import { tileContent } from '@/lib/apple-home/tile-render';
 import {
-  LIST_TILE_LIMIT, TILE_KINDS, listChoices, readingChoices, readingDraft, sampleTile, tileKindInfo, whyNotSaveable,
+  TILE_KINDS, asTileReading, listChoices, messageChoices, readingChoices, readingDraft, sampleTile, tileKindInfo,
+  tileLimit, timerChoices, whyNotSaveable,
   type ReadingChoice, type TileDraft,
 } from '@/lib/apple-home/tiles';
 import type { TileDefinition, TileKind } from '@/lib/apple-home/types';
@@ -37,20 +38,44 @@ type Step = 'gallery' | 'edit' | 'shows';
 const CARD = 'divide-y divide-border/70 overflow-hidden rounded-xl border bg-card';
 const ROW = 'flex min-h-12 items-center gap-3 px-4 py-2 text-sm';
 
-const sameId = (a: string | undefined, b: string | undefined) => !!a && !!b && a.toUpperCase() === b.toUpperCase();
+/** One thing a tile can show, as the picker lists it. */
+interface Option {
+  key: string;
+  title: string;
+  detail?: string;
+}
+
+const readingKey = (accessoryId: string, characteristicType: string) => `${accessoryId.toUpperCase()}|${characteristicType}`;
+
+/** The keys of what a tile shows now, in the picker's terms. */
+function chosenKeys(draft: TileDraft): string[] {
+  switch (draft.kind) {
+    case 'reading':
+      return draft.accessoryId && draft.characteristicType ? [readingKey(draft.accessoryId, draft.characteristicType)] : [];
+    case 'readings':
+      return (draft.readings ?? []).map((reading) => readingKey(reading.accessoryId, reading.characteristicType));
+    case 'list':
+      return (draft.accessoryIds ?? []).map((id) => id.toUpperCase());
+    default:
+      return draft.accessoryId ? [draft.accessoryId.toUpperCase()] : [];
+  }
+}
 
 /** What the tile shows, in the words of the row that opens the picker. */
-function showsLabel(draft: TileDraft, readings: ReadingChoice[], accessories: HomeKitAccessory[]): string {
-  if (draft.kind === 'list') {
-    const names = (draft.accessoryIds ?? []).flatMap((id) => {
-      const accessory = accessories.find((entry) => sameId(entry.id, id));
-      return accessory ? [accessory.name] : [];
-    });
-    if (names.length === 0) return 'Choose';
-    return names.length <= 2 ? names.join(', ') : `${names.length} accessories`;
+function showsLabel(draft: TileDraft, options: Option[]): string {
+  const keys = chosenKeys(draft);
+  if (keys.length === 0) return 'Choose';
+  const titles = keys.flatMap((key) => {
+    const option = options.find((entry) => entry.key === key);
+    return option ? [option.title] : [];
+  });
+  if (titles.length === 0) return 'No longer in this home';
+  if (draft.kind === 'reading') {
+    const option = options.find((entry) => entry.key === keys[0]);
+    return option?.detail ? `${option.title} · ${option.detail.split(' · ').pop()}` : titles[0];
   }
-  const choice = readings.find((entry) => sameId(entry.accessoryId, draft.accessoryId) && entry.characteristicType === draft.characteristicType);
-  return choice ? choice.label : draft.accessoryId ? 'No longer in this home' : 'Choose';
+  if (titles.length <= 2) return titles.join(', ');
+  return draft.kind === 'readings' ? `${titles.length} readings` : `${titles.length} accessories`;
 }
 
 /**
@@ -90,7 +115,25 @@ export function TileDialog({ open, onOpenChange, homeId, accessories, tile, appl
   }, [open, tile]);
 
   const readings = useMemo(() => readingChoices(accessories), [accessories]);
-  const listable = useMemo(() => listChoices(accessories), [accessories]);
+  const kindNow = draft?.kind;
+  /** Everything a tile of this kind could show in this home. */
+  const options = useMemo<Option[]>(() => {
+    const plain = (list: HomeKitAccessory[]): Option[] =>
+      list.map((accessory) => ({ key: accessory.id.toUpperCase(), title: accessory.name, detail: accessory.roomName }));
+    switch (kindNow) {
+      case 'reading':
+      case 'readings':
+        return readings.map((choice) => ({
+          key: readingKey(choice.accessoryId, choice.characteristicType),
+          title: choice.accessoryName,
+          detail: choice.roomName ? `${choice.roomName} · ${choice.readingName}` : choice.readingName,
+        }));
+      case 'list': return plain(listChoices(accessories));
+      case 'timer': return plain(timerChoices(accessories));
+      case 'message': return plain(messageChoices(accessories));
+      default: return [];
+    }
+  }, [kindNow, readings, accessories]);
   const samples = useMemo(
     () => TILE_KINDS.map((info) => ({ info, sample: sampleTile(info.kind, homeId, accessories) })),
     [homeId, accessories],
@@ -104,24 +147,43 @@ export function TileDialog({ open, onOpenChange, homeId, accessories, tile, appl
     setStep('edit');
   };
 
-  const chooseReading = (choice: ReadingChoice) => {
-    setDraft((current) => {
-      if (!current) return current;
-      const next = readingDraft(homeId, choice);
-      return { ...current, accessoryId: next.accessoryId, characteristicType: next.characteristicType, unit: next.unit, name: named ? current.name : next.name };
-    });
-    setSearch('');
-    setStep('edit');
-  };
+  const readingFor = (key: string): ReadingChoice | undefined =>
+    readings.find((choice) => readingKey(choice.accessoryId, choice.characteristicType) === key);
 
-  const toggleListed = (accessory: HomeKitAccessory) => {
+  /** Pick one thing, or add or take away one of a few. */
+  const choose = (option: Option) => {
+    if (!draft) return;
+    const limit = tileLimit(draft.kind);
+    const keys = chosenKeys(draft);
+    const had = keys.includes(option.key);
+    if (limit > 1 && !had && keys.length >= limit) return;
     setDraft((current) => {
       if (!current) return current;
-      const ids = current.accessoryIds ?? [];
-      const listed = ids.some((id) => sameId(id, accessory.id));
-      if (!listed && ids.length >= LIST_TILE_LIMIT) return current;
-      return { ...current, accessoryIds: listed ? ids.filter((id) => !sameId(id, accessory.id)) : [...ids, accessory.id] };
+      switch (current.kind) {
+        case 'reading': {
+          const choice = readingFor(option.key);
+          if (!choice) return current;
+          const next = readingDraft(homeId, choice);
+          return { ...current, accessoryId: next.accessoryId, characteristicType: next.characteristicType, unit: next.unit, name: named ? current.name : next.name };
+        }
+        case 'readings': {
+          const list = current.readings ?? [];
+          if (had) return { ...current, readings: list.filter((reading) => readingKey(reading.accessoryId, reading.characteristicType) !== option.key) };
+          const choice = readingFor(option.key);
+          return choice ? { ...current, readings: [...list, asTileReading(choice)] } : current;
+        }
+        case 'list': {
+          const ids = current.accessoryIds ?? [];
+          return { ...current, accessoryIds: had ? ids.filter((id) => id.toUpperCase() !== option.key) : [...ids, option.key] };
+        }
+        default:
+          return { ...current, accessoryId: option.key, name: named ? current.name : option.title };
+      }
     });
+    if (limit === 1) {
+      setSearch('');
+      setStep('edit');
+    }
   };
 
   const save = async () => {
@@ -166,9 +228,9 @@ export function TileDialog({ open, onOpenChange, homeId, accessories, tile, appl
                 >
                   {sample
                     ? <TilePicture content={tileContent({ ...sample, id: 'sample' }, accessories)} />
-                    : <div className="flex aspect-video items-center justify-center rounded-xl border border-dashed text-xs text-muted-foreground">Nothing to show yet</div>}
+                    : <div className="aspect-video rounded-xl border border-dashed" />}
                   <span className="text-sm font-semibold">{info.name}</span>
-                  <span className="text-xs text-muted-foreground">{info.detail}</span>
+                  <span className="text-xs text-muted-foreground">{sample ? info.detail : info.needs ?? info.detail}</span>
                 </button>
               ))}
             </div>
@@ -214,7 +276,7 @@ export function TileDialog({ open, onOpenChange, homeId, accessories, tile, appl
             <div className={CARD}>
               <button type="button" className={`${ROW} w-full text-left`} onClick={() => setStep('shows')} data-testid="tile-shows">
                 <span className="font-medium">Shows</span>
-                <span className="ml-auto min-w-0 truncate text-muted-foreground">{showsLabel(draft, readings, accessories)}</span>
+                <span className="ml-auto min-w-0 truncate text-muted-foreground">{showsLabel(draft, options)}</span>
                 <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               </button>
               <label className={ROW}>
@@ -259,73 +321,52 @@ export function TileDialog({ open, onOpenChange, homeId, accessories, tile, appl
           </>
         )}
 
-        {step === 'shows' && draft && (
-          <>
-            <div className="flex items-center gap-1">
-              <Button variant="ghost" size="icon" className="-ml-2 h-7 w-7" aria-label="Back" onClick={() => { setSearch(''); setStep('edit'); }}>
-                <ChevronLeft className="h-4 w-4" />
-              </Button>
-              <DialogTitle>Shows</DialogTitle>
-              {draft.kind === 'list' && (
-                <span className="ml-auto pr-8 text-xs text-muted-foreground">
-                  {(draft.accessoryIds ?? []).length} of {LIST_TILE_LIMIT}
-                </span>
-              )}
-            </div>
-            <DialogDescription className="sr-only">Choose what the tile shows.</DialogDescription>
-            <Input placeholder="Search" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search accessories" />
-            {draft.kind === 'reading' ? (
-              <div className={CARD} data-testid="tile-choices">
-                {readings.filter((choice) => matches(`${choice.label} ${choice.roomName ?? ''}`)).map((choice) => {
-                  const chosen = sameId(choice.accessoryId, draft.accessoryId) && choice.characteristicType === draft.characteristicType;
-                  return (
-                    <button
-                      key={`${choice.accessoryId}|${choice.characteristicType}`}
-                      type="button"
-                      className={`${ROW} w-full text-left`}
-                      onClick={() => chooseReading(choice)}
-                    >
-                      <span className="min-w-0">
-                        <span className="block truncate font-medium">{choice.accessoryName}</span>
-                        <span className="block truncate text-xs text-muted-foreground">
-                          {choice.roomName ? `${choice.roomName} · ${choice.readingName}` : choice.readingName}
-                        </span>
-                      </span>
-                      {chosen && <Check className="ml-auto h-4 w-4 shrink-0 text-primary" aria-label="Chosen" />}
-                    </button>
-                  );
-                })}
+        {step === 'shows' && draft && (() => {
+          const limit = tileLimit(draft.kind);
+          const keys = chosenKeys(draft);
+          const several = limit > 1;
+          const listed = options.filter((option) => matches(`${option.title} ${option.detail ?? ''}`));
+          return (
+            <>
+              <div className="flex items-center gap-1">
+                <Button variant="ghost" size="icon" className="-ml-2 h-7 w-7" aria-label="Back" onClick={() => { setSearch(''); setStep('edit'); }}>
+                  <ChevronLeft className="h-4 w-4" />
+                </Button>
+                <DialogTitle>Shows</DialogTitle>
+                {several && <span className="ml-auto pr-8 text-xs text-muted-foreground">{keys.length} of {limit}</span>}
               </div>
-            ) : (
-              <>
+              <DialogDescription className="sr-only">Choose what the tile shows.</DialogDescription>
+              <Input placeholder="Search" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search accessories" />
+              {listed.length === 0 ? (
+                <p className="rounded-xl border bg-card px-4 py-6 text-center text-sm text-muted-foreground">Nothing to show</p>
+              ) : (
                 <div className={CARD} data-testid="tile-choices">
-                  {listable.filter((accessory) => matches(`${accessory.name} ${accessory.roomName ?? ''}`)).map((accessory) => {
-                    const listed = (draft.accessoryIds ?? []).some((id) => sameId(id, accessory.id));
-                    const full = !listed && (draft.accessoryIds ?? []).length >= LIST_TILE_LIMIT;
+                  {listed.map((option) => {
+                    const chosen = keys.includes(option.key);
                     return (
                       <button
-                        key={accessory.id}
+                        key={option.key}
                         type="button"
-                        role="checkbox"
-                        aria-checked={listed}
-                        disabled={full}
+                        role={several ? 'checkbox' : undefined}
+                        aria-checked={several ? chosen : undefined}
+                        disabled={several && !chosen && keys.length >= limit}
                         className={`${ROW} w-full text-left disabled:opacity-50`}
-                        onClick={() => toggleListed(accessory)}
+                        onClick={() => choose(option)}
                       >
                         <span className="min-w-0">
-                          <span className="block truncate font-medium">{accessory.name}</span>
-                          {accessory.roomName && <span className="block truncate text-xs text-muted-foreground">{accessory.roomName}</span>}
+                          <span className="block truncate font-medium">{option.title}</span>
+                          {option.detail && <span className="block truncate text-xs text-muted-foreground">{option.detail}</span>}
                         </span>
-                        {listed && <Check className="ml-auto h-4 w-4 shrink-0 text-primary" aria-hidden="true" />}
+                        {chosen && <Check className="ml-auto h-4 w-4 shrink-0 text-primary" aria-label={several ? undefined : 'Chosen'} aria-hidden={several || undefined} />}
                       </button>
                     );
                   })}
                 </div>
-                <Button className="w-full" onClick={() => { setSearch(''); setStep('edit'); }}>Done</Button>
-              </>
-            )}
-          </>
-        )}
+              )}
+              {several && <Button className="w-full" onClick={() => { setSearch(''); setStep('edit'); }}>Done</Button>}
+            </>
+          );
+        })()}
       </DialogContent>
     </Dialog>
   );

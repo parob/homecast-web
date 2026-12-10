@@ -3,8 +3,8 @@
  * few words each state is shown as. Pure.
  */
 
-import type { AppleHomeAnnouncement, AppleHomeEvent, AppleHomeInfo, AppleHomeReadiness, AppleHomeState, TileDefinition } from './types';
-import { APPLE_HOME_UNAVAILABLE } from './types';
+import type { AppleHomeAnnouncement, AppleHomeEvent, AppleHomeInfo, AppleHomeReadiness, AppleHomeState, TileDefinition, TileKind } from './types';
+import { APPLE_HOME_UNAVAILABLE, TILE_KIND_NAMES } from './types';
 
 const STATES: ReadonlySet<string> = new Set([
   'unavailable', 'not_added', 'adding', 'waiting_for_hub', 'connected', 'disconnected',
@@ -188,7 +188,7 @@ export function readTile(dataJson: string | null | undefined, entityId: string):
   try {
     const value = JSON.parse(dataJson) as Partial<TileDefinition>;
     if (typeof value.name !== 'string' || typeof value.homeId !== 'string') return null;
-    if (value.kind !== 'reading' && value.kind !== 'list') return null;
+    if (!TILE_KIND_NAMES.includes(value.kind as TileKind)) return null;
     return { ...(value as TileDefinition), id: value.id ?? entityId };
   } catch {
     return null;
