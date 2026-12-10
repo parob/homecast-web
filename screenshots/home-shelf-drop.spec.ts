@@ -94,9 +94,8 @@ function strays({ trace, settled }: { trace: number[][]; settled: number }) {
   return trace.flat().filter(x => x < lo || x > hi);
 }
 
-// Grouped only: "Group by room" is no longer a setting (it is held on where
-// stored settings are read), so there is no ungrouped home to drop into.
-for (const grouped of [true]) {
+// Both ways a home is laid out: "Group by room" is a setting again.
+for (const grouped of [true, false]) {
   test(`a scene dropped on the ${grouped ? 'home shelf' : 'ungrouped home'} lands where it was let go`, async ({ page }, info) => {
     test.skip(info.project.name !== 'screenshots', 'Mouse drag');
     overrideSettings({ groupByRoom: grouped, compactMode: false });

@@ -62,19 +62,21 @@ test.describe('simpler settings and menus', () => {
       : dialog.locator('nav button', { hasText: 'Appearance' }).first();
     await appearanceRow.click();
 
-    // It was Display: ten controls in three groups. Now one card of three.
+    // How text and tiles are sized, then what a home's screen shows. A row
+    // is a name and a control: no line of explanation under any of them.
     const appearance = dialog.getByTestId('appearance-settings');
     await expect(appearance).toBeVisible();
     await expect(appearance.getByRole('radiogroup', { name: 'Text size' })).toBeVisible();
-    await expect(appearance.getByRole('switch')).toHaveCount(2);
-    for (const title of ['Text size', 'Compact tiles', 'Room pictures']) {
+    for (const title of [
+      'Text size', 'Compact tiles', 'Group by room', 'Show counts', 'Home status', 'Hide info-only accessories', 'Room pictures',
+    ]) {
       await expect(appearance.getByText(title, { exact: true })).toBeVisible();
     }
-    // Named for what you see, the third needs no line under it to explain it.
+    // The tab bar is a phone's, and the page's width a browser window's.
+    await expect(appearance.getByRole('radiogroup', { name: 'Tab bar' })).toHaveCount(mobile ? 1 : 0);
+    await expect(appearance.getByRole('switch', { name: 'Full width' })).toHaveCount(mobile ? 0 : 1);
     await expect(appearance.getByText('A picture for each room until you choose one')).toHaveCount(0);
-    for (const gone of ['Tab bar', 'Group by room', 'Show counts', 'Home status', 'Hide info-only accessories', 'Full width', 'Homecast scenes']) {
-      await expect(dialog.getByText(gone, { exact: true })).toHaveCount(0);
-    }
+    await expect(dialog.getByText('Homecast scenes', { exact: true })).toHaveCount(0);
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(OUT, `${label}-1-appearance.png`) });
   });
