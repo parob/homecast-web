@@ -203,6 +203,7 @@ import {
   gridRowUnitStyle,
   offersWidgetSizeChoice,
   resolveWidgetSize,
+  widgetGridLayout,
   widgetSizeStyle,
   withWidgetSize,
   type WidgetSize,
@@ -3120,7 +3121,11 @@ const Dashboard = () => {
    * something in the grid is actually sized — see `useGridRowUnit`.
    */
   const anyWidgetSized = Object.values(homeLayout?.widgetSizes ?? {}).some(size => size && size !== 'regular');
-  const [deviceGridRef, deviceGridRowUnit] = useGridRowUnit(anyWidgetSized);
+  // Compact tiles are cells of one height; full-size tiles are not, and are
+  // sized by their picture instead (lib/widget-sizes.ts). The row track and
+  // the measuring that feeds it belong to the first kind only.
+  const tileGridLayout = widgetGridLayout(compactMode);
+  const [deviceGridRef, deviceGridRowUnit] = useGridRowUnit(anyWidgetSized && tileGridLayout === 'cells');
 
   const reportWidgetCapability = useCallback((key: string, capability: WidgetSizeCapability) => {
     setWidgetCapabilities(prev => {
@@ -8873,6 +8878,7 @@ const Dashboard = () => {
                         style={gridRowUnitStyle(
                           gridHasSizedWidget(homeLayout?.widgetSizes, allItemIds),
                           deviceGridRowUnit,
+                          tileGridLayout,
                         )}
                         // One set of column widths for every text size: the
                         // narrower set existed for the 14px setting, and the
@@ -9052,7 +9058,7 @@ const Dashboard = () => {
                               // The span goes on the grid child, which is this.
                               // `undefined` for a regular tile, so a grid with
                               // nothing resized in it is untouched.
-                              style={widgetSizeStyle(sizeProps?.size ?? 'regular')}
+                              style={widgetSizeStyle(sizeProps?.size ?? 'regular', tileGridLayout)}
                             >
                               <LazyWidget enabled={useLazyWidgets} height={compactMode ? 80 : 140} tone={isDarkBackground ? 'dark' : 'light'}>
                                 {accessoryContent}

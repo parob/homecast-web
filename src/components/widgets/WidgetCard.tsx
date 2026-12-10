@@ -472,6 +472,8 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   // Compact mode header content - vertical layout matching preview style
   // Declared up here because the camera tile's layout below reads it.
   const sized = size !== 'regular';
+  // A tile that is both bigger than Regular and showing its picture.
+  const sizedPreview = sized && showTilePreview;
 
   // A camera tile (camera tile design 1, Rob, 2026-12-04): the picture is the
   // tile, the name sits at its foot on the shade the picture already carries,
@@ -951,8 +953,13 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
           Nothing else changes: the title and the age caption stay in the
           header row exactly where they already sit. */}
       <CardHeader className={`${sized ? 'h-full' : ''} ${effectiveCompact ? 'p-3' : `${expanded ? 'p-5' : 'p-4'} ${showChildren ? (tightContent ? 'pb-0' : 'pb-2') : (expanded ? 'pb-5' : 'pb-4')}`} ${showTilePreview ? 'relative [&_h3]:!text-white [&_p]:!text-white/80 [&_.text-muted-foreground]:!text-white/80' : ''}`}>
-        {effectiveCompact ? (
-          // Compact mode - vertical layout with switch inside
+        {effectiveCompact || sizedPreview ? (
+          // Compact mode - vertical layout with switch inside.
+          // Also a sized camera tile with compact tiles off: the full-size row
+          // (disc, name, age, all on one line) is a strip across the top of a
+          // picture several times its height, so the bigger tile takes the
+          // layout the compact one already has — age top right, name at the
+          // foot — which `compactHeaderContent` is whenever there is a preview.
           <div
             // Full height on a resized tile, so a camera's name can sit at the foot.
             className={`${sized ? 'h-full' : ''} ${noResponseClass} ${hiddenClass} ${isDragging ? '!cursor-grabbing' : '!cursor-pointer'}`}
@@ -1089,7 +1096,13 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
                 {cardInner}
               </Card>
             </ContextMenuTrigger>
-            <ContextMenuContent className="w-56">
+            {/* A click in the tile's menu is not a click on the tile. The menu is
+                portalled, but React bubbles through portals, so without this
+                every choice also reached whatever the tile sits in — and the
+                compact dashboard opens a tile from its wrapper's click. Choosing
+                a size opened the camera's viewer on top of the tile being
+                resized. */}
+            <ContextMenuContent className="w-56" onClick={(e) => e.stopPropagation()}>
               {menuTitle && (
                 <>
                   <ContextMenuLabel className="text-xs text-muted-foreground font-normal">

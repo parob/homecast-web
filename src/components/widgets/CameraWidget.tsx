@@ -299,7 +299,7 @@ export const CameraWidget: React.FC<WidgetProps> = memo(({
   const immersive = preview.expanded;
 
   return (
-    <CameraTileFrame preview={preview}>
+    <CameraTileFrame preview={preview} fill={!!size && size !== 'regular'}>
     <WidgetCard
       title={accessory.name}
       // The tile says what it noticed; the open view says where it is.
