@@ -304,7 +304,24 @@ test.describe('camera tile sizes on the dashboard', () => {
 
   /** The camera's cell, its painted card and picture, and the tile above it. */
   async function dashboard(page: import('@playwright/test').Page) {
-    await page.getByRole('heading', { name: CAMERA }).first().scrollIntoViewIfNeeded();
+    // A change of window size swaps the grid the tiles sit in, so a heading
+    // found a moment ago can be gone before it is scrolled to, and a reading
+    // taken at once can be of the old layout. Read until two in a row agree.
+    let settled: Awaited<ReturnType<typeof read>> | undefined;
+    let previous = '';
+    await expect(async () => {
+      const reading = await read(page);
+      const now = JSON.stringify(reading);
+      const same = now === previous;
+      previous = now;
+      expect(same, 'the layout has stopped moving').toBe(true);
+      settled = reading;
+    }).toPass({ timeout: 20_000 });
+    return settled!;
+  }
+
+  async function read(page: import('@playwright/test').Page) {
+    await page.getByRole('heading', { name: CAMERA }).first().scrollIntoViewIfNeeded({ timeout: 2_000 });
     return page.evaluate((name) => {
       const box = (el: Element | null) => {
         if (!el) return null;
