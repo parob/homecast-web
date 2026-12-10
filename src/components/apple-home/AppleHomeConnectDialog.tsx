@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, CircleAlert, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -39,7 +39,14 @@ interface Props {
   /** The HomeKit home to add it to, so Apple's sheet opens on the right one. */
   homeKitHomeId?: string;
   /** Open the chooser, from the last screen. */
-  onChoose: () => void;
+  onChoose?: () => void;
+  /**
+   * The thing whose "Show in Apple Home" brought the person here, when that is
+   * how they arrived: the first screen then says it is saved and waiting, and
+   * the last one says it is in Apple Home. The home's name is for that screen.
+   */
+  thing?: { name: string; picture?: ReactNode };
+  homeName?: string;
 }
 
 function Tick({ state, title, detail }: { state: 'done' | 'waiting' | 'problem' | 'ask'; title: string; detail?: string }) {
@@ -73,7 +80,7 @@ function Tick({ state, title, detail }: { state: 'done' | 'waiting' | 'problem' 
 const CARD = 'divide-y divide-border/70 overflow-hidden rounded-xl border bg-card';
 const STEPS = ['More options…', 'Homecast', 'Add Anyway', 'Enter this code'];
 
-export function AppleHomeConnectDialog({ open, onOpenChange, info, begin, homeKitHomeId, onChoose }: Props) {
+export function AppleHomeConnectDialog({ open, onOpenChange, info, begin, homeKitHomeId, onChoose, thing, homeName }: Props) {
   const [step, setStep] = useState<Step>('checks');
   const [working, setWorking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -172,7 +179,7 @@ export function AppleHomeConnectDialog({ open, onOpenChange, info, begin, homeKi
         {step === 'checks' && (
           <>
             <div className="flex items-center gap-1.5">
-              <DialogTitle>Before you add it</DialogTitle>
+              <DialogTitle>{thing ? 'Show in Apple Home' : 'Before you add it'}</DialogTitle>
               <InfoButton label="About what is needed">
                 Apple Home shows Homecast through a home hub: an Apple TV or a HomePod. Adding it is done once, from
                 your iPhone or iPad, on the same Wi-Fi as that hub. Nothing appears in Apple Home until you choose
@@ -180,6 +187,19 @@ export function AppleHomeConnectDialog({ open, onOpenChange, info, begin, homeKi
               </InfoButton>
             </div>
             <DialogDescription className="sr-only">What is needed to add this home to Apple Home.</DialogDescription>
+            {thing && (
+              // Met where it is first wanted: the thing is already saved, and
+              // this is the one step between it and Apple Home.
+              <div className="flex flex-col items-center gap-2 text-center" data-testid="apple-home-first-show">
+                {thing.picture && <div className="w-3/5">{thing.picture}</div>}
+                <div className="text-base font-semibold leading-snug">
+                  Add {homeName ?? 'this home'} to Apple Home first
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  {here ? 'Once, from this device, at home. About a minute.' : 'Once, from the Homecast app on your iPhone, at home.'}
+                </div>
+              </div>
+            )}
             <div className={CARD} data-testid="apple-home-readiness">
               {[verdict.hub, verdict.wifi].map((line, index) => (
                 checking
@@ -203,8 +223,16 @@ export function AppleHomeConnectDialog({ open, onOpenChange, info, begin, homeKi
               <Button className="w-full" onClick={() => void check()}>Check again</Button>
             ) : (
               <Button className="w-full" disabled={!here || working || checking || !info.canManage} onClick={() => void start()}>
-                {working ? 'Getting ready…' : verdict.unsure ? 'Continue anyway' : 'Continue'}
+                {working ? 'Getting ready…' : verdict.unsure ? 'Continue anyway' : thing ? 'Add to Apple Home' : 'Continue'}
               </Button>
+            )}
+            {thing && (
+              <>
+                <Button variant="ghost" className="w-full" onClick={() => onOpenChange(false)}>Not now</Button>
+                <p className="text-center text-xs text-muted-foreground">
+                  {thing.name} is saved either way, and appears once the home is added.
+                </p>
+              </>
             )}
             {verdict.unsure && !checking && (
               <button type="button" className="mx-auto text-xs text-muted-foreground underline-offset-2 hover:underline" onClick={() => void check()}>
@@ -302,8 +330,20 @@ export function AppleHomeConnectDialog({ open, onOpenChange, info, begin, homeKi
             <div className={CARD}>
               <Tick state="done" title="Connected" detail="Through your home hub" />
             </div>
-            <div className="rounded-xl border bg-card px-4 py-4 text-sm text-muted-foreground">Nothing is shown yet</div>
-            <Button className="w-full" onClick={() => { onOpenChange(false); onChoose(); }}>Choose what to show</Button>
+            {thing ? (
+              <>
+                <div className="rounded-xl border bg-card px-4 py-4 text-sm">
+                  <span className="font-medium">{thing.name}</span>
+                  <span className="text-muted-foreground"> is in Apple Home. Move it to its room in the Home app.</span>
+                </div>
+                <Button className="w-full" onClick={() => onOpenChange(false)}>Done</Button>
+              </>
+            ) : (
+              <>
+                <div className="rounded-xl border bg-card px-4 py-4 text-sm text-muted-foreground">Nothing is shown yet</div>
+                <Button className="w-full" onClick={() => { onOpenChange(false); onChoose?.(); }}>Choose what to show</Button>
+              </>
+            )}
           </>
         )}
       </DialogContent>

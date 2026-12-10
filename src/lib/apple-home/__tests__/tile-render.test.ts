@@ -50,6 +50,29 @@ describe('what a tile says', () => {
     ]);
   });
 
+  it('reads values that arrive as text the same as values that arrive as values', () => {
+    // A dashboard holds each value as JSON text; the relay holds the value itself.
+    const warm = accessory('FFFF', 'Landing', [['current_temperature', '20.46']]);
+    const on = accessory('ABAB', 'Porch', [['power_state', 'true']]);
+    const reading: TileDefinition = { id: 't', name: 'Landing', homeId: HOME, kind: 'reading', accessoryId: 'FFFF', characteristicType: 'current_temperature' };
+    expect(tileContent(reading, [warm])).toMatchObject({ figure: '20.5' });
+    const list: TileDefinition = { id: 't', name: 'Outside', homeId: HOME, kind: 'list', accessoryIds: ['ABAB'] };
+    expect(tileContent(list, [on]).rows).toEqual([{ name: 'Porch', state: 'On', on: true }]);
+  });
+
+  it('finds a reading by the name history gives it as well as the accessory\'s own', () => {
+    // A tile made from a chart names humidity the way history does.
+    const damp = accessory('CDCD', 'Bathroom', [['current_relative_humidity', 61]]);
+    const tile: TileDefinition = { id: 't', name: 'Bathroom', homeId: HOME, kind: 'reading', accessoryId: 'CDCD', characteristicType: 'relative_humidity' };
+    expect(tileContent(tile, [damp])).toMatchObject({ figure: '61' });
+  });
+
+  it('says a state in its word, not its number', () => {
+    const lock = accessory('EFEF', 'Front Door', [['lock_current_state', 1]]);
+    const tile: TileDefinition = { id: 't', name: 'Front Door', homeId: HOME, kind: 'reading', accessoryId: 'EFEF', characteristicType: 'lock_current_state' };
+    expect(tileContent(tile, [lock])).toMatchObject({ figure: 'Locked', unit: '' });
+  });
+
   it('says there is nothing to show for a list of accessories that are all gone', () => {
     const tile: TileDefinition = { id: 't', name: 'Downstairs', homeId: HOME, kind: 'list', accessoryIds: ['missing'] };
     expect(tileContent(tile, [lamp])).toEqual({ title: 'Downstairs', empty: 'Nothing to show' });

@@ -1,4 +1,4 @@
-import { Info, LineChart, MoreHorizontal, Pencil, Share2, Tag, Trash2 } from 'lucide-react';
+import { Check, House, Info, LineChart, MoreHorizontal, Pencil, Share2, Tag, Trash2 } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { AgentIcon } from '@/components/icons/AgentIcon';
 
@@ -34,7 +34,7 @@ import { AgentIcon } from '@/components/icons/AgentIcon';
  */
 export interface ExpandedAction {
   key: string;
-  icon: 'analytics' | 'prices' | 'edit' | 'share' | 'agent' | 'delete' | 'info';
+  icon: 'analytics' | 'prices' | 'edit' | 'share' | 'agent' | 'delete' | 'info' | 'appleHome';
   /** The action in a word, for a screen reader when there is no fuller phrasing. */
   label: string;
   /**
@@ -42,6 +42,12 @@ export interface ExpandedAction {
    * Accessory" behind `Delete`. The menu shows this when it is present.
    */
   ariaLabel?: string;
+  /**
+   * For an action that is a switch ("Show in Apple Home"): whether it is on.
+   * The item is then a checkbox, ticked when it is, and says the same words
+   * either way, as a switch does.
+   */
+  checked?: boolean;
   onClick: () => void;
 }
 
@@ -57,6 +63,7 @@ const ICONS = {
   delete: Trash2,
   // What this thing is — a Homecast scene's panel opens its details from here.
   info: Info,
+  appleHome: House,
 } as const;
 
 export function ExpandedActionMenu({ actions, title, onDark }: {
@@ -92,8 +99,13 @@ export function ExpandedActionMenu({ actions, title, onDark }: {
           {everyday.map(action => {
             const Icon = ICONS[action.icon];
             return (
-              <DropdownMenuItem key={action.key} onSelect={() => action.onClick()}>
+              <DropdownMenuItem
+                key={action.key}
+                onSelect={() => action.onClick()}
+                {...(action.checked === undefined ? {} : { role: 'menuitemcheckbox', 'aria-checked': action.checked })}
+              >
                 <Icon aria-hidden /> {action.ariaLabel ?? action.label}
+                {action.checked && <Check aria-hidden className="ml-auto" />}
               </DropdownMenuItem>
             );
           })}

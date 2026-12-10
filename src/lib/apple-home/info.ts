@@ -159,31 +159,27 @@ export function readinessVerdict(report: AppleHomeReadiness | null): ReadinessVe
   };
 }
 
-export type AppleHomeNotice = 'disconnected' | 'reconnecting' | 'reconnected';
+/**
+ * How long a home is out of Apple Home before Homecast says so. The server
+ * sends its notification at the same moment, so the two agree.
+ */
+export const AWAY_BEFORE_SAYING_MS = 5 * 60_000;
 
 /**
- * What to say on the dashboard about a home's Apple Home connection, if
- * anything. Nothing while all is well, nothing for a home that was never
- * connected (Settings says that), and nothing when a connection is simply
- * seen for the first time.
+ * Whether the home should say it is not showing in Apple Home.
  *
- * `was` is the state this screen last saw for the same home, or null.
+ * Nothing while all is well, and nothing for an absence that has only just
+ * begun: a hub drops its connection for a second whenever what is shown
+ * changes, and comes back by itself from most longer ones. Only an absence
+ * that has lasted is news, and it is said in one line on the home.
  */
-export function appleHomeNotice(
-  was: AppleHomeState | null, info: AppleHomeInfo, announcing: boolean,
-): AppleHomeNotice | null {
-  if (!info.available) return null;
-  if (info.state === 'disconnected') return announcing ? 'reconnecting' : 'disconnected';
-  if (info.state === 'connected' && was === 'disconnected') return 'reconnected';
-  return null;
-}
-
-export function noticeLabel(notice: AppleHomeNotice): string {
-  switch (notice) {
-    case 'disconnected': return 'Apple Home tiles are disconnected';
-    case 'reconnecting': return 'Reconnecting Apple Home';
-    case 'reconnected': return 'Apple Home reconnected';
-  }
+export function saysNotShowing(info: AppleHomeInfo, now: number): boolean {
+  if (!info.available || info.state !== 'disconnected') return false;
+  const since = info.since ? Date.parse(info.since) : Number.NaN;
+  if (!Number.isFinite(since)) return false;
+  if (now - since >= AWAY_BEFORE_SAYING_MS) return true;
+  // The server has already told the owner about this absence.
+  return info.events.some((event) => event.kind === 'told_owner' && Date.parse(event.at) >= since);
 }
 
 /** A stored tile row's definition, or null if it is not one. */

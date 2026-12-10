@@ -50,6 +50,15 @@ beforeEach(() => {
   engine.operated = [];
 });
 
+describe('what the Mac is told to forget', () => {
+  it('is only what the server names: a home left out of the list is not forgotten', async () => {
+    await host.serveAll([{ homeId: HOME }], []);
+    expect(native.appleHomeServeAll).toHaveBeenLastCalledWith([{ homeId: HOME }], [], []);
+    await host.serveAll([], [], [OTHER]);
+    expect(native.appleHomeServeAll).toHaveBeenLastCalledWith([], [], [OTHER]);
+  });
+});
+
 describe('what a hosted home\'s bridge is told to hold', () => {
   it('holds the things switched on for that home, with their values, and nothing else', async () => {
     await host.serveAll([{ homeId: HOME }], ['E0990D03E488']);
@@ -59,7 +68,7 @@ describe('what a hosted home\'s bridge is told to hold', () => {
       { id: 'elsewhere', name: 'Elsewhere', homeId: OTHER, kind: 'reading', appleHome: true },
     ]);
     await settled();
-    expect(native.appleHomeServeAll).toHaveBeenCalledWith([{ homeId: HOME }], ['E0990D03E488']);
+    expect(native.appleHomeServeAll).toHaveBeenCalledWith([{ homeId: HOME }], ['E0990D03E488'], []);
     const [homeId, things] = native.appleHomeSetThings.mock.calls.at(-1) as unknown as [string, Array<{ id: string; kind: string; value?: unknown }>];
     expect(homeId).toBe(HOME);
     expect(things.map((thing) => [thing.id, thing.kind, thing.value])).toEqual([

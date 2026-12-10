@@ -19,6 +19,8 @@
  * only places that on a canvas.
  */
 
+import { describeValue, getRecordableCharacteristics } from '@/components/automations/characteristics';
+import { canonicalHistoryType } from '@/history/keys';
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import type { TileDefinition } from './types';
 
@@ -57,9 +59,13 @@ const UNITS: Record<string, string> = {
 
 function characteristicOf(accessory: HomeKitAccessory | undefined, type: string | undefined) {
   if (!accessory) return undefined;
+  // A tile made from a chart names its reading the way history does
+  // ("relative_humidity"), which is not always how the accessory spells it
+  // ("current_relative_humidity"). Either spelling finds it.
+  const wanted = type ? canonicalHistoryType(type) : undefined;
   for (const service of accessory.services) {
     for (const characteristic of service.characteristics) {
-      if (!type || characteristic.characteristicType === type) {
+      if (!type || characteristic.characteristicType === type || canonicalHistoryType(characteristic.characteristicType) === wanted) {
         if (characteristic.value !== undefined && characteristic.value !== null) return characteristic;
       }
     }
@@ -67,12 +73,41 @@ function characteristicOf(accessory: HomeKitAccessory | undefined, type: string 
   return undefined;
 }
 
+/**
+ * A characteristic's value as a value. The relay's own list carries numbers
+ * and booleans; the list a dashboard holds carries them as JSON text ("true",
+ * "20.5"), and read as text a light that is on drew as Off.
+ */
+function read(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
+}
+
 function isOn(accessory: HomeKitAccessory): boolean | undefined {
   for (const type of ['power_state', 'on', 'active', 'occupancy_detected', 'motion_detected', 'contact_state']) {
     const found = characteristicOf(accessory, type);
-    if (found) return found.value === true || found.value === 1;
+    if (found) {
+      const value = read(found.value);
+      return value === true || value === 1;
+    }
   }
   return undefined;
+}
+
+/**
+ * A reading that is a state and not an amount, in the word the dashboard uses
+ * for it: a lock is "Locked", not 1. Null for a reading that is an amount.
+ */
+function stateWord(accessory: HomeKitAccessory, characteristicType: string, value: unknown): string | null {
+  const wanted = canonicalHistoryType(characteristicType);
+  const known = getRecordableCharacteristics(accessory as Parameters<typeof getRecordableCharacteristics>[0])
+    .find((entry) => entry.type === wanted);
+  if (!known || (known.kind !== 'boolean' && known.kind !== 'enum')) return null;
+  return describeValue(known, value);
 }
 
 /** A number as a person would say it: no trailing noise, at most one decimal. */
@@ -109,10 +144,12 @@ export function tileContent(tile: TileDefinition, accessories: HomeKitAccessory[
   const characteristic = characteristicOf(accessory, tile.characteristicType);
   if (!accessory || !characteristic) return { title: tile.name, empty: 'No reading' };
   if (!accessory.isReachable) return { title: tile.name, empty: 'No Response' };
+  const value = read(characteristic.value);
+  const word = stateWord(accessory, characteristic.characteristicType, value);
   return {
     title: tile.name,
-    figure: formatReading(characteristic.value),
-    unit: tile.unit ?? UNITS[characteristic.characteristicType] ?? '',
+    figure: word ?? formatReading(value),
+    unit: word ? '' : tile.unit ?? UNITS[characteristic.characteristicType] ?? '',
     caption: accessory.name,
   };
 }
@@ -209,6 +246,31 @@ function drawInto(
   }
 }
 
+/** Where each drawing keeps what it says. */
+const PICTURE_BOX = { x: 80, y: 60, width: TILE_WIDTH - 160, height: TILE_HEIGHT - 120 } as const;
+/**
+ * The glance is drawn a little inside what survives the crops, not up to it:
+ * drawn to the line, its words began exactly at the cell's edge.
+ */
+const GLANCE_MARGIN = 48;
+const GLANCE_BOX = {
+  x: GLANCE_SAFE.x + GLANCE_MARGIN, y: GLANCE_SAFE.y + GLANCE_MARGIN / 2,
+  width: GLANCE_SAFE.width - GLANCE_MARGIN * 2, height: GLANCE_SAFE.height - GLANCE_MARGIN,
+} as const;
+
+/**
+ * Draw a tile onto a canvas that is `TILE_WIDTH` by `TILE_HEIGHT`.
+ *
+ * The one drawing: what the relay hands to Apple Home and what Homecast shows
+ * of a tile on the home are both made here, so a tile looks in Homecast the
+ * way it will look there.
+ */
+export function paintTile(
+  context: CanvasRenderingContext2D, content: TileContent, variant: 'picture' | 'glance', stamp: string | null = null,
+): void {
+  drawInto(context, content, variant === 'glance' ? GLANCE_BOX : PICTURE_BOX, variant === 'glance' ? null : stamp);
+}
+
 function jpeg(canvas: HTMLCanvasElement): string {
   // The bridge takes a bare base64 JPEG.
   return canvas.toDataURL('image/jpeg', 0.85).replace(/^data:image\/jpeg;base64,/, '');
@@ -221,17 +283,17 @@ function jpeg(canvas: HTMLCanvasElement): string {
 export function drawTile(content: TileContent, at: Date = new Date()): { picture: string; glance: string } | null {
   if (typeof document === 'undefined') return null;
   const stamp = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
-  const draw = (box: { x: number; y: number; width: number; height: number }, withStamp: boolean) => {
+  const draw = (variant: 'picture' | 'glance') => {
     const canvas = document.createElement('canvas');
     canvas.width = TILE_WIDTH;
     canvas.height = TILE_HEIGHT;
     const context = canvas.getContext('2d');
     if (!context) return null;
-    drawInto(context, content, box, withStamp ? stamp : null);
+    paintTile(context, content, variant, stamp);
     return jpeg(canvas);
   };
-  const picture = draw({ x: 80, y: 60, width: TILE_WIDTH - 160, height: TILE_HEIGHT - 120 }, true);
+  const picture = draw('picture');
   // Apple Home puts its own "how long ago" label over the strip, so the glance carries no time.
-  const glance = draw(GLANCE_SAFE, false);
+  const glance = draw('glance');
   return picture && glance ? { picture, glance } : null;
 }

@@ -108,11 +108,16 @@ async function drawAll(): Promise<void> {
 
 interface Serving { homeId?: string }
 
-/** Host exactly these bridges, and none that is not listed. */
-export async function serveAll(bridges: Serving[], ownSerials: string[]): Promise<{ hosting: string[] }> {
+/**
+ * Host exactly these bridges, and none that is not listed. One left out is
+ * stopped, and what the Mac keeps of it stays: a list that came up short once
+ * deleted a working bridge. Only a home named in `forget`, which the server
+ * names when the home has been removed from Apple Home, is forgotten.
+ */
+export async function serveAll(bridges: Serving[], ownSerials: string[], forget: string[] = []): Promise<{ hosting: string[] }> {
   let result: { hosting: string[] };
   try {
-    result = await HomeKit.appleHomeServeAll(bridges, ownSerials);
+    result = await HomeKit.appleHomeServeAll(bridges, ownSerials, forget);
   } catch (error) {
     // Every relay is told what to host each time it connects, and for nearly
     // all of them that is nothing. A Mac app from before this existed does not

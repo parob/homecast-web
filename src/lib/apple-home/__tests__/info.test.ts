@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appleHomeNotice, eventLabel, readinessVerdict, noticeLabel, readAppleHome, readTile, shouldAnnounce, stateLabel, stateTone } from '../info';
+import { AWAY_BEFORE_SAYING_MS, eventLabel, readinessVerdict, readAppleHome, readTile, saysNotShowing, shouldAnnounce, stateLabel, stateTone } from '../info';
 
 const said = JSON.stringify({ name: 'Homecast', type: '_hap._tcp', host: '203.0.113.7', port: 20001, txt: { id: 'AA:BB', sf: '0' } });
 
@@ -66,27 +66,37 @@ describe('a stored tile', () => {
   });
 });
 
-describe('what the dashboard says about a home in Apple Home', () => {
-  const at = (state: string) => readAppleHome({ available: true, state });
+describe('the one line a home says about Apple Home', () => {
+  const NOW = Date.parse('2026-12-10T12:00:00Z');
+  const ago = (ms: number) => new Date(NOW - ms).toISOString();
+  const at = (state: string, since?: string, events: Array<{ kind: string; at: string }> = []) =>
+    readAppleHome({ available: true, state, since, events });
 
   it('says nothing while all is well, or for a home that was never there', () => {
-    expect(appleHomeNotice(null, at('connected'), false)).toBeNull();
-    expect(appleHomeNotice('connected', at('connected'), false)).toBeNull();
-    expect(appleHomeNotice(null, at('not_added'), false)).toBeNull();
-    // Still to be picked up by the hub: Settings says that, where it was added.
-    expect(appleHomeNotice(null, at('waiting_for_hub'), false)).toBeNull();
-    expect(appleHomeNotice('disconnected', readAppleHome(null), false)).toBeNull();
+    expect(saysNotShowing(at('connected', ago(60 * 60_000)), NOW)).toBe(false);
+    expect(saysNotShowing(at('not_added'), NOW)).toBe(false);
+    // Still to be picked up by the hub: the screen that added it says that.
+    expect(saysNotShowing(at('waiting_for_hub', ago(60 * 60_000)), NOW)).toBe(false);
+    expect(saysNotShowing(readAppleHome(null), NOW)).toBe(false);
   });
 
-  it('says it is disconnected, or that this device is bringing it back', () => {
-    expect(appleHomeNotice('connected', at('disconnected'), false)).toBe('disconnected');
-    expect(appleHomeNotice('connected', at('disconnected'), true)).toBe('reconnecting');
-    expect(noticeLabel('disconnected')).toBe('Apple Home tiles are disconnected');
+  it('says nothing for an absence that has only just begun', () => {
+    // A hub drops for a second whenever what is shown changes.
+    expect(saysNotShowing(at('disconnected', ago(1_000)), NOW)).toBe(false);
+    expect(saysNotShowing(at('disconnected', ago(AWAY_BEFORE_SAYING_MS - 1_000)), NOW)).toBe(false);
+    // And when it is not known how long: nothing is claimed.
+    expect(saysNotShowing(at('disconnected'), NOW)).toBe(false);
   });
 
-  it('says it is back only to someone who saw it away', () => {
-    expect(appleHomeNotice('disconnected', at('connected'), false)).toBe('reconnected');
-    expect(appleHomeNotice(null, at('connected'), true)).toBeNull();
+  it('says so once it has lasted five minutes', () => {
+    expect(saysNotShowing(at('disconnected', ago(AWAY_BEFORE_SAYING_MS)), NOW)).toBe(true);
+    expect(saysNotShowing(at('disconnected', ago(3 * 60 * 60_000)), NOW)).toBe(true);
+  });
+
+  it('says so as soon as the owner has been told of this absence, and not for an earlier one', () => {
+    const since = ago(4 * 60_000);
+    expect(saysNotShowing(at('disconnected', since, [{ kind: 'told_owner', at: ago(60_000) }]), NOW)).toBe(true);
+    expect(saysNotShowing(at('disconnected', since, [{ kind: 'told_owner', at: ago(24 * 60 * 60_000) }]), NOW)).toBe(false);
   });
 });
 
