@@ -18,7 +18,7 @@ import { GET_MY_ENROLLMENTS } from '@/lib/graphql/queries';
 import { CANCEL_CLOUD_MANAGED_ENROLLMENT } from '@/lib/graphql/mutations';
 import type { HomeKitHome, MyCloudManagedEnrollmentsResponse } from '@/lib/graphql/types';
 import { enrollmentMatchesHome } from '@/lib/homes-list';
-import { SettingsGroup, SettingsRow, useSettingsLayout } from '../kit';
+import { SettingsCard, SettingsGroup, SettingsRow, useSettingsLayout } from '../kit';
 
 /**
  * The active cloud-managed enrollment backing this home, if the signed-in user
@@ -72,9 +72,22 @@ export function RemoveFromCloudRelay({
   const dialog = (
     <AlertDialog>
       <AlertDialogTrigger asChild>
-        <Button variant="outline" size="sm" className="h-8 text-xs text-destructive hover:text-destructive" disabled={removingRelay}>
-          {removingRelay ? 'Removing…' : 'Remove…'}
-        </Button>
+        {phone ? (
+          // On a phone the way out is a row of its own in red, as iOS writes
+          // one; what it costs is in the question the row asks.
+          <button
+            type="button"
+            disabled={removingRelay}
+            data-testid="remove-from-cloud-row"
+            className="flex min-h-[3.125rem] w-full items-center px-4 py-2 text-left text-[0.9375rem] text-destructive transition-colors active:bg-muted/60 disabled:opacity-60"
+          >
+            {removingRelay ? 'Removing…' : 'Remove from Homecast Cloud'}
+          </button>
+        ) : (
+          <Button variant="outline" size="sm" className="h-8 text-xs text-destructive hover:text-destructive" disabled={removingRelay}>
+            {removingRelay ? 'Removing…' : 'Remove…'}
+          </Button>
+        )}
       </AlertDialogTrigger>
       <AlertDialogContent style={{ zIndex: 10050 }}>
         <AlertDialogHeader>
@@ -110,15 +123,21 @@ export function RemoveFromCloudRelay({
     </AlertDialog>
   );
 
+  if (phone) {
+    return (
+      <section id="remove" data-settings-group="remove">
+        <SettingsCard>{dialog}</SettingsCard>
+      </section>
+    );
+  }
+
   return (
     <SettingsGroup id="remove" title="Remove">
       <SettingsRow
         title="Remove from Homecast Cloud"
         info="Remote access, the API and Homecast automations stop for this home. Your Apple Home itself is untouched, and you can re-enroll at any time."
-        control={phone ? undefined : dialog}
-      >
-        {phone && <div className="mt-2">{dialog}</div>}
-      </SettingsRow>
+        control={dialog}
+      />
     </SettingsGroup>
   );
 }

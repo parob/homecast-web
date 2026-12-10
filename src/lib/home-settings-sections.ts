@@ -1,3 +1,5 @@
+import type { SettingsTone } from './settings-tones';
+
 /**
  * What a single home has in Settings.
  *
@@ -146,6 +148,17 @@ export const HOME_PAGE_LABEL: Record<HomePageId, string> = {
   appleHome: 'Apple Home',
   notifications: 'Notifications',
   mqtt: 'MQTT',
+};
+
+/** Each page's colour, for its icon tile in the home's menu on a phone. */
+export const HOME_PAGE_TONE: Record<HomePageId, SettingsTone> = {
+  overview: 'green',
+  sharing: 'blue',
+  analytics: 'indigo',
+  cameras: 'graphite',
+  appleHome: 'orange',
+  notifications: 'red',
+  mqtt: 'mint',
 };
 
 /** What only the server knows about one home, and the menu needs. */

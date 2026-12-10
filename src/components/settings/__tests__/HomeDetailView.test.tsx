@@ -427,11 +427,23 @@ describe("a home's menu, on a phone", () => {
     expect(onOpenPage).toHaveBeenCalledWith('analytics');
   });
 
-  it('opens on the verdict: is this home working, and through what', () => {
+  it('is headed by the home: its mark, its name, and whether it is working and through what', () => {
     renderHome({ page: null, phone: true });
     const verdict = screen.getByTestId('home-menu-verdict');
-    expect(verdict.textContent).toContain('Homecast Cloud');
-    expect(verdict.textContent).toContain('42 accessories');
+    expect(within(verdict).getByTestId('home-menu-name').textContent).toBe(home.name);
+    expect(verdict.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('orange');
+    const facts = within(verdict).getByTestId('home-menu-facts').textContent ?? '';
+    expect(facts).toContain('Homecast Cloud');
+    expect(facts).toContain('42 accessories');
+    // The status word, not a sentence that says the name a second time.
+    expect(facts).not.toContain(home.name);
+  });
+
+  it('gives each of its pages a tile of its own colour', () => {
+    renderHome({ page: null, phone: true });
+    const tone = (page: string) => row(page).querySelector('[data-tone]')?.getAttribute('data-tone');
+    expect(['overview', 'sharing', 'analytics', 'cameras', 'notifications'].map(tone))
+      .toEqual(['green', 'blue', 'indigo', 'graphite', 'red']);
   });
 
   it('has no row for a page the home does not have', () => {
@@ -444,6 +456,12 @@ describe("a home's menu, on a phone", () => {
     state.enrollments = [ACTIVE];
     renderHome({ page: null, phone: true });
     expect(groupIds()).toEqual(['remove']);
+    // One row, in red, that asks before it does anything.
+    const remove = screen.getByTestId('remove-from-cloud-row');
+    expect(remove.textContent).toBe('Remove from Homecast Cloud');
+    expect(remove.className).toContain('text-destructive');
+    fireEvent.click(remove);
+    expect(screen.getByText('Remove "County Hall" from Homecast Cloud?')).toBeTruthy();
     cleanup();
     renderHome({ page: 'overview', phone: true });
     expect(groupIds()).toEqual(['connection']);

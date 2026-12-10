@@ -8,6 +8,8 @@ import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { PasswordRequirements, validatePassword } from '@/components/ui/password-requirements';
 import { useAuth } from '@/contexts/AuthContext';
+import { rememberSavedName, useAccountName } from '@/hooks/useAccountName';
+import { accountInitials } from '@/lib/account-initials';
 import { CHANGE_MY_PASSWORD, UPDATE_MY_NAME } from '@/lib/graphql/mutations';
 import { SettingsCard, SettingsRow } from './kit';
 
@@ -72,10 +74,8 @@ export function AccountDetailsView({ email, name, onSaveName, onChangePassword }
   );
 }
 
-/** The account's initials — from the name once there is one, the address until then. */
 function AccountInitials({ name, email }: { name: string | null; email: string }) {
-  const parts = (name?.trim() || email).split(/\s+/).filter(Boolean);
-  const initials = (parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : parts[0]?.slice(0, 2) ?? '').toUpperCase();
+  const initials = accountInitials(name, email);
   return (
     <span aria-hidden="true" className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-muted text-lg font-semibold text-muted-foreground">
       {initials}
@@ -244,13 +244,11 @@ function PasswordRow({ onChange }: { onChange: AccountDetailsViewProps['onChange
 
 export function AccountDetailsSection({ email }: { email: string }) {
   const { user } = useAuth();
-  // The auth context's user is not refreshed by a save, so the row keeps its
-  // own copy rather than showing the old name until the next sign-in.
-  const [savedName, setSavedName] = useState<string | null | undefined>(undefined);
+  // A name just saved is in here too: the auth context's user is not refreshed
+  // by a save (see the hook).
+  const name = useAccountName();
   const [updateMyName] = useMutation<{ updateMyName: AccountChangeResult }>(UPDATE_MY_NAME);
   const [changeMyPassword] = useMutation<{ changeMyPassword: AccountChangeResult }>(CHANGE_MY_PASSWORD);
-
-  const name = savedName !== undefined ? savedName : (user?.name ?? null);
 
   return (
     <AccountDetailsView
@@ -261,7 +259,7 @@ export function AccountDetailsSection({ email }: { email: string }) {
         const res = await updateMyName({ variables: { name: clean || null } });
         const result = res.data?.updateMyName ?? { success: false, error: res.error?.message };
         if (result.success) {
-          setSavedName(clean || null);
+          if (user) rememberSavedName(user.id, clean || null);
           toast.success(clean ? 'Name saved' : 'Name removed');
         }
         return result;

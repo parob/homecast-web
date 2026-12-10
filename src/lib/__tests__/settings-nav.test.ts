@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SETTINGS_TAB, SETTINGS_PAGE_META, SETTINGS_SEARCH_ENTRIES,
-  resolveSettingsTab, searchSettings, settingsNav, settingsPageLabel, startupOnRelayPage, visibleSettingsTabs,
+  SETTINGS_PAGE_TONE, resolveSettingsTab, searchSettings, settingsNav, settingsPageLabel, settingsPhoneIndex,
+  startupOnRelayPage, visibleSettingsTabs,
   type SettingsNavFlags,
 } from '../settings-nav';
 
@@ -238,5 +239,49 @@ describe('the search catalog', () => {
   it('has no two entries a result list could not tell apart', () => {
     const keys = SETTINGS_SEARCH_ENTRIES.map(e => `${e.tab}:${e.label}`);
     expect(new Set(keys).size).toBe(keys.length);
+  });
+});
+
+describe('settingsPhoneIndex', () => {
+  const ids = (flags: SettingsNavFlags, accountCard: boolean) =>
+    settingsPhoneIndex(settingsNav(flags), accountCard).map(g => g.items.map(i => i.id));
+
+  it('is the menu as it stands when there is nobody to head it', () => {
+    expect(settingsPhoneIndex(settingsNav(cloud), false)).toEqual(settingsNav(cloud));
+  });
+
+  it('drops Account, which the card stands for, and seats Connected apps beside Plan', () => {
+    expect(ids(cloud, true)).toEqual([
+      ['homes'],
+      ['appearance', 'notifications', 'agent'],
+      ['plan', 'integrations'],
+      ['self-hosted-relay', 'help'],
+    ]);
+  });
+
+  it('leaves Connected apps where it was when Plan is not there to sit with', () => {
+    // Community has no Plan: the account group empties and goes.
+    expect(ids(community, true)).toEqual([
+      ['homes'],
+      ['appearance'],
+      ['integrations', 'self-hosted-relay', 'help'],
+    ]);
+  });
+
+  it('never lists a page twice or loses one other than Account', () => {
+    for (const flags of [cloud, community, { ...cloud, relayPage: false, planPage: false }]) {
+      const before = settingsNav(flags).flatMap(g => g.items.map(i => i.id)).filter(id => id !== 'account').sort();
+      const after = ids(flags, true).flat().sort();
+      expect(after).toEqual(before);
+    }
+  });
+});
+
+describe('SETTINGS_PAGE_TONE', () => {
+  it('gives every page a colour, and no two pages in the menu the same one', () => {
+    const pages = settingsNav(cloud).flatMap(g => g.items.map(i => i.id));
+    const tones = pages.map(id => SETTINGS_PAGE_TONE[id]);
+    expect(tones.every(Boolean)).toBe(true);
+    expect(new Set(tones).size).toBe(tones.length);
   });
 });

@@ -9,6 +9,7 @@ import { describe, it, expect } from 'vitest';
 import {
   DEFAULT_HOME_PAGE,
   HOME_PAGE_LABEL,
+  HOME_PAGE_TONE,
   HOME_SETTINGS_SECTION_ORDER,
   canManageHome,
   homeSettingsGroups,
@@ -168,6 +169,10 @@ describe('homeSettingsPages', () => {
 
   it('names every page', () => {
     for (const page of pages({ developerMode: true })) expect(HOME_PAGE_LABEL[page]).toBeTruthy();
+    // And a colour of its own, for its tile in the home's menu on a phone.
+    const tones = pages({ developerMode: true }).map(page => HOME_PAGE_TONE[page]);
+    expect(tones.every(Boolean)).toBe(true);
+    expect(new Set(tones).size).toBe(tones.length);
   });
 
   it('drops an id it does not know, as the groups do', () => {

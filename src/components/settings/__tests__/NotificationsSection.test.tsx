@@ -193,10 +193,16 @@ describe('Settings → Notifications', () => {
     await waitFor(() => expect(link.textContent).toBe('Send a test'));
   });
 
-  it('keeps the test on a phone, where the page header carries no title', () => {
+  it('makes the test the last row on a phone, where the page header carries no title', () => {
     renderPage({ phone: true });
     expect(screen.queryByRole('heading', { level: 2, name: 'Notifications' })).toBeNull();
-    expect(screen.getByTestId('notifications-send-test').textContent).toBe('Send a test');
+    const row = screen.getByTestId('notifications-send-test');
+    expect(row.textContent).toBe('Send a test');
+    // A row of its own at the foot, in the accent colour, and not in the header.
+    expect(screen.queryByTestId('settings-page-header')?.contains(row) ?? false).toBe(false);
+    expect(row.className).toContain('text-primary');
+    const page = screen.getByTestId('notifications-settings');
+    expect(page.lastElementChild?.contains(row)).toBe(true);
   });
 
   it('gives every home a switch, and marks one that is shared with you', () => {

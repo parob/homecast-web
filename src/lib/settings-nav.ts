@@ -17,6 +17,7 @@
  * that home's, and `lib/home-settings-sections` decides them.
  */
 
+import type { SettingsTone } from './settings-tones';
 import type { HomePageId } from './home-settings-sections';
 
 /** Every page Settings can show. All of them are in the menu. */
@@ -80,6 +81,22 @@ export interface SettingsNavGroup {
 }
 
 export const DEFAULT_SETTINGS_TAB: SettingsTab = 'homes';
+
+/**
+ * Each page's colour, for its icon tile on a phone. Homes are orange as the
+ * Home app is; the rest follow what iOS gives the nearest thing of its own.
+ */
+export const SETTINGS_PAGE_TONE: Record<SettingsTab, SettingsTone> = {
+  homes: 'orange',
+  appearance: 'blue',
+  notifications: 'red',
+  agent: 'purple',
+  plan: 'green',
+  account: 'grey',
+  integrations: 'mint',
+  'self-hosted-relay': 'graphite',
+  help: 'cyan',
+};
 
 export const SETTINGS_PAGE_META: Record<SettingsTab, { label: string; description: string }> = {
   homes: {
@@ -169,6 +186,33 @@ export function settingsNav(flags: SettingsNavFlags): SettingsNavGroup[] {
     { id: 'account', items: account },
     { id: 'more', items: more },
   ];
+}
+
+/**
+ * The menu as a phone's index lists it.
+ *
+ * With `accountCard`, who is signed in is a card at the head of the index, as
+ * on iOS, and opens the Account page — so Account is not also a row. What is
+ * left of its group (Plan) would be a card of one row, so the account's other
+ * page, Connected apps, moves up beside it.
+ *
+ * Without it (nobody to name: a relay's own owner, a browser on the LAN with
+ * no login) the index is the menu as it stands.
+ */
+export function settingsPhoneIndex(groups: SettingsNavGroup[], accountCard: boolean): SettingsNavGroup[] {
+  if (!accountCard) return groups;
+  const itemsOf = (id: SettingsGroupId) => groups.find(group => group.id === id)?.items ?? [];
+  const beside = itemsOf('account').filter(entry => entry.id !== 'account');
+  const apps = itemsOf('more').find(entry => entry.id === 'integrations');
+  // Only beside Plan: with nothing to sit with, Connected apps stays where the menu has it.
+  const move = beside.length > 0 && apps;
+  return groups
+    .map(group => {
+      if (group.id === 'account') return { ...group, items: move ? [...beside, apps] : beside };
+      if (group.id === 'more' && move) return { ...group, items: group.items.filter(entry => entry !== apps) };
+      return group;
+    })
+    .filter(group => group.items.length > 0);
 }
 
 /** Every page this session can reach, in the menu's order. */

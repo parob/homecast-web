@@ -5,6 +5,7 @@ import { Switch } from '@/components/ui/switch';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type { HomePageId } from '@/lib/home-settings-sections';
 import type { AnySettingsTab } from '@/lib/settings-nav';
+import { toneGradient, type SettingsTone } from '@/lib/settings-tones';
 
 /**
  * The parts every Settings page is built from.
@@ -208,11 +209,12 @@ export function SettingsGroup({ title, description, action, badge, id, footer, c
   className?: string;
   cardClassName?: string;
 }) {
+  const { phone } = useSettingsLayout();
   return (
     <section id={id} data-settings-group={id} className={cn('scroll-mt-4 space-y-2', className)}>
       {(title || action) && (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-0.5">
-          {title && <h3 className="text-sm font-semibold">{title}</h3>}
+        <div className={cn('flex flex-wrap items-center gap-x-2 gap-y-0.5', phone ? 'px-4' : 'px-0.5')}>
+          {title && <h3 className={phone ? GROUPED_HEADING : 'text-sm font-semibold'}>{title}</h3>}
           {badge}
           {description && (
             <InfoButton label={typeof title === 'string' ? `About ${title}` : undefined}>{description}</InfoButton>
@@ -221,17 +223,105 @@ export function SettingsGroup({ title, description, action, badge, id, footer, c
         </div>
       )}
       <SettingsCard className={cardClassName}>{children}</SettingsCard>
-      {footer && <p className="px-0.5 text-xs text-muted-foreground">{footer}</p>}
+      {footer && <p className={cn('text-xs text-muted-foreground', phone ? 'px-4' : 'px-0.5')}>{footer}</p>}
     </section>
   );
 }
 
 /** The card on its own, for the few blocks that are not a list of rows. */
 export function SettingsCard({ children, className }: { children: ReactNode; className?: string }) {
+  const { phone } = useSettingsLayout();
   return (
-    <div className={cn('divide-y divide-border/70 overflow-hidden rounded-xl border bg-card', className)}>
+    <div
+      className={cn(
+        // On a phone the card has no outline: it is white on a grey page, and
+        // stands forward by that alone (see `.settings-grouped`).
+        phone ? 'divide-y divide-border overflow-hidden rounded-2xl bg-card' : 'divide-y divide-border/70 overflow-hidden rounded-xl border bg-card',
+        className,
+      )}
+    >
       {children}
     </div>
+  );
+}
+
+/** A group's heading on a phone: small capitals in grey, in line with the rows' words. */
+export const GROUPED_HEADING = 'text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-foreground';
+
+/**
+ * Starts a row's dividing line at its words, as iOS does, on a phone.
+ *
+ * The line itself is the card's (`divide-y` puts it across the whole row).
+ * This goes on the element holding the row's words and paints the card's own
+ * colour over the line from the row's left edge up to where the words start —
+ * an absolutely placed box left at its static position, so it needs no
+ * knowledge of how wide the icon before the words is. The row must be
+ * `relative overflow-x-clip` (`INSET_RULE_ROW`). On a first row, which has no
+ * line, it paints card on card.
+ */
+export const INSET_RULE = "before:pointer-events-none before:absolute before:-top-px before:-ml-[100vw] before:h-px before:w-[100vw] before:bg-card before:content-['']";
+export const INSET_RULE_ROW = 'relative overflow-x-clip';
+
+/**
+ * The coloured tile at the head of a row on a phone, with a page's icon in
+ * white on it. `hero` is the large one at the head of a home's menu.
+ */
+export function SettingsIconTile({ tone, size = 'row', children }: {
+  tone: SettingsTone;
+  size?: 'row' | 'hero';
+  children: ReactNode;
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      data-tone={tone}
+      style={{ backgroundImage: toneGradient(tone) }}
+      className={cn(
+        'flex shrink-0 items-center justify-center text-white',
+        size === 'hero'
+          ? 'h-[3.75rem] w-[3.75rem] rounded-2xl [&>svg]:h-8 [&>svg]:w-8'
+          : 'h-[1.875rem] w-[1.875rem] rounded-lg [&>svg]:h-[1.0625rem] [&>svg]:w-[1.0625rem]',
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+/**
+ * A row that opens a page, on a phone: its tile, its name, how things stand
+ * there, and the arrow. The index and a home's menu are both lists of these.
+ *
+ * `leading` replaces the tile for the one row that is an action and not a
+ * page (Add a home), which is then written in the accent colour with no arrow.
+ */
+export function SettingsNavRow({ icon, tone, leading, label, value, onClick, testId, valueTestId, action }: {
+  icon?: ReactNode;
+  tone?: SettingsTone;
+  leading?: ReactNode;
+  label: ReactNode;
+  /** A few words or a changing value; gives way to the name when the row is tight. */
+  value?: ReactNode;
+  onClick: () => void;
+  testId?: string;
+  valueTestId?: string;
+  action?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      data-testid={testId}
+      className={cn(INSET_RULE_ROW, 'flex min-h-[3.125rem] w-full items-center gap-3 px-4 py-2 text-left text-[0.9375rem] transition-colors active:bg-muted/60')}
+    >
+      {leading ?? (tone && <SettingsIconTile tone={tone}>{icon}</SettingsIconTile>)}
+      <span className={cn(INSET_RULE, 'flex min-w-0 flex-1 items-center gap-2')}>
+        {/* The name wins the width; the value takes what is left and gives way first. */}
+        <span className={cn('max-w-[70%] shrink-0 truncate', action && 'text-primary')}>{label}</span>
+        <span className="flex min-w-0 flex-1 justify-end truncate text-sm text-muted-foreground" data-testid={valueTestId}>{value}</span>
+        {!action && <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/50" aria-hidden="true" />}
+      </span>
+    </button>
   );
 }
 
@@ -260,10 +350,12 @@ export function SettingsRow({ title, description, info, control, leading, indent
   onClick?: () => void;
   testId?: string;
 }) {
+  const { phone } = useSettingsLayout();
   const body = (
     <>
       {leading && <div className="flex shrink-0 items-center">{leading}</div>}
-      <div className="min-w-0 flex-1">
+      {/* An indented row is tinted, and the card-coloured cover would show on it: its line runs the full width. */}
+      <div className={cn('min-w-0 flex-1', phone && !indent && INSET_RULE)}>
         {title && (
           <div className={cn('flex items-center gap-1.5 text-sm', indent ? 'font-normal' : 'font-medium')}>
             <span className="min-w-0">{title}</span>
@@ -280,6 +372,7 @@ export function SettingsRow({ title, description, info, control, leading, indent
   );
   const rowClass = cn(
     'flex min-h-[3.25rem] w-full items-center gap-3 px-4 py-2.5 text-left',
+    phone && INSET_RULE_ROW,
     indent && 'min-h-[2.75rem] bg-muted/25 pl-11',
     onClick && 'transition-colors hover:bg-muted/40',
     className,
