@@ -74,7 +74,7 @@ export const DoorbellWidget: React.FC<WidgetProps> = memo(({
   const BatteryIcon = isLowBattery ? BatteryLow : (batteryLevel !== null && batteryLevel < 30 ? BatteryWarning : Battery);
 
   return (
-    <CameraTileFrame preview={preview}>
+    <CameraTileFrame preview={preview} fill={!!size && size !== 'regular'}>
     <WidgetCard
       title={accessory.name}
       subtitle={cameraAvailable ? (

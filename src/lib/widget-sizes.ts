@@ -164,6 +164,51 @@ export function withWidgetSize(
 }
 
 /**
+ * Which kind of grid the tile sits in. They need different answers, and giving
+ * the second one the first one's answer is what "Large does not apply with
+ * compact tiles off" was.
+ *
+ * - `cells` — compact tiles. Every ordinary tile is the same height, the grid
+ *   has many narrow columns, and a size is a number of cells: Large is 2×2.
+ * - `column` — full-size tiles. Tile heights differ (a thermostat is three
+ *   times a lock), so there is no row to be two of; on a desktop the container
+ *   is not a grid at all but masonry's flex columns, and on a phone it is one
+ *   column, so there is nothing to span either. A column here is already about
+ *   as wide as a Large compact tile, so a sized tile keeps its column and takes
+ *   the height of its picture instead.
+ */
+export type WidgetGridLayout = 'cells' | 'column';
+
+export function widgetGridLayout(compactTiles: boolean): WidgetGridLayout {
+  return compactTiles ? 'cells' : 'column';
+}
+
+/**
+ * The shape a sized tile takes in the `column` layout, as width / height.
+ *
+ * Large is 16:9, the picture most cameras produce, so the commonest camera is
+ * shown whole — the crop is what the size exists to undo. Tall is only ever
+ * offered for a portrait picture (`cameraSizeCapability`), and 3:4 is the usual
+ * doorbell. `object-fit: cover` takes up the difference for any other shape.
+ */
+const COLUMN_ASPECT: Record<Exclude<WidgetSize, 'regular'>, string> = {
+  large: '16 / 9',
+  tall: '3 / 4',
+};
+
+interface WidgetCellsStyle {
+  gridColumn: string;
+  gridRow: string;
+  alignSelf: 'stretch';
+  display: 'grid';
+}
+
+interface WidgetColumnStyle {
+  aspectRatio: string;
+  display: 'grid';
+}
+
+/**
  * The grid placement for a size, or `undefined` for `regular` — which must stay
  * undefined rather than `span 1`, so a grid with no resized tile in it renders
  * byte-identically to how it did before this feature existed.
@@ -184,11 +229,15 @@ export function withWidgetSize(
  * tall, and it read as a tile stretched horizontally but not vertically.
  *
  * As a grid container this cell *stretches* its child to the row it was given
- * rather than asking the child to resolve a percentage against it, so the
- * height survives however many wrappers a call site puts in the way — including
- * ones added later, which is the half an `h-full` on `Dashboard.tsx` would not
- * have covered. Width never needed any of this: a grid item fills its column
- * span on its own, which is why the fault was horizontal-only.
+ * rather than asking the child to resolve a percentage against it. **That
+ * covers the cell's own child and nothing below it.** A stretched grid item has
+ * a definite height, so an `h-full` directly inside it resolves; a second
+ * wrapper with `height: auto` between that child and the card ends the chain
+ * again. `CameraTileFrame` was one — rendered only with compact tiles off — and
+ * left an 88px card in a 552px cell. Anything a widget wraps round its own card
+ * has to carry `h-full` when the tile is sized. Width never needed any of this:
+ * a grid item fills its column span on its own, which is why the fault was
+ * horizontal-only.
  *
  * This replaced a fixed `aspect-ratio`, which was wrong in a way worth
  * recording because it *looked* right. 16/9 of a 358px phone column is 201px
@@ -196,14 +245,19 @@ export function withWidgetSize(
  * checked at; on a 648px desktop span the same ratio is 364px against two rows
  * of 288px. A tile that is "twice the height of the other widgets" has to be
  * defined in terms of the other widgets, not in terms of its own width.
+ *
+ * **In the `column` layout that definition has nothing to stand on** — the
+ * other widgets are every height from 85px to 266px — so there an aspect ratio
+ * is the right tool and not the coincidence it was above: the tile is as wide
+ * as its column and as tall as its picture. No span is emitted at all. In a
+ * one-column phone grid `span 2` invents a second, zero-width column and takes
+ * the gap out of every tile in the room; in masonry it is ignored.
  */
-export function widgetSizeStyle(size: WidgetSize): {
-  gridColumn: string;
-  gridRow: string;
-  alignSelf: 'stretch';
-  display: 'grid';
-} | undefined {
+export function widgetSizeStyle(size: WidgetSize, layout?: 'cells'): WidgetCellsStyle | undefined;
+export function widgetSizeStyle(size: WidgetSize, layout: WidgetGridLayout): WidgetCellsStyle | WidgetColumnStyle | undefined;
+export function widgetSizeStyle(size: WidgetSize, layout: WidgetGridLayout = 'cells'): WidgetCellsStyle | WidgetColumnStyle | undefined {
   if (size === 'regular') return undefined;
+  if (layout === 'column') return { aspectRatio: COLUMN_ASPECT[size], display: 'grid' };
   const span = widgetSpan(size);
   return {
     gridColumn: `span ${span.columns}`,
@@ -226,11 +280,18 @@ export function widgetSizeStyle(size: WidgetSize): {
  * tile in it is laid out, and a grid with nothing resized has no reason to pay
  * that. Returning undefined rather than a no-op value keeps the untouched case
  * on exactly the code path it was on before.
+ *
+ * Also `undefined` in the `column` layout, always. Its tiles are different
+ * heights, so the measured unit is the *tallest* of them, and one track of that
+ * height under every tile turns a room of locks and lamps into a column of
+ * 266px rows with an 85px tile at the top of each.
  */
 export function gridRowUnitStyle(
   hasSizedWidget: boolean,
   rowUnit: number | null,
+  layout: WidgetGridLayout = 'cells',
 ): { gridAutoRows: string } | undefined {
+  if (layout !== 'cells') return undefined;
   if (!hasSizedWidget || !rowUnit || rowUnit <= 0) return undefined;
   return { gridAutoRows: `${rowUnit}px` };
 }

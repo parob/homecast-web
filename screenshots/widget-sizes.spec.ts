@@ -257,3 +257,139 @@ test.describe('camera tile sizes', () => {
     expect(wrapped.lights.height).toBeCloseTo(bare.lights.height, 0);
   });
 });
+
+/**
+ * The same sizes on the real dashboard, with compact tiles on and off.
+ *
+ * Everything above renders a `WidgetCard` in a hand-built compact grid. That is
+ * why none of it saw the report "large camera widgets when not in compact mode
+ * isn't applying properly": with compact tiles off the dashboard is a different
+ * container (masonry's flex columns on a desktop, one column on a phone), the
+ * tiles are different heights, and the camera adds a wrapper of its own
+ * (`CameraTileFrame`) that the compact path never renders. Measured on main:
+ *
+ *   desktop  the Large tile was 336×88, exactly what it was at Regular
+ *   phone    a 552px cell holding an 88px card, and `span 2` had invented a
+ *            second column whose gap made every other tile 340px in a 360px room
+ *
+ * The demo home is the real `Dashboard` on an in-page backend, so this drives
+ * the product rather than a fixture: Settings for the tile mode, the tile's own
+ * menu for the size.
+ */
+test.describe('camera tile sizes on the dashboard', () => {
+  const CAMERA = 'Doorbell Camera';
+
+  test.beforeEach(async ({}, testInfo) => {
+    test.skip(testInfo.project.name !== 'screenshots', 'sets its own window sizes, and the size menu is a right-click');
+  });
+
+  async function openDemo(page: import('@playwright/test').Page, compact: boolean) {
+    // Settings opens from the address bar; the switch is the one a person uses.
+    await page.goto('/demo?settings=appearance');
+    const appearance = page.locator('[data-testid="appearance-settings"]');
+    await expect(appearance).toBeVisible({ timeout: 25_000 });
+    const compactTiles = appearance.getByRole('switch', { name: /Compact tiles/ });
+    if (((await compactTiles.getAttribute('aria-checked')) === 'true') !== compact) await compactTiles.click();
+    await expect(compactTiles).toHaveAttribute('aria-checked', String(compact));
+    await page.keyboard.press('Escape');
+    await expect(appearance).toBeHidden();
+    await expect(page.getByRole('heading', { name: CAMERA }).first()).toBeVisible();
+  }
+
+  async function setSize(page: import('@playwright/test').Page, size: 'Regular' | 'Large' | 'Tall') {
+    await page.getByRole('heading', { name: CAMERA }).first().click({ button: 'right' });
+    await page.getByRole('menuitem', { name: size, exact: true }).click();
+    await expect(page.getByRole('menu')).toBeHidden();
+  }
+
+  /** The camera's cell, its painted card and picture, and the tile above it. */
+  async function dashboard(page: import('@playwright/test').Page) {
+    await page.getByRole('heading', { name: CAMERA }).first().scrollIntoViewIfNeeded();
+    return page.evaluate((name) => {
+      const box = (el: Element | null) => {
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { width: r.width, height: r.height };
+      };
+      const title = [...document.querySelectorAll('h3')]
+        .find(h => h.textContent?.trim() === name && !h.closest('[data-expanded-overlay-scroll]'))!;
+      const cell = title.closest('[data-draggable-item]')!;
+      const room = cell.closest('[data-room-container]') ?? document.body;
+      const lock = [...room.querySelectorAll('h3')].find(h => h.textContent?.trim() === 'Lock')!;
+      return {
+        cell: box(cell)!,
+        card: box(cell.querySelector('.backdrop-blur-xl'))!,
+        preview: box(cell.querySelector('[data-camera-tile-preview]'))!,
+        lock: box(lock.closest('[data-draggable-item]'))!,
+        // Nothing may push the page sideways.
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    }, CAMERA);
+  }
+
+  for (const [label, viewport] of [['desktop', { width: 1440, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
+    test(`Large is a bigger picture with compact tiles off (${label})`, async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await openDemo(page, false);
+      await page.setViewportSize(viewport);
+      const regular = await dashboard(page);
+
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await setSize(page, 'Large');
+      await page.setViewportSize(viewport);
+      const large = await dashboard(page);
+
+      // It keeps its column: full-size columns are already a Large tile wide.
+      expect(large.cell.width).toBeCloseTo(regular.cell.width, 0);
+      // And takes the height of a 16:9 picture — more than twice the strip it was.
+      expect(large.cell.height).toBeCloseTo(large.cell.width * 9 / 16, 0);
+      expect(large.cell.height).toBeGreaterThan(regular.cell.height * 2);
+
+      // The card and the picture fill the cell. This is the half that was an
+      // 88px card in a 552px cell.
+      expect(large.card.height).toBeCloseTo(large.cell.height, 0);
+      expect(large.preview.height).toBeCloseTo(large.cell.height, 0);
+      expect(large.preview.width).toBeCloseTo(large.cell.width, 0);
+
+      // Resizing one tile leaves the others exactly as they were.
+      expect(large.lock.width).toBeCloseTo(regular.lock.width, 0);
+      expect(large.lock.height).toBeCloseTo(regular.lock.height, 0);
+      expect(large.overflow).toBeLessThanOrEqual(0);
+    });
+
+    test(`Tall is a portrait picture with compact tiles off (${label})`, async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await openDemo(page, false);
+      // The demo's doorbell is 3:4, which is what makes Tall available at all.
+      await setSize(page, 'Tall');
+      await page.setViewportSize(viewport);
+      const tall = await dashboard(page);
+
+      expect(tall.cell.height).toBeCloseTo(tall.cell.width * 4 / 3, 0);
+      expect(tall.card.height).toBeCloseTo(tall.cell.height, 0);
+      expect(tall.preview.height).toBeCloseTo(tall.cell.height, 0);
+      expect(tall.overflow).toBeLessThanOrEqual(0);
+    });
+  }
+
+  test('Large is still four cells with compact tiles on', async ({ page }) => {
+    // The other mode, on the same real dashboard, so the two cannot drift: a
+    // change that fixes one by breaking the other fails here.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openDemo(page, true);
+    const regular = await dashboard(page);
+    await setSize(page, 'Large');
+    // Choosing a size is not opening the camera. A compact tile is opened by a
+    // click on the dashboard's wrapper, and the menu's click used to bubble to
+    // it: the viewer came up over the tile that had just been resized.
+    await expect(page.locator('[data-expanded-overlay-scroll]')).toHaveCount(0);
+    const large = await dashboard(page);
+
+    expect(large.cell.width).toBeGreaterThan(regular.cell.width * 2);
+    expect(large.cell.height).toBeGreaterThan(regular.cell.height * 2);
+    expect(large.cell.height).toBeLessThan(regular.cell.height * 2 + 24);
+    expect(large.card.height).toBeCloseTo(large.cell.height, 0);
+    expect(large.preview.height).toBeCloseTo(large.cell.height, 0);
+    expect(large.lock.height).toBeCloseTo(regular.lock.height, 0);
+  });
+});

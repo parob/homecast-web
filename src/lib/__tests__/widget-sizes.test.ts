@@ -7,6 +7,7 @@ import {
   offersWidgetSizeChoice,
   resolveWidgetSize,
   storedWidgetSize,
+  widgetGridLayout,
   widgetSizeStyle,
   widgetSpan,
   withWidgetSize,
@@ -156,13 +157,14 @@ describe('widgetSizeStyle', () => {
     expect(widgetSizeStyle('tall')).toEqual({ gridColumn: 'span 1', gridRow: 'span 2', alignSelf: 'stretch', display: 'grid' });
   });
 
-  it('makes the cell a container, so the height reaches the card through any wrapper', () => {
+  it('makes the cell a container, so the height reaches the card through the dashboard\u2019s wrapper', () => {
     // issue #159. `alignSelf: stretch` sizes this element and nothing below it,
     // and the card's height comes down an `h-full` chain — `height: 100%`, which
     // dies at the first ancestor with `height: auto`. The dashboard has one:
     // the `relative` div holding the deal badge and the expanded overlay. As a
     // grid container the cell stretches its child instead of asking it to
-    // measure itself against an auto-height parent, so no wrapper can break it.
+    // measure itself against an auto-height parent. One wrapper, not any number:
+    // a second one below it needs its own `h-full` (see `CameraTileFrame`).
     expect(widgetSizeStyle('large')?.display).toBe('grid');
     expect(widgetSizeStyle('tall')?.display).toBe('grid');
     // Never for regular: an untouched tile must stay on its old code path.
@@ -186,6 +188,48 @@ describe('widgetSizeStyle', () => {
   });
 });
 
+describe('widgetSizeStyle with compact tiles off', () => {
+  // Full-size tiles are every height from a lock's 85px to a thermostat's
+  // 266px, in masonry columns on a desktop and one column on a phone. There is
+  // no row to be two of and nothing to span, so a size is a shape instead.
+  it('is still undefined for regular', () => {
+    expect(widgetSizeStyle('regular', 'column')).toBeUndefined();
+  });
+
+  it('gives the tile the shape of its picture and keeps it in its column', () => {
+    expect(widgetSizeStyle('large', 'column')).toEqual({ aspectRatio: '16 / 9', display: 'grid' });
+    expect(widgetSizeStyle('tall', 'column')).toEqual({ aspectRatio: '3 / 4', display: 'grid' });
+  });
+
+  it('emits no span', () => {
+    // `span 2` in a one-column phone grid invents a second, zero-width column
+    // and its gap comes out of every tile in the room: 340px tiles in a 360px
+    // column, measured on main. Masonry ignores it, so Large did nothing there.
+    for (const size of ['large', 'tall'] as const) {
+      const style = widgetSizeStyle(size, 'column');
+      expect(style).not.toHaveProperty('gridColumn');
+      expect(style).not.toHaveProperty('gridRow');
+    }
+  });
+
+  it('is taller than it is wide only for Tall', () => {
+    const ratio = (size: 'large' | 'tall') => {
+      const style = widgetSizeStyle(size, 'column') as { aspectRatio: string };
+      const [w, h] = style.aspectRatio.split('/').map(Number);
+      return w / h;
+    };
+    expect(ratio('large')).toBeGreaterThan(1);
+    expect(ratio('tall')).toBeLessThan(1);
+  });
+});
+
+describe('widgetGridLayout', () => {
+  it('is cells for compact tiles and a column for full-size ones', () => {
+    expect(widgetGridLayout(true)).toBe('cells');
+    expect(widgetGridLayout(false)).toBe('column');
+  });
+});
+
 describe('gridRowUnitStyle', () => {
   it('sets the track to the measured height of an ordinary tile', () => {
     // 2 × 97 + an 8px gap = 202, which is exactly twice a 97px tile.
@@ -203,6 +247,15 @@ describe('gridRowUnitStyle', () => {
     expect(gridRowUnitStyle(true, null)).toBeUndefined();
     expect(gridRowUnitStyle(true, 0)).toBeUndefined();
     expect(gridRowUnitStyle(true, -5)).toBeUndefined();
+  });
+});
+
+describe('gridRowUnitStyle with compact tiles off', () => {
+  it('never sets a track, whatever was measured', () => {
+    // The unit is the tallest ordinary tile. Full-size tiles differ in height,
+    // so one track of it put a 266px row under an 85px lock.
+    expect(gridRowUnitStyle(true, 266, 'column')).toBeUndefined();
+    expect(gridRowUnitStyle(true, 118, 'cells')).toEqual({ gridAutoRows: '118px' });
   });
 });
 
