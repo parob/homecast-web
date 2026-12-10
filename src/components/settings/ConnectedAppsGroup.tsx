@@ -165,9 +165,9 @@ export function ConnectedAppsGroup({ openAppId, onOpenApp, onCloseApp }: Connect
  * - **Saving signs the app out.** It revokes the app's sign-ins so that it
  *   comes back with the new access, so a change is not made on every tap:
  *   choices are made, then saved once, and the page says what saving does.
- * - **A list with no homes in it is read as no list**, which is everything.
- *   So the last home cannot be turned off here; the way to stop an app
- *   reaching any home is to remove it.
+ * - **The last home is not turned off here.** An app with no homes can do
+ *   nothing, and stays connected doing it; the way to say that is to remove
+ *   it, which the page points to instead.
  *
  * And one about reading: the homes are only listed where every one the app
  * has can be named from here (`appReach`). Otherwise a new list written from
@@ -182,17 +182,13 @@ function ConnectedAppPage({ app, homes, onClose, onChanged }: {
   const { phone } = useSettingsLayout();
   const [removing, setRemoving] = useState(false);
   const reach = appReach(app.homePermissions, homes, app.homes);
-  // What the app has now, as choices by the ids the rows below are keyed by.
-  // The server's own list where it gives one; with nothing listed at all it
-  // reaches every home, so every home starts on Control.
+  // What the app has now, as choices by the ids the rows below are keyed by:
+  // the server's own list where it gives one, the stored one otherwise.
   const saved = useMemo<Record<string, HomeRole>>(
     () => (app.homes
       ? Object.fromEntries(app.homes.map(home => [home.id, home.role]))
-      : reach.kind === 'everything'
-        ? Object.fromEntries(homes.map(home => [home.id, 'control' as HomeRole]))
-        : parseHomePermissions(app.homePermissions)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [app.clientId, app.homePermissions, app.homes, reach.kind, homes],
+      : parseHomePermissions(app.homePermissions)),
+    [app.homePermissions, app.homes],
   );
   const [draft, setDraft] = useState<Record<string, HomeRole>>(saved);
   useEffect(() => { setDraft(saved); }, [saved]);

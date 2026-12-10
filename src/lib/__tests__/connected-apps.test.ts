@@ -132,17 +132,17 @@ describe('appReach', () => {
 
     it('falls back to the stored list when the server gives none', () => {
       expect(appReach(STABLE, HOMES, null).kind).toBe('unnamed');
-      expect(appReach(null, HOMES, null).kind).toBe('everything');
+      expect(reachWords(appReach(null, HOMES, null))).toBe('No homes');
       expect(appReach('{"h1":"view"}', HOMES, undefined).kind).toBe('known');
     });
   });
 
-  it('reads nothing listed as everything, which is how the server reads it', () => {
+  it('reads no list, and an empty one, as no homes: an app has its list or nothing', () => {
     for (const raw of [null, undefined, '', '{}']) {
       const reach = appReach(raw, HOMES);
-      expect(reach).toEqual({ kind: 'everything' });
-      expect(reachWords(reach)).toBe('Full access');
-      expect(reachCan(reach)).toEqual({ see: true, control: true });
+      expect(reach).toEqual({ kind: 'known', homes: [], total: 3 });
+      expect(reachWords(reach)).toBe('No homes');
+      expect(reachCan(reach)).toEqual({ see: false, control: false });
     }
   });
 });
