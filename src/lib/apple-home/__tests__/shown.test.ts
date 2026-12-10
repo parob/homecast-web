@@ -54,6 +54,26 @@ describe('shownTileRow', () => {
   });
 });
 
+describe('a tile made of parts', () => {
+  const parts = (list: TileDefinition['parts'], name = 'Kitchen'): TileDefinition => ({ id: 't', name, homeId: 'H1', kind: 'parts', parts: list });
+
+  it('that shows one reading is named from its accessory, as the tiles before it were', () => {
+    expect(shownTileRow(parts([{ type: 'reading', accessoryId: 'acc-1', characteristicType: 'current_temperature' }]), ACCESSORIES, named))
+      .toEqual({ title: 'Wardrobe Motion Sensor', detail: 'Bedroom 2 · Temperature reading', kind: 'reading' });
+  });
+
+  it('that shows several things keeps its own name and says how many', () => {
+    expect(shownTileRow(parts([{ type: 'clock' }, { type: 'summary', of: 'lights_on' }]), ACCESSORIES, named))
+      .toEqual({ title: 'Kitchen', detail: 'Shows 2 things', kind: 'readings' });
+  });
+
+  it('that shows one other thing says what that is', () => {
+    expect(shownTileRow(parts([{ type: 'summary', of: 'lights_on' }]), ACCESSORIES, named).detail).toBe('Lights on');
+    expect(shownTileRow(parts([{ type: 'timer', accessoryId: 'T1' }]), ACCESSORIES, named)).toMatchObject({ detail: 'Time left', kind: 'timer' });
+    expect(shownTileRow(parts([{ type: 'text', text: 'Hello' }]), ACCESSORIES, named)).toMatchObject({ detail: 'Words', kind: 'message' });
+  });
+});
+
 describe('shownAccessoryRow', () => {
   const virtual = (over: Record<string, unknown>) => ({ id: 'v1', name: 'Test', ...over }) as unknown as VirtualAccessoryDefinition;
 

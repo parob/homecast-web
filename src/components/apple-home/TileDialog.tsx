@@ -1,5 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, MoreHorizontal } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { DndContext, PointerSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
+import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import { Check, ChevronDown, ChevronLeft, ChevronUp, GripVertical, MoreHorizontal, Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import {
@@ -10,11 +13,10 @@ import { Switch } from '@/components/ui/switch';
 import { InfoButton } from '@/components/settings/kit';
 import { tileContent } from '@/lib/apple-home/tile-render';
 import {
-  TILE_KINDS, asTileReading, listChoices, messageChoices, readingChoices, readingDraft, sampleTile, tileKindInfo,
-  tileLimit, timerChoices, whyNotSaveable,
-  type ReadingChoice, type TileDraft,
+  addableParts, asPartsTile, describePart, partKey, partsOf, suggestedTiles, tileAutoName, whyNotSaveable,
+  type AddablePart, type NamedRoom, type TileDraft,
 } from '@/lib/apple-home/tiles';
-import type { TileDefinition, TileKind } from '@/lib/apple-home/types';
+import { TILE_PART_LIMIT, type TileDefinition, type TilePart } from '@/lib/apple-home/types';
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import { TilePicture } from './TilePicture';
 
@@ -24,7 +26,11 @@ interface Props {
   homeId: string;
   /** The home's accessories, with their values: what a tile is drawn from. */
   accessories: HomeKitAccessory[];
-  /** The tile to change. None means a new one, which starts at the gallery. */
+  /** The home's rooms, for the Room row. */
+  rooms?: NamedRoom[];
+  /** The room a new tile starts in: the one it was made from inside. */
+  defaultRoomId?: string;
+  /** The tile to change. None means a new one, which starts empty. */
   tile: TileDefinition | null;
   /** Whether the "Show in Apple Home" switch is offered for this home, to this person. */
   appleHomeOffered: boolean;
@@ -33,217 +39,259 @@ interface Props {
   onDelete?: (tile: TileDefinition) => void;
 }
 
-type Step = 'gallery' | 'edit' | 'shows';
+/** A part while it is being edited: its own handle, so two alike can be told apart and moved. */
+interface Held {
+  id: string;
+  part: TilePart;
+}
 
 const CARD = 'divide-y divide-border/70 overflow-hidden rounded-xl border bg-card';
 const ROW = 'flex min-h-12 items-center gap-3 px-4 py-2 text-sm';
+const FIELD = 'h-8 border-0 bg-transparent px-0 text-right shadow-none focus-visible:ring-0';
+const sameId = (a: string | undefined, b: string | undefined) => !!a && !!b && a.toUpperCase() === b.toUpperCase();
 
-/** One thing a tile can show, as the picker lists it. */
-interface Option {
-  key: string;
-  title: string;
-  detail?: string;
-}
+let nextHandle = 0;
+const hold = (part: TilePart): Held => ({ id: `part-${nextHandle += 1}`, part });
 
-const readingKey = (accessoryId: string, characteristicType: string) => `${accessoryId.toUpperCase()}|${characteristicType}`;
-
-/** The keys of what a tile shows now, in the picker's terms. */
-function chosenKeys(draft: TileDraft): string[] {
-  switch (draft.kind) {
-    case 'reading':
-      return draft.accessoryId && draft.characteristicType ? [readingKey(draft.accessoryId, draft.characteristicType)] : [];
-    case 'readings':
-      return (draft.readings ?? []).map((reading) => readingKey(reading.accessoryId, reading.characteristicType));
-    case 'list':
-      return (draft.accessoryIds ?? []).map((id) => id.toUpperCase());
-    default:
-      return draft.accessoryId ? [draft.accessoryId.toUpperCase()] : [];
-  }
-}
-
-/** What the tile shows, in the words of the row that opens the picker. */
-function showsLabel(draft: TileDraft, options: Option[]): string {
-  const keys = chosenKeys(draft);
-  if (keys.length === 0) return 'Choose';
-  const titles = keys.flatMap((key) => {
-    const option = options.find((entry) => entry.key === key);
-    return option ? [option.title] : [];
-  });
-  if (titles.length === 0) return 'No longer in this home';
-  if (draft.kind === 'reading') {
-    const option = options.find((entry) => entry.key === keys[0]);
-    return option?.detail ? `${option.title} · ${option.detail.split(' · ').pop()}` : titles[0];
-  }
-  if (titles.length <= 2) return titles.join(', ');
-  return draft.kind === 'readings' ? `${titles.length} readings` : `${titles.length} accessories`;
+/** One thing the tile shows, as a row: drag it, open it to say what it is called, or take it off. */
+function PartRow({ held, accessories, open, first, last, onOpen, onChange, onMove, onRemove }: {
+  held: Held;
+  accessories: HomeKitAccessory[];
+  open: boolean;
+  first: boolean;
+  last: boolean;
+  onOpen: () => void;
+  onChange: (part: TilePart) => void;
+  onMove: (by: -1 | 1) => void;
+  onRemove: () => void;
+}) {
+  const sortable = useSortable({ id: held.id });
+  const { part } = held;
+  const { title, detail } = describePart(part, accessories);
+  const typed = part.type === 'text' && !part.accessoryId;
+  return (
+    <div
+      ref={sortable.setNodeRef}
+      style={{ transform: CSS.Transform.toString(sortable.transform), transition: sortable.transition }}
+      className={`bg-card ${sortable.isDragging ? 'relative z-10 shadow-lg' : ''}`}
+      data-testid="tile-part"
+    >
+      <div className="flex min-h-12 items-center gap-1 pl-1 pr-2 text-sm">
+        <button
+          type="button"
+          aria-label={`Move ${title}`}
+          className="flex h-9 w-7 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground"
+          {...sortable.attributes}
+          {...sortable.listeners}
+        >
+          <GripVertical className="h-4 w-4" aria-hidden="true" />
+        </button>
+        <button type="button" className="min-w-0 flex-1 py-2 text-left" aria-expanded={open} onClick={onOpen} data-testid="tile-part-open">
+          <span className="block truncate font-medium">{title}</span>
+          <span className="block truncate text-xs text-muted-foreground">{detail}</span>
+        </button>
+        <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0 text-muted-foreground" aria-label={`Remove ${title}`} onClick={onRemove}>
+          <X className="h-4 w-4" />
+        </Button>
+      </div>
+      {open && (
+        <div className="space-y-1 border-t border-border/50 bg-muted/30 px-4 py-2 text-sm" data-testid="tile-part-settings">
+          {typed && (
+            <label className="flex items-center gap-3">
+              <span className="font-medium">Words</span>
+              <Input
+                autoFocus
+                value={part.text ?? ''}
+                maxLength={120}
+                placeholder="What it says"
+                onChange={(event) => onChange({ ...part, text: event.target.value })}
+                className={`${FIELD} ml-auto w-52`}
+                data-testid="tile-part-words"
+              />
+            </label>
+          )}
+          {(part.type === 'reading' || part.type === 'timer' || part.type === 'summary') && (
+            <label className="flex items-center gap-3">
+              <span className="font-medium">Label</span>
+              <Input
+                value={part.label ?? ''}
+                maxLength={30}
+                placeholder={title}
+                onChange={(event) => onChange({ ...part, label: event.target.value || undefined })}
+                className={`${FIELD} ml-auto w-44`}
+                data-testid="tile-part-label"
+              />
+            </label>
+          )}
+          {part.type === 'reading' && (
+            <label className="flex items-center gap-3">
+              <span className="font-medium">Unit</span>
+              <Input
+                value={part.unit ?? ''}
+                maxLength={6}
+                onChange={(event) => onChange({ ...part, unit: event.target.value || undefined })}
+                className={`${FIELD} ml-auto w-24`}
+                data-testid="tile-part-unit"
+              />
+            </label>
+          )}
+          <div className="flex items-center gap-3">
+            <span className="font-medium">Order</span>
+            <div className="ml-auto flex gap-1">
+              <Button variant="ghost" size="icon" className="h-8 w-8" disabled={first} aria-label={`Move ${title} up`} onClick={() => onMove(-1)}>
+                <ChevronUp className="h-4 w-4" />
+              </Button>
+              <Button variant="ghost" size="icon" className="h-8 w-8" disabled={last} aria-label={`Move ${title} down`} onClick={() => onMove(1)}>
+                <ChevronDown className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 /**
  * Making a tile, and changing one.
  *
- * A new tile starts at the gallery: each kind drawn from this home's own
- * accessories, so the picture a person picks from is the one they would get.
- * Then one screen finishes it: what it shows, its name, and whether it is in
- * Apple Home as well. Changing a tile opens straight on that screen.
- *
- * Two previews on that screen, because Apple Home shows a tile twice: cropped
- * to its middle in a room, and whole when it is opened.
+ * A tile is whatever is put on it: readings, a timer, words, the time, and
+ * counts the home works out for itself, in any mix. There is one screen. The
+ * picture at the top is the tile as it stands and redraws as things are added,
+ * moved and taken off; nothing is chosen from a list of kinds. A new tile
+ * starts from one the home suggests for itself, or from nothing.
  */
-export function TileDialog({ open, onOpenChange, homeId, accessories, tile, appleHomeOffered, onSave, onDelete }: Props) {
-  const [step, setStep] = useState<Step>('gallery');
-  const [draft, setDraft] = useState<TileDraft | null>(null);
-  // Until a person types a name, it follows what the tile shows.
-  const [named, setNamed] = useState(false);
+export function TileDialog({
+  open, onOpenChange, homeId, accessories, rooms = [], defaultRoomId, tile, appleHomeOffered, onSave, onDelete,
+}: Props) {
+  const [step, setStep] = useState<'edit' | 'add'>('edit');
+  const [held, setHeld] = useState<Held[]>([]);
+  const [opened, setOpened] = useState<string | null>(null);
+  /** What the person typed as the name. Empty means the tile is named for what it shows. */
+  const [typedName, setTypedName] = useState('');
+  const [roomId, setRoomId] = useState<string | undefined>(undefined);
+  const [shown, setShown] = useState(false);
   const [search, setSearch] = useState('');
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 5 } }),
+  );
 
+  // Only when it opens, or opens on another tile: the tile is a new object
+  // each time the home's tiles are asked for again, and that must not throw
+  // away what is being typed.
+  const openedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      openedFor.current = null;
+      return;
+    }
+    const key = tile?.id ?? 'new';
+    if (openedFor.current === key) return;
+    openedFor.current = key;
     setProblem(null);
     setSearch('');
     setSaving(false);
-    if (tile) {
-      setDraft({ ...tile });
-      setNamed(true);
-      setStep('edit');
-    } else {
-      setDraft(null);
-      setNamed(false);
-      setStep('gallery');
-    }
-  }, [open, tile]);
-
-  const readings = useMemo(() => readingChoices(accessories), [accessories]);
-  const kindNow = draft?.kind;
-  /** Everything a tile of this kind could show in this home. */
-  const options = useMemo<Option[]>(() => {
-    const plain = (list: HomeKitAccessory[]): Option[] =>
-      list.map((accessory) => ({ key: accessory.id.toUpperCase(), title: accessory.name, detail: accessory.roomName }));
-    switch (kindNow) {
-      case 'reading':
-      case 'readings':
-        return readings.map((choice) => ({
-          key: readingKey(choice.accessoryId, choice.characteristicType),
-          title: choice.accessoryName,
-          detail: choice.roomName ? `${choice.roomName} · ${choice.readingName}` : choice.readingName,
-        }));
-      case 'list': return plain(listChoices(accessories));
-      case 'timer': return plain(timerChoices(accessories));
-      case 'message': return plain(messageChoices(accessories));
-      default: return [];
-    }
-  }, [kindNow, readings, accessories]);
-  const samples = useMemo(
-    () => TILE_KINDS.map((info) => ({ info, sample: sampleTile(info.kind, homeId, accessories) })),
-    [homeId, accessories],
-  );
-
-  const pick = (kind: TileKind) => {
-    const sample = samples.find((entry) => entry.info.kind === kind)?.sample;
-    if (!sample) return;
-    setDraft({ ...sample, appleHome: appleHomeOffered });
-    setNamed(false);
+    setOpened(null);
     setStep('edit');
+    setHeld(tile ? partsOf(tile).map(hold) : []);
+    setTypedName(tile && !tile.nameIsAutomatic ? tile.name : '');
+    setRoomId(tile ? tile.roomId : defaultRoomId);
+    setShown(tile ? tile.appleHome === true : appleHomeOffered);
+  }, [open, tile, defaultRoomId, appleHomeOffered]);
+
+  const parts = useMemo(() => held.map((entry) => entry.part), [held]);
+  const addable = useMemo(() => addableParts(accessories), [accessories]);
+  const suggestions = useMemo(() => suggestedTiles(homeId, accessories), [homeId, accessories]);
+  const autoName = useMemo(() => tileAutoName(parts, accessories, rooms), [parts, accessories, rooms]);
+
+  // Once Apple Home has said where a shown tile is and what it is called, those are Apple Home's.
+  const roomFromAppleHome = !!tile && shown && !!tile.appleHomeRoomId;
+  const nameFromAppleHome = !!tile && shown && tile.nameFromAppleHome === true;
+  const name = nameFromAppleHome ? tile.name : typedName.trim() || autoName;
+
+  const draft = useMemo<TileDraft>(() => asPartsTile({
+    ...(tile ?? { homeId, kind: 'parts' as const }),
+    name,
+    homeId: tile?.homeId ?? homeId,
+    nameIsAutomatic: nameFromAppleHome || typedName.trim() ? undefined : true,
+    roomId: roomId || undefined,
+    appleHome: appleHomeOffered ? shown : tile?.appleHome,
+  }, parts), [tile, homeId, name, nameFromAppleHome, typedName, roomId, appleHomeOffered, shown, parts]);
+  const content = useMemo(() => tileContent({ ...draft, id: draft.id ?? 'draft' }, accessories), [draft, accessories]);
+  const notSaveable = whyNotSaveable(draft);
+
+  const change = (id: string, part: TilePart) => setHeld((list) => list.map((entry) => (entry.id === id ? { ...entry, part } : entry)));
+  const remove = (id: string) => setHeld((list) => list.filter((entry) => entry.id !== id));
+  const move = (id: string, by: -1 | 1) => setHeld((list) => {
+    const from = list.findIndex((entry) => entry.id === id);
+    const to = from + by;
+    return from < 0 || to < 0 || to >= list.length ? list : arrayMove(list, from, to);
+  });
+  const dropped = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    setHeld((list) => {
+      const from = list.findIndex((entry) => entry.id === active.id);
+      const to = list.findIndex((entry) => entry.id === over.id);
+      return from < 0 || to < 0 ? list : arrayMove(list, from, to);
+    });
   };
 
-  const readingFor = (key: string): ReadingChoice | undefined =>
-    readings.find((choice) => readingKey(choice.accessoryId, choice.characteristicType) === key);
-
-  /** Pick one thing, or add or take away one of a few. */
-  const choose = (option: Option) => {
-    if (!draft) return;
-    const limit = tileLimit(draft.kind);
-    const keys = chosenKeys(draft);
-    const had = keys.includes(option.key);
-    if (limit > 1 && !had && keys.length >= limit) return;
-    setDraft((current) => {
-      if (!current) return current;
-      switch (current.kind) {
-        case 'reading': {
-          const choice = readingFor(option.key);
-          if (!choice) return current;
-          const next = readingDraft(homeId, choice);
-          return { ...current, accessoryId: next.accessoryId, characteristicType: next.characteristicType, unit: next.unit, name: named ? current.name : next.name };
-        }
-        case 'readings': {
-          const list = current.readings ?? [];
-          if (had) return { ...current, readings: list.filter((reading) => readingKey(reading.accessoryId, reading.characteristicType) !== option.key) };
-          const choice = readingFor(option.key);
-          return choice ? { ...current, readings: [...list, asTileReading(choice)] } : current;
-        }
-        case 'list': {
-          const ids = current.accessoryIds ?? [];
-          return { ...current, accessoryIds: had ? ids.filter((id) => id.toUpperCase() !== option.key) : [...ids, option.key] };
-        }
-        default:
-          return { ...current, accessoryId: option.key, name: named ? current.name : option.title };
-      }
-    });
-    if (limit === 1) {
+  const keys = held.map((entry) => partKey(entry.part));
+  /** Put one thing on the tile, or take it off again. */
+  const toggle = (option: AddablePart) => {
+    const at = keys.indexOf(option.key);
+    if (at >= 0) {
+      remove(held[at].id);
+      return;
+    }
+    if (held.length >= TILE_PART_LIMIT) return;
+    const added = hold(option.part);
+    setHeld((list) => [...list, added]);
+    // Words are typed on the tile's own row, so that is where to go next.
+    if (option.key === 'words') {
+      setOpened(added.id);
       setSearch('');
       setStep('edit');
     }
   };
 
+  const startFrom = (suggested: TileDraft) => {
+    const suggestedParts = partsOf(suggested);
+    setHeld(suggestedParts.map(hold));
+    setOpened(null);
+    // A suggestion that has a better name than could be worked out keeps it, as if typed.
+    if (!typedName.trim() && suggested.name !== tileAutoName(suggestedParts, accessories, rooms)) setTypedName(suggested.name);
+  };
+
   const save = async () => {
-    if (!draft) return;
     setSaving(true);
     setProblem(null);
-    const whyNot = await onSave({ ...draft, name: draft.name.trim() });
+    const whyNot = await onSave(draft);
     setSaving(false);
     if (whyNot) setProblem(whyNot);
     else onOpenChange(false);
   };
 
   const wanted = search.trim().toLowerCase();
-  const matches = (text: string) => !wanted || text.toLowerCase().includes(wanted);
-  const notSaveable = draft ? whyNotSaveable(draft) : null;
-  const content = draft ? tileContent({ ...draft, id: draft.id ?? 'draft' }, accessories) : null;
-  const kind = draft ? tileKindInfo(draft.kind) : null;
+  const listed = addable.filter((option) => !wanted || `${option.title} ${option.detail ?? ''} ${option.group}`.toLowerCase().includes(wanted));
+  const groups = [...new Set(listed.map((option) => option.group))];
+  const full = held.length >= TILE_PART_LIMIT;
+  const roomName = (id: string | undefined) => rooms.find((room) => sameId(room.id, id))?.name;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90dvh] max-w-sm gap-4 overflow-y-auto" data-testid="tile-dialog">
-        {step === 'gallery' && (
-          <>
-            <div className="flex items-center gap-1.5">
-              <DialogTitle>New tile</DialogTitle>
-              <InfoButton label="About tiles">
-                A tile is a picture Homecast draws from your accessories. It lives on your home in Homecast, and can
-                be shown in the Apple Home app as well. Each one here is drawn from this home, so it is the picture
-                you would get.
-              </InfoButton>
-            </div>
-            <DialogDescription className="sr-only">Choose what kind of tile to make.</DialogDescription>
-            <div className="grid grid-cols-2 gap-3">
-              {samples.map(({ info, sample }) => (
-                <button
-                  key={info.kind}
-                  type="button"
-                  disabled={!sample}
-                  data-testid={`tile-kind-${info.kind}`}
-                  onClick={() => pick(info.kind)}
-                  className="flex flex-col gap-1.5 rounded-xl text-left transition-opacity focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-                >
-                  {sample
-                    ? <TilePicture content={tileContent({ ...sample, id: 'sample' }, accessories)} />
-                    : <div className="aspect-video rounded-xl border border-dashed" />}
-                  <span className="text-sm font-semibold">{info.name}</span>
-                  <span className="text-xs text-muted-foreground">{sample ? info.detail : info.needs ?? info.detail}</span>
-                </button>
-              ))}
-            </div>
-          </>
-        )}
-
-        {step === 'edit' && draft && content && kind && (
+        {step === 'edit' && (
           <>
             <div className="flex items-center gap-1.5 pr-8">
-              <DialogTitle>{kind.name}</DialogTitle>
-              <InfoButton label="About the two pictures">
-                Apple Home shows a tile twice: cropped to its middle in a room, and whole when you open it. So a tile
-                keeps what matters in the middle. On your home in Homecast it is always shown whole.
+              <DialogTitle>{tile ? 'Tile' : 'New tile'}</DialogTitle>
+              <InfoButton label="About tiles">
+                A tile is a picture Homecast draws from your accessories. Put anything on it, in any mix, and it lays
+                itself out. It sits in a room on your home in Homecast, and can be shown in the Apple Home app as well.
               </InfoButton>
               {tile && onDelete && (
                 <DropdownMenu>
@@ -260,56 +308,122 @@ export function TileDialog({ open, onOpenChange, homeId, accessories, tile, appl
                 </DropdownMenu>
               )}
             </div>
-            <DialogDescription className="sr-only">What the tile shows, its name, and whether it is in Apple Home.</DialogDescription>
+            <DialogDescription className="sr-only">What the tile shows, its name, its room, and whether it is in Apple Home.</DialogDescription>
 
-            <div className="flex items-end justify-center gap-3" data-testid="tile-previews">
-              <figure className="flex w-[38%] flex-col gap-1.5">
-                <TilePicture content={content} view="room" />
-                <figcaption className="text-xs font-medium text-muted-foreground">In a room</figcaption>
-              </figure>
-              <figure className="flex w-[54%] flex-col gap-1.5">
-                <TilePicture content={content} />
-                <figcaption className="text-xs font-medium text-muted-foreground">Opened</figcaption>
-              </figure>
-            </div>
+            {held.length > 0 ? (
+              <div className="flex items-end justify-center gap-3" data-testid="tile-previews">
+                <figure className="flex w-[46%] flex-col gap-1.5">
+                  {/* As a room's card shows it: the picture, with its name across the foot. */}
+                  <div className="relative overflow-hidden rounded-2xl" style={{ aspectRatio: '180 / 118' }}>
+                    <TilePicture content={content} view="card" inset={{ bottom: 34 }} />
+                    <span className="absolute inset-x-2.5 bottom-2 truncate text-[13px] font-semibold leading-tight text-white">{name}</span>
+                  </div>
+                  <figcaption className="text-xs font-medium text-muted-foreground">In a room</figcaption>
+                </figure>
+                <figure className="flex w-[50%] flex-col gap-1.5">
+                  <TilePicture content={content} />
+                  <figcaption className="text-xs font-medium text-muted-foreground">Opened</figcaption>
+                </figure>
+              </div>
+            ) : suggestions.length > 0 && (
+              <section className="space-y-2" data-testid="tile-suggestions">
+                <h3 className="px-0.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Start from</h3>
+                <div className="grid max-h-64 grid-cols-2 gap-3 overflow-y-auto">
+                  {suggestions.map(({ key, draft: suggested }) => (
+                    <button
+                      key={key}
+                      type="button"
+                      data-testid="tile-suggestion"
+                      onClick={() => startFrom(suggested)}
+                      className="flex flex-col gap-1 rounded-xl text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <TilePicture content={tileContent({ ...suggested, id: key }, accessories)} />
+                      <span className="truncate text-sm font-semibold">{suggested.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            <section className="space-y-2">
+              <div className="flex items-baseline px-0.5">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Shows</h3>
+                {held.length > 0 && <span className="ml-auto text-xs text-muted-foreground" data-testid="tile-part-count">{held.length} of {TILE_PART_LIMIT}</span>}
+              </div>
+              <div className={CARD}>
+                <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={dropped}>
+                  <SortableContext items={held.map((entry) => entry.id)} strategy={verticalListSortingStrategy}>
+                    {held.map((entry, index) => (
+                      <PartRow
+                        key={entry.id}
+                        held={entry}
+                        accessories={accessories}
+                        open={opened === entry.id}
+                        first={index === 0}
+                        last={index === held.length - 1}
+                        onOpen={() => setOpened((was) => (was === entry.id ? null : entry.id))}
+                        onChange={(part) => change(entry.id, part)}
+                        onMove={(by) => move(entry.id, by)}
+                        onRemove={() => remove(entry.id)}
+                      />
+                    ))}
+                  </SortableContext>
+                </DndContext>
+                <button
+                  type="button"
+                  disabled={full}
+                  className={`${ROW} w-full text-left font-medium text-primary disabled:text-muted-foreground`}
+                  onClick={() => { setSearch(''); setStep('add'); }}
+                  data-testid="tile-add"
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  {full ? 'Full' : 'Add'}
+                </button>
+              </div>
+            </section>
 
             <div className={CARD}>
-              <button type="button" className={`${ROW} w-full text-left`} onClick={() => setStep('shows')} data-testid="tile-shows">
-                <span className="font-medium">Shows</span>
-                <span className="ml-auto min-w-0 truncate text-muted-foreground">{showsLabel(draft, options)}</span>
-                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-              </button>
               <label className={ROW}>
                 <span className="font-medium">Name</span>
-                <Input
-                  value={draft.name}
-                  maxLength={40}
-                  onChange={(event) => { setNamed(true); setDraft({ ...draft, name: event.target.value }); }}
-                  className="ml-auto h-8 w-44 border-0 bg-transparent px-0 text-right shadow-none focus-visible:ring-0"
-                  data-testid="tile-name"
-                />
-              </label>
-              {draft.kind === 'reading' && (
-                <label className={ROW}>
-                  <span className="font-medium">Unit</span>
+                {nameFromAppleHome ? (
+                  <span className="ml-auto min-w-0 text-right">
+                    <span className="block truncate">{tile.name}</span>
+                    <span className="block text-[11px] text-muted-foreground" data-testid="tile-name-apple-home">Set in Apple Home</span>
+                  </span>
+                ) : (
                   <Input
-                    value={draft.unit ?? ''}
-                    maxLength={6}
-                    onChange={(event) => setDraft({ ...draft, unit: event.target.value })}
-                    className="ml-auto h-8 w-24 border-0 bg-transparent px-0 text-right shadow-none focus-visible:ring-0"
-                    data-testid="tile-unit"
+                    value={typedName}
+                    maxLength={40}
+                    placeholder={held.length > 0 ? autoName : ''}
+                    onChange={(event) => setTypedName(event.target.value)}
+                    className={`${FIELD} ml-auto w-44`}
+                    data-testid="tile-name"
                   />
-                </label>
-              )}
+                )}
+              </label>
+              <label className={ROW}>
+                <span className="font-medium">Room</span>
+                {roomFromAppleHome ? (
+                  <span className="ml-auto min-w-0 text-right">
+                    <span className="block truncate">{roomName(tile.appleHomeRoomId) ?? 'In Apple Home'}</span>
+                    <span className="block text-[11px] text-muted-foreground" data-testid="tile-room-apple-home">Set in Apple Home</span>
+                  </span>
+                ) : (
+                  <select
+                    className="ml-auto h-8 max-w-[11rem] rounded-md border-0 bg-transparent text-right text-sm focus:outline-none"
+                    value={roomId ?? ''}
+                    onChange={(event) => setRoomId(event.target.value || undefined)}
+                    data-testid="tile-room"
+                  >
+                    <option value="">Automatic</option>
+                    {rooms.map((room) => <option key={room.id} value={room.id}>{room.name}</option>)}
+                  </select>
+                )}
+              </label>
               {appleHomeOffered && (
                 <div className={ROW}>
                   <span className="font-medium">Show in Apple Home</span>
-                  <Switch
-                    className="ml-auto"
-                    checked={draft.appleHome === true}
-                    onCheckedChange={(shown) => setDraft({ ...draft, appleHome: shown })}
-                    aria-label="Show in Apple Home"
-                  />
+                  <Switch className="ml-auto" checked={shown} onCheckedChange={setShown} aria-label="Show in Apple Home" />
                 </div>
               )}
             </div>
@@ -321,52 +435,56 @@ export function TileDialog({ open, onOpenChange, homeId, accessories, tile, appl
           </>
         )}
 
-        {step === 'shows' && draft && (() => {
-          const limit = tileLimit(draft.kind);
-          const keys = chosenKeys(draft);
-          const several = limit > 1;
-          const listed = options.filter((option) => matches(`${option.title} ${option.detail ?? ''}`));
-          return (
-            <>
-              <div className="flex items-center gap-1">
-                <Button variant="ghost" size="icon" className="-ml-2 h-7 w-7" aria-label="Back" onClick={() => { setSearch(''); setStep('edit'); }}>
-                  <ChevronLeft className="h-4 w-4" />
-                </Button>
-                <DialogTitle>Shows</DialogTitle>
-                {several && <span className="ml-auto pr-8 text-xs text-muted-foreground">{keys.length} of {limit}</span>}
+        {step === 'add' && (
+          <>
+            <div className="flex items-center gap-1">
+              <Button variant="ghost" size="icon" className="-ml-2 h-7 w-7" aria-label="Back" onClick={() => { setSearch(''); setStep('edit'); }}>
+                <ChevronLeft className="h-4 w-4" />
+              </Button>
+              <DialogTitle>Add</DialogTitle>
+              <span className="ml-auto pr-8 text-xs text-muted-foreground">{held.length} of {TILE_PART_LIMIT}</span>
+            </div>
+            <DialogDescription className="sr-only">Choose what the tile shows.</DialogDescription>
+            <Input placeholder="Search" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search what to add" />
+            {listed.length === 0 ? (
+              <p className="rounded-xl border bg-card px-4 py-6 text-center text-sm text-muted-foreground">Nothing to add</p>
+            ) : (
+              <div className="space-y-4" data-testid="tile-choices">
+                {groups.map((group) => (
+                  <section key={group} className="space-y-2">
+                    <h3 className="px-0.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group}</h3>
+                    <div className={CARD}>
+                      {listed.filter((option) => option.group === group).map((option) => {
+                        const chosen = keys.includes(option.key);
+                        return (
+                          <button
+                            key={option.key}
+                            type="button"
+                            role="checkbox"
+                            aria-checked={chosen}
+                            disabled={!chosen && full}
+                            className={`${ROW} w-full text-left disabled:opacity-50`}
+                            onClick={() => toggle(option)}
+                          >
+                            <span className="min-w-0">
+                              <span className="block truncate font-medium">{option.title}</span>
+                              {option.detail && <span className="block truncate text-xs text-muted-foreground">{option.detail}</span>}
+                            </span>
+                            {chosen && <Check className="ml-auto h-4 w-4 shrink-0 text-primary" aria-hidden="true" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                ))}
               </div>
-              <DialogDescription className="sr-only">Choose what the tile shows.</DialogDescription>
-              <Input placeholder="Search" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search accessories" />
-              {listed.length === 0 ? (
-                <p className="rounded-xl border bg-card px-4 py-6 text-center text-sm text-muted-foreground">Nothing to show</p>
-              ) : (
-                <div className={CARD} data-testid="tile-choices">
-                  {listed.map((option) => {
-                    const chosen = keys.includes(option.key);
-                    return (
-                      <button
-                        key={option.key}
-                        type="button"
-                        role={several ? 'checkbox' : undefined}
-                        aria-checked={several ? chosen : undefined}
-                        disabled={several && !chosen && keys.length >= limit}
-                        className={`${ROW} w-full text-left disabled:opacity-50`}
-                        onClick={() => choose(option)}
-                      >
-                        <span className="min-w-0">
-                          <span className="block truncate font-medium">{option.title}</span>
-                          {option.detail && <span className="block truncate text-xs text-muted-foreground">{option.detail}</span>}
-                        </span>
-                        {chosen && <Check className="ml-auto h-4 w-4 shrink-0 text-primary" aria-label={several ? undefined : 'Chosen'} aria-hidden={several || undefined} />}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-              {several && <Button className="w-full" onClick={() => { setSearch(''); setStep('edit'); }}>Done</Button>}
-            </>
-          );
-        })()}
+            )}
+            {/* Stays in reach under a long list, on the dialog's own ground so rows do not show through. */}
+            <div className="sticky -bottom-6 -mx-6 -mb-6 bg-background px-6 pb-6 pt-3">
+              <Button className="w-full" onClick={() => { setSearch(''); setStep('edit'); }} data-testid="tile-add-done">Done</Button>
+            </div>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );
