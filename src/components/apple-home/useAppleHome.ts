@@ -2,7 +2,7 @@ import { APPLE_HOME_UPDATE_EVENT } from '@/server/websocket';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@apollo/client/react';
 import type { VirtualAccessoryDefinition } from '@/automation/types/automation';
-import { readAppleHome, readTile, shouldAnnounce, type AppleHomeWire } from '@/lib/apple-home/info';
+import { listChanged, listVersion, readAppleHome, readTile, shouldAnnounce, type AppleHomeWire } from '@/lib/apple-home/info';
 import { canShowInAppleHome } from '@/lib/apple-home/things';
 import type { AppleHomeInfo, TileDefinition } from '@/lib/apple-home/types';
 import type { TileDraft } from '@/lib/apple-home/tiles';
@@ -221,6 +221,20 @@ export function useAppleHomeAnnouncer(info: AppleHomeInfo): { announce: () => Pr
     if (Date.now() - last.current < ANNOUNCE_REST_MS) return;
     void announce();
   }, [wanted, announce]);
+
+  // What is shown changed while the hub is connected: say the new version,
+  // once, so the hub reads the list without losing its connection. Not held
+  // back by the rest above, which is for a hub that is away.
+  const version = listVersion(info);
+  const seen = useRef<{ serial: string | null; version: string | null }>({ serial: null, version: null });
+  useEffect(() => {
+    const serial = info.serial ?? null;
+    const was = seen.current.serial === serial ? seen.current.version : null;
+    seen.current = { serial, version };
+    if (listChanged(was, info) && canAnnounceFromThisDevice()) void announce();
+    // `info` is a new object on every poll; the version is what this follows.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version, info.serial, announce]);
 
   return { announce, announcing };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AWAY_BEFORE_SAYING_MS, eventLabel, readinessVerdict, readAppleHome, readTile, saysNotShowing, shouldAnnounce, stateLabel, stateTone } from '../info';
+import { AWAY_BEFORE_SAYING_MS, eventLabel, listChanged, listVersion, readinessVerdict, readAppleHome, readTile, saysNotShowing, shouldAnnounce, stateLabel, stateTone } from '../info';
 
 const said = JSON.stringify({ name: 'Homecast', type: '_hap._tcp', host: '203.0.113.7', port: 20001, txt: { id: 'AA:BB', sf: '0' } });
 
@@ -67,6 +67,31 @@ describe('a stored tile', () => {
       expect(readTile(JSON.stringify({ name: 'n', homeId: 'h', kind }), 'x')).toMatchObject({ kind });
     }
     expect(readTile('not json', 'x')).toBeNull();
+  });
+});
+
+describe('telling a connected hub that what is shown has changed', () => {
+  const at = (version: string, over: object = {}) => readAppleHome({
+    available: true, state: 'connected', hosted: 'front_door',
+    announcementJson: JSON.stringify({ name: 'Homecast', host: '203.0.113.7', port: 25306, txt: { 'c#': version, sf: '0' } }),
+    ...over,
+  });
+
+  it('reads the version from the announcement', () => {
+    expect(listVersion(at('3'))).toBe('3');
+    expect(listVersion(readAppleHome({ available: true, state: 'connected' }))).toBeNull();
+  });
+
+  it('is a change only from a version this device had seen', () => {
+    expect(listChanged('3', at('4'))).toBe(true);
+    expect(listChanged('3', at('3'))).toBe(false);
+    // Met for the first time: nothing has changed that this device knows of.
+    expect(listChanged(null, at('4'))).toBe(false);
+  });
+
+  it('is not said to a hub that is away, or for a bridge in the house, which says so itself', () => {
+    expect(listChanged('3', at('4', { state: 'disconnected' }))).toBe(false);
+    expect(listChanged('3', at('4', { hosted: 'in_home' }))).toBe(false);
   });
 });
 

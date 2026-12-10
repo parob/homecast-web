@@ -100,6 +100,33 @@ export function shouldAnnounce(info: AppleHomeInfo): boolean {
     && (info.state === 'disconnected' || info.state === 'waiting_for_hub');
 }
 
+/**
+ * Which version of its list a home's bridge holds, as its announcement says
+ * it (`c#`). Null where there is no announcement to read it from.
+ */
+export function listVersion(info: AppleHomeInfo): string | null {
+  return info.announcement?.txt['c#'] ?? null;
+}
+
+/**
+ * Whether what a home shows in Apple Home has just changed, while its hub is
+ * connected, so that a device at home should say so.
+ *
+ * A hub that is connected learns of a change only from an announcement. With
+ * none, the bridge has to drop the hub's connection to make it read the list
+ * again, and every change is a second of No Response. A phone at home that
+ * announces the new version spares that: the hub reads the list on the
+ * connection it has.
+ *
+ * `was` is the version this device last saw for the same bridge, or null when
+ * it has seen none: a version met for the first time is not a change.
+ */
+export function listChanged(was: string | null, info: AppleHomeInfo): boolean {
+  const now = listVersion(info);
+  return info.available && info.hosted === 'front_door' && info.state === 'connected'
+    && was !== null && now !== null && was !== now;
+}
+
 export interface ReadinessLine {
   /** `ok` is checked and fine, `stop` cannot go on, `ask` could not be confirmed, `plain` was not checked. */
   state: 'ok' | 'stop' | 'ask' | 'plain';
