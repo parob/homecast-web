@@ -73,10 +73,55 @@ export function accessSummary(reached: readonly ReachedHome[], total: number): s
   return `${reached.length} of ${total} ${total === 1 ? 'home' : 'homes'}`;
 }
 
-/** What it can do, for the two lines of an app's own page. */
-export function appCan(reached: readonly ReachedHome[]): { see: boolean; control: boolean } {
-  return { see: reached.length > 0, control: reached.some(home => home.role === 'control') };
+/**
+ * What can be said of an app's reach from here.
+ *
+ * - `everything`: nothing is listed for it at all, which the server reads as
+ *   no restriction.
+ * - `known`: every home it lists is one this account's list of homes names,
+ *   so the homes can be named, counted and changed.
+ * - `unnamed`: it lists homes, but not (all) by ids this list of homes uses.
+ *   The server keeps an app's homes under the home's stable id, and may add a
+ *   second id for the same home; the list of homes here carries only the one
+ *   the relay reports. Its roles can still be read, but which homes they are
+ *   cannot, and counting them would be a guess. Writing a new list from here
+ *   would replace homes it cannot see — so in this state nothing is edited.
+ */
+export type AppReach =
+  | { kind: 'everything' }
+  | { kind: 'known'; homes: ReachedHome[]; total: number }
+  | { kind: 'unnamed'; roles: HomeRole[] };
+
+export function appReach(
+  raw: string | null | undefined,
+  homes: readonly { id: string; name: string }[],
+): AppReach {
+  const permissions = parseHomePermissions(raw);
+  const entries = Object.entries(permissions);
+  if (entries.length === 0) return { kind: 'everything' };
+  const known = new Set(homes.map(home => home.id));
+  if (entries.every(([homeId]) => known.has(homeId))) {
+    return { kind: 'known', homes: reachedHomes(permissions, homes), total: homeCount(homes) };
+  }
+  return { kind: 'unnamed', roles: entries.map(([, role]) => role) };
 }
+
+/** Two words for a row, whatever can be told: "Full access", "2 of 3 homes", "Can control". */
+export function reachWords(reach: AppReach): string {
+  if (reach.kind === 'everything') return 'Full access';
+  if (reach.kind === 'known') return accessSummary(reach.homes, reach.total);
+  if (reach.roles.every(role => role === 'control')) return 'Can control';
+  if (reach.roles.every(role => role === 'view')) return 'View only';
+  return 'View and control';
+}
+
+/** What it can do, for the two lines of an app's own page. */
+export function reachCan(reach: AppReach): { see: boolean; control: boolean } {
+  if (reach.kind === 'everything') return { see: true, control: true };
+  const roles = reach.kind === 'known' ? reach.homes.map(home => home.role) : reach.roles;
+  return { see: roles.length > 0, control: roles.includes('control') };
+}
+
 
 /** "2 Dec", or "2 Dec 2025" for another year. Written the way the reader's locale writes it. */
 export function shortDate(iso: string | null | undefined, now: Date = new Date(), locale?: string): string | null {

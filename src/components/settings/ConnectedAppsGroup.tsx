@@ -10,7 +10,7 @@ import type {
   UpdateAuthorizedAppResponse,
 } from '@/lib/graphql/types';
 import {
-  accessSummary, appCan, homeCount, parseHomePermissions, reachedHomes, shortDate, usedWords, type HomeRole,
+  appReach, parseHomePermissions, reachCan, reachWords, shortDate, usedWords, type HomeRole,
 } from '@/lib/connected-apps';
 import { WELL_KNOWN_CLIENTS } from '@/lib/oauth-clients';
 import { SETTINGS_PAGE_META } from '@/lib/settings-nav';
@@ -107,7 +107,6 @@ export function ConnectedAppsGroup({ openAppId, onOpenApp, onCloseApp }: Connect
 
   const homes = useMemo(() => homesData?.cachedHomes ?? [], [homesData]);
   const apps = data?.authorizedApps || [];
-  const total = homeCount(homes);
   const openApp = openId ? apps.find(app => app.clientId === openId) ?? null : null;
 
   // The app whose page was open is gone (removed here, or from elsewhere):
@@ -145,7 +144,7 @@ export function ConnectedAppsGroup({ openAppId, onOpenApp, onCloseApp }: Connect
           // six scope tags every app is granted alike, and two dates.
           description={(
             <span data-testid="connected-app-summary">
-              {accessSummary(reachedHomes(parseHomePermissions(app.homePermissions), homes), total)} · {usedWords(app.lastUsedAt)}
+              {reachWords(appReach(app.homePermissions, homes))} · {usedWords(app.lastUsedAt)}
             </span>
           )}
           control={<ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/50" aria-hidden="true" />}
@@ -158,9 +157,21 @@ export function ConnectedAppsGroup({ openAppId, onOpenApp, onCloseApp }: Connect
 /**
  * One app's own page: what it can do, in which homes, and the way out.
  *
- * It was a dialog of checkboxes and two pills per home with Save and Cancel
- * at its foot. A home is now one choice of three — Off, View, Control — that
- * saves as it is made.
+ * It was a dialog of checkboxes and two pills per home. A home is now one
+ * choice of three — Off, View, Control.
+ *
+ * Two things about saving, both the server's:
+ *
+ * - **Saving signs the app out.** It revokes the app's sign-ins so that it
+ *   comes back with the new access, so a change is not made on every tap:
+ *   choices are made, then saved once, and the page says what saving does.
+ * - **A list with no homes in it is read as no list**, which is everything.
+ *   So the last home cannot be turned off here; the way to stop an app
+ *   reaching any home is to remove it.
+ *
+ * And one about reading: the homes are only listed where every one the app
+ * has can be named from here (`appReach`). Otherwise a new list written from
+ * this page would replace homes it cannot see.
  */
 function ConnectedAppPage({ app, homes, onClose, onChanged }: {
   app: AuthorizedAppInfo;
@@ -170,10 +181,21 @@ function ConnectedAppPage({ app, homes, onClose, onChanged }: {
 }) {
   const { phone } = useSettingsLayout();
   const [removing, setRemoving] = useState(false);
-  // What has been chosen here, ahead of the server's answer.
-  const [permissions, setPermissions] = useState<Record<string, HomeRole>>(() => parseHomePermissions(app.homePermissions));
-  useEffect(() => { setPermissions(parseHomePermissions(app.homePermissions)); }, [app.clientId, app.homePermissions]);
+  const reach = appReach(app.homePermissions, homes);
+  // What the app has now, as choices: with nothing listed it reaches every
+  // home, so every home starts on Control.
+  const saved = useMemo<Record<string, HomeRole>>(
+    () => (reach.kind === 'everything'
+      ? Object.fromEntries(homes.map(home => [home.id, 'control' as HomeRole]))
+      : parseHomePermissions(app.homePermissions)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [app.clientId, app.homePermissions, reach.kind, homes],
+  );
+  const [draft, setDraft] = useState<Record<string, HomeRole>>(saved);
+  useEffect(() => { setDraft(saved); }, [saved]);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const changed = homes.some(home => (draft[home.id] ?? 'off') !== (saved[home.id] ?? 'off'));
+  const nothingLeft = Object.keys(draft).length === 0;
 
   const [updateApp, { loading: updating }] = useMutation<UpdateAuthorizedAppResponse>(UPDATE_AUTHORIZED_APP);
   const [revokeApp, { loading: revoking }] = useMutation<RevokeAuthorizedAppResponse>(
@@ -193,18 +215,23 @@ function ConnectedAppPage({ app, homes, onClose, onChanged }: {
     },
   );
 
-  const choose = async (homeId: string, choice: HomeChoice) => {
-    const before = permissions;
-    const next = { ...permissions };
-    if (choice === 'off') delete next[homeId]; else next[homeId] = choice;
-    setPermissions(next);
+  const choose = (homeId: string, choice: HomeChoice) => {
+    setSaveError(null);
+    setDraft(current => {
+      const next = { ...current };
+      if (choice === 'off') delete next[homeId]; else next[homeId] = choice;
+      return next;
+    });
+  };
+
+  const save = async () => {
+    if (!changed || nothingLeft || updating) return;
     setSaveError(null);
     try {
-      const { data: result } = await updateApp({ variables: { clientId: app.clientId, homePermissions: JSON.stringify(next) } });
+      const { data: result } = await updateApp({ variables: { clientId: app.clientId, homePermissions: JSON.stringify(draft) } });
       if (!result?.updateAuthorizedApp.success) throw new Error('refused');
       onChanged();
     } catch {
-      setPermissions(before);
       setSaveError('That could not be saved. Please try again.');
     }
   };
@@ -218,8 +245,8 @@ function ConnectedAppPage({ app, homes, onClose, onChanged }: {
   };
 
   const name = appName(app);
-  const reached = reachedHomes(permissions, homes);
-  const can = appCan(reached);
+  // What it can do now — not what has been chosen and not yet saved.
+  const can = reachCan(reach);
   const connected = shortDate(app.createdAt);
   const facts = [connected && `Connected ${connected}`, app.lastUsedAt ? `last ${usedWords(app.lastUsedAt)}` : 'never used']
     .filter(Boolean).join(' · ');
@@ -258,32 +285,61 @@ function ConnectedAppPage({ app, homes, onClose, onChanged }: {
         <SettingsRow testId="app-can-control" title={<span className="font-normal">Control accessories and run scenes</span>} control={mark(can.control)} />
       </SettingsGroup>
 
-      <SettingsGroup
-        title="Homes"
-        id="app-homes"
-        description="A change takes effect within an hour, when the app next refreshes its sign-in."
-        footer={saveError ? <span className="text-destructive" role="alert">{saveError}</span> : undefined}
-      >
-        {homes.length === 0 && (
-          <SettingsRow description="No homes yet. They appear here once a relay is serving one of your homes." />
-        )}
-        {homes.map(home => (
+      {reach.kind === 'unnamed' ? (
+        // Its homes cannot be named from here, so they are not listed and
+        // cannot be changed: say so, and say what can be done.
+        <SettingsGroup id="app-homes">
           <SettingsRow
-            key={home.id}
-            testId="app-home"
-            title={<span className="font-normal">{home.name}</span>}
-            control={(
-              <SettingsSegmented<HomeChoice>
-                ariaLabel={`${name} in ${home.name}`}
-                value={permissions[home.id] ?? 'off'}
-                options={HOME_CHOICES}
-                onChange={choice => { void choose(home.id, choice); }}
-                disabled={updating}
-              />
-            )}
+            testId="app-homes-fixed"
+            title={<span className="font-normal">Homes</span>}
+            info={`Which homes ${name} reaches was chosen when it was connected. To change them, remove its access and connect it again.`}
+            control={<span className="text-sm text-muted-foreground">Chosen when connected</span>}
           />
-        ))}
-      </SettingsGroup>
+        </SettingsGroup>
+      ) : (
+        <SettingsGroup
+          title="Homes"
+          id="app-homes"
+          description={`Saving a change signs ${name} out; it signs in again with the new access.`}
+          footer={saveError
+            ? <span className="text-destructive" role="alert">{saveError}</span>
+            : nothingLeft
+              ? <span data-testid="app-homes-none">To stop {name} reaching any home, remove its access.</span>
+              : undefined}
+        >
+          {homes.length === 0 && (
+            <SettingsRow description="No homes yet. They appear here once a relay is serving one of your homes." />
+          )}
+          {homes.map(home => (
+            <SettingsRow
+              key={home.id}
+              testId="app-home"
+              title={<span className="font-normal">{home.name}</span>}
+              control={(
+                <SettingsSegmented<HomeChoice>
+                  ariaLabel={`${name} in ${home.name}`}
+                  value={draft[home.id] ?? 'off'}
+                  options={HOME_CHOICES}
+                  onChange={choice => choose(home.id, choice)}
+                  disabled={updating}
+                />
+              )}
+            />
+          ))}
+          {changed && (
+            <button
+              type="button"
+              data-testid="app-homes-save"
+              onClick={() => { void save(); }}
+              disabled={nothingLeft || updating}
+              className="flex min-h-[3.125rem] w-full items-center gap-2 px-4 py-2 text-left text-[0.9375rem] text-primary transition-colors active:bg-muted/60 disabled:opacity-50"
+            >
+              {updating && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+              Save changes
+            </button>
+          )}
+        </SettingsGroup>
+      )}
 
       <SettingsGroup id="app-remove">
         {phone ? (

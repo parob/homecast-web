@@ -41,7 +41,7 @@ import type {
   CreateAccessTokenResponse,
   RevokeAccessTokenResponse,
 } from '@/lib/graphql/types';
-import { accessSummary, displayAddress, homeCount, reachedHomes, shortDate, usedWords } from '@/lib/connected-apps';
+import { accessSummary, appReach, displayAddress, homeCount, reachWords, reachedHomes, shortDate, usedWords } from '@/lib/connected-apps';
 import { DevBadge, SettingsGroup, SettingsRow, useSettingsLayout } from './kit';
 
 interface ApiAccessSectionProps {
@@ -252,7 +252,12 @@ export function AccessTokensGroup({ homes, copyToClipboard }: Pick<ApiAccessSect
         {tokens.map((token) => {
           const permissions = JSON.parse(token.homePermissions) as Record<string, 'view' | 'control'>;
           // What it reaches in two words, as a connected app's row says it.
-          const reach = accessSummary(reachedHomes(permissions, homes), homeCount(homes));
+          // Counted where the homes can be named; where none can (the server
+          // may keep a home under another of its ids), its roles are still read.
+          const named = reachedHomes(permissions, homes);
+          const reach = named.length > 0
+            ? accessSummary(named, homeCount(homes))
+            : reachWords(appReach(token.homePermissions, homes));
           const expires = shortDate(token.expiresAt);
           return (
             <SettingsRow
