@@ -429,6 +429,20 @@ function roomMatcher(roomFilter: string | null, rooms: Array<[string, string]>):
   return (key, name) => nameMatches(roomFilter, key, name);
 }
 
+/**
+ * The homes an app's token may read, or null for a token that says nothing
+ * about homes (one from before apps were given a list).
+ *
+ * An empty list is no homes, as on the cloud. It used to be read as no list
+ * at all, so an app whose every home had been turned off could read all of
+ * them — the opposite of what the page that turned them off said.
+ */
+export function homesAllowedBy(payload: { home_permissions?: unknown } | null | undefined): Set<string> | null {
+  const permissions = payload?.home_permissions;
+  if (!permissions || typeof permissions !== 'object' || Array.isArray(permissions)) return null;
+  return new Set(Object.keys(permissions as Record<string, string>));
+}
+
 async function getState(params: URLSearchParams, authorization?: string): Promise<Record<string, any>> {
   const homeFilter = params.get('home')?.toLowerCase() || null;
   // "What's on?" in one small read: only what is switched on (or off). A whole
@@ -445,9 +459,7 @@ async function getState(params: URLSearchParams, authorization?: string): Promis
     const token = authorization.replace(/^Bearer\s+/i, '');
     if (token && !token.startsWith('hc_')) {
       const payload = await verifyTokenFull(token);
-      if (payload?.home_permissions && typeof payload.home_permissions === 'object' && Object.keys(payload.home_permissions).length > 0) {
-        allowedHomeIds = new Set(Object.keys(payload.home_permissions as Record<string, string>));
-      }
+      allowedHomeIds = homesAllowedBy(payload);
     }
   }
 
