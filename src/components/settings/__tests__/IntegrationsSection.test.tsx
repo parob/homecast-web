@@ -198,6 +198,42 @@ describe('IntegrationsSection', () => {
     });
   });
 
+  describe('with the homes resolved by the server', () => {
+    // Stored under stable ids, and named by the server in the ids the list of homes uses.
+    beforeEach(() => {
+      state.data.set(GET_AUTHORIZED_APPS, { authorizedApps: [{
+        clientId: 'c1', clientName: 'Claude', clientUri: null, logoUri: null, redirectDomain: 'claude.ai',
+        scope: 'mcp', createdAt: '2026-08-10T00:00:00Z', lastUsedAt: '2026-12-02T00:00:00Z',
+        homePermissions: JSON.stringify({
+          '9F7051E7-7C70-53A6-BCC6-A2878761DC3E': 'control',
+          'F9D98C0D-55F1-51A0-9B0C-000000000001': 'control',
+        }),
+        homes: [{ id: 'HALL', name: 'County Hall', role: 'control' }, { id: 'BEACH', name: 'Beach House', role: 'control' }],
+      }] });
+    });
+
+    it('says what it really reaches', () => {
+      show(false);
+      expect(screen.getByTestId('connected-app-summary').textContent).toMatch(/^Full access · used /);
+    });
+
+    it("lists each home on what it has, and saves a change by the ids the homes are listed by", async () => {
+      show(false);
+      fireEvent.click(screen.getByTestId('connected-app'));
+      const homes = () => screen.getAllByTestId('app-home');
+      const chosen = (row: HTMLElement) => within(row).getByRole('radio', { checked: true }).textContent;
+      expect(homes().map(chosen)).toEqual(['Control', 'Control']);
+      expect(screen.queryByTestId('app-homes-fixed')).toBeNull();
+
+      fireEvent.click(within(homes()[1]).getByRole('radio', { name: 'View' }));
+      state.mutate.mockResolvedValue({ data: { updateAuthorizedApp: { success: true } } });
+      fireEvent.click(screen.getByTestId('app-homes-save'));
+      await waitFor(() => expect(state.mutate).toHaveBeenCalledWith({ variables: {
+        clientId: 'c1', homePermissions: JSON.stringify({ HALL: 'control', BEACH: 'view' }),
+      } }));
+    });
+  });
+
   it('reads an app with no list at all as reaching everything', () => {
     state.data.set(GET_AUTHORIZED_APPS, { authorizedApps: [{
       clientId: 'c1', clientName: 'Claude', clientUri: null, logoUri: null, redirectDomain: 'claude.ai',

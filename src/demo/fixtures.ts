@@ -604,6 +604,9 @@ export const MOCK_AUTHORIZED_APPS = [
     scope: 'homekit',
     homePermissions: JSON.stringify({ [HOME_ID]: 'control' }),
     createdAt: '2025-12-20T00:00:00Z',
+    lastUsedAt: null,
+    // As the server answers: the homes it reaches, by the ids the list of homes uses.
+    homes: [{ id: HOME_ID, name: 'My Home', role: 'control' }],
   },
   {
     clientId: 'chatgpt-client-id',
@@ -613,6 +616,8 @@ export const MOCK_AUTHORIZED_APPS = [
     scope: 'homekit',
     homePermissions: JSON.stringify({ [HOME_ID]: 'control', [SHARED_HOME_ID]: 'view' }),
     createdAt: '2026-01-15T00:00:00Z',
+    lastUsedAt: null,
+    homes: [{ id: HOME_ID, name: 'My Home', role: 'control' }, { id: SHARED_HOME_ID, name: 'Beach House', role: 'view' }],
   },
 ];
 
