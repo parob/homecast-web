@@ -97,8 +97,9 @@ test.describe('a collection of whole rooms', () => {
     await open(page, '/portal?collection=col-downstairs');
     const aside = page.locator('aside');
     await expect(aside.getByRole('button', { name: /Downstairs/ }).getByTestId('collection-count')).toHaveText('3 rooms');
-    // A plain number follows the counts, which are off by default and no longer a setting.
-    await expect(aside.getByRole('button', { name: /All Lights/ }).getByTestId('collection-count')).toHaveCount(0);
+    // A collection of accessories counts them, as a plain number: counts are
+    // on here (Appearance → Show counts), and off by default.
+    await expect(aside.getByRole('button', { name: /All Lights/ }).getByTestId('collection-count')).toHaveText(/^\d+$/);
     const box = await aside.boundingBox();
     await page.screenshot({
       path: path.join(OUT, 'desktop-2-left-menu.png'),

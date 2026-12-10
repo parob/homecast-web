@@ -101,9 +101,9 @@ export interface SettingsDialogProps {
   showSmartDeals: boolean;
   settingsData: GetSettingsResponse | undefined;
   saveSettings: (updates: Partial<UserSettingsData>, settingName: string) => Promise<boolean>;
-  // Display. Only text size, compact tiles and automatic backgrounds are
-  // offered (Appearance); the rest are fixed at their defaults where stored
-  // settings are read, and stay in the props because the dashboard passes them.
+  // Display, offered on Appearance. The layout picker and the icon style
+  // were retired before that page was: the dashboard still passes them, and
+  // nothing offers them.
   hideInfoDevices: boolean;
   toggleHideInfoDevices: (value: boolean) => void;
   hideAccessoryCounts: boolean;
@@ -520,9 +520,23 @@ export function SettingsDialog(props: SettingsDialogProps) {
             changeFontSize={props.changeFontSize}
             compactMode={props.compactMode}
             toggleCompactMode={props.toggleCompactMode}
+            tabBarMode={props.tabBarMode}
+            changeTabBarMode={props.changeTabBarMode}
+            groupByRoom={props.groupByRoom}
+            toggleGroupByRoom={props.toggleGroupByRoom}
+            hideAccessoryCounts={props.hideAccessoryCounts}
+            toggleHideAccessoryCounts={props.toggleHideAccessoryCounts}
+            showHomeStatus={props.showHomeStatus}
+            toggleShowHomeStatus={props.toggleShowHomeStatus}
+            hideInfoDevices={props.hideInfoDevices}
+            toggleHideInfoDevices={props.toggleHideInfoDevices}
             autoBackgrounds={props.autoBackgrounds}
             toggleAutoBackgrounds={props.toggleAutoBackgrounds}
+            fullWidth={props.fullWidth}
+            toggleFullWidth={props.toggleFullWidth}
             settingSaveError={props.settingSaveError}
+            isInMacApp={isInMacApp}
+            isInMobileApp={isInMobileApp}
           />
         );
       case 'notifications':
