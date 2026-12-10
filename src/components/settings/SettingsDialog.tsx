@@ -219,6 +219,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
   // initCloud() is async and hasn't completed when static imports run.
   const cloud = getCloud();
   const PlanSection = (cloud?.PlanSection ?? null) as unknown as CloudPane | null;
+  // The plan as the Account page states it. Absent on a cloud package older
+  // than it, where Account keeps the row that leads to the Plan page.
+  const PlanSummary = ((cloud as Record<string, unknown> | null)?.PlanSummary ?? null) as CloudPane | null;
   const SelfHostedRelaySection = (cloud?.SelfHostedRelaySection ?? null) as unknown as CloudPane | null;
   const AgentSection = (cloud?.AgentSection ?? null) as unknown as CloudPane | null;
 
@@ -440,6 +443,24 @@ export function SettingsDialog(props: SettingsDialogProps) {
     ? navigate('homes', { homeId: selectedHome.id, homePage: 'sharing' })
     : navigate('account'));
 
+  // What the Plan page and the Account page's summary of it are both given.
+  const planProps = {
+    accountType: props.accountType,
+    usedAccessorySlots: props.usedAccessorySlots,
+    accessoryLimit: props.accessoryLimit,
+    isInMacApp,
+    isInMobileApp,
+    pricing: props.pricing,
+    handleUpgrade: props.handleUpgrade,
+    handleManageSubscription: props.handleManageSubscription,
+    billingBusy: props.billingBusy,
+    subscriptionSource: props.subscriptionSource,
+    hasSubscription: props.hasSubscription,
+    isRelayCapable: props.isRelayCapable,
+    setAccessorySelectionOpen: props.setAccessorySelectionOpen,
+    smartDeals,
+  };
+
   const renderPage = (): ReactNode => {
     switch (sel.tab) {
       case 'homes':
@@ -513,6 +534,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
             logout={props.logout}
             resetAndUninstall={props.resetAndUninstall}
             plan={planPage ? plan : null}
+            planSummary={planPage && PlanSummary ? <PlanSummary {...planProps} /> : null}
           />
         );
       case 'help':
@@ -567,22 +589,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 description={SETTINGS_PAGE_META.plan.description}
               />
             )}
-            <PlanSection
-              accountType={props.accountType}
-              usedAccessorySlots={props.usedAccessorySlots}
-              accessoryLimit={props.accessoryLimit}
-              isInMacApp={isInMacApp}
-              isInMobileApp={isInMobileApp}
-              pricing={props.pricing}
-              handleUpgrade={props.handleUpgrade}
-              handleManageSubscription={props.handleManageSubscription}
-              billingBusy={props.billingBusy}
-              subscriptionSource={props.subscriptionSource}
-              hasSubscription={props.hasSubscription}
-              isRelayCapable={props.isRelayCapable}
-              setAccessorySelectionOpen={props.setAccessorySelectionOpen}
-              smartDeals={smartDeals}
-            />
+            <PlanSection {...planProps} summaryOnAccount={!!PlanSummary} />
             {/* A cloud package older than this page has no Smart Deals row of
                 its own, and the switch has left Display — so until the package
                 catches up, the switch is drawn here rather than nowhere. */}
