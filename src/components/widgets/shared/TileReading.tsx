@@ -1,6 +1,7 @@
 import React from 'react';
 import { CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
+import { coveringHeading, type CoveringState } from './coveringStatus';
 
 /**
  * What an accessory is doing right now, said as the largest words on its tile.
@@ -100,24 +101,31 @@ export const TileNameAndReading: React.FC<{
 /**
  * A blind, said as how much of the window it covers — the way the scene sheet
  * puts it ("40% closed"), because a blind is something you look at to see how
- * much light it is keeping out. The end stops are the bare words, and while it
- * moves the verb is the news.
+ * much light it is keeping out. The end stops are the bare words.
  *
- * `openness` is 0 closed → 100 open, as everywhere in the app.
+ * On its way, it is still the reading that leads: "45%" counting down as the
+ * blind reports, with where it is heading after it ("→ closed"), the way a
+ * thermostat reads "20.5° → 21°". It used to be the verb alone — "Closing" for
+ * the whole half-minute, on a tile that was receiving a new position every
+ * second and showing none of them.
  */
-export function coveringReading(
-  isMoving: boolean,
-  isOpening: boolean,
-  openness: number,
-  hasStarted = true,
-): TileReading {
-  if (isMoving) {
-    const verb = isOpening ? 'Opening' : 'Closing';
-    return { value: hasStarted ? verb : `${verb}…` };
+export function coveringReading(state: Pick<CoveringState, 'openness' | 'target' | 'moving' | 'opening' | 'headingKnown'>): TileReading {
+  if (state.moving) {
+    return { value: `${Math.round(100 - state.openness)}%`, detail: coveringHeading(state) };
   }
-  if (openness <= 0) return { value: 'Closed' };
-  if (openness >= 100) return { value: 'Open' };
-  return { value: `${Math.round(100 - openness)}%`, detail: 'closed' };
+  if (state.openness <= 0) return { value: 'Closed' };
+  if (state.openness >= 100) return { value: 'Open' };
+  return { value: `${Math.round(100 - state.openness)}%`, detail: 'closed' };
+}
+
+/**
+ * A door, garage door or window on its way: how far open it is now and where
+ * it is heading ("40% → closed"), the same shape as a blind's. These said the
+ * verb alone, and only once the accessory itself reported moving — so a press
+ * showed nothing until the motor answered, and then no position until it stopped.
+ */
+export function openingReading(state: Pick<CoveringState, 'openness' | 'target' | 'opening' | 'headingKnown'>): TileReading {
+  return { value: `${Math.round(state.openness)}%`, detail: coveringHeading(state, 'open') };
 }
 
 /**

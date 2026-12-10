@@ -9,7 +9,8 @@
 
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import { getCharacteristic, getPrimaryServiceType, hasServiceType, getAccessoryDisplayName } from '@/components/widgets/types';
-import { usesStandardPositionLogic, fromOpenness, toOpenness } from '@/components/widgets/shared/coveringStatus';
+import { coveringStateOf, fromOpenness, standardLogicOf, type CoveringState } from '@/components/widgets/shared/coveringStatus';
+import { lockStateOf, lockText, type LockState } from '@/components/widgets/shared/lockState';
 import { SECURITY_STATE, normalizeSecurityState, isSecurityArmed } from '@/components/widgets/shared/securityState';
 import { canonicalCharacteristic } from '@/lib/characteristic-aliases';
 import { isOn, triState, type TriState } from '@/components/widgets/shared/powerState';
@@ -187,19 +188,6 @@ export function isWritable(char: { isWritable?: boolean } | null): boolean {
   return !!char && char.isWritable !== false;
 }
 
-/** manufacturer/model live as characteristics on the accessory_information service. */
-export function positionLogicFor(accessory: HomeKitAccessory): boolean {
-  let manufacturer = '';
-  let model = '';
-  for (const service of accessory.services || []) {
-    for (const char of service.characteristics || []) {
-      if (char.characteristicType === 'manufacturer') manufacturer = String(char.value ?? '');
-      if (char.characteristicType === 'model') model = String(char.value ?? '');
-    }
-  }
-  return usesStandardPositionLogic(manufacturer, model);
-}
-
 /**
  * Both ends get a word rather than a sum. "All off" was already here; "4 of 4
  * on" was the same statement done as arithmetic, next to a control that had
@@ -375,16 +363,38 @@ function buildPowerAction(
   };
 }
 
+/** A blind that reports no position at all: taken as closed and still, as it always was. */
+const UNREAD_BLIND: CoveringState = { openness: 0, target: 0, moving: false, opening: false, started: true, headingKnown: false };
+
+/**
+ * Where a blind will be once it has finished what it is doing: its target while
+ * it is on its way, where it stands otherwise.
+ *
+ * A scene decides its next press from this rather than from where the blind
+ * is. Reading the position meant that half a minute after "Close all blinds"
+ * the card still counted every blind as open and offered to close them again —
+ * a press that re-sent the order they were already obeying.
+ */
+function restingOpenness(state: CoveringState): number {
+  if (!state.moving) return state.openness;
+  // Moving the other way from the target we hold: only the direction is known.
+  return state.headingKnown ? state.target : (state.opening ? 100 : 0);
+}
+
 function blindTargets(accessories: HomeKitAccessory[]) {
-  const targets: Array<{ accessory: HomeKitAccessory; openness: number; raw: unknown; standard: boolean }> = [];
+  const targets: Array<{ accessory: HomeKitAccessory; state: CoveringState; raw: unknown; standard: boolean }> = [];
   for (const accessory of accessories) {
     if (getPrimaryServiceType(accessory) !== 'window_covering') continue;
     const target = getCharacteristic(accessory, 'target_position');
     if (!isWritable(target)) continue;
     const current = getCharacteristic(accessory, 'current_position');
-    const standard = positionLogicFor(accessory);
-    const raw = Number(current?.value ?? target!.value ?? 0);
-    targets.push({ accessory, openness: toOpenness(raw, standard), raw: current?.value ?? target!.value, standard });
+    targets.push({
+      accessory,
+      // The same reading its tile shows — see coveringStateOf.
+      state: coveringStateOf(accessory) ?? UNREAD_BLIND,
+      raw: current?.value ?? target!.value,
+      standard: standardLogicOf(accessory),
+    });
   }
   return targets;
 }
@@ -394,12 +404,13 @@ function buildBlindsAction(accessories: HomeKitAccessory[]): HomeAction | null {
   if (targets.length === 0) return null;
 
   // Anything off the stop counts as open — a blind at 3% is not "closed".
-  const openCount = targets.filter(t => t.openness > 1).length;
-  const turningOn = openCount === 0;
+  const openCount = targets.filter(t => t.state.openness > 1).length;
+  // The press is decided by where they are heading, not where they are.
+  const turningOn = targets.every(t => restingOpenness(t.state) <= 1);
   const wantedOpenness = turningOn ? 100 : 0;
 
   const writes: HomeActionWrite[] = targets
-    .filter(t => t.openness !== wantedOpenness)
+    .filter(t => restingOpenness(t.state) !== wantedOpenness)
     .map(t => ({
       accessoryId: t.accessory.id,
       characteristicType: 'target_position',
@@ -411,11 +422,20 @@ function buildBlindsAction(accessories: HomeKitAccessory[]): HomeAction | null {
       previousValue: t.raw,
     }));
 
+  const moving = targets.filter(t => t.state.moving);
+  const opening = moving.filter(t => t.state.opening).length;
+
   return {
     id: 'blinds',
     label: turningOn ? 'Open all blinds' : 'Close all blinds',
     runningLabel: turningOn ? 'Opening' : 'Closing',
-    subtitle: countLabel(openCount, targets.length, 'open'),
+    // On their way is the news while any are: the count of open ones does not
+    // change until each blind lands, so for the length of the journey it read
+    // as though nothing had been asked.
+    subtitle: moving.length === 0 ? countLabel(openCount, targets.length, 'open')
+      : opening === moving.length ? `${moving.length} opening`
+      : opening === 0 ? `${moving.length} closing`
+      : `${moving.length} moving`,
     icon: 'blinds',
     serviceType: 'window_covering',
     targetCount: writes.length,
@@ -426,15 +446,14 @@ function buildBlindsAction(accessories: HomeKitAccessory[]): HomeAction | null {
 }
 
 function lockTargets(accessories: HomeKitAccessory[]) {
-  const targets: Array<{ accessory: HomeKitAccessory; locked: boolean; raw: unknown }> = [];
+  const targets: Array<{ accessory: HomeKitAccessory; locked: boolean; state: LockState; raw: unknown }> = [];
   for (const accessory of accessories) {
     if (getPrimaryServiceType(accessory) !== 'lock') continue;
     const target = getCharacteristic(accessory, 'lock_target_state');
     if (!isWritable(target)) continue;
-    const current = getCharacteristic(accessory, 'lock_current_state');
-    // HomeKit lock_current_state: 0 unsecured, 1 secured, 2 jammed, 3 unknown.
-    const locked = Number(current?.value) === 1;
-    targets.push({ accessory, locked, raw: target!.value });
+    // The same reading its tile shows — see lockStateOf.
+    const state = lockStateOf(accessory);
+    targets.push({ accessory, locked: state.locked, state, raw: target!.value });
   }
   return targets;
 }
@@ -444,7 +463,9 @@ function buildLocksAction(accessories: HomeKitAccessory[]): HomeAction | null {
   if (targets.length === 0) return null;
 
   const unlocked = targets.filter(t => !t.locked);
-  const writes: HomeActionWrite[] = unlocked.map(t => ({
+  // Already told to lock and getting there: not told again.
+  const locking = unlocked.filter(t => t.state.changing === 'locking');
+  const writes: HomeActionWrite[] = unlocked.filter(t => t.state.changing !== 'locking').map(t => ({
     accessoryId: t.accessory.id,
     characteristicType: 'lock_target_state',
     reportedCharacteristicType: 'lock_target_state',
@@ -459,7 +480,9 @@ function buildLocksAction(accessories: HomeKitAccessory[]): HomeAction | null {
     // per-accessory LockWidget already covers unlocking.
     label: 'Lock up',
     runningLabel: 'Locking',
-    subtitle: unlocked.length === 0 ? 'All locked' : `${unlocked.length} of ${targets.length} unlocked`,
+    subtitle: unlocked.length === 0 ? 'All locked'
+      : locking.length === unlocked.length ? `${locking.length} locking`
+      : `${unlocked.length} of ${targets.length} unlocked`,
     icon: 'lock',
     serviceType: 'lock',
     targetCount: writes.length,
@@ -741,17 +764,16 @@ export function accessoryRowControl(
   if (primary === 'lock') {
     const target = getCharacteristic(accessory, 'lock_target_state');
     if (!isWritable(target)) return null;
-    // HomeKit lock_current_state: 0 unsecured, 1 secured, 2 jammed, 3 unknown.
-    const locked = Number(getCharacteristic(accessory, 'lock_current_state')?.value) === 1;
+    const locked = lockStateOf(accessory).locked;
     return { kind: 'set', label: locked ? 'Unlock' : 'Lock', characteristicType: target!.type, value: locked ? 0 : 1 };
   }
   if (primary === 'window_covering') {
     const target = getCharacteristic(accessory, 'target_position');
     if (!isWritable(target)) return null;
-    const standard = positionLogicFor(accessory);
-    const raw = Number(getCharacteristic(accessory, 'current_position')?.value ?? target!.value ?? 0);
-    // As the Blinds scene counts it: anything off the stop is open.
-    const open = toOpenness(raw, standard) > 1;
+    const standard = standardLogicOf(accessory);
+    // As the Blinds scene counts it: anything off the stop is open — and by
+    // where it is heading, so a blind on its way down offers Open, as its tile does.
+    const open = restingOpenness(coveringStateOf(accessory) ?? UNREAD_BLIND) > 1;
     return {
       kind: 'set',
       label: open ? 'Close' : 'Open',
@@ -789,10 +811,15 @@ export interface HomeActionMember {
   control: RowControl | null;
   /**
    * For a blind: how open it is, 0 (closed) to 100, in openness terms (the
-   * hardware's own direction already undone). A row says "40% closed" from it,
-   * and the scene's window draws their average.
+   * hardware's own direction already undone). The scene's window draws their
+   * average.
    */
   openness?: number;
+  /**
+   * For a blind: where it is, where it is heading and whether it is on its
+   * way — the reading its own tile shows, so its row says the same words.
+   */
+  covering?: CoveringState;
 }
 
 /**
@@ -812,7 +839,7 @@ export function homeActionMembers(
   exclusions?: HomeActionExclusions,
 ): HomeActionMember[] {
   const list = accessories ?? [];
-  const member = (accessory: HomeKitAccessory, state: string, settled: boolean, on?: boolean, openness?: number): HomeActionMember => ({
+  const member = (accessory: HomeKitAccessory, state: string, settled: boolean, on?: boolean, covering?: CoveringState): HomeActionMember => ({
     accessoryId: accessory.id,
     name: getAccessoryDisplayName(accessory),
     roomName: accessory.roomName,
@@ -821,7 +848,7 @@ export function homeActionMembers(
     included: !isAccessoryExcluded(exclusions, id, accessory.id),
     serviceType: getPrimaryServiceType(accessory) ?? null,
     ...(on === undefined ? {} : { on }),
-    ...(openness === undefined ? {} : { openness }),
+    ...(covering === undefined ? {} : { openness: covering.openness, covering }),
     control: accessoryRowControl(accessory),
   });
   const powerTypes = POWER_ACTION_TYPES[id];
@@ -833,9 +860,9 @@ export function homeActionMembers(
   }
   switch (id) {
     case 'blinds':
-      return blindTargets(list).map(t => member(t.accessory, t.openness > 1 ? 'Open' : 'Closed', false, undefined, t.openness));
+      return blindTargets(list).map(t => member(t.accessory, t.state.openness > 1 ? 'Open' : 'Closed', false, undefined, t.state));
     case 'locks':
-      return lockTargets(list).map(t => member(t.accessory, t.locked ? 'Locked' : 'Unlocked', t.locked));
+      return lockTargets(list).map(t => member(t.accessory, lockText(t.state), t.locked));
     case 'climate-off':
       return climateTargets(list).map(t => member(t.accessory, t.active ? 'On' : 'Off', !t.active));
     case 'security':

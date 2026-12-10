@@ -1,3 +1,7 @@
+import type { HomeKitAccessory } from '@/lib/graphql/types';
+import { getTransit, type Transit } from '@/lib/transit';
+import { getCharacteristic } from '../types';
+
 /**
  * Which way the blind is travelling.
  *
@@ -11,33 +15,176 @@ export function isOpeningFromState(positionState: number, usesStandardLogic: boo
 }
 
 /**
- * Is the blind on its way somewhere, and which way?
+ * Everything there is to say about a blind right now: where it is, where it has
+ * been told to go, and whether it is on its way.
  *
- * Two sources, because neither is enough alone. position_state is the device's
- * own account, but it lags: press Open and the blind reports Stopped until it
- * actually starts, so the tile sat there saying nothing had changed. A target
- * that differs from the current position is the other account, and it is known
- * the instant you press the button, because the write is cached optimistically.
+ * One answer, worked out once, for every surface that shows the blind — its
+ * tile, its open panel, a group it belongs to, a scene's sheet and a scene's
+ * card. They used to work it out separately and disagreed: the tile said
+ * "Closing" with no number for the whole journey while the scene's sheet showed
+ * a number creeping with no sign it was moving, and a tile and its own open
+ * panel could differ on whether the blind had started.
  *
- * Taking either as movement is what lets the widget say "Opening" straight away
- * and still be right about it — the direction comes from wherever it is known.
+ * Positions are openness, 0 closed → 100 open, the hardware's direction undone.
  */
-export function coveringMotion(
-  openness: number,
-  target: number,
-  positionState: number | null,
-  usesStandardLogic: boolean,
-): { isMoving: boolean; isOpening: boolean } {
+export interface CoveringState {
+  /** Where it is. */
+  openness: number;
+  /** Where it has been told to go. */
+  target: number;
+  /** On its way somewhere. */
+  moving: boolean;
+  /** Which way, when moving. */
+  opening: boolean;
+  /**
+   * The motor has turned. False between the press and the first movement — the
+   * order is out and nothing has happened yet.
+   */
+  started: boolean;
+  /**
+   * `target` is where it is really heading. False when the blind is moving the
+   * other way: something moved it that never told us where to — a scene run
+   * through the relay, which HomeKit does not report back — and the target we
+   * hold is an older one.
+   */
+  headingKnown: boolean;
+}
+
+/**
+ * Three sources, because no one is enough alone.
+ *
+ * position_state is the blind's own account, but it lags: press Open and it
+ * reports Stopped until the motor turns. The move in flight (lib/transit) is
+ * the account of what was asked, known the instant it is asked and dropped
+ * when the blind arrives, stops or never answers. And the target against the
+ * position says which way and how far.
+ *
+ * A target that merely differs from the position is NOT movement. It used to
+ * be, which is what let the tile answer a press at once — and also what left a
+ * blind that settled three percent short, or was stopped by hand, saying
+ * "Closing" until something refreshed it. The move in flight gives the same
+ * instant answer and ends.
+ */
+export function coveringState(input: {
+  openness: number;
+  target: number;
+  /** HomeKit position_state, or null when the blind does not publish one. */
+  positionState: number | null;
+  usesStandardLogic: boolean;
+  transit: Pick<Transit, 'started'> | null;
+}): CoveringState {
+  const { openness, target, positionState, usesStandardLogic, transit } = input;
   const deviceMoving = positionState !== null && positionState !== 2;
-  // A degree of slack: blinds settle a percent or two off their target and
-  // would otherwise claim to be moving for ever.
-  const headingElsewhere = !samePosition(target, openness);
+  const elsewhere = !samePosition(target, openness);
+  // "Moving" with nowhere left to go is the last report before "Stopped".
+  const moving = elsewhere && (deviceMoving || transit !== null);
+  const opening = deviceMoving ? isOpeningFromState(positionState as number, usesStandardLogic) : target > openness;
   return {
-    isMoving: deviceMoving || headingElsewhere,
-    isOpening: deviceMoving
-      ? isOpeningFromState(positionState as number, usesStandardLogic)
-      : target > openness,
+    openness,
+    target,
+    moving,
+    opening,
+    started: deviceMoving || (transit?.started ?? true),
+    headingKnown: elsewhere && (target > openness) === opening,
   };
+}
+
+/** A raw position reading as a number; null when there is none. */
+function position(value: unknown): number | null {
+  if (value === null || value === undefined || value === false || value === 'false') return null;
+  const n = Number(value);
+  return Number.isNaN(n) ? null : n;
+}
+
+/** Does this blind count openness, from who made it? See usesStandardPositionLogic. */
+export function standardLogicOf(accessory: HomeKitAccessory): boolean {
+  let manufacturer = '';
+  let model = '';
+  for (const service of accessory.services || []) {
+    for (const char of service.characteristics || []) {
+      if (char.characteristicType === 'manufacturer') manufacturer = String(char.value ?? '');
+      if (char.characteristicType === 'model') model = String(char.value ?? '');
+    }
+  }
+  return usesStandardPositionLogic(manufacturer, model);
+}
+
+/**
+ * A blind's state from the accessory itself, or null when it reports no
+ * position at all.
+ *
+ * Reads the move in flight from the registry, so a caller needs only the
+ * accessory — and must re-render when the registry changes (`useTransit` for
+ * one accessory, `useTransitsVersion` for a surface that draws many).
+ */
+export function coveringStateOf(accessory: HomeKitAccessory): CoveringState | null {
+  const current = position(getCharacteristic(accessory, 'current_position')?.value);
+  const wanted = position(getCharacteristic(accessory, 'target_position')?.value);
+  const raw = current ?? wanted;
+  if (raw === null) return null;
+  const standard = standardLogicOf(accessory);
+  const state = getCharacteristic(accessory, 'position_state');
+  return coveringState({
+    openness: toOpenness(raw, standard),
+    target: toOpenness(wanted ?? raw, standard),
+    // Present but unread says nothing, the same as absent.
+    positionState: state ? position(state.value) : null,
+    usesStandardLogic: standard,
+    transit: getTransit(accessory.id, 'target_position'),
+  });
+}
+
+/**
+ * Several blinds as one, for a group tile or a scene of blinds: the average
+ * position and target, moving while any of them is.
+ */
+export function combineCoveringStates(states: CoveringState[]): CoveringState | null {
+  if (states.length === 0) return null;
+  if (states.length === 1) return states[0];
+  const mean = (pick: (s: CoveringState) => number) =>
+    Math.round(states.reduce((sum, s) => sum + pick(s), 0) / states.length);
+  const moving = states.filter(s => s.moving);
+  const openness = mean(s => s.openness);
+  const target = mean(s => s.target);
+  const opening = moving.length
+    ? moving.filter(s => s.opening).length * 2 >= moving.length
+    : target > openness;
+  return {
+    openness,
+    target,
+    moving: moving.length > 0,
+    opening,
+    started: moving.length === 0 || moving.some(s => s.started),
+    // Only when they all agree: an average of an order and a stale one is neither.
+    headingKnown: moving.length > 0 && moving.every(s => s.headingKnown && s.opening === opening),
+  };
+}
+
+/**
+ * Where it is heading, as the end of "45% → closed". The end stops are words;
+ * anything between is a number in the same terms as the reading before it —
+ * how far closed for a blind, how far open for a door.
+ */
+export function coveringHeading(
+  state: Pick<CoveringState, 'target' | 'opening' | 'headingKnown'>,
+  counts: 'closed' | 'open' = 'closed',
+): string {
+  if (!state.headingKnown) return state.opening ? 'opening' : 'closing';
+  if (state.target >= 100) return '→ open';
+  if (state.target <= 0) return '→ closed';
+  return `→ ${Math.round(counts === 'closed' ? 100 - state.target : state.target)}%`;
+}
+
+/**
+ * A blind in one line of plain words, for a row: "Open", "Closed",
+ * "40% closed", and on its way "45% → closed". The same words as its tile.
+ */
+export function coveringText(state: CoveringState): string {
+  const closed = Math.round(100 - state.openness);
+  if (state.moving) return `${closed}% ${coveringHeading(state)}`;
+  if (state.openness <= 0) return 'Closed';
+  if (state.openness >= 100) return 'Open';
+  return `${closed}% closed`;
 }
 
 /**
@@ -127,22 +274,15 @@ export function fromOpenness(openness: number, standardLogic: boolean): number {
  *
  * Returns the openness to write: 100 to open, 0 to close.
  */
-export function coveringToggleTarget(
-  currentOpenness: number,
-  targetOpenness: number,
-  isMoving: boolean,
-): number {
-  const heading = isMoving ? targetOpenness : currentOpenness;
+export function coveringToggleTarget(state: Pick<CoveringState, 'openness' | 'target' | 'moving' | 'opening' | 'headingKnown'>): number {
+  if (state.moving && !state.headingKnown) return state.opening ? 0 : 100;
+  const heading = state.moving ? state.target : state.openness;
   return heading === 0 ? 100 : 0;
 }
 
 /** The label for that button — the verb for what the press will do. */
-export function coveringToggleLabel(
-  currentOpenness: number,
-  targetOpenness: number,
-  isMoving: boolean,
-): 'Open' | 'Close' {
-  return coveringToggleTarget(currentOpenness, targetOpenness, isMoving) === 100 ? 'Open' : 'Close';
+export function coveringToggleLabel(state: Pick<CoveringState, 'openness' | 'target' | 'moving' | 'opening' | 'headingKnown'>): 'Open' | 'Close' {
+  return coveringToggleTarget(state) === 100 ? 'Open' : 'Close';
 }
 
 /**
@@ -157,43 +297,6 @@ export const POSITION_TOLERANCE = 1;
 /** Are these two positions the same place, allowing for the slop above? */
 export function samePosition(a: number, b: number, tolerance = POSITION_TOLERANCE): boolean {
   return Math.abs(a - b) <= tolerance;
-}
-
-/**
- * Has the device actually begun moving, or have we only asked it to?
- *
- * Between the press and the first millimetre of travel there is a real state
- * the widget used to have no word for: the write is out, the motor has not
- * started, and `coveringMotion` already says "Opening" because the optimistic
- * target differs from the current position. That is a useful lie — it beats
- * saying nothing — but on a slow link it is also the whole complaint: the tile
- * claims motion for two seconds before anything happens, so when the blind
- * genuinely stalls it looks exactly the same.
- *
- * Two ways to know it started, and either will do: the device says so via
- * position_state, or the position it reports has left where it was when we
- * asked.
- */
-export function hasDeviceStarted(
-  positionAtRequest: number,
-  currentOpenness: number,
-  deviceMoving: boolean,
-): boolean {
-  return deviceMoving || !samePosition(currentOpenness, positionAtRequest);
-}
-
-/**
- * Has the target we wrote been thrown away?
- *
- * A rejected write is reverted in the cache by `writeCharacteristic`, which
- * puts `target_position` back where it was. Since the bar now draws the target,
- * that revert is visible on its own — but silently, and the bar is the thing
- * the user just touched, so it deserves to be told rather than to just slide
- * back. Anything that moves the effective target off what we asked for counts:
- * a rejection, or another client commanding something else.
- */
-export function isCommandAbandoned(requestedTarget: number, targetOpenness: number): boolean {
-  return !samePosition(requestedTarget, targetOpenness);
 }
 
 /**

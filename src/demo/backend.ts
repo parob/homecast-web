@@ -114,7 +114,9 @@ function parsed<T>(value: unknown, otherwise: T): T {
 // is then the sandbox's own, so a thing created here is there on the next read.
 const rows = <T>(value: readonly T[]): Json[] => copy(value) as unknown as Json[];
 const collections = rows(DEMO_COLLECTIONS);
-const scenes = rows(DEMO_SCENES.map((scene) => ({ actionCount: 4, actions: [], actionSetType: 'userDefined', automationName: null, ...scene })));
+// actionCount is the list's own length: a count the list falls short of reads
+// as a relay too old to say what the scene sets, and the sheet says so.
+const scenes = rows(DEMO_SCENES.map((scene) => ({ actionSetType: 'userDefined', automationName: null, ...scene, actionCount: scene.actions.length })));
 const homekitAutomations = rows(MOCK_HOMEKIT_AUTOMATIONS).map((row) => homekitAutomation({}, row));
 // None to start with: see LEFT_OUT_OF_DEMO. A visitor can still make one.
 const virtualAccessories: Json[] = [];
@@ -301,8 +303,108 @@ export function demoSetCharacteristic(accessoryId: unknown, characteristicType: 
   }
   if (changed) {
     broadcast({ type: 'characteristic_update', accessoryId: found.accessory.id, homeId: found.homeId, characteristicType: type, value });
+    if (type === 'target_position') demoTravel(found.accessory.id);
+    if (type === 'lock_target_state') demoBolt(found.accessory.id);
   }
   return changed;
+}
+
+// ── A lock takes a moment ────────────────────────────────────────────────────
+
+const BOLT_MS = 900;
+const bolts = new Map<string, ReturnType<typeof setTimeout>>();
+
+/**
+ * Throw the bolt a moment after the lock is told to, and report it — the demo
+ * set the target and never moved the bolt, so a lock you unlocked said
+ * "Unlocking…" until it gave up and went back to "Locked".
+ */
+function demoBolt(accessoryId: string): void {
+  clearTimeout(bolts.get(accessoryId));
+  bolts.set(accessoryId, setTimeout(() => {
+    bolts.delete(accessoryId);
+    const target = demoSandbox.get(accessoryId, 'lock_target_state');
+    if (target === null) return;
+    const locked = target === '1' || target === 'true' ? 1 : 0;
+    if (Number(demoSandbox.get(accessoryId, 'lock_current_state')) !== locked) {
+      demoSetCharacteristic(accessoryId, 'lock_current_state', locked);
+    }
+  }, BOLT_MS));
+}
+
+// ── A blind takes its time ───────────────────────────────────────────────────
+
+/** How long the motor takes to answer, how often it reports, and how far it gets between reports. */
+const TRAVEL_START_MS = 600;
+const TRAVEL_REPORT_MS = 1000;
+const TRAVEL_STEP = 10;
+
+const travels = new Map<string, ReturnType<typeof setTimeout>>();
+
+/**
+ * Move a blind towards its target the way a real one goes: nothing for a
+ * moment, then `position_state` says which way, `current_position` is reported
+ * about once a second, and `position_state` says stopped.
+ *
+ * The demo used to set the target and leave the position where it was, so a
+ * blind told to close said it was closing for ever. A real one reports its way
+ * down, and the app's account of a move in progress is only worth showing —
+ * and only testable — against something that moves.
+ */
+function demoTravel(accessoryId: string): void {
+  const read = (type: string): number | null => {
+    const value = demoSandbox.get(accessoryId, type);
+    return value === null ? null : Number(value);
+  };
+  /** Only a change is a report: a blind does not repeat itself. */
+  const report = (type: string, value: number) => {
+    if (read(type) !== value) demoSetCharacteristic(accessoryId, type, value);
+  };
+  const step = () => {
+    travels.delete(accessoryId);
+    const target = read('target_position');
+    const current = read('current_position');
+    if (target === null || current === null) return;
+    if (current === target) { report('position_state', 2); return; }
+    // HomeKit position_state: 0 decreasing, 1 increasing.
+    report('position_state', target > current ? 1 : 0);
+    const next = Math.abs(target - current) <= TRAVEL_STEP ? target : current + Math.sign(target - current) * TRAVEL_STEP;
+    report('current_position', next);
+    if (next === target) report('position_state', 2);
+    else travels.set(accessoryId, setTimeout(step, TRAVEL_REPORT_MS));
+  };
+  // A new target mid-journey turns the blind round from where it is.
+  const moving = travels.has(accessoryId);
+  clearTimeout(travels.get(accessoryId));
+  travels.set(accessoryId, setTimeout(step, moving ? TRAVEL_REPORT_MS : TRAVEL_START_MS));
+}
+
+/**
+ * Run a scene as HomeKit does when the relay asks: every accessory takes its
+ * value, and nobody is told. HomeKit fires no observer for a write the relay
+ * itself made, so the app hears nothing about what a scene set — only what the
+ * accessories then do, which for a blind is to start reporting its way there.
+ */
+function demoRunScene(sceneId: unknown): void {
+  const scene = scenes.find((row) => sameId(row.id, sceneId));
+  for (const action of (scene?.actions as Array<{ accessoryId: string; characteristicType: string; targetValue: string }> | undefined) ?? []) {
+    const found = findAccessory(action.accessoryId);
+    if (!found) continue;
+    for (const service of found.accessory.services) {
+      for (const characteristic of service.characteristics) {
+        if (characteristic.characteristicType === action.characteristicType) {
+          characteristic.value = String(parsedValue(action.targetValue));
+        }
+      }
+    }
+    if (action.characteristicType === 'target_position') demoTravel(found.accessory.id);
+    if (action.characteristicType === 'lock_target_state') demoBolt(found.accessory.id);
+  }
+}
+
+/** A scene's stored value, which is JSON: `"100"`, `"true"`. */
+function parsedValue(value: string): unknown {
+  try { return JSON.parse(value); } catch { return value; }
 }
 
 // ── Relay requests ───────────────────────────────────────────────────────────
@@ -535,6 +637,7 @@ export function demoGraphQL(opName: string | null | undefined, variables?: Json)
       return { appleHome: demoAppleHome(variables?.homeId) };
 
     case 'ExecuteScene':
+      demoRunScene(variables?.sceneId);
       return { executeScene: { success: true, sceneId: variables?.sceneId ?? null } };
     case 'SyncEntities':
       return { syncEntities: { success: true, syncedCount: 0 } };

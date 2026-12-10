@@ -12,7 +12,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { ThermostatWidget } from '../ThermostatWidget';
 import { WidgetCard } from '../WidgetCard';
-import { coveringReading, levelReading, withLowBattery } from '../shared/TileReading';
+import { coveringReading, levelReading, openingReading, withLowBattery } from '../shared/TileReading';
 import type { WidgetProps } from '../types';
 
 vi.mock('@/lib/config', () => ({
@@ -45,15 +45,34 @@ afterEach(cleanup);
 const readingRow = () => document.querySelector('[data-tile-reading]');
 
 describe('the words a reading uses', () => {
+  const resting = (openness: number) => ({ openness, target: openness, moving: false, opening: false, headingKnown: false });
+
   it('says a blind by how much of the window it covers, as the scene sheet does', () => {
-    expect(coveringReading(false, false, 60)).toEqual({ value: '40%', detail: 'closed' });
-    expect(coveringReading(false, false, 0)).toEqual({ value: 'Closed' });
-    expect(coveringReading(false, false, 100)).toEqual({ value: 'Open' });
+    expect(coveringReading(resting(60))).toEqual({ value: '40%', detail: 'closed' });
+    expect(coveringReading(resting(0))).toEqual({ value: 'Closed' });
+    expect(coveringReading(resting(100))).toEqual({ value: 'Open' });
   });
 
-  it('says where a moving blind is going, not where it was', () => {
-    expect(coveringReading(true, false, 60)).toEqual({ value: 'Closing' });
-    expect(coveringReading(true, true, 60, false)).toEqual({ value: 'Opening…' });
+  it('says where a moving blind is and where it is going', () => {
+    // The reading leads and the heading follows, as a thermostat's does.
+    expect(coveringReading({ openness: 60, target: 0, moving: true, opening: false, headingKnown: true }))
+      .toEqual({ value: '40%', detail: '→ closed' });
+    expect(coveringReading({ openness: 60, target: 100, moving: true, opening: true, headingKnown: true }))
+      .toEqual({ value: '40%', detail: '→ open' });
+    // At an end stop and told to leave it: a number, because "Open → closed"
+    // puts the word for where it is not next to the word for where it is going.
+    expect(coveringReading({ openness: 100, target: 0, moving: true, opening: false, headingKnown: true }))
+      .toEqual({ value: '0%', detail: '→ closed' });
+  });
+
+  it('says only the direction when the target held is not where the blind is going', () => {
+    expect(coveringReading({ openness: 60, target: 100, moving: true, opening: false, headingKnown: false }))
+      .toEqual({ value: '40%', detail: 'closing' });
+  });
+
+  it('reads a door on its way by how far open it is', () => {
+    expect(openingReading({ openness: 30, target: 100, opening: true, headingKnown: true }))
+      .toEqual({ value: '30%', detail: '→ open' });
   });
 
   it('gives a level as the number alone, and Off when off', () => {

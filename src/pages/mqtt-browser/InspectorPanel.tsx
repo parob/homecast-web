@@ -1,3 +1,5 @@
+import { useMemo } from 'react';
+import { useTransitFeed } from '@/hooks/useTransit';
 import { useHomeServing } from '@/hooks/useHomeServing';
 import { homeRelayStatus } from './home-relay-status';
 import { Loader2, Send, X } from 'lucide-react';
@@ -64,8 +66,17 @@ export function InspectorPanel({
   const serving = useHomeServing(home?.id, 'cloud');
   const relay = homeRelayStatus(home?.name ?? 'This home', serving, managed);
   const unavailable = !!serving && serving.state !== 'served';
+  // Built once per payload, not per render: the accessory's identity is what
+  // tells the feed below that something has changed.
+  const adapted = useMemo(
+    () => mqttToAccessory(topic, effectivePayload, !unavailable, info),
+    [topic, effectivePayload, unavailable, info],
+  );
+  // This accessory never passes the cache, which is where a move in flight is
+  // otherwise heard — so say it here, and a blind told to close from this pane
+  // reads as on its way exactly as it does on the dashboard.
+  useTransitFeed(adapted?.accessory);
   const renderControls = () => {
-    const adapted = mqttToAccessory(topic, effectivePayload, !unavailable, info);
     if (!adapted) {
       return <PropertyEditor payload={effectivePayload} onPublish={(k, v) => onPublishProp(topic, k, v)} />;
     }

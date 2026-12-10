@@ -10,7 +10,8 @@ import { VerticalSlider } from '@/components/widgets/shared/VerticalSlider';
 import { ColorSwatchRow } from '@/components/widgets/shared/ColorSwatchRow';
 import { ColorControl } from '@/components/widgets/shared/ColorControl';
 import { mirrorMired, formatMirroredAsKelvin } from '@/components/widgets/shared/colorTemp';
-import { coveringMotion, coveringStatusText, usesStandardPositionLogic, toOpenness, fromOpenness } from '@/components/widgets/shared/coveringStatus';
+import { combineCoveringStates, coveringStateOf, coveringStatusText, standardLogicOf, fromOpenness, type CoveringState } from '@/components/widgets/shared/coveringStatus';
+import { useTransitsVersion } from '@/hooks/useTransit';
 import { ExpandedOverlay } from '@/components/shared/ExpandedOverlay';
 // Import directly from source files to avoid circular dependency with barrel export
 import { AccessoryWidget } from '@/components/widgets/AccessoryWidget';
@@ -407,57 +408,35 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
     return count > 0 ? { value: Math.round(total / count), min: minTemp, max: maxTemp } : null;
   }, [accessories, getEffectiveValue]);
 
-  // Which way round each member counts. HomeKit's 0-100 means openness on some
-  // blinds and coverage on others, and a group can hold both; averaging the raw
-  // numbers mixed the two and the tile read backwards on ordinary hardware.
-  const standardLogicFor = useCallback((accessory: HomeKitAccessory) => {
-    let manufacturer = '';
-    let model = '';
-    for (const service of accessory.services || []) {
-      for (const char of service.characteristics || []) {
-        if (char.characteristicType === 'manufacturer') manufacturer = String(char.value ?? '');
-        if (char.characteristicType === 'model') model = String(char.value ?? '');
-      }
-    }
-    return usesStandardPositionLogic(manufacturer, model);
-  }, []);
 
   // True when every member counts the same way, so one written value suits them
   // all and the group can stay a single call.
   const blindsShareConvention = useMemo(() => {
     const conventions = new Set(accessories.filter(a =>
-      a.services?.some(sv => sv.serviceType === 'window_covering')).map(standardLogicFor));
+      a.services?.some(sv => sv.serviceType === 'window_covering')).map(standardLogicOf));
     return conventions.size <= 1;
-  }, [accessories, standardLogicFor]);
+  }, [accessories]);
 
   const blindsConvention = useMemo(() => {
     const first = accessories.find(a => a.services?.some(sv => sv.serviceType === 'window_covering'));
-    return first ? standardLogicFor(first) : true;
-  }, [accessories, standardLogicFor]);
+    return first ? standardLogicOf(first) : true;
+  }, [accessories]);
 
-  /** Average openness (0 closed → 100 open) across the group's blinds. */
-  const averageOpenness = useCallback((characteristicType: 'current_position' | 'target_position') => {
-    let total = 0;
-    let count = 0;
-    for (const accessory of accessories) {
-      const standard = standardLogicFor(accessory);
-      for (const service of accessory.services || []) {
-        for (const char of service.characteristics || []) {
-          if (char.characteristicType === characteristicType) {
-            const value = getEffectiveValue ? getEffectiveValue(accessory.id, char.characteristicType, char.value) : char.value;
-            const numValue = value !== null && value !== undefined ? Number(value) : null;
-            if (numValue !== null && !isNaN(numValue)) {
-              total += toOpenness(numValue, standard);
-              count++;
-            }
-          }
-        }
-      }
-    }
-    return count > 0 ? Math.round(total / count) : 0;
-  }, [accessories, getEffectiveValue, standardLogicFor]);
-
-  const getAveragePosition = useCallback(() => averageOpenness('current_position'), [averageOpenness]);
+  // The blinds as one: where they are, where they are heading, whether any is
+  // on its way — each member read exactly as its own tile reads it, so the
+  // group cannot say one thing while a member inside it says another.
+  const transitsVersion = useTransitsVersion();
+  const blinds = useMemo(() => {
+    if (!isBlindsGroup) return null;
+    const states = accessories
+      .filter(a => a.services?.some(sv => sv.serviceType === 'window_covering'))
+      .map(coveringStateOf)
+      .filter((state): state is CoveringState => state !== null);
+    return combineCoveringStates(states);
+    // transitsVersion: a move beginning or ending changes the answer without
+    // changing the accessories.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accessories, isBlindsGroup, transitsVersion]);
 
   const { onCount, total: powerTotal } = getPowerCounts();
 
@@ -467,13 +446,9 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
   const groupOn = allNoResponse ? false : onCount > 0;
   const brightness = isLightsGroup ? getAverageBrightness() : null;
   const colorTempInfo = hasColorTemp ? getColorTempInfo() : null;
-  const position = isBlindsGroup ? getAveragePosition() : 0;
-  // Same vocabulary as a single blind. The group has no position_state of its
-  // own, so movement is read from the gap between where the members are and
-  // where they have been told to go.
-  const blindsTarget = isBlindsGroup ? averageOpenness('target_position') : 0;
-  const blindsMotion = coveringMotion(position, blindsTarget, null, true);
-  const blindsStatus = coveringStatusText(blindsMotion.isMoving, blindsMotion.isOpening, position);
+  const position = blinds?.openness ?? 0;
+  // Same vocabulary as a single blind.
+  const blindsStatus = blinds ? coveringStatusText(blinds.moving, blinds.opening, position, blinds.started) : '';
 
   /**
    * Send an openness to the group's blinds, in whatever each one counts in.
@@ -487,9 +462,9 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
     }
     for (const acc of accessories) {
       if (!acc.services?.some(sv => sv.serviceType === 'window_covering')) continue;
-      onAccessorySlider(acc.id, 'target_position', fromOpenness(openness, standardLogicFor(acc)));
+      onAccessorySlider(acc.id, 'target_position', fromOpenness(openness, standardLogicOf(acc)));
     }
-  }, [accessories, blindsShareConvention, blindsConvention, onAccessorySlider, onSlider, standardLogicFor]);
+  }, [accessories, blindsShareConvention, blindsConvention, onAccessorySlider, onSlider]);
 
   /** The blind drawn as itself: colour is material, hanging from the top. */
   const blindsReadout = (coverageValue: number) => {
@@ -676,7 +651,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
   // so a group sitting among accessories reads the same way. A group with no
   // power to report keeps its member count as a plain subtitle.
   const compactReading: TileReading | undefined = isBlindsGroup
-    ? coveringReading(blindsMotion.isMoving, blindsMotion.isOpening, position)
+    ? coveringReading(blinds ?? { openness: 0, target: 0, moving: false, opening: false, headingKnown: false })
     : powerTotal === 0 ? undefined
     : groupState === 'mixed' ? { value: `${onCount} of ${powerTotal}`, detail: 'on' }
     : { value: groupState === 'on' ? 'On' : 'Off' };
@@ -712,7 +687,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
           >
             <div className="space-y-2">
               <div className="flex items-start justify-between">
-                <PendingRing pendingKey={groupKey(group.id)} className={`h-8 w-8 ${groupIconTextClass}`}>
+                <PendingRing pendingKey={groupKey(group.id)} pending={blinds?.moving || undefined} className={`h-8 w-8 ${groupIconTextClass}`}>
                   <div className={`shrink-0 flex items-center justify-center h-8 w-8 rounded-full ${groupIconBgClass} ${groupIconTextClass}`}>
                     {isBlindsGroup
                       ? <Blinds className="h-4 w-4" />
@@ -776,7 +751,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
               {...(dragHandle?.attributes || {})}
               {...(dragHandle?.listeners || {})}
             >
-              <PendingRing pendingKey={groupKey(group.id)} className={`h-8 w-8 ${groupIconTextClass}`}>
+              <PendingRing pendingKey={groupKey(group.id)} pending={blinds?.moving || undefined} className={`h-8 w-8 ${groupIconTextClass}`}>
                 <div className={`shrink-0 flex items-center justify-center h-8 w-8 rounded-full ${groupIconBgClass} ${groupIconTextClass}`}>
                   {isBlindsGroup
                     ? <Blinds className="h-4 w-4" />
@@ -1049,7 +1024,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
       <CardHeader className={`p-5 ${(isBlindsGroup || (isLightsGroup && groupOn && (brightness !== null || colorTempInfo))) ? 'pb-2' : 'pb-5'}`}>
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center min-w-0 flex-1 gap-2.5 cursor-pointer">
-            <PendingRing pendingKey={groupKey(group.id)} className={`h-11 w-11 ${groupIconTextClass}`}>
+            <PendingRing pendingKey={groupKey(group.id)} pending={blinds?.moving || undefined} className={`h-11 w-11 ${groupIconTextClass}`}>
               <div className={`shrink-0 flex items-center justify-center h-11 w-11 rounded-full ${groupIconBgClass} ${groupIconTextClass}`}>
                 {isBlindsGroup
                   ? <Blinds className="h-5 w-5" />
@@ -1092,7 +1067,14 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                   // Coverage, filling from the top, exactly as a single blind
                   // draws itself — this bar showed openness growing upward, so
                   // a closed group read as an empty track labelled 0%.
-                  value={100 - position}
+                  // The fill is the order and the lighter band the travel still
+                  // owed, as on a single blind: drawing only where they are
+                  // threw the bar back on release and crawled it up again.
+                  value={100 - (blinds?.target ?? position)}
+                  ghostValue={100 - position}
+                  readoutValue={100 - position}
+                  pending={!!blinds?.moving && !blinds.started}
+                  commitMode="release"
                   invert
                   step={5}
                   onCommit={(v) => commitBlindsOpenness(100 - v)}

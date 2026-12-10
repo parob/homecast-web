@@ -4,8 +4,10 @@ import { CircleControl } from './shared';
 import { Button } from '@/components/ui/button';
 import { WidgetCard } from './WidgetCard';
 import { WidgetProps, getCharacteristic } from './types';
+import { coveringState } from './shared/coveringStatus';
+import { openingReading } from './shared/TileReading';
+import { useTransit } from '@/hooks/useTransit';
 
-const POSITION_STATES = ['Closing', 'Opening', 'Stopped'];
 
 export const GarageDoorWidget: React.FC<WidgetProps> = memo(({
   accessory,
@@ -39,9 +41,20 @@ export const GarageDoorWidget: React.FC<WidgetProps> = memo(({
 
   const currentPosition = currentPositionChar?.value ?? 0;
   const targetPosition = targetPositionChar ? getEffectiveValue(accessory.id, 'target_position', targetPositionChar.value) : currentPosition;
-  const positionState = positionStateChar?.value ?? 2;
-
-  const isMoving = positionState !== 2;
+  // Where it is, where it has been told to go and whether it is on its way —
+  // worked out as a blind's is, from the one shared account of the move in
+  // flight (lib/transit), so the tile and its open panel answer a press at
+  // once and say the same thing.
+  const transit = useTransit(accessory.id, 'target_position');
+  const motion = coveringState({
+    openness: Number(currentPosition) || 0,
+    target: Number(targetPosition) || 0,
+    positionState: positionStateChar?.value === null || positionStateChar?.value === undefined ? null : Number(positionStateChar.value),
+    usesStandardLogic: true,
+    transit,
+  });
+  const isMoving = motion.moving;
+  const movingWord = motion.opening ? 'Opening' : 'Closing';
   const isOpen = currentPosition > 0;
   const isFullyOpen = currentPosition >= 100;
   const isFullyClosed = currentPosition <= 0;
@@ -56,7 +69,7 @@ export const GarageDoorWidget: React.FC<WidgetProps> = memo(({
         <CircleControl
           icon={Warehouse}
           isActive={isOpen}
-          label={isMoving ? POSITION_STATES[positionState] : isFullyOpen ? 'Open' : isFullyClosed ? 'Closed' : `${Math.round(currentPosition)}% open`}
+          label={isMoving ? movingWord : isFullyOpen ? 'Open' : isFullyClosed ? 'Closed' : `${Math.round(currentPosition)}% open`}
           // One press does the opposite of where the door is, the way a remote
           // does — a door part-way open closes.
           onPress={() => onSlider(accessory.id, 'target_position', isOpen ? 0 : 100)}
@@ -65,8 +78,10 @@ export const GarageDoorWidget: React.FC<WidgetProps> = memo(({
         />
       ) : undefined}
       title={accessory.name}
+      // The ring turns for as long as it is on its way, as a blind's does.
+      busy={isMoving}
       // Open is amber: a garage left open is the thing you check this tile for.
-      reading={isMoving ? { value: POSITION_STATES[positionState] }
+      reading={isMoving ? openingReading(motion)
         : isFullyClosed ? { value: 'Closed' }
         : isFullyOpen ? { value: 'Open', alert: 'warn' }
         : { value: `${Math.round(currentPosition)}%`, detail: 'open', alert: 'warn' }}
@@ -76,7 +91,7 @@ export const GarageDoorWidget: React.FC<WidgetProps> = memo(({
           {isMoving && (
             <>
               <span className="mx-0.5">·</span>
-              <span className="text-primary animate-pulse">{POSITION_STATES[positionState]}</span>
+              <span className="text-primary animate-pulse">{movingWord}</span>
             </>
           )}
         </span>

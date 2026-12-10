@@ -3,7 +3,9 @@ import { Fan, Lightbulb, Lock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { PowerSegments, WordSegments } from '@/components/ui/power-segments';
-import { PanelReading, type TileReading } from '@/components/widgets/shared/TileReading';
+import { PanelReading, coveringReading, type TileReading } from '@/components/widgets/shared/TileReading';
+import { useTransitsVersion } from '@/hooks/useTransit';
+import { lockText } from '@/components/widgets/shared/lockState';
 import { VerticalSlider } from '@/components/widgets/shared/VerticalSlider';
 import { TallSlide } from '@/components/widgets/shared/TallSlide';
 import { triState, type TriState } from '@/components/widgets/shared/powerState';
@@ -66,6 +68,9 @@ export function SceneKindPanel({ kind, name, accessories, write, disabled, power
   colors: IconColor;
 }) {
   const [drag, setDrag] = useState<number | null>(null);
+  // The readings below ask what each accessory is on its way to; a move
+  // beginning or ending changes the answer without changing `accessories`.
+  useTransitsVersion();
   const one = accessories.length === 1;
   const send = (writes: Write[]) => { if (!disabled && writes.length) write(writes); };
 
@@ -119,20 +124,35 @@ export function SceneKindPanel({ kind, name, accessories, write, disabled, power
     );
   } else if (kind === 'blinds') {
     const r = blindsOf(accessories, a => getAccessoryDisplayName(a as HomeKitAccessory));
+    const state = r.state;
     const coverage = drag ?? r.coverage;
     const left = r.total - r.closed;
-    reading = drag !== null || one
-      ? (coverage >= 100 ? { value: 'Closed' } : coverage <= 0 ? { value: 'Open' } : { value: `${coverage}%`, detail: 'closed' })
-      : countReading(r.closed, r.total, 'closed', 'All closed', r.partial.length ? `0 of ${r.total}` : 'All open');
-    if (!one && drag === null && r.partial.length === 1) note = `${r.partial[0].name} is ${r.partial[0].closed}% closed`;
-    else if (!one && drag === null && r.partial.length > 1) note = `${r.partial.length} are part-way`;
+    // One blind reads as its own tile does, on its way included ("45% → closed").
+    // Several are counted, and the ones on their way are the note under it.
+    reading = drag !== null
+      ? (drag >= 100 ? { value: 'Closed' } : drag <= 0 ? { value: 'Open' } : { value: `${drag}%`, detail: 'closed' })
+      : one && state ? coveringReading(state)
+      : countReading(r.closed, r.total, 'closed', 'All closed', r.partial.length || r.moving ? `0 of ${r.total}` : 'All open');
+    if (!one && drag === null) {
+      if (r.moving > 0) {
+        note = r.opening === r.moving ? `${r.moving} opening`
+          : r.opening === 0 ? `${r.moving} closing`
+          : `${r.moving} moving`;
+      } else if (r.partial.length === 1) note = `${r.partial[0].name} is ${r.partial[0].closed}% closed`;
+      else if (r.partial.length > 1) note = `${r.partial.length} are part-way`;
+    }
     control = (
       <div className="h-[260px] w-[128px]">
         <VerticalSlider
           bare
           invert
           commitMode="release"
-          value={coverage}
+          // The fill is the order and the lighter band the travel still owed,
+          // as on the blind's own panel. Drawing only where they are threw the
+          // bar back to the old position on release and crawled it down again.
+          value={state ? 100 - state.target : coverage}
+          ghostValue={r.coverage}
+          pending={!!state?.moving && !state.started}
           min={0}
           max={100}
           step={5}
@@ -147,30 +167,39 @@ export function SceneKindPanel({ kind, name, accessories, write, disabled, power
         />
       </div>
     );
-    const allOpen = r.closed === 0 && r.partial.length === 0;
+    // What a press would still change. A blind already on its way there is
+    // not told again, so each word goes quiet once every blind is obeying it.
+    const toOpen = blindsWrites(accessories, 100);
+    const toClose = blindsWrites(accessories, 0);
     words = (
       <div className="flex gap-2.5">
         <Button
           variant="outline"
           className="h-[46px] flex-1 rounded-2xl border-0 bg-black/[0.08] text-[15px] font-semibold hover:bg-black/[0.12]"
-          disabled={disabled || allOpen}
-          onClick={() => send(blindsWrites(accessories, 100))}
+          disabled={disabled || toOpen.length === 0}
+          onClick={() => send(toOpen)}
         >
           {one ? 'Open' : 'Open all'}
         </Button>
         <Button
           className="h-[46px] flex-1 rounded-2xl bg-violet-500 text-[15px] font-semibold text-white hover:bg-violet-500/90"
-          disabled={disabled || left === 0 || primary?.running}
-          onClick={() => (primary ? primary.run() : send(blindsWrites(accessories, 0)))}
+          disabled={disabled || toClose.length === 0 || primary?.running}
+          onClick={() => (primary ? primary.run() : send(toClose))}
         >
-          {primary?.running ? primary.runningLabel : left === 0 ? 'All closed' : one ? 'Close' : `Close ${left} ${left === 1 ? 'blind' : 'blinds'}`}
+          {primary?.running ? primary.runningLabel
+            : toClose.length === 0 ? (left === 0 ? 'All closed' : 'Closing')
+            : one ? 'Close'
+            : `Close ${toClose.length} ${toClose.length === 1 ? 'blind' : 'blinds'}`}
         </Button>
       </div>
     );
   } else if (kind === 'lock') {
     const r = locksOf(accessories);
-    reading = primary?.running ? { value: 'Locking…' }
-      : one ? (r.unlocked ? { value: 'Unlocked', alert: 'warn' } : { value: 'Locked' })
+    // Every unlocked one on its way to locked: the press has been made, by
+    // this sheet or by anything else, and the lock's own tile says the same.
+    const allLocking = r.unlocked > 0 && r.locking === r.unlocked;
+    reading = primary?.running || allLocking ? { value: 'Locking…' }
+      : one && r.state ? { value: lockText(r.state), alert: !r.state.locked && !r.state.changing ? 'warn' : undefined }
       : r.unlocked === 0 ? { value: 'All locked' }
       : { value: `${r.unlocked} of ${r.total}`, detail: 'unlocked', alert: 'warn' };
     // Nothing to slide once every one is locked: the reading says so.
@@ -182,7 +211,7 @@ export function SceneKindPanel({ kind, name, accessories, write, disabled, power
           label={`Lock ${r.unlocked}`}
           hint={<>Slide up to<br />lock{what}</>}
           workingLabel={primary?.runningLabel ?? 'Locking…'}
-          working={primary?.running}
+          working={primary?.running || allLocking}
           disabled={disabled}
           onAct={() => (primary ? primary.run() : send(lockWrites(accessories)))}
           Icon={Lock}

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
 import { WindowCoveringWidget } from '../WindowCoveringWidget';
 import type { HomeKitAccessory } from '@/lib/graphql/types';
+import { __resetTransits, noteCharacteristic } from '@/lib/transit';
 
 window.matchMedia = window.matchMedia || (((query: string) => ({
   matches: false, media: query, onchange: null,
@@ -87,14 +88,36 @@ const renderBlind = (opts: BlindOpts, handlers: { onSlider?: ReturnType<typeof v
     />
   );
   const result = render(widget(opts));
+  let held = opts;
+  const TYPES = { target: 'target_position', current: 'current_position', positionState: 'position_state' } as const;
   /**
    * Push a new device state in, the way the caches do.
    *
-   * Both kinds of update arrive through this one door in the real app: the
-   * optimistic target write, which lands before the relay is called, and the
-   * device's own position reports, which trickle in afterwards.
+   * Both kinds of update arrive through one door in the real app
+   * (`updateAccessoryCharacteristicInCache`): the optimistic target write,
+   * which lands before the relay is called, and the device's own position
+   * reports, which trickle in afterwards. That door tells the shared account of
+   * moves in flight (lib/transit) about each value before it lands, so this
+   * does too — the widget keeps no account of its own any more.
    */
-  const update = (next: Partial<BlindOpts>) => result.rerender(widget({ ...opts, ...next }));
+  const update = (next: Partial<BlindOpts>) => {
+    const before = held;
+    const read = (type: string) => {
+      if (type === 'target_position') return before.target;
+      if (type === 'current_position') return before.current;
+      if (type === 'position_state') return before.positionState === null ? undefined : before.positionState ?? STOPPED;
+      return undefined;
+    };
+    act(() => {
+      for (const field of ['target', 'current', 'positionState'] as const) {
+        const value = next[field];
+        if (value === undefined || value === null || value === before[field]) continue;
+        noteCharacteristic('BLIND-1', TYPES[field], value, read);
+      }
+    });
+    held = { ...before, ...next };
+    result.rerender(widget(held));
+  };
   return { ...result, onSlider, update };
 };
 
@@ -108,7 +131,7 @@ const slider = () => screen.getByRole('slider');
  */
 const panelReading = () => document.querySelector('[data-panel-reading]')?.textContent ?? '';
 
-beforeEach(() => { vi.useFakeTimers(); });
+beforeEach(() => { vi.useFakeTimers(); __resetTransits(); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe('what the bar draws', () => {
@@ -125,21 +148,34 @@ describe('what the bar draws', () => {
   it('prints where the blind is, never where it was sent', () => {
     // The regression: the fill moving to the target took the readout with it,
     // so this said "Open" over a window that was still shut. Sent and not yet
-    // arrived, the reading says what is happening, never the destination.
-    renderBlind({ current: 100, target: 0 });
-    expect(panelReading()).toBe('Opening');
+    // arrived, the reading is where the blind is, with where it is going after.
+    const { update } = renderBlind({ current: 100, target: 100 });
+    update({ target: 0 });
+    expect(panelReading()).toBe('100% → open');
     expect(slider().getAttribute('aria-valuetext')).toBe('Closed, heading for Open');
   });
 
-  it('lets the number climb as the blind actually travels', () => {
-    const { update } = renderBlind({ current: 100, target: 0 });
+  it('lets the number count down as the blind actually travels', () => {
+    // It used to say "Opening" for the whole journey, over position reports
+    // arriving every second and none of them shown.
+    const { update } = renderBlind({ current: 100, target: 100 });
+    update({ target: 0 });
     expect(slider().getAttribute('aria-valuetext')).toBe('Closed, heading for Open');
     // Coverage falling on a coverage-reporting blind is the blind going up.
-    update({ current: 40, target: 0, positionState: DECREASING });
+    update({ current: 40, positionState: DECREASING });
     expect(slider().getAttribute('aria-valuetext')).toBe('60%, heading for Open');
-    expect(panelReading()).toBe('Opening');
-    update({ current: 0, target: 0 });
+    expect(panelReading()).toBe('40% → open');
+    update({ current: 15 });
+    expect(panelReading()).toBe('15% → open');
+    update({ current: 0, positionState: STOPPED });
     expect(panelReading()).toBe('Open');
+  });
+
+  it('says only which way when the target it holds is not where the blind is going', () => {
+    // A scene run through the relay: the blind comes down and no new target is
+    // ever reported, so the one held still says open.
+    renderBlind({ current: 40, target: 0, positionState: 1 });
+    expect(panelReading()).toBe('40% closing');
   });
 
   it('draws one plain fill once the blind has arrived', () => {
@@ -167,22 +203,22 @@ describe('saying whether anything is actually happening', () => {
     // The optimistic write reaches the cache before the relay is called.
     update({ target: 0 });
 
-    // The write is out, the motor has not turned: an ellipsis and a pulse, not
-    // a flat claim that the blind is moving.
-    expect(screen.getByText('Opening…')).toBeTruthy();
+    // The write is out, the motor has not turned: where it is and where it is
+    // going, and a pulse on the bar's target edge for "not yet".
+    expect(panelReading()).toBe('100% → open');
     expect(screen.getByTestId('slider-target-edge').className).toContain('animate-pulse-edge');
   });
 
-  it('drops the ellipsis once the device reports it is moving', () => {
+  it('stops pulsing once the device reports it is moving', () => {
     const { update } = renderBlind({ current: 100, target: 100 });
     fireEvent.click(screen.getByRole('button', { name: /open/i }));
     update({ target: 0 });
-    expect(screen.getByText('Opening…')).toBeTruthy();
+    expect(screen.getByTestId('slider-target-edge').className).toContain('animate-pulse-edge');
 
     // The blind starts: raw coverage falling on a coverage-reporting device is
     // the blind going up.
-    update({ target: 0, current: 88, positionState: DECREASING });
-    expect(screen.getByText('Opening')).toBeTruthy();
+    update({ current: 88, positionState: DECREASING });
+    expect(panelReading()).toBe('88% → open');
     expect(screen.getByTestId('slider-target-edge').className).not.toContain('animate-pulse-edge');
   });
 
@@ -206,6 +242,30 @@ describe('saying whether anything is actually happening', () => {
     fireEvent.click(screen.getByRole('button', { name: /open/i }));
     act(() => { vi.advanceTimersByTime(5000); });
     expect(container.querySelector('.animate-nudge')).toBeNull();
+  });
+
+  it('answers the same for a second copy of the widget — a tile and its open panel', () => {
+    // The fault this replaced: the move was state inside the widget, so the
+    // panel you pressed knew about it and the tile behind it did not.
+    const { update, container } = renderBlind({ current: 100, target: 100 });
+    const second = render(
+      <WindowCoveringWidget
+        accessory={makeBlind({ current: 100, target: 0 })}
+        onToggle={vi.fn()}
+        onSlider={vi.fn()}
+        getEffectiveValue={(_id, _type, serverValue) => serverValue}
+        compact
+      />,
+    );
+    // Before anything is asked the second copy is just a blind with a stale target.
+    expect(second.container.querySelector('[data-tile-reading]')?.textContent).toBe('Closed');
+
+    fireEvent.click(within(container).getByRole('button', { name: /^open$/i }));
+    update({ target: 0 });
+
+    expect(panelReading()).toBe('100% → open');
+    expect(second.container.querySelector('[data-tile-reading]')?.textContent).toBe('100% → open');
+    expect(second.container.querySelectorAll('span.animate-spin[aria-hidden="true"]').length).toBeGreaterThan(0);
   });
 });
 
@@ -299,19 +359,41 @@ describe('the spinner while it travels', () => {
     update({ target: 0 });
     expect(spinners().length).toBeGreaterThan(0);
 
-    update({ current: 0, target: 0 });
+    update({ current: 0 });
     expect(spinners()).toHaveLength(0);
   });
 
-  it('does not spin for ever on a blind that settles short of its target', () => {
-    // The reason this is not keyed on isMoving. A blind resting at 97 for a
-    // target of 100 satisfies "target differs from current" permanently, which
-    // is fine for the word "Opening" and useless as a spinner — a tile that
-    // spins for ever reports nothing at all.
+  it('does not spin, or claim movement, for a blind that settles short of its target', () => {
+    // A blind resting at 97 for a target of 100 satisfies "target differs from
+    // current" permanently. That used to be enough to call it moving, so it
+    // said "Opening" until something refreshed it. Nothing was asked and the
+    // motor is still: it is where it is.
     renderBlind({ current: 3, target: 0, positionState: STOPPED });
     expect(spinners()).toHaveLength(0);
-    // …and the wording still describes the gap, which is its job, not the ring's.
-    expect(panelReading()).toBe('Opening');
+    expect(panelReading()).toBe('3% closed');
+  });
+
+  it('gives up on a blind that reports Stopped short and then says nothing more', () => {
+    const { update } = renderBlind({ current: 100, target: 100 });
+    fireEvent.click(screen.getByRole('button', { name: /open/i }));
+    update({ target: 0 });
+    update({ current: 40, positionState: DECREASING });
+    update({ positionState: STOPPED });
+    // Not at once — see the bridge that says Stopped between reports, below.
+    expect(spinners().length).toBeGreaterThan(0);
+    act(() => { vi.advanceTimersByTime(4100); });
+    expect(spinners()).toHaveLength(0);
+    expect(panelReading()).toBe('40% closed');
+  });
+
+  it('gives up on a blind that never answers the order', () => {
+    const { update } = renderBlind({ current: 100, target: 100 });
+    fireEvent.click(screen.getByRole('button', { name: /open/i }));
+    update({ target: 0 });
+    expect(spinners().length).toBeGreaterThan(0);
+    act(() => { vi.advanceTimersByTime(20_100); });
+    expect(spinners()).toHaveLength(0);
+    expect(panelReading()).toBe('Closed');
   });
 
   it('is silent on a blind nobody has touched', () => {
@@ -332,11 +414,11 @@ describe('the spinner lasts the whole journey', () => {
     expect(spinners().length).toBeGreaterThan(0);
 
     for (const current of [92, 74, 51, 28, 9]) {
-      update({ current, target: 0, positionState: DECREASING });
+      update({ current, positionState: DECREASING });
       expect(spinners().length).toBeGreaterThan(0);
     }
 
-    update({ current: 0, target: 0, positionState: STOPPED });
+    update({ current: 0, positionState: STOPPED });
     expect(spinners()).toHaveLength(0);
   });
 
@@ -348,11 +430,11 @@ describe('the spinner lasts the whole journey', () => {
     fireEvent.click(screen.getByRole('button', { name: /open/i }));
     update({ target: 0 });
 
-    update({ current: 80, target: 0, positionState: STOPPED });
+    update({ current: 80, positionState: STOPPED });
     expect(spinners().length).toBeGreaterThan(0);
-    update({ current: 60, target: 0, positionState: DECREASING });
+    update({ current: 60, positionState: DECREASING });
     expect(spinners().length).toBeGreaterThan(0);
-    update({ current: 30, target: 0, positionState: STOPPED });
+    update({ current: 30, positionState: STOPPED });
     expect(spinners().length).toBeGreaterThan(0);
   });
 
@@ -361,14 +443,14 @@ describe('the spinner lasts the whole journey', () => {
     // that knows the journey is still going.
     const { update } = renderBlind({ current: 100, target: 100, positionState: null });
     fireEvent.click(screen.getByRole('button', { name: /open/i }));
-    update({ target: 0, positionState: null });
+    update({ target: 0 });
 
     for (const current of [70, 40, 10]) {
-      update({ current, target: 0, positionState: null });
+      update({ current });
       expect(spinners().length).toBeGreaterThan(0);
     }
 
-    update({ current: 0, target: 0, positionState: null });
+    update({ current: 0 });
     expect(spinners()).toHaveLength(0);
   });
 });

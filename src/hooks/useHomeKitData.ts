@@ -14,6 +14,7 @@ import type { HomeKitHome, HomeKitRoom, HomeKitAccessory, HomeKitServiceGroup } 
 import { isAccessoryResponsive } from '../lib/accessoryFreshness';
 import { sameAccessoryId, resolveAccessoriesCacheKey } from './accessoryCacheKeys';
 import { confirmsPending, ignoreWindowMs } from './pendingConfirmation';
+import { noteCharacteristic } from '@/lib/transit';
 import { hasOutstandingWrite, writeKey } from '@/lib/write-coalescer';
 
 /**
@@ -1338,6 +1339,23 @@ export function updateAccessoryCharacteristicInCache(
   // Update home-specific cache, resolving the key case-insensitively so a
   // lowercase-homeId echo still lands (see resolveAccessoriesCacheKey).
   const homeKey = resolveAccessoriesCacheKey(homeId, k => !!cache.get<HomeKitAccessory[]>(k));
+
+  // Before the value lands, while the cache still holds what the accessory
+  // read a moment ago: a move is measured from where it stood when asked. This
+  // is the one place every value passes — a write from this screen, a scene, a
+  // report from the relay — so every surface hears the same move (lib/transit).
+  const held = (cache.get<HomeKitAccessory[]>(homeKey) ?? cache.get<HomeKitAccessory[]>('accessories:all'))
+    ?.find(acc => sameAccessoryId(acc.id, accessoryId));
+  if (held) {
+    noteCharacteristic(accessoryId, characteristicType, value, (type) => {
+      for (const service of held.services || []) {
+        for (const char of service.characteristics || []) {
+          if (char.characteristicType === type) return char.value;
+        }
+      }
+      return undefined;
+    });
+  }
   const homeUpdated = updateCharacteristicInCacheKey(homeKey, accessoryId, characteristicType, jsonEncodedValue);
 
   // Also update the "all accessories" cache used by collections

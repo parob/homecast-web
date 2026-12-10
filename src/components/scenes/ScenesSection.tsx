@@ -1,3 +1,4 @@
+import { useTransitsVersion } from '@/hooks/useTransit';
 import { isShare } from '@/share/mode';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { sceneRoom } from '@/lib/scene-rooms';
@@ -273,6 +274,10 @@ export function useSceneCards({
   showHidden, tile = false, rooms = [], onPlaceScene, layoutEdit, revealHidden,
   onUpdateLayout, updateCharacteristicInCache, accessoryWriters, serviceGroups,
 }: ScenesSectionProps) {
+  // The cards and sheets below say what each accessory is on its way to (a
+  // blind closing, a door locking); a move beginning or ending changes that
+  // without changing `accessories`, so it is a reason to draw again.
+  const transits = useTransitsVersion();
   /** What the last press of an Apple Home scene came to. One at a time, like the grid. */
   const [sceneRun, setSceneRun] = useState<{ id: string; state: SceneRunState } | null>(null);
   const [sceneElapsed, setSceneElapsed] = useState<number | null>(null);
@@ -361,18 +366,21 @@ export function useSceneCards({
    */
   const sceneStyles = homeLayout?.sceneStyles;
   const sceneViews = useMemo(() => {
-    const views = new Map<string, { style: SceneStyle; fallback: SceneStyle; summary: string; active: boolean }>();
+    const views = new Map<string, { style: SceneStyle; fallback: SceneStyle; summary: string; active: boolean; arriving: boolean }>();
     for (const scene of data?.scenes ?? []) {
       const fallback = defaultSceneStyle(scene, graphAccessories);
       views.set(scene.id, {
         fallback,
         style: resolveSceneStyle(sceneStyles, scene.id, fallback),
         summary: sceneSummary(scene, graphAccessories),
-        active: sceneMatch(scene, graphAccessories).active,
+        ...(({ active, arriving }) => ({ active, arriving }))(sceneMatch(scene, graphAccessories)),
       });
     }
     return views;
-  }, [data?.scenes, graphAccessories, sceneStyles]);
+    // transits: whether a scene is on its way changes with a move beginning
+    // or ending, which changes no accessory.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data?.scenes, graphAccessories, sceneStyles, transits]);
 
   const runner = useHomeActionRunner(onRunAction);
 
@@ -615,6 +623,7 @@ export function useSceneCards({
       style={sceneViews.get(card.scene.id)?.style}
       summary={sceneViews.get(card.scene.id)?.summary}
       active={sceneViews.get(card.scene.id)?.active}
+      arriving={sceneViews.get(card.scene.id)?.arriving}
       runState={sceneRun?.id === card.scene.id ? sceneRun.state : 'idle'}
       elapsed={sceneRun?.id === card.scene.id ? sceneElapsed : null}
       isHidden={card.isHidden}

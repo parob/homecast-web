@@ -31,6 +31,8 @@ import { SCENE_ICONS, sceneColors } from './scene-icons';
 import { RoundAction, RunCard, SlideToAct, WindowCard } from './SceneActionButtons';
 import { sceneActionsComplete, sceneMatch, sceneTargets, type SceneTarget } from './scene-state';
 import { SceneKindPanel } from './SceneKindPanel';
+import { coveringText } from '@/components/widgets/shared/coveringStatus';
+import { useTransitsVersion } from '@/hooks/useTransit';
 import { sceneKindOf, type Write } from '@/lib/scene-kind';
 import type { SceneRunState } from './SceneCard';
 
@@ -224,15 +226,16 @@ function LeftOut({ count }: { count: number }) {
 
 /** The scene's writes, one row per accessory rather than one per property. */
 function groupTargets(targets: SceneTarget[]) {
-  const rows = new Map<string, { target: SceneTarget; values: string[]; matches: boolean | null }>();
+  const rows = new Map<string, { target: SceneTarget; values: string[]; matches: boolean | null; arriving: boolean }>();
   for (const target of targets) {
     const key = target.accessoryId.toLowerCase();
     const row = rows.get(key);
     if (!row) {
-      rows.set(key, { target, values: [target.targetText], matches: target.matches });
+      rows.set(key, { target, values: [target.targetText], matches: target.matches, arriving: target.arriving });
       continue;
     }
     row.values.push(target.targetText);
+    row.arriving = row.arriving || target.arriving;
     // One property out of place means the accessory is; one unknown means the
     // row cannot claim to be there.
     row.matches = row.matches === false || target.matches === false
@@ -269,8 +272,13 @@ export function SceneDetailsDialog({
   /** The home's accessory groups, which the scene's accessories are listed in. */
   groups?: MemberGroupRef[];
 }) {
-  const targets = useMemo(() => groupTargets(sceneTargets(scene, accessories)), [scene, accessories]);
-  const match = useMemo(() => sceneMatch(scene, accessories), [scene, accessories]);
+  // transits: whether an accessory is on its way to the scene's value changes
+  // with a move beginning or ending, which changes no accessory.
+  const transits = useTransitsVersion();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const targets = useMemo(() => groupTargets(sceneTargets(scene, accessories)), [scene, accessories, transits]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const match = useMemo(() => sceneMatch(scene, accessories), [scene, accessories, transits]);
   if (!scene) return null;
 
   const running = runState === 'running';
@@ -345,7 +353,7 @@ export function SceneDetailsDialog({
                 <GroupedRows
                   items={targets.map(entry => ({ ...entry, accessoryId: entry.target.accessoryId }))}
                   groups={groups}
-                  row={({ target, values, matches }) => {
+                  row={({ target, values, matches, arriving }) => {
                     const RowIcon = target.accessory ? getAccessoryIcon(target.accessory) : null;
                     const control = writers ? accessoryRowControl(target.accessory) : null;
                     const room = target.roomName && target.roomName !== roomName ? target.roomName : null;
@@ -353,6 +361,8 @@ export function SceneDetailsDialog({
                       <span className={cn('inline-flex items-center gap-1', matches && 'text-primary')}>
                         {values.join(', ')}
                         {matches && <Check className="h-3.5 w-3.5" aria-label="Already there" />}
+                        {/* Told and getting there — a blind still coming down. */}
+                        {!matches && arriving && <span className="text-muted-foreground">· on its way</span>}
                       </span>
                     );
                     return (
@@ -460,13 +470,14 @@ function MemberRow({ member, active, dot, writers, disabled }: {
 
 /**
  * A blind that is not fully closed says how far it is: "40% closed", or
- * "Open" all the way up (Rob, 2026-12-04). Fully closed says nothing — its
- * heading already does.
+ * "Open" all the way up (Rob, 2026-12-04) — and on its way, where it is and
+ * where it is heading ("45% → closed"), in the words its own tile uses. Fully
+ * closed and still says nothing: its heading already does.
  */
 function blindState(member: HomeActionMember): string | null {
-  if (member.openness === undefined || member.openness <= 1) return null;
-  if (member.openness >= 99) return 'Open';
-  return `${Math.round(100 - member.openness)}% closed`;
+  const covering = member.covering;
+  if (!covering || (!covering.moving && covering.openness <= 1)) return null;
+  return coveringText(covering);
 }
 
 function MemberGroup({ heading, members, trailing, children }: {
@@ -669,6 +680,10 @@ function HomeActionButton({ actionId, action, changing, included, running, runni
     case 'blinds': {
       const openness = included.map(m => m.openness ?? 0);
       const notClosed = included.filter(m => (m.openness ?? 0) > 1);
+      // On their way is the news while any are: the count below it does not
+      // change until each blind lands.
+      const moving = included.filter(m => m.covering?.moving);
+      const opening = moving.filter(m => m.covering?.opening).length;
       const where = (m: HomeActionMember) => m.roomName || m.name;
       return (
         <WindowCard
@@ -682,7 +697,8 @@ function HomeActionButton({ actionId, action, changing, included, running, runni
           closed={included.length - notClosed.length}
           total={included.length}
           down={openness.length ? 100 - openness.reduce((a, b) => a + b, 0) / openness.length : 0}
-          note={notClosed.length === 0 ? 'All closed'
+          note={moving.length > 0 ? `${moving.length} ${opening === moving.length ? 'opening' : opening === 0 ? 'closing' : 'moving'}`
+            : notClosed.length === 0 ? 'All closed'
             // The one blind not closed, in the same words as its row.
             : notClosed.length === 1 ? `${where(notClosed[0])} is ${(blindState(notClosed[0]) ?? 'open').toLowerCase()}`
             : notClosed.length === included.length ? 'All open'
