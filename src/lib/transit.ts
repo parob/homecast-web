@@ -33,8 +33,17 @@
 interface TransitPair {
   /** Where the accessory is: reaches the target when the move is done. */
   current: string;
-  /** The accessory's own word on whether it is moving, when it has one. */
+  /**
+   * The accessory's own word on whether it is moving, when it has one.
+   *
+   * Believed only as it arrives, never as it is found. An Eve MotionBlinds
+   * halted with `hold_position` goes on reporting "closing" for as long as it
+   * stands there — County Hall's Living Room blind, 2026-12-10, minutes after
+   * it stopped — so a stored value saying "moving" says nothing about now.
+   */
   activity?: { type: string; isMoving: (value: number) => boolean };
+  /** A write that stops it where it stands, wherever it was going. */
+  halt?: string;
   /** How far apart two readings may be and still be the same place. */
   tolerance: number;
   /** How long a move that has begun may plausibly still be under way. */
@@ -53,6 +62,7 @@ export const TRANSIT_PAIRS: Record<string, TransitPair> = {
     current: 'current_position',
     // HomeKit position_state: 0 decreasing, 1 increasing, 2 stopped.
     activity: { type: 'position_state', isMoving: (v) => v !== 2 },
+    halt: 'hold_position',
     // Blinds settle a percent off their target, and a bridge with 5% steps
     // answers a write of 37 with 35. Neither is still travelling.
     tolerance: 1,
@@ -67,17 +77,10 @@ export const TRANSIT_PAIRS: Record<string, TransitPair> = {
 
 /** Every characteristic the pairs above read: targets, readings and activity. */
 export const TRANSIT_CHARACTERISTICS: ReadonlySet<string> = new Set(
-  Object.entries(TRANSIT_PAIRS).flatMap(([target, pair]) => [target, pair.current, ...(pair.activity ? [pair.activity.type] : [])]),
+  Object.entries(TRANSIT_PAIRS).flatMap(([target, pair]) => [
+    target, pair.current, ...(pair.activity ? [pair.activity.type] : []), ...(pair.halt ? [pair.halt] : []),
+  ]),
 );
-
-/**
- * How long an accessory may sit on an order without acting on it.
- *
- * Past this it is not about to. The write itself has long since succeeded or
- * failed and said so; a tile still promising movement would be the only thing
- * left claiming otherwise.
- */
-export const START_TIMEOUT_MS = 20_000;
 
 /**
  * How long after an accessory says it has stopped, with nothing further from
@@ -88,7 +91,7 @@ export const START_TIMEOUT_MS = 20_000;
  * tile drop out of "on its way" and back again every second. A blind that has
  * really stopped — settled short, or halted by hand — says nothing more.
  */
-export const SETTLE_MS = 4000;
+export const SETTLE_MS = 3000;
 
 export interface Transit {
   /** The characteristic that was set: `target_position`. */
@@ -102,6 +105,12 @@ export interface Transit {
   startedAt: number;
   /** The accessory has been seen acting on it. */
   started: boolean;
+  /**
+   * What the accessory has said about moving since this move began — HomeKit's
+   * position_state for a blind — or null when it has said nothing. The one
+   * account of direction worth having: see `TransitPair.activity`.
+   */
+  activity: number | null;
 }
 
 /**
@@ -193,20 +202,24 @@ function begin(key: string, accessoryId: string, transit: Transit, pair: Transit
   }
   entries.set(key, {
     transit,
-    timer: arm(key, accessoryId, transit.started ? pair.maxMs : START_TIMEOUT_MS),
+    // One limit, started or not. A shorter one for a move that has not been
+    // seen to start looked right and was wrong for a blind that reports
+    // nothing on the way: it was called off with the blind half-way down.
+    timer: arm(key, accessoryId, pair.maxMs),
     settle: null,
     lastCurrent: transit.from,
   });
   emit(accessoryId);
 }
 
-function markStarted(key: string, accessoryId: string, pair: TransitPair): void {
+/** Record what has been seen of the move. A new object only when something changed. */
+function update(key: string, accessoryId: string, change: Partial<Pick<Transit, 'started' | 'activity'>>): void {
   const entry = entries.get(key);
-  if (!entry || entry.transit.started) return;
-  clearTimeout(entry.timer);
+  if (!entry) return;
+  const next = { ...entry.transit, ...change };
+  if (next.started === entry.transit.started && next.activity === entry.transit.activity) return;
   // A new object: subscribers compare snapshots by identity.
-  entry.transit = { ...entry.transit, started: true };
-  entry.timer = arm(key, accessoryId, pair.maxMs);
+  entry.transit = next;
   emit(accessoryId);
 }
 
@@ -249,15 +262,19 @@ export function noteCharacteristic(
       return;
     }
 
-    const activity = asTarget.activity ? num(read(asTarget.activity.type)) : null;
+    // Turned round mid-journey: it is already moving, there is no start to
+    // wait for. Known from the move being replaced — not from the stored
+    // activity, which may be left over from a journey that ended long ago.
+    const turned = !!existing?.started && existing.activity !== null && !!asTarget.activity?.isMoving(existing.activity);
     begin(key, accessoryId, {
       targetType: characteristicType,
       target,
       from: current,
       previousTarget: num(read(characteristicType)),
       startedAt: Date.now(),
-      // Retargeted mid-journey: it is already moving, there is no start to wait for.
-      started: activity !== null && !!asTarget.activity?.isMoving(activity),
+      started: turned,
+      // Which way it was going says nothing about which way it will go.
+      activity: null,
     }, asTarget);
     return;
   }
@@ -265,29 +282,61 @@ export function noteCharacteristic(
   for (const [targetType, pair] of Object.entries(TRANSIT_PAIRS)) {
     const key = keyOf(accessoryId, targetType);
     const entry = entries.get(key);
-    if (!entry) continue;
-    const transit = entry.transit;
 
-    if (pair.current === characteristicType) {
-      const current = num(value);
-      if (current === null) continue;
-      if (same(current, transit.target, pair.tolerance)) { finish(key, accessoryId, 'arrived'); continue; }
-      // A new reading is the accessory still going, whatever it last said.
-      if (current !== entry.lastCurrent) cancelSettle(entry);
-      entry.lastCurrent = current;
-      if (transit.from === null || !same(current, transit.from, pair.tolerance)) markStarted(key, accessoryId, pair);
-    } else if (pair.activity?.type === characteristicType) {
+    if (pair.halt === characteristicType) {
+      // Told to stop where it stands, by this screen or any other. Nothing the
+      // accessory says afterwards is needed to know the move is over — and an
+      // Eve says nothing afterwards at all.
+      if (entry && num(value) === 1) finish(key, accessoryId, 'stopped');
+      continue;
+    }
+
+    if (pair.activity?.type === characteristicType) {
       const activity = num(value);
       if (activity === null) continue;
-      if (pair.activity.isMoving(activity)) {
+      const moving = pair.activity.isMoving(activity);
+      if (!entry) {
+        // It has just said it is moving and nobody here asked: Apple Home, a
+        // remote, a scene run through the relay. A change is what counts — the
+        // same value said again is the stored one, and that is not news.
+        const target = num(read(targetType));
+        if (moving && activity !== num(read(characteristicType)) && target !== null) {
+          begin(key, accessoryId, {
+            targetType,
+            target,
+            from: num(read(pair.current)),
+            previousTarget: null,
+            startedAt: Date.now(),
+            started: true,
+            activity,
+          }, pair);
+        }
+        continue;
+      }
+      if (moving) {
         cancelSettle(entry);
-        markStarted(key, accessoryId, pair);
-      } else if (transit.started && !entry.settle) {
+        update(key, accessoryId, { started: true, activity });
+      } else {
+        update(key, accessoryId, { activity });
         // Stopped having started: settled short, halted by hand — or a bridge
         // that says Stopped between reports. Silence tells them apart.
         // Stopped without having started says nothing: that is how it was.
-        entry.settle = setTimeout(() => finish(key, accessoryId, 'stopped'), SETTLE_MS);
+        if (entry.transit.started && !entry.settle) {
+          entry.settle = setTimeout(() => finish(key, accessoryId, 'stopped'), SETTLE_MS);
+        }
       }
+      continue;
+    }
+
+    if (!entry || pair.current !== characteristicType) continue;
+    const current = num(value);
+    if (current === null) continue;
+    if (same(current, entry.transit.target, pair.tolerance)) { finish(key, accessoryId, 'arrived'); continue; }
+    // A new reading is the accessory still going, whatever it last said.
+    if (current !== entry.lastCurrent) cancelSettle(entry);
+    entry.lastCurrent = current;
+    if (entry.transit.from === null || !same(current, entry.transit.from, pair.tolerance)) {
+      update(key, accessoryId, { started: true });
     }
   }
 }

@@ -71,6 +71,8 @@ describe('lights and fans together', () => {
 });
 
 describe('blinds together', () => {
+  beforeEach(() => { __resetTransits(); });
+
   it('count the closed ones and name the one part-way', () => {
     const r = blindsOf([blind('a', 100), blind('b', 40, 'Study Blind'), blind('c', 0)], a => (a as { name: string }).name);
     expect(r.closed).toBe(1);
@@ -78,22 +80,35 @@ describe('blinds together', () => {
     expect(r.coverage).toBe(47);
   });
 
+  /** A blind told to close (raw 100) from raw 60, as the cache hears it. */
+  const closing = (id: string) => {
+    noteCharacteristic(id, 'target_position', 100, type => (type === 'position_state' ? 2 : 60));
+    return acc(id, 'window_covering', [['current_position', 60], ['target_position', 100], ['position_state', 2]]);
+  };
+
   it('know which are on their way, and read them all as one blind', () => {
-    // Raw 40 → told to close (raw 100) and reporting its way down.
-    const moving = acc('b', 'window_covering', [['current_position', 60], ['target_position', 100], ['position_state', 1]]);
-    const r = blindsOf([blind('a', 100), moving, blind('c', 0)], a => (a as { name: string }).name);
+    const r = blindsOf([blind('a', 100), closing('b'), blind('c', 0)], a => (a as { name: string }).name);
     // On its way is neither closed nor part-way: it is not at rest anywhere.
     expect(r).toMatchObject({ closed: 1, partial: [], moving: 1, opening: 0 });
     expect(r.state).toMatchObject({ moving: true, opening: false });
   });
 
+  it('do not take a blind for moving because it says so and nothing was asked', () => {
+    // Halted half-way and still reporting "closing", with its target at the
+    // far end: it is part-way and at rest, and closing it is a real order.
+    const halted = acc('b', 'window_covering', [['current_position', 60], ['target_position', 100], ['position_state', 1]], 'Living');
+    const r = blindsOf([halted], a => (a as { name: string }).name);
+    expect(r).toMatchObject({ moving: 0, partial: [{ accessoryId: 'b', name: 'Living', closed: 60 }] });
+    expect(blindsWrites([halted], 0)).toEqual([{ accessoryId: 'b', characteristicType: 'target_position', value: 100 }]);
+  });
+
   it('do not tell a blind again that is already on its way there', () => {
-    const closing = acc('b', 'window_covering', [['current_position', 60], ['target_position', 100], ['position_state', 1]]);
-    expect(blindsWrites([closing, blind('c', 0)], 0)).toEqual([
+    const b = closing('b');
+    expect(blindsWrites([b, blind('c', 0)], 0)).toEqual([
       { accessoryId: 'c', characteristicType: 'target_position', value: 100 },
     ]);
     // …but turning it round is a real order.
-    expect(blindsWrites([closing], 100)).toEqual([
+    expect(blindsWrites([b], 100)).toEqual([
       { accessoryId: 'b', characteristicType: 'target_position', value: 0 },
     ]);
   });

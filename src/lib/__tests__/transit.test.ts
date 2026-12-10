@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
-  SETTLE_MS, START_TIMEOUT_MS, TRANSIT_PAIRS,
+  SETTLE_MS, TRANSIT_PAIRS,
   __resetTransits, endTransit, getLastTransitEnd, getTransit, getTransitsVersion,
   noteCharacteristic, subscribeToTransit, subscribeToTransits,
 } from '../transit';
@@ -99,9 +99,32 @@ describe('seeing it start', () => {
   });
 
   it('is started from the first when the accessory is turned round mid-journey', () => {
-    const b = blind(50, { position_state: DECREASING });
+    const b = blind(0);
     b.set('target_position', 100);
-    expect(b.transit()?.started).toBe(true);
+    b.set('position_state', INCREASING);
+    b.set('current_position', 50);
+    b.set('target_position', 0);
+    expect(b.transit()).toMatchObject({ target: 0, started: true });
+    // Which way it was going is not which way it will go.
+    expect(b.transit()?.activity).toBeNull();
+  });
+
+  it('does not take a stored "moving" for a start', () => {
+    // An Eve MotionBlinds halted mid-journey goes on reporting "closing" for as
+    // long as it stands there. Told to move again, it has not started.
+    const b = blind(60, { position_state: DECREASING });
+    b.set('target_position', 100);
+    expect(b.transit()).toMatchObject({ started: false, activity: null });
+  });
+
+  it('keeps what the accessory says about moving, as it says it', () => {
+    const b = blind(0);
+    b.set('target_position', 100);
+    expect(b.transit()?.activity).toBeNull();
+    b.set('position_state', INCREASING);
+    expect(b.transit()?.activity).toBe(INCREASING);
+    b.set('position_state', STOPPED);
+    expect(b.transit()?.activity).toBe(STOPPED);
   });
 
   it('takes a stale Stopped before the motor turns as nothing at all', () => {
@@ -151,24 +174,28 @@ describe('knowing it is over', () => {
     expect(b.end()).toBe('arrived');
   });
 
-  it('gives up on an accessory that never acts on the order', () => {
+  it('gives a move its full time whether or not it has been seen to start', () => {
+    // A blind that reports nothing on the way has not "failed to start" — it
+    // is half-way down. One limit for both.
     const b = blind(0);
     b.set('target_position', 100);
-    vi.advanceTimersByTime(START_TIMEOUT_MS - 1);
+    vi.advanceTimersByTime(TRANSIT_PAIRS.target_position.maxMs - 1);
     expect(b.transit()).not.toBeNull();
     vi.advanceTimersByTime(2);
     expect(b.transit()).toBeNull();
     expect(b.end()).toBe('expired');
   });
 
-  it('gives a journey that has begun its full time, and no longer', () => {
-    const b = blind(0, {});
-    b.set('target_position', 100);
-    b.set('current_position', 30);
-    vi.advanceTimersByTime(START_TIMEOUT_MS + 1000);
-    expect(b.transit()).not.toBeNull();
-    vi.advanceTimersByTime(TRANSIT_PAIRS.target_position.maxMs);
-    expect(b.end()).toBe('expired');
+  it('ends the moment the accessory is told to hold, whatever it says afterwards', () => {
+    const b = blind(100, { position_state: STOPPED, hold_position: false });
+    b.set('target_position', 0);
+    b.set('position_state', DECREASING);
+    b.set('hold_position', true);
+    expect(b.transit()).toBeNull();
+    expect(b.end()).toBe('stopped');
+    // Where it halted, reported afterwards — with "closing" still stored.
+    b.set('current_position', 60);
+    expect(b.transit()).toBeNull();
   });
 
   it('is called off when the person stops it', () => {
@@ -177,6 +204,40 @@ describe('knowing it is over', () => {
     endTransit('BLIND', 'target_position');
     expect(b.transit()).toBeNull();
     expect(b.end()).toBe('stopped');
+  });
+});
+
+describe('a move nobody here asked for', () => {
+  it('begins when the accessory says it has started moving', () => {
+    // Apple Home, a remote, a scene run through the relay: no target arrives
+    // first, or ever.
+    const b = accessory('BLIND', { current_position: 100, target_position: 100, position_state: STOPPED });
+    b.set('position_state', DECREASING);
+    expect(b.transit()).toMatchObject({ target: 100, from: 100, started: true, activity: DECREASING });
+  });
+
+  it('does not begin because the accessory repeats what it already said', () => {
+    // The stored value said again is not news — and for a halted Eve the
+    // stored value is "closing".
+    const b = accessory('BLIND', { current_position: 60, target_position: 0, position_state: DECREASING });
+    b.set('position_state', DECREASING);
+    expect(b.transit()).toBeNull();
+  });
+
+  it('does not begin because a position arrives', () => {
+    // The one report a halted blind makes: where it stopped.
+    const b = accessory('BLIND', { current_position: 100, target_position: 0, position_state: DECREASING });
+    b.set('current_position', 60);
+    expect(b.transit()).toBeNull();
+  });
+
+  it('ends when the accessory says Stopped and nothing more', () => {
+    const b = accessory('BLIND', { current_position: 100, target_position: 100, position_state: STOPPED });
+    b.set('position_state', DECREASING);
+    b.set('current_position', 40);
+    b.set('position_state', STOPPED);
+    vi.advanceTimersByTime(SETTLE_MS + 1);
+    expect(b.transit()).toBeNull();
   });
 });
 

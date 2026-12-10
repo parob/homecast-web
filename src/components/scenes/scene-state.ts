@@ -152,9 +152,9 @@ function standing(
   if (!accessory || !pair || reading === null || reading === undefined) return { matches: told, arriving: false };
 
   const matches = valuesMatch(targetValue, reading, char);
-  const activity = pair.activity ? getCharacteristic(accessory, pair.activity.type)?.value : undefined;
-  const moving = getTransit(accessory.id, char!.type) !== null
-    || (pair.activity !== undefined && activity !== null && activity !== undefined && pair.activity.isMoving(Number(activity)));
+  // A move in flight, and nothing else: the accessory's stored word on whether
+  // it is moving can be left over from a journey that ended (lib/transit).
+  const moving = getTransit(accessory.id, char!.type) !== null;
   return { matches, arriving: matches === false && told === true && moving };
 }
 
