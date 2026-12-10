@@ -201,6 +201,7 @@ import {
   availableWidgetSizes,
   gridHasSizedWidget,
   gridRowUnitStyle,
+  liftedWidgetClass,
   offersWidgetSizeChoice,
   resolveWidgetSize,
   widgetGridLayout,
@@ -3125,7 +3126,7 @@ const Dashboard = () => {
   // sized by their picture instead (lib/widget-sizes.ts). The row track and
   // the measuring that feeds it belong to the first kind only.
   const tileGridLayout = widgetGridLayout(compactMode);
-  const [deviceGridRef, deviceGridRowUnit] = useGridRowUnit(anyWidgetSized && tileGridLayout === 'cells');
+  const [registerDeviceGrid, deviceGridRowUnit] = useGridRowUnit(anyWidgetSized && tileGridLayout === 'cells');
 
   const reportWidgetCapability = useCallback((key: string, capability: WidgetSizeCapability) => {
     setWidgetCapabilities(prev => {
@@ -5955,8 +5956,12 @@ const Dashboard = () => {
     }
     const accessory = accessories.find(a => a.id === activeId);
     if (!accessory) return null;
+    // The size it has in the grid. The lifted copy sits in a box the size of
+    // the tile that was picked up, and without this it drew an ordinary tile
+    // in the top of it: a Large camera became a strip the moment it moved.
+    const sizeProps = widgetSizeProps(accessory.id);
     return (
-      <div className="relative cursor-grabbing opacity-90">
+      <div className={`relative cursor-grabbing opacity-90 ${liftedWidgetClass(sizeProps?.size)}`}>
         <AccessoryWidget
           homeName={getHomeName(accessory.homeId)}
           accessory={accessory}
@@ -5967,6 +5972,7 @@ const Dashboard = () => {
           compact={compactMode}
           iconStyle={activeIconStyle}
           editMode={editMode}
+          {...sizeProps}
         />
         {dragCrossRoomBlocked && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-[100]">
@@ -5979,7 +5985,7 @@ const Dashboard = () => {
     );
   }, [accessories, serviceGroups, getAccessoriesInGroup, getEffectiveValue,
       compactMode, activeIconStyle, getHomeName, dragCrossRoomBlocked, crossRoomAdvice,
-      isTouchDevice, editMode, groupByRoom, dashboardScenes]);
+      isTouchDevice, editMode, groupByRoom, dashboardScenes, widgetSizeProps]);
   // Same hook, same settings, a different reading of the image. Solids and
   // gradients ignore the argument, so those answer identically to the above and
   // need no special case.
@@ -8868,7 +8874,9 @@ const Dashboard = () => {
                         enabled={layoutMode === 'masonry' && !compactMode && !isMobile && !isScenesRow}
                         compact={compactMode}
                         minColumnWidth={290}
-                        gridRef={deviceGridRef}
+                        // Every room's grid feeds the one measurement. The Scenes
+                        // row does not: its buttons are not the height of a tile.
+                        registerGrid={isScenesRow ? undefined : registerDeviceGrid}
                         // An explicit row track, and only when this grid holds a
                         // resized tile. Without it a spanning tile has nothing
                         // to stretch into; with it, two rows is exactly twice an
@@ -9081,8 +9089,10 @@ const Dashboard = () => {
                             : null;
 
                           if (activeAccessory) {
+                            // Its size in the grid, as in the shared overlay.
+                            const liftedSizeProps = widgetSizeProps(activeAccessory.id);
                             return (
-                              <div className="relative cursor-grabbing">
+                              <div className={`relative cursor-grabbing ${liftedWidgetClass(liftedSizeProps?.size)}`}>
                                 <AccessoryWidget
                                   homeName={getHomeName(activeAccessory.homeId)}
                                   accessory={activeAccessory}
@@ -9093,6 +9103,7 @@ const Dashboard = () => {
                                   compact={compactMode}
                                   iconStyle={activeIconStyle}
                                   editMode={editMode}
+                                  {...liftedSizeProps}
                                 />
                                 {groupByRoom && !dragOverValid && (
                                   <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-[100]">

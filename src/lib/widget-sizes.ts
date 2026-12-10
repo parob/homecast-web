@@ -306,3 +306,16 @@ export function gridHasSizedWidget(sizes: WidgetSizeMap | undefined, keys: strin
   if (!sizes) return false;
   return keys.some(key => storedWidgetSize(sizes, key) !== 'regular');
 }
+
+/**
+ * The wrapper class for a tile's lifted copy while it is dragged.
+ *
+ * The drag overlay is a box the size of the tile that was picked up. A sized
+ * tile's card fills its parent, so the copy's wrapper has to take the box's
+ * height for the card to have something to fill; an ordinary tile keeps its
+ * own height, as it always has.
+ */
+export function liftedWidgetClass(size: WidgetSize | undefined): string {
+  return size && size !== 'regular' ? 'h-full' : '';
+}
+

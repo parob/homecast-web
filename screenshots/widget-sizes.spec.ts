@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, devices } from '@playwright/test';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -408,5 +408,95 @@ test.describe('camera tile sizes on the dashboard', () => {
     expect(large.card.height).toBeCloseTo(large.cell.height, 0);
     expect(large.preview.height).toBeCloseTo(large.cell.height, 0);
     expect(large.lock.height).toBeCloseTo(regular.lock.height, 0);
+  });
+
+  /**
+   * Reported: "whenever you drag it it switches to the small icon".
+   *
+   * The copy that follows the pointer was drawn without the tile's size, in a
+   * box the size of the tile it came from. Measured before the fix: a 387×246
+   * Large camera whose lifted copy was 387×118.
+   */
+  for (const compact of [true, false]) {
+    test(`a Large camera is still Large while it is dragged (compact tiles ${compact ? 'on' : 'off'})`, async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await openDemo(page, compact);
+      await setSize(page, 'Large');
+      const resting = await dashboard(page);
+
+      const camera = page.getByRole('heading', { name: CAMERA }).first();
+      const box = (await camera.boundingBox())!;
+      await page.mouse.move(box.x + 20, box.y + 5);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 40, box.y + 25, { steps: 6 });
+      await page.mouse.move(box.x + 60, box.y + 45, { steps: 6 });
+
+      const lifted = page.locator('.cursor-grabbing').filter({ has: page.getByRole('heading', { name: CAMERA }) }).first();
+      await expect(lifted).toBeVisible();
+      const size = async (target: import('@playwright/test').Locator) => (await target.boundingBox())!;
+      const card = await size(lifted.locator('.backdrop-blur-xl').first());
+      const picture = await size(lifted.locator('[data-camera-tile-preview]').first());
+      await page.mouse.up();
+
+      expect(card.width).toBeCloseTo(resting.card.width, 0);
+      expect(card.height).toBeCloseTo(resting.card.height, 0);
+      expect(picture.height).toBeCloseTo(resting.preview.height, 0);
+    });
+  }
+
+  /**
+   * Reported: "in editing mode the camera takes 4 tiles which is correct but
+   * when you exit editing mode it goes down to two horizontal tiles".
+   *
+   * It needs a hidden room. Edit Layout puts one on screen and Done takes it
+   * away again, and every room's grid shared one height measurement that the
+   * departing grid cleared on its way out. Measured before the fix: 360×246 in
+   * Edit Layout, 360×128 after Done.
+   */
+  test.describe('once Edit Layout is over', () => {
+    const { defaultBrowserType: _engine, ...phone } = devices['iPhone 14'];
+    test.use(phone);
+
+    test('a Large camera keeps its two rows when a hidden room leaves the page', async ({ page }) => {
+      await openDemo(page, true);
+      await page.goto('/demo');
+      const camera = page.getByRole('heading', { name: CAMERA }).first();
+      await expect(camera).toBeVisible({ timeout: 25_000 });
+
+      // A hold on the tile is how touch enters Edit Layout.
+      await camera.scrollIntoViewIfNeeded();
+      const box = (await camera.boundingBox())!;
+      const touch = await page.context().newCDPSession(page);
+      await touch.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+      });
+      const bar = page.locator('[data-testid="edit-layout-bar"]').first();
+      await expect(bar).toHaveAttribute('aria-hidden', 'false');
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+
+      // Tiles wiggle in this mode, so nothing here is ever "stable" to tap.
+      const livingRoom = page.getByRole('heading', { name: 'Ceiling Light' }).first();
+      await expect(livingRoom).toBeVisible();
+      await page.getByRole('button', { name: 'Hide Living Room', exact: true }).first().tap({ force: true });
+      await page.getByRole('button', { name: `Resize ${CAMERA} to Large`, exact: true }).first().tap({ force: true });
+
+      // Large has been taken: the badge now offers the next size, which for
+      // this portrait camera is Tall.
+      await expect(page.getByRole('button', { name: `Resize ${CAMERA} to Tall`, exact: true }).first()).toBeAttached();
+
+      await bar.getByRole('button', { name: 'Done', exact: true }).tap({ force: true });
+      // The hidden room is gone, and its grid with it.
+      await expect(livingRoom).toBeHidden();
+
+      // Measured once the mode is over: its wiggle never lets a tile rest.
+      const after = await dashboard(page);
+      expect(after.cell.width).toBeGreaterThan(after.lock.width * 2);
+      // Two rows and the gap between them, as in the test above.
+      expect(after.cell.height).toBeGreaterThan(after.lock.height * 2);
+      expect(after.cell.height).toBeLessThan(after.lock.height * 2 + 24);
+      expect(after.card.height).toBeCloseTo(after.cell.height, 0);
+      expect(after.preview.height).toBeCloseTo(after.cell.height, 0);
+    });
   });
 });

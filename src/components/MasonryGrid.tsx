@@ -8,14 +8,16 @@ interface MasonryGridProps {
   style?: React.CSSProperties;
   minColumnWidth?: number;
   /**
-   * The CSS-grid element, when this is rendering as one (`enabled` false).
+   * Called with the CSS-grid element while this is rendering as one (`enabled`
+   * false); returns its own undo. See `useGridRowUnit`.
    *
    * Deliberately not a `forwardRef`: the masonry branch is a flex row of
    * columns, not a grid, and handing a caller that element under the same name
-   * would invite it to set grid properties on something with no cells. Nobody
-   * gets a ref to the masonry container until something needs one.
+   * would invite it to set grid properties on something with no cells. And not
+   * a callback ref either: one shared by several grids cannot tell which of
+   * them is leaving.
    */
-  gridRef?: (el: HTMLDivElement | null) => void;
+  registerGrid?: (grid: HTMLElement) => () => void;
 }
 
 export const MasonryGrid: React.FC<MasonryGridProps> = ({
@@ -25,9 +27,10 @@ export const MasonryGrid: React.FC<MasonryGridProps> = ({
   compact = false,
   style,
   minColumnWidth = 290,
-  gridRef,
+  registerGrid,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const gridElementRef = useRef<HTMLDivElement>(null);
   const [columnCount, setColumnCount] = useState(2);
   const childArray = useMemo(() => React.Children.toArray(children), [children]);
 
@@ -59,6 +62,11 @@ export const MasonryGrid: React.FC<MasonryGridProps> = ({
     return () => resizeObserver.disconnect();
   }, [enabled, compact, minColumnWidth]);
 
+  useLayoutEffect(() => {
+    if (enabled || !registerGrid || !gridElementRef.current) return;
+    return registerGrid(gridElementRef.current);
+  }, [enabled, registerGrid]);
+
   // Assign items to columns using round-robin for even distribution
   const columns = useMemo(() => {
     if (!enabled) return [];
@@ -82,7 +90,7 @@ export const MasonryGrid: React.FC<MasonryGridProps> = ({
   if (!enabled) {
     return (
       <div
-        ref={gridRef}
+        ref={gridElementRef}
         className={className}
         style={{
           ...style,
