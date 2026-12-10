@@ -237,15 +237,25 @@ describe('an accessory that takes time to get there', () => {
   ]);
   const shut = scene([act('BLIND', 'target_position', 100)]);
 
+  /** The blind told to go to raw 100 from raw 40, as the cache hears it. */
+  const tell = () => noteCharacteristic('BLIND', 'target_position', 100, type => (type === 'current_position' ? 40 : 2));
+
   it('is not on because a blind has been told to go — only once it is there', () => {
     // The regression: target_position changes the instant the scene is pressed
     // and the blind takes half a minute to follow. Matching the target lit the
     // scene before anything had moved.
+    tell();
     const told = sceneMatch(shut, [travelling('BLIND', 40, 100, 1)]);
     expect(told.active).toBe(false);
     expect(told.arriving).toBe(true);
 
     expect(sceneMatch(shut, [travelling('BLIND', 100, 100)])).toMatchObject({ active: true, arriving: false });
+  });
+
+  it('is not on its way for a blind that only says it is moving', () => {
+    // Halted short of the scene's value and still reporting "closing": told,
+    // not there, and not getting there either.
+    expect(sceneMatch(shut, [travelling('BLIND', 40, 100, 1)])).toMatchObject({ active: false, arriving: false });
   });
 
   it('is on once the blind is there, though nobody told us it was sent', () => {
@@ -265,6 +275,7 @@ describe('an accessory that takes time to get there', () => {
 
   it('is not on its way while anything it names is simply elsewhere', () => {
     const both = scene([act('BLIND', 'target_position', 100), act('LAMP', 'power_state', true)]);
+    tell();
     expect(sceneMatch(both, [travelling('BLIND', 40, 100, 1), lamp('LAMP', false)]).arriving).toBe(false);
     expect(sceneMatch(both, [travelling('BLIND', 40, 100, 1), lamp('LAMP', true)]).arriving).toBe(true);
   });

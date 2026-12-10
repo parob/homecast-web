@@ -121,6 +121,22 @@ const renderBlind = (opts: BlindOpts, handlers: { onSlider?: ReturnType<typeof v
   return { ...result, onSlider, update };
 };
 
+/**
+ * A blind part-way through a journey, got there the way a real one does: told,
+ * then reporting. Rendering one with `position_state` already saying "moving"
+ * proves nothing any more — a value merely found on the accessory is not
+ * believed (see lib/transit).
+ */
+const renderTravelling = (
+  { from, to, at, positionState = DECREASING, ...rest }: { from: number; to: number; at: number; positionState?: number | null } & Partial<BlindOpts>,
+  handlers: Parameters<typeof renderBlind>[1] = {},
+) => {
+  const blind = renderBlind({ current: from, target: from, positionState: positionState === null ? null : STOPPED, ...rest }, handlers);
+  blind.update({ target: to });
+  blind.update(positionState === null ? { current: at } : { positionState, current: at });
+  return blind;
+};
+
 const slider = () => screen.getByRole('slider');
 
 /**
@@ -139,10 +155,19 @@ describe('what the bar draws', () => {
     // Told to open fully; still physically shut. Drawing the current position
     // instead meant releasing a drag threw the bar back to where the blind was
     // and crept up over the next half-minute.
-    renderBlind({ current: 100, target: 0 });
+    const { update } = renderBlind({ current: 100, target: 100 });
+    update({ target: 0 });
     expect(screen.getByTestId('slider-travel')).toBeTruthy();
     // The fill runs the whole way: raw 0 coverage is wide open.
     expect(screen.getByTestId('slider-target-edge').style.top).toBe('0%');
+  });
+
+  it('draws no journey for a blind merely left holding an old target', () => {
+    // Halted half-way with the target still at the far end. Nothing is owed:
+    // one plain fill where it stands, not half a journey in the lighter band.
+    renderBlind({ current: 40, target: 0 });
+    expect(screen.queryByTestId('slider-travel')).toBeNull();
+    expect(panelReading()).toBe('40% closed');
   });
 
   it('prints where the blind is, never where it was sent', () => {
@@ -174,8 +199,11 @@ describe('what the bar draws', () => {
   it('says only which way when the target it holds is not where the blind is going', () => {
     // A scene run through the relay: the blind comes down and no new target is
     // ever reported, so the one held still says open.
-    renderBlind({ current: 40, target: 0, positionState: 1 });
+    const { update } = renderBlind({ current: 40, target: 0 });
+    update({ positionState: 1 });
     expect(panelReading()).toBe('40% closing');
+    // And the bar draws no journey towards a target it is moving away from.
+    expect(screen.queryByTestId('slider-travel')).toBeNull();
   });
 
   it('draws one plain fill once the blind has arrived', () => {
@@ -271,7 +299,7 @@ describe('saying whether anything is actually happening', () => {
 
 describe('stopping it where it stands', () => {
   it('offers Stop instead of Open and Close while it travels', () => {
-    renderBlind({ current: 60, target: 0, positionState: DECREASING });
+    renderTravelling({ from: 100, to: 0, at: 60 });
     expect(screen.getByRole('button', { name: /stop/i })).toBeTruthy();
     // Mid-travel, redirecting is what the bar is for; the two end stops are
     // the ones that had nothing to offer.
@@ -280,7 +308,7 @@ describe('stopping it where it stands', () => {
   });
 
   it('commands the position it is passing through when hold_position is absent', () => {
-    const { onSlider } = renderBlind({ current: 60, target: 0, positionState: DECREASING });
+    const { onSlider } = renderTravelling({ from: 100, to: 0, at: 60 });
     fireEvent.click(screen.getByRole('button', { name: /stop/i }));
     // Raw, untouched: a blind told where it already is has arrived.
     expect(onSlider).toHaveBeenCalledWith('BLIND-1', 'target_position', 60);
@@ -288,10 +316,7 @@ describe('stopping it where it stands', () => {
 
   it('prefers hold_position when the covering and the surface both offer it', () => {
     const onSetValue = vi.fn();
-    const { onSlider } = renderBlind(
-      { current: 60, target: 0, positionState: DECREASING, holdPosition: true },
-      { onSetValue },
-    );
+    const { onSlider } = renderTravelling({ from: 100, to: 0, at: 60, holdPosition: true }, { onSetValue });
     fireEvent.click(screen.getByRole('button', { name: /stop/i }));
     expect(onSetValue).toHaveBeenCalledWith('BLIND-1', 'hold_position', true);
     expect(onSlider).not.toHaveBeenCalled();
@@ -299,9 +324,51 @@ describe('stopping it where it stands', () => {
 
   it('falls back when the surface cannot write anything but numbers', () => {
     // Shared views pass no onSetValue at all, and hold_position is write-only.
-    const { onSlider } = renderBlind({ current: 60, target: 0, positionState: DECREASING, holdPosition: true });
+    const { onSlider } = renderTravelling({ from: 100, to: 0, at: 60, holdPosition: true });
     fireEvent.click(screen.getByRole('button', { name: /stop/i }));
     expect(onSlider).toHaveBeenCalledWith('BLIND-1', 'target_position', 60);
+  });
+
+  it('is stopped the moment Stop is pressed, though the blind goes on saying "closing"', () => {
+    // County Hall's Living Room blind, 2026-12-10. An Eve MotionBlinds, closing,
+    // stopped with hold_position: it halted at 60, reported that position, and
+    // went on reporting position_state "closing" with its target still at the
+    // far end. The panel said "Closing" until the app was restarted.
+    const onSetValue = vi.fn();
+    const { update } = renderTravelling(
+      // Eve counts openness: 100 is open, 0 closed, and raw falling is closing.
+      { from: 100, to: 0, at: 100, positionState: DECREASING, manufacturer: 'Eve Systems', holdPosition: true },
+      { onSetValue },
+    );
+    expect(panelReading()).toBe('0% → closed');
+    expect(spinners().length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole('button', { name: /stop/i }));
+    expect(onSetValue).toHaveBeenCalledWith('BLIND-1', 'hold_position', true);
+
+    // All the blind ever says afterwards: where it halted. Never "stopped".
+    update({ current: 60 });
+
+    expect(panelReading()).toBe('40% closed');
+    expect(spinners()).toHaveLength(0);
+    expect(screen.queryByTestId('slider-travel')).toBeNull();
+    expect(screen.queryByRole('button', { name: /stop/i })).toBeNull();
+    // Both ends are worth offering again: it is half-way, not "already closing".
+    expect((screen.getByRole('button', { name: /^open$/i }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: /^close$/i }) as HTMLButtonElement).disabled).toBe(false);
+
+    // …and it stays that way: nothing here is waiting on a timer to give up.
+    act(() => { vi.advanceTimersByTime(120_000); });
+    expect(panelReading()).toBe('40% closed');
+  });
+
+  it('opens that blind as found — halted, and still reporting "closing"', () => {
+    // The same blind after a restart: nothing was asked on this screen, and
+    // the accessory arrives already saying "closing".
+    renderBlind({ current: 60, target: 0, positionState: DECREASING, manufacturer: 'Eve Systems', holdPosition: true });
+    expect(panelReading()).toBe('40% closed');
+    expect(spinners()).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: /stop/i })).toBeNull();
   });
 
   it('goes back to Open and Close once it settles', () => {
@@ -349,7 +416,15 @@ describe('the spinner while it travels', () => {
   });
 
   it('keeps spinning while the device reports itself moving', () => {
-    renderBlind({ current: 40, target: 0, positionState: DECREASING });
+    renderTravelling({ from: 100, to: 0, at: 40 });
+    expect(spinners().length).toBeGreaterThan(0);
+  });
+
+  it('spins for a move nobody here asked for, once the blind says it has started', () => {
+    // Apple Home, a remote: no press on this screen, only the blind's report.
+    const { update } = renderBlind({ current: 100, target: 0 });
+    expect(spinners()).toHaveLength(0);
+    update({ positionState: DECREASING });
     expect(spinners().length).toBeGreaterThan(0);
   });
 
@@ -391,7 +466,11 @@ describe('the spinner while it travels', () => {
     fireEvent.click(screen.getByRole('button', { name: /open/i }));
     update({ target: 0 });
     expect(spinners().length).toBeGreaterThan(0);
-    act(() => { vi.advanceTimersByTime(20_100); });
+    // A full journey's worth of time, not a short one: a blind that reports
+    // nothing on the way looks exactly like this until it lands.
+    act(() => { vi.advanceTimersByTime(60_000); });
+    expect(spinners().length).toBeGreaterThan(0);
+    act(() => { vi.advanceTimersByTime(30_100); });
     expect(spinners()).toHaveLength(0);
     expect(panelReading()).toBe('Closed');
   });

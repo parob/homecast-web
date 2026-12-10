@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
+import { __resetTransits, noteCharacteristic } from '@/lib/transit';
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import { deriveHomeActions, homeActionMembers, isOn, HOME_ACTION_ORDER } from '../catalog';
 
@@ -132,6 +133,8 @@ describe('deriveHomeActions — service-type priority', () => {
 });
 
 describe('deriveHomeActions — blinds', () => {
+  beforeEach(() => { __resetTransits(); });
+
   it('closes a mixed-vendor pair in opposite raw directions', () => {
     // Lutron counts 0 = closed; most other hardware counts 0 = open.
     const actions = deriveHomeActions([blind('lutron', 80, 'Lutron'), blind('aqara', 20, 'Aqara')]);
@@ -149,14 +152,19 @@ describe('deriveHomeActions — blinds', () => {
     // Half a minute after "Close all blinds" every blind is still open and on
     // its way down. Reading where they were, the card went on counting them
     // open and offered to close them again — the order they were already obeying.
-    const closing = (id: string, coverage: number) => acc(id, [
-      { serviceType: 'window_covering', characteristics: [
-        { characteristicType: 'current_position', value: coverage },
-        { characteristicType: 'target_position', value: 100 },
-        // Raw position rising on a blind that counts coverage: coming down.
-        { characteristicType: 'position_state', value: 1 },
-      ] },
-    ]);
+    // Told to close (raw 100 on a blind that counts coverage) from where each
+    // stood, as the cache hears it — the move in flight is what makes a blind
+    // "on its way", never what it has stored about moving.
+    const closing = (id: string, coverage: number) => {
+      noteCharacteristic(id, 'target_position', 100, type => (type === 'position_state' ? 2 : coverage));
+      return acc(id, [
+        { serviceType: 'window_covering', characteristics: [
+          { characteristicType: 'current_position', value: coverage },
+          { characteristicType: 'target_position', value: 100 },
+          { characteristicType: 'position_state', value: 2 },
+        ] },
+      ]);
+    };
     const blinds = find(deriveHomeActions([closing('a', 20), closing('b', 55)]), 'blinds')!;
 
     expect(blinds.subtitle).toBe('2 closing');
@@ -167,11 +175,12 @@ describe('deriveHomeActions — blinds', () => {
   });
 
   it('gives each blind\'s row the reading its own tile shows', () => {
+    noteCharacteristic('a', 'target_position', 100, type => (type === 'position_state' ? 2 : 45));
     const closing = acc('a', [
       { serviceType: 'window_covering', characteristics: [
         { characteristicType: 'current_position', value: 45 },
         { characteristicType: 'target_position', value: 100 },
-        { characteristicType: 'position_state', value: 1 },
+        { characteristicType: 'position_state', value: 2 },
       ] },
     ]);
     const [row] = homeActionMembers('blinds', [closing]);

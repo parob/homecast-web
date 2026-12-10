@@ -179,7 +179,6 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
   const noResponse = !accessory.isReachable;
   const currentPositionChar = getCharacteristic(accessory, 'current_position');
   const targetPositionChar = getCharacteristic(accessory, 'target_position');
-  const positionStateChar = getCharacteristic(accessory, 'position_state');
 
   // Battery info
   const batteryLevelChar = getCharacteristic(accessory, 'battery_level');
@@ -226,17 +225,9 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
   const transit = useTransit(accessory.id, 'target_position');
   const lastEnd = useLastTransitEnd(accessory.id, 'target_position');
 
-  // 0 = Decreasing, 1 = Increasing, 2 = Stopped. Absent, or present and never
-  // read, has to mean "does not say": parsing either as a number gave 0, which
-  // reads as Decreasing, so such a blind claimed to be closing for ever.
-  const positionState = positionStateChar && positionStateChar.value !== null && positionStateChar.value !== undefined
-    ? toPositionNumber(positionStateChar.value)
-    : null;
-
   const covering = coveringState({
     openness: currentPosition,
     target: targetPosition,
-    positionState,
     usesStandardLogic,
     transit,
   });
@@ -361,14 +352,17 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
   // dishonest ones. The value is the target, so the bar answers the finger
   // immediately and never slides backwards; the current position rides along as
   // a ghost, so the part that is merely asked for is drawn as asked-for.
-  const targetCoverage = 100 - targetPosition;
+  // `covering.target`, not the stored target: at rest that is where the blind
+  // stands, so a blind halted half-way draws one plain fill rather than half a
+  // journey still owed.
+  const targetCoverage = 100 - covering.target;
   const currentCoverage = 100 - currentPosition;
 
   // Nothing left to ask for. Keyed on the target, not the current position, so
   // Open also goes quiet while the blind is already on its way open — pressing
   // it again would re-send a request that is already in flight.
-  const atFullyOpen = targetPosition >= 100;
-  const atFullyClosed = targetPosition <= 0;
+  const atFullyOpen = covering.target >= 100;
+  const atFullyClosed = covering.target <= 0;
 
   const subtitle = (
     <span className="flex items-center gap-2">
@@ -564,7 +558,7 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
           <div className={`flex-1 ${expanded ? 'h-32' : 'h-24'}`}>
             <CurtainVisualFull
               currentPosition={currentPosition}
-              targetPosition={targetPosition}
+              targetPosition={covering.target}
               onChange={writeTarget}
               disabled={isViewOnly || noResponse}
               accentColor={getAccentColor()}

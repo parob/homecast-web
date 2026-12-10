@@ -30,7 +30,10 @@ export function isOpeningFromState(positionState: number, usesStandardLogic: boo
 export interface CoveringState {
   /** Where it is. */
   openness: number;
-  /** Where it has been told to go. */
+  /**
+   * Where it is heading: its target while it is on its way there, and where it
+   * stands otherwise.
+   */
   target: number;
   /** On its way somewhere. */
   moving: boolean;
@@ -51,41 +54,52 @@ export interface CoveringState {
 }
 
 /**
- * Three sources, because no one is enough alone.
+ * Worked out from the move in flight (lib/transit) and the two positions.
  *
- * position_state is the blind's own account, but it lags: press Open and it
- * reports Stopped until the motor turns. The move in flight (lib/transit) is
- * the account of what was asked, known the instant it is asked and dropped
- * when the blind arrives, stops or never answers. And the target against the
- * position says which way and how far.
+ * The move is the account of what was asked — known the instant it is asked,
+ * and dropped when the blind arrives, stops, is halted or never answers. While
+ * it lasts, what the blind itself has said about moving since it began gives
+ * the direction; the target against the position gives it otherwise, and says
+ * how far.
  *
- * A target that merely differs from the position is NOT movement. It used to
- * be, which is what let the tile answer a press at once — and also what left a
- * blind that settled three percent short, or was stopped by hand, saying
- * "Closing" until something refreshed it. The move in flight gives the same
- * instant answer and ends.
+ * Two things are deliberately NOT movement:
+ *
+ * - A target that merely differs from the position. It used to be, which let
+ *   the tile answer a press at once — and left a blind that settled three
+ *   percent short, or was stopped by hand, saying "Closing" until something
+ *   refreshed it.
+ * - The blind's stored position_state. An Eve MotionBlinds halted mid-journey
+ *   goes on reporting "closing" indefinitely (County Hall, 2026-12-10), so the
+ *   value found on the accessory says nothing about now. Only what it has said
+ *   during this move is believed, and that lives on the move.
  */
 export function coveringState(input: {
   openness: number;
   target: number;
-  /** HomeKit position_state, or null when the blind does not publish one. */
-  positionState: number | null;
   usesStandardLogic: boolean;
-  transit: Pick<Transit, 'started'> | null;
+  transit: Pick<Transit, 'started' | 'activity'> | null;
 }): CoveringState {
-  const { openness, target, positionState, usesStandardLogic, transit } = input;
-  const deviceMoving = positionState !== null && positionState !== 2;
-  const elsewhere = !samePosition(target, openness);
-  // "Moving" with nowhere left to go is the last report before "Stopped".
-  const moving = elsewhere && (deviceMoving || transit !== null);
-  const opening = deviceMoving ? isOpeningFromState(positionState as number, usesStandardLogic) : target > openness;
+  const { openness, usesStandardLogic, transit } = input;
+  // HomeKit position_state, as heard since the move began: 2 is stopped.
+  const said = transit?.activity ?? null;
+  const deviceMoving = said !== null && said !== 2;
+  const elsewhere = !samePosition(input.target, openness);
+  // With nowhere left to go, only the blind saying so makes it a move: the one
+  // nobody here asked for, whose target was never reported.
+  const moving = transit !== null && (elsewhere || deviceMoving);
+  const opening = deviceMoving ? isOpeningFromState(said as number, usesStandardLogic) : input.target > openness;
+  const headingKnown = moving && elsewhere && (input.target > openness) === opening;
   return {
     openness,
-    target,
+    // At rest, and when the target held is not where it is going, the only
+    // honest heading is where it stands. Every bar and button reads this, so a
+    // blind halted half-way draws as a blind half-way — not as one with half
+    // its journey still owed, and Close greyed out as already asked.
+    target: headingKnown ? input.target : openness,
     moving,
     opening,
-    started: deviceMoving || (transit?.started ?? true),
-    headingKnown: elsewhere && (target > openness) === opening,
+    started: transit?.started ?? true,
+    headingKnown,
   };
 }
 
@@ -123,12 +137,9 @@ export function coveringStateOf(accessory: HomeKitAccessory): CoveringState | nu
   const raw = current ?? wanted;
   if (raw === null) return null;
   const standard = standardLogicOf(accessory);
-  const state = getCharacteristic(accessory, 'position_state');
   return coveringState({
     openness: toOpenness(raw, standard),
     target: toOpenness(wanted ?? raw, standard),
-    // Present but unread says nothing, the same as absent.
-    positionState: state ? position(state.value) : null,
     usesStandardLogic: standard,
     transit: getTransit(accessory.id, 'target_position'),
   });

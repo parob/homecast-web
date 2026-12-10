@@ -37,7 +37,6 @@ export const GarageDoorWidget: React.FC<WidgetProps> = memo(({
 }) => {
   const currentPositionChar = getCharacteristic(accessory, 'current_position');
   const targetPositionChar = getCharacteristic(accessory, 'target_position');
-  const positionStateChar = getCharacteristic(accessory, 'position_state');
 
   const currentPosition = currentPositionChar?.value ?? 0;
   const targetPosition = targetPositionChar ? getEffectiveValue(accessory.id, 'target_position', targetPositionChar.value) : currentPosition;
@@ -49,7 +48,6 @@ export const GarageDoorWidget: React.FC<WidgetProps> = memo(({
   const motion = coveringState({
     openness: Number(currentPosition) || 0,
     target: Number(targetPosition) || 0,
-    positionState: positionStateChar?.value === null || positionStateChar?.value === undefined ? null : Number(positionStateChar.value),
     usesStandardLogic: true,
     transit,
   });

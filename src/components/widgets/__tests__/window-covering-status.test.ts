@@ -1,5 +1,7 @@
-import { describe, it, expect } from 'vitest';
-import { combineCoveringStates, coveringHeading, coveringPositionWord, coveringState, coveringStatusText, coveringStopWrite, coveringText, coveringToggleLabel, coveringToggleTarget, isOpeningFromState, usesStandardPositionLogic, toOpenness, fromOpenness, type CoveringState } from '../shared/coveringStatus';
+import { describe, it, expect, beforeEach } from 'vitest';
+import type { HomeKitAccessory } from '@/lib/graphql/types';
+import { __resetTransits, noteCharacteristic } from '@/lib/transit';
+import { combineCoveringStates, coveringHeading, coveringPositionWord, coveringState, coveringStateOf, coveringStatusText, coveringStopWrite, coveringText, coveringToggleLabel, coveringToggleTarget, isOpeningFromState, usesStandardPositionLogic, toOpenness, fromOpenness, type CoveringState } from '../shared/coveringStatus';
 
 // HomeKit's position_state values, of the RAW position.
 const DECREASING = 0;
@@ -46,8 +48,13 @@ describe('window covering status', () => {
 const asked = { started: false };
 const underWay = { started: true };
 
-const state = (openness: number, target: number, positionState: number | null, transit: { started: boolean } | null, usesStandardLogic = true) =>
-  coveringState({ openness, target, positionState, usesStandardLogic, transit });
+/**
+ * A blind's state. `said` is what the blind has said about moving SINCE the
+ * move began — it lives on the move, and with no move there is nobody to have
+ * said it to. What the accessory merely has stored is not an input at all.
+ */
+const state = (openness: number, target: number, said: number | null, transit: { started: boolean } | null, usesStandardLogic = true) =>
+  coveringState({ openness, target, usesStandardLogic, transit: transit ? { ...transit, activity: said } : null });
 
 describe('window covering motion', () => {
   // Pressing Open caches the target write immediately, so the move is known a
@@ -85,24 +92,38 @@ describe('window covering motion', () => {
     expect(state(50, 0, null, null).moving).toBe(false);
   });
 
-  it('is moving on the device\'s word alone, when nobody here asked', () => {
-    // Apple Home, a remote, another person: no move was recorded on this screen.
-    expect(state(60, 0, DECREASING, null)).toMatchObject({ moving: true, opening: false, started: true });
+  it('is moving when the blind said so and nobody here asked', () => {
+    // Apple Home, a remote, another person: the move was begun by the blind
+    // reporting it, and the target it is heading for was reported too.
+    expect(state(60, 0, DECREASING, underWay)).toMatchObject({ moving: true, opening: false, started: true });
   });
 
-  it('stops being moving at the destination, though the device has yet to say Stopped', () => {
-    // The last position report lands a moment before position_state does.
-    expect(state(100, 100, INCREASING, null).moving).toBe(false);
+  it('is moving with nowhere left to go only while the blind says it is', () => {
+    // Moved by something that never reported a target: the one held equals
+    // where it stands, and the blind's own word is all there is.
+    expect(state(100, 100, DECREASING, underWay)).toMatchObject({ moving: true, opening: false, headingKnown: false });
+    expect(state(100, 100, STOPPED, underWay).moving).toBe(false);
+    expect(state(100, 100, null, underWay).moving).toBe(false);
+  });
+
+  it('is at rest without a move in flight, whatever target it is left holding', () => {
+    // Halted half-way, target still at the far end. There is no input here for
+    // what the accessory has stored about moving, on purpose: an Eve
+    // MotionBlinds stopped with hold_position reports "closing" indefinitely.
+    expect(state(60, 0, null, null)).toMatchObject({ moving: false, target: 60, headingKnown: false });
   });
 
   it('knows when the target it holds is not where the blind is going', () => {
     // A scene run through the relay moves the blind and HomeKit reports no new
     // target: the one we hold says open while the blind comes down.
-    const stale = state(60, 100, DECREASING, null);
+    const stale = state(60, 100, DECREASING, underWay);
     expect(stale).toMatchObject({ moving: true, opening: false, headingKnown: false });
     expect(coveringHeading(stale)).toBe('closing');
+    // Its heading is then where it stands: no bar draws a journey towards a
+    // target it is moving away from.
+    expect(stale.target).toBe(60);
 
-    expect(state(60, 0, DECREASING, null).headingKnown).toBe(true);
+    expect(state(60, 0, DECREASING, underWay)).toMatchObject({ headingKnown: true, target: 0 });
   });
 
   it('drives the wording end to end', () => {
@@ -216,7 +237,7 @@ describe('the compact one-press button', () => {
   it('offers the undo by direction when the target it holds is stale', () => {
     // Coming down under a scene that never reported its target: the target we
     // hold still says open, and "Close" would be the order it is already obeying.
-    expect(coveringToggleLabel(state(60, 100, DECREASING, null))).toBe('Open');
+    expect(coveringToggleLabel(state(60, 100, DECREASING, underWay))).toBe('Open');
   });
 
   it('offers the opposite of where it is once it has stopped', () => {
@@ -234,17 +255,17 @@ describe('the compact one-press button', () => {
 });
 
 describe('asked for, versus happening', () => {
-  it('reads the device as started once it says it is moving', () => {
-    // Not an inch of travel reported yet, but position_state is definite.
-    expect(state(40, 100, INCREASING, asked).started).toBe(true);
-  });
-
-  it('reads it as not started while only the order is out', () => {
-    expect(state(40, 100, STOPPED, asked).started).toBe(false);
-    // Plenty of blinds publish no position_state at all; the move in flight
-    // (lib/transit) is then the only account there is, and it is believed.
+  it('is started when the move says so, and not before', () => {
+    // The move in flight (lib/transit) is told by the blind's own reports —
+    // position_state turning to moving, or the position leaving where it was —
+    // and is the only account there is.
     expect(state(40, 100, null, asked).started).toBe(false);
     expect(state(46, 100, null, underWay).started).toBe(true);
+    expect(state(40, 100, INCREASING, underWay).started).toBe(true);
+  });
+
+  it('has nothing to be waiting on at rest', () => {
+    expect(state(40, 40, null, null).started).toBe(true);
   });
 
   it('marks the wait with an ellipsis and nothing louder', () => {
@@ -320,5 +341,65 @@ describe('how far open, in words', () => {
   it('clamps a reading from outside the range', () => {
     expect(coveringPositionWord(-5)).toBe('Closed');
     expect(coveringPositionWord(120)).toBe('Open');
+  });
+});
+
+describe('a blind read from the accessory itself', () => {
+  beforeEach(() => { __resetTransits(); });
+
+  /** Raw readings, on a blind that counts openness (Eve): 100 is open. */
+  const eve = (current: number, target: number, positionState: number) => ({
+    id: 'EVE', name: 'Living Room Blinds', isReachable: true,
+    services: [
+      { id: 'info', name: 'Info', serviceType: 'accessory_information', characteristics: [
+        { id: 'mk', characteristicType: 'manufacturer', value: 'Eve Systems', isReadable: true, isWritable: false },
+        { id: 'md', characteristicType: 'model', value: 'Eve MotionBlinds 20CAA9901', isReadable: true, isWritable: false },
+      ] },
+      { id: 'wc', name: 'Blind', serviceType: 'window_covering', characteristics: [
+        { id: 'cp', characteristicType: 'current_position', value: current, isReadable: true, isWritable: false },
+        { id: 'tp', characteristicType: 'target_position', value: target, isReadable: true, isWritable: true },
+        { id: 'ps', characteristicType: 'position_state', value: positionState, isReadable: true, isWritable: false },
+        { id: 'hp', characteristicType: 'hold_position', value: true, isReadable: false, isWritable: true },
+      ] },
+    ],
+  } as unknown as HomeKitAccessory);
+
+  it('is at rest when halted half-way, though it still reports "closing"', () => {
+    // County Hall, 2026-12-10, exactly as the relay listed it two minutes after
+    // Stop was pressed: position 60, target 0, position_state 0 (decreasing).
+    // The blind had stopped. The tile said "Closing" and went on saying it.
+    const halted = coveringStateOf(eve(60, 0, DECREASING))!;
+    expect(halted.moving).toBe(false);
+    expect(coveringText(halted)).toBe('40% closed');
+    // Nothing owed: its heading is where it stands, so the bar is one plain
+    // fill and Close is a press worth offering again.
+    expect(halted.target).toBe(60);
+    expect(coveringToggleLabel(halted)).toBe('Close');
+  });
+
+  it('is on its way once a move is in flight, and takes its direction from what the blind then says', () => {
+    const read = (values: Record<string, unknown>) => (type: string) => values[type];
+    // Told to open from that halted state — the stored "closing" is still there.
+    noteCharacteristic('EVE', 'target_position', 100, read({ current_position: 60, target_position: 0, position_state: DECREASING }));
+    const told = coveringStateOf(eve(60, 100, DECREASING))!;
+    // Opening, by the target: the stale "closing" is not this move's word.
+    expect(told).toMatchObject({ moving: true, opening: true, started: false, headingKnown: true });
+    expect(coveringText(told)).toBe('40% → open');
+
+    noteCharacteristic('EVE', 'position_state', INCREASING, read({ current_position: 60, target_position: 100, position_state: DECREASING }));
+    expect(coveringStateOf(eve(60, 100, INCREASING))).toMatchObject({ moving: true, opening: true, started: true });
+  });
+
+  it('is at rest again the moment it is told to hold', () => {
+    const read = (values: Record<string, unknown>) => (type: string) => values[type];
+    noteCharacteristic('EVE', 'target_position', 0, read({ current_position: 100, target_position: 100, position_state: STOPPED }));
+    noteCharacteristic('EVE', 'position_state', DECREASING, read({ current_position: 100, target_position: 0, position_state: STOPPED }));
+    expect(coveringStateOf(eve(100, 0, DECREASING))?.moving).toBe(true);
+
+    // Stop, from this screen or anyone's: the write itself ends the move.
+    noteCharacteristic('EVE', 'hold_position', true, read({ current_position: 100, target_position: 0, position_state: DECREASING }));
+    // The blind reports where it halted and never says Stopped.
+    noteCharacteristic('EVE', 'current_position', 60, read({ current_position: 100, target_position: 0, position_state: DECREASING }));
+    expect(coveringStateOf(eve(60, 0, DECREASING))).toMatchObject({ moving: false, openness: 60, target: 60 });
   });
 });
