@@ -12,7 +12,7 @@
  * DOM. The chooser supplies the icons, the dashboard the actions.
  */
 
-export type CreateOptionId = 'automation' | 'scene' | 'collection' | 'virtual-accessory';
+export type CreateOptionId = 'automation' | 'scene' | 'collection' | 'virtual-accessory' | 'tile';
 
 /**
  * Top to bottom. What people make most comes first.
@@ -25,6 +25,7 @@ export const CREATE_OPTION_ORDER: CreateOptionId[] = [
   'scene',
   'collection',
   'virtual-accessory',
+  'tile',
 ];
 
 export const CREATE_OPTION_META: Record<CreateOptionId, { label: string; description: string }> = {
@@ -49,20 +50,28 @@ export const CREATE_OPTION_META: Record<CreateOptionId, { label: string; descrip
     label: 'Virtual Accessory',
     description: 'A switch, counter, timer or value that lives in Homecast',
   },
+  tile: {
+    label: 'Tile',
+    description: 'Readings and states drawn as one picture, in a room',
+  },
 };
 
 export interface CreateOptionFlags {
   /** A member with the View role. They can look, not change the home. */
   isViewOnly: boolean;
+  /** Tiles can be made in this home, by this person. Absent means no. */
+  tilesOffered?: boolean;
 }
 
 /**
  * The options this person is offered, in order.
  *
  * A scene is written to Apple Home, so a view-only member is not offered one —
- * the menu item this replaces made the same call. The others were offered to
- * everyone before and still are: their own dialogs say what a person cannot do.
+ * the menu item this replaces made the same call. A tile is offered only where
+ * one can be made, because its editor is not there to say otherwise. The others
+ * were offered to everyone before and still are: their own dialogs say what a
+ * person cannot do.
  */
-export function visibleCreateOptions({ isViewOnly }: CreateOptionFlags): CreateOptionId[] {
-  return CREATE_OPTION_ORDER.filter(id => (id === 'scene' ? !isViewOnly : true));
+export function visibleCreateOptions({ isViewOnly, tilesOffered = false }: CreateOptionFlags): CreateOptionId[] {
+  return CREATE_OPTION_ORDER.filter(id => (id === 'scene' ? !isViewOnly : id === 'tile' ? tilesOffered : true));
 }

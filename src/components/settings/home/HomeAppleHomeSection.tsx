@@ -21,7 +21,7 @@ import {
 } from '@/components/apple-home/useAppleHome';
 import { useAccessories } from '@/hooks/useHomeKitData';
 import { eventLabel, stateLabel, stateTone } from '@/lib/apple-home/info';
-import { shownAccessoryRow, shownTileRow, type ShownRow } from '@/lib/apple-home/shown';
+import { namedFromAccessory, shownAccessoryRow, shownTileRow, type ShownRow } from '@/lib/apple-home/shown';
 import type { HomeKitHome } from '@/lib/graphql/types';
 import { SettingsGroup, SettingsNotice, SettingsPageHeader, SettingsRow } from '../kit';
 
@@ -90,7 +90,7 @@ export function HomeAppleHomeSection({ home, breadcrumb }: Props) {
   // accessories are asked for — from the dashboard's own cache — only when
   // there is such a tile to name.
   const { data: accessories } = useAccessories(home.id, {
-    skip: !shownTiles.some((tile) => tile.kind === 'reading' && tile.accessoryId),
+    skip: !shownTiles.some(namedFromAccessory),
   });
 
   if (!info.available) return null;

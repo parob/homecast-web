@@ -87,10 +87,10 @@ import { useSceneCards, cardKey, AddSceneTile, type Card as SceneGridCard } from
 import { mergeVisibleOrder } from '@/lib/scene-rooms';
 import { VirtualAccessoryEditorDialog } from '@/components/virtual-accessories/VirtualAccessoryEditorDialog';
 import { useVirtualAccessories, type VirtualTimerInfo } from '@/components/virtual-accessories/useVirtualAccessories';
-import { useAppleHome, useAppleHomeAnnouncer } from '@/components/apple-home/useAppleHome';
+import { useAppleHome, useAppleHomeAnnouncer, useAppleHomeThings } from '@/components/apple-home/useAppleHome';
 import { AppleHomeLine } from '@/components/apple-home/AppleHomeLine';
-import { TilesSection } from '@/components/apple-home/TilesSection';
-import { AppleHomeShowProvider } from '@/components/apple-home/AppleHomeShowProvider';
+import { AppleHomeShowProvider, type HomeTilesHandle } from '@/components/apple-home/AppleHomeShowProvider';
+import { isTileAccessory, tilesAsAccessories } from '@/lib/apple-home/tile-rooms';
 import { VirtualAccessoryEditProvider } from '@/components/widgets/VirtualAccessoryEditContext';
 
 /**
@@ -4822,12 +4822,36 @@ const Dashboard = () => {
     }
   }, [rooms, selectedRoomId, isHomeSwitching]);
 
+  // Apple Home for the home on screen. Opening Homecast inside the house is
+  // what brings a dropped connection back: a device that might be at home
+  // says where the home's bridge is, once, and its hub reconnects in seconds.
+  const appleHome = useAppleHome(selectedHomeId ?? undefined);
+  const appleHomeAnnouncer = useAppleHomeAnnouncer(appleHome.info);
+  // The home's tiles, each standing in its room's grid as a camera does: in
+  // the room Apple Home has it in, or the one worked out from what it shows.
+  // Not for a link holder, whose link grants accessories and no tiles.
+  const homeTiles = useAppleHomeThings(selectedHomeId ?? undefined, {
+    skip: !selectedHomeId || isShare || tutorialDemoActive || !appleHome.info.available,
+  });
+  const tileAccessories = useMemo(
+    () => (selectedHomeId && !isShare && !tutorialDemoActive
+      ? tilesAsAccessories(homeTiles.tiles, accessories, rooms, selectedHomeId)
+      : []),
+    [homeTiles.tiles, accessories, rooms, selectedHomeId, isShare, tutorialDemoActive],
+  );
+  // The ids that are tiles, read through a ref by the drag advice below.
+  const tileIdsRef = useRef<Set<string>>(new Set());
+  tileIdsRef.current = new Set(tileAccessories.map(a => a.id));
+  /** What the dashboard's own Create menu asks the tile editor through. */
+  const homeTilesHandle = useRef<HomeTilesHandle | null>(null);
+  const tilesOffered = !isShare && !isViewOnly && appleHome.info.available && appleHome.info.canManage;
+
   // Group accessories by room
   const accessoriesByRoom = useMemo(() => {
     const grouped: Record<string, HomeKitAccessory[]> = Object.fromEntries(rooms.map(room => [room.name, []]));
     grouped[SCENES_ROW] = [];
     grouped[HOME_LEVEL_ROOM] = [];
-    for (const accessory of accessories) {
+    for (const accessory of [...accessories, ...tileAccessories]) {
       // An accessory with no room belongs to the home rather than to any part
       // of it. HomeKit has no such thing, so this only happens for helper
       // accessories — but the bucket is about placement, not about what put
@@ -4836,15 +4860,16 @@ const Dashboard = () => {
       // On a share link it also happens by design: what a link grants outside
       // any room of its own — a collection's ungrouped accessories — is laid
       // out on the home itself (share/household.ts).
+      // A tile that is in no room is about the home, and sits with them.
       const roomName = accessory.roomName
-        || ((accessory as { isVirtual?: boolean }).isVirtual || isShare ? HOME_LEVEL_ROOM : 'Unknown Room');
+        || ((accessory as { isVirtual?: boolean }).isVirtual || isTileAccessory(accessory) || isShare ? HOME_LEVEL_ROOM : 'Unknown Room');
       if (!grouped[roomName]) {
         grouped[roomName] = [];
       }
       grouped[roomName].push(accessory);
     }
     return grouped;
-  }, [accessories, rooms]);
+  }, [accessories, tileAccessories, rooms]);
 
   // Get service groups that have accessories in a specific room
   const getGroupsForRoom = useCallback((roomAccessories: HomeKitAccessory[]) => {
@@ -4876,6 +4901,8 @@ const Dashboard = () => {
     const serviceTypes = (accessory.services || []).map(s => s.serviceType.toLowerCase());
 
     if (accessory.camera?.snapshot || accessory.camera?.stream) return 'Cameras';
+    // A tile is a picture, and leads its room with the cameras, as it does in Apple Home.
+    if (isTileAccessory(accessory)) return 'Cameras';
     if (category === 'bridge' || category === 'range extender') return 'Bridges & Hubs';
     if (serviceTypes.some(s => s.includes('sensor') || s.includes('contact'))) return 'Sensors';
     if (serviceTypes.some(s => s.includes('lock') || s.includes('security'))) return 'Security';
@@ -4894,11 +4921,6 @@ const Dashboard = () => {
 
   // Filter by selected room, apply visibility, and sort by custom order
   const helperAccessories = useVirtualAccessories(selectedHomeId);
-  // Apple Home for the home on screen. Opening Homecast inside the house is
-  // what brings a dropped connection back: a device that might be at home
-  // says where the home's bridge is, once, and its hub reconnects in seconds.
-  const appleHome = useAppleHome(selectedHomeId ?? undefined);
-  const appleHomeAnnouncer = useAppleHomeAnnouncer(appleHome.info);
 
   /**
    * Room grids, by container id. Populated during render so the single
@@ -4945,6 +4967,8 @@ const Dashboard = () => {
       : accessoryId.startsWith('action:') ? 'This shortcut controls the whole home'
       : isVirtualAccessoryId(accessoryId)
       ? 'Edit the virtual accessory to change its location'
+      : tileIdsRef.current.has(accessoryId)
+      ? 'Edit the tile to change its room'
       : 'Use the Apple Home app to move accessories between rooms'),
     [isVirtualAccessoryId],
   );
@@ -5088,7 +5112,8 @@ const Dashboard = () => {
   // `category` optional where the bridge's requires it. The summary reads only
   // services and characteristics, so the difference doesn't reach it.
   const summaryAccessories = useMemo(
-    () => filteredRooms.flatMap(([_, accs]) => accs) as import('@/native/homekit-bridge').HomeKitAccessory[],
+    // A tile shows readings and has none of its own to count.
+    () => filteredRooms.flatMap(([_, accs]) => accs).filter(a => !isTileAccessory(a)) as import('@/native/homekit-bridge').HomeKitAccessory[],
     [filteredRooms]
   );
 
@@ -5207,7 +5232,8 @@ const Dashboard = () => {
     let filtered = accs;
     // Filter info devices unless viewing in edit mode
     if (hideInfoDevices) {
-      filtered = filtered.filter(a => !isInfoDevice(a));
+      // A tile has no services and is not one: it is there to be looked at.
+      filtered = filtered.filter(a => isTileAccessory(a) || !isInfoDevice(a));
     }
     // Filter hidden devices and devices in hidden rooms (unless in edit mode where we show them dimmed)
     if (selectedHomeId) {
@@ -6702,7 +6728,7 @@ const Dashboard = () => {
     );
   }
 
-  const createOptions = visibleCreateOptions({ isViewOnly });
+  const createOptions = visibleCreateOptions({ isViewOnly, tilesOffered });
   const handleCreateChoice = (id: CreateOptionId) => {
     setCreateOpen(false);
     // Let the chooser finish closing before the next dialog opens: two Radix
@@ -6723,6 +6749,10 @@ const Dashboard = () => {
         case 'virtual-accessory':
           // Pre-selects the room you are in, since that is where you asked.
           openHelperEditor({ roomId: selectedRoomId || undefined });
+          break;
+        case 'tile':
+          // In the room you are in, as a virtual accessory is.
+          homeTilesHandle.current?.create(selectedRoomId || undefined);
           break;
       }
     }, 150);
@@ -7268,7 +7298,9 @@ const Dashboard = () => {
       info={appleHome.info}
       begin={appleHome.begin}
       accessories={actionAccessories}
+      rooms={rooms}
       canEdit={!isViewOnly}
+      handle={homeTilesHandle}
     >
     <DeveloperModeProvider value={developerMode}>
     <PinnedTabsProvider value={pinnedTabsActions}>
@@ -8660,26 +8692,13 @@ const Dashboard = () => {
                 />}
                 {/* Apple Home, on the whole home and not for a link holder, who
                     has no say in it: one line when the home has not been
-                    showing there for five minutes, then the home's tiles. */}
+                    showing there for five minutes. The home's tiles are in
+                    their rooms, below. */}
                 {isWholeHomeView && !isShare && selectedHomeId && (
-                  <>
-                    <AppleHomeLine
-                      info={appleHome.info}
-                      onWhy={() => { setSettingsInitialHome({ homeId: selectedHomeId }); openSettingsTo('homes'); }}
-                    />
-                    <TilesSection
-                      homeId={selectedHomeId}
-                      homeName={homes.find(h => h.id === selectedHomeId)?.name || 'this home'}
-                      accessories={actionAccessories}
-                      info={appleHome.info}
-                      begin={appleHome.begin}
-                      layout={homeLayout}
-                      updateLayout={isViewOnly ? undefined : updateHomeLayout}
-                      canEdit={!isViewOnly}
-                      isDarkBackground={isDarkBackground}
-                      compact={compactMode}
-                    />
-                  </>
+                  <AppleHomeLine
+                    info={appleHome.info}
+                    onWhy={() => { setSettingsInitialHome({ homeId: selectedHomeId }); openSettingsTo('homes'); }}
+                  />
                 )}
                 <SceneGridSizing>
                 <DndContext

@@ -59,3 +59,34 @@ describe('the room of a virtual accessory shown in Apple Home', () => {
     expect(saved.roomFromAppleHome).toBeUndefined();
   });
 });
+
+describe('the name of a virtual accessory shown in Apple Home', () => {
+  // Rob, 2026-12-10: once it is in Apple Home, that is where its name is
+  // defined going forward.
+  const named = { ...shown, nameFromAppleHome: true } as VirtualAccessoryDefinition;
+
+  it('is shown, cannot be changed here, and says where it is set', () => {
+    open(named);
+    const name = screen.getByTestId('helper-name') as HTMLInputElement;
+    expect(name.value).toBe('Test');
+    expect(name.disabled).toBe(true);
+    expect(screen.getByTestId('helper-name-apple-home').textContent).toBe('Set in Apple Home');
+  });
+
+  it('is Homecast\'s to change until Apple Home has said what it calls it', () => {
+    open(shown);
+    expect((screen.getByTestId('helper-name') as HTMLInputElement).disabled).toBe(false);
+    expect(screen.queryByTestId('helper-name-apple-home')).toBeNull();
+  });
+
+  it('keeps its name and can be renamed again once it is no longer shown', async () => {
+    const onSave = open(named);
+    fireEvent.click(screen.getByTestId('helper-apple-home'));
+    expect((screen.getByTestId('helper-name') as HTMLInputElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    const saved = onSave.mock.calls[0][0];
+    expect(saved).toMatchObject({ appleHome: false, name: 'Test' });
+    expect(saved.nameFromAppleHome).toBeUndefined();
+  });
+});

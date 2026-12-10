@@ -60,7 +60,7 @@ function variables(operation: OperationDefinitionNode): Json {
     scope: 'device', deviceFingerprint: 'web-demo', roomIds: [], series: [], fromTs: Date.now() - 3_600_000, toTs: Date.now(),
     data: '{"name":"Demo"}', actions: '[]', trigger: '{"type":"time"}', payload: '{"items":[]}', layoutJson: '{}', homePermissions: '{}',
     dealId: 'deal-1', manufacturer: 'Philips', model: 'Hue',
-    tileId: 'tile-lights',
+    tileId: 'tile-home',
   };
   const given: Json = {};
   for (const definition of operation.variableDefinitions ?? []) {

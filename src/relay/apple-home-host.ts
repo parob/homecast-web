@@ -21,7 +21,8 @@ import { appleHomeValue, thingsToShow, valueFromAppleHome } from '../lib/apple-h
 import { drawTile, tileContent } from '../lib/apple-home/tile-render';
 import type { TileDefinition } from '../lib/apple-home/types';
 import { HomeKit } from '../native/homekit-bridge';
-import { applyVirtualWrite, listVirtualAccessories } from './virtual-accessories';
+import { announceRelayWrite } from './relay-write';
+import { applyVirtualWrite, listVirtualAccessories, VIRTUAL_CHARACTERISTIC } from './virtual-accessories';
 
 /** How often tiles are drawn again. A tile is a glance, not a live feed. */
 const DRAW_EVERY_MS = 30_000;
@@ -31,11 +32,13 @@ const SETTLE_MS = 250;
 /** How often the rooms Apple Home has things in are read. A person moves a thing rarely. */
 const ROOMS_EVERY_MS = 60_000;
 
-/** A thing and the room Apple Home has it in, as the Mac reads it from the home. */
+/** A thing, the room Apple Home has it in and what it is called there, as the Mac reads them from the home. */
 export interface ShownRoom {
   id: string;
   room: string | null;
   roomId: string | null;
+  /** What the person sees it called in the Home app. Absent from a Mac app that does not read it. */
+  name?: string;
   /** In the home's own default room: Apple Home's way of saying "no room". */
   default?: boolean;
 }
@@ -102,7 +105,8 @@ export async function readRooms(): Promise<void> {
     // Nothing read yet (the home has not read the things' serials) is not "no rooms".
     if (rooms.length === 0) continue;
     const sorted = [...rooms].sort((a, b) => a.id.localeCompare(b.id));
-    const signature = JSON.stringify(sorted.map((entry) => [entry.id, entry.roomId, entry.default === true]));
+    // A rename in the Home app is news too: once shown there, a thing's name is Apple Home's.
+    const signature = JSON.stringify(sorted.map((entry) => [entry.id, entry.roomId, entry.default === true, entry.name ?? null]));
     if (roomsTold.get(key(homeId)) === signature) continue;
     roomsTold.set(key(homeId), signature);
     tellRooms(homeId, sorted);
@@ -259,6 +263,12 @@ export function valueChanged(accessoryId: string, state: unknown): void {
  * Someone changed one of Homecast's things in the Apple Home app. It is
  * applied to the virtual accessory exactly as a change made in Homecast is,
  * so automations watching it fire the same way.
+ *
+ * And it is announced exactly as one is. The engine owns the value, so nothing
+ * else says it changed: without this every open Homecast heard of a switch
+ * flipped in the Apple Home app only when it next asked (every ten seconds, on
+ * the screens that ask at all), while the same switch flipped in Homecast
+ * reached Apple Home at once.
  */
 export function written(id: string, value: unknown): void {
   const accessory = getAutomationEngine()?.getVirtualAccessory(id);
@@ -266,7 +276,14 @@ export function written(id: string, value: unknown): void {
   const next = valueFromAppleHome(accessory, value);
   if (next === undefined) return;
   try {
-    applyVirtualWrite(id, next);
+    const applied = applyVirtualWrite(id, next);
+    if (!applied) return;
+    announceRelayWrite([{
+      accessoryId: accessory.id,
+      characteristicType: VIRTUAL_CHARACTERISTIC[accessory.type] ?? 'virtual_value',
+      value: applied.value,
+      homeId: accessory.homeId,
+    }], 'client');
   } catch (error) {
     console.warn('[AppleHome] a change made in Apple Home was not applied:', error);
   }

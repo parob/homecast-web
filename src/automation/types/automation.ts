@@ -637,6 +637,14 @@ interface BaseVirtualAccessory {
    * it is for every real accessory, and Homecast does not offer to change it.
    */
   roomFromAppleHome?: boolean;
+  /**
+   * The name above is the one Apple Home has for it. Set by the server once
+   * the relay has read what the Home app calls it, and cleared when the
+   * accessory stops being shown there. While it is set the name is Apple
+   * Home's to decide: a rename there is followed, and Homecast shows the name
+   * without offering to change it.
+   */
+  nameFromAppleHome?: boolean;
 }
 
 export interface BooleanVirtualAccessory extends BaseVirtualAccessory {

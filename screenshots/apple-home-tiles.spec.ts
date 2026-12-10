@@ -1,97 +1,165 @@
 /**
- * Tiles on the home, making one, and the switch on each accessory.
+ * Tiles in their rooms, making one, and the switch on each accessory.
  *
  * Driven in the demo home, which is the real Dashboard on an in-page backend:
- * the home is connected to Apple Home there and starts with two tiles.
+ * the home is connected to Apple Home there and starts with two tiles, one
+ * that is all in the Living Room and one about the whole home.
  *
- * What is pinned: a tile is on the home as a picture with its badge, not a row
- * of settings; New tile opens the gallery and one screen finishes a tile; a
- * tile made there joins the row; and an accessory's own menu carries Show in
- * Apple Home, which makes a tile of it.
+ * What is pinned: a tile is a card in its room's grid, drawn as a camera's is,
+ * and not a row of its own at the top of the home; opening it gives the
+ * picture the panel with the room's accessories under it; Create offers a
+ * tile, which is put together from what the home has with no kind to choose
+ * first; and an accessory's own menu carries Show in Apple Home, which makes a
+ * tile of it in the accessory's room.
  *
  *   npx playwright test apple-home-tiles.spec.ts
  */
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
+
+const CARD = '[data-tile-card-picture]';
 
 async function openDemo(page: Page) {
   await page.goto('/demo');
-  await expect(page.getByTestId('tiles-section')).toBeVisible({ timeout: 40_000 });
+  await expect(page.locator(CARD).first()).toBeVisible({ timeout: 40_000 });
   await page.waitForTimeout(600);
 }
 
-test.describe('tiles on the home', () => {
-  test('each tile is its picture, and says when it is in Apple Home', async ({ page }) => {
+/** A room's section of the home: its heading and its grid. */
+function room(page: Page, name: string): Locator {
+  return page.locator('[data-room-container]').filter({ has: page.getByText(name, { exact: true }) });
+}
+
+async function openNewTile(page: Page) {
+  await page.locator('[data-tour="header-menu"]').first().click({ force: true });
+  await page.getByRole('menuitem', { name: 'Create', exact: true }).click();
+  await page.getByTestId('create-dialog').getByTestId('create-tile').click();
+  const dialog = page.getByTestId('tile-dialog');
+  await expect(dialog.getByRole('heading', { name: 'New tile' })).toBeVisible();
+  return dialog;
+}
+
+test.describe('tiles in their rooms', () => {
+  test('a tile is a card in the room everything on it is in, and there is no row of tiles', async ({ page }) => {
     await openDemo(page);
-    const row = page.getByTestId('tiles-section');
-    await expect(row.getByRole('heading', { name: 'Tiles' })).toBeVisible();
-    const tiles = row.getByTestId('home-tile');
-    await expect(tiles).toHaveCount(2);
+    await expect(page.getByTestId('tiles-section')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Tiles', exact: true })).toHaveCount(0);
+    await expect(page.locator(CARD)).toHaveCount(2);
+    const living = room(page, 'Living Room');
+    await expect(living.locator(CARD)).toHaveCount(1);
     // Drawn, not described: the picture is a canvas that says what the tile says.
-    await expect(tiles.first().locator('canvas[role="img"]')).toBeVisible();
-    await expect(tiles.first().getByText('In Apple Home')).toBeVisible();
-    await expect(row.getByTestId('new-tile')).toBeVisible();
+    await expect(living.locator(`${CARD} canvas[role="img"]`)).toHaveAttribute('aria-label', /20\.5/);
+    await expect(living.getByText('In Apple Home')).toBeVisible();
+    // The one about the whole home is in no room.
+    for (const name of ['Bedroom', 'Front Door']) await expect(room(page, name).locator(CARD)).toHaveCount(0);
   });
 
-  test('a tile is made from the gallery, on one screen, and joins the row', async ({ page }) => {
+  test('the drawing keeps clear of the card\'s own name', async ({ page }) => {
     await openDemo(page);
-    const row = page.getByTestId('tiles-section');
-    await row.getByTestId('new-tile').click();
-    const dialog = page.getByTestId('tile-dialog');
-    await expect(dialog.getByRole('heading', { name: 'New tile' })).toBeVisible();
-    // Every kind is offered by name; the ones this home can make are drawn.
-    for (const name of ['One reading', 'A few readings', 'What is on', 'Time left', 'A message']) {
-      await expect(dialog.getByText(name, { exact: true })).toBeVisible();
+    const living = room(page, 'Living Room');
+    const clear = await living.locator(CARD).evaluate((picture) => {
+      const header = (picture as HTMLElement).offsetParent as HTMLElement;
+      const name = header.querySelector('h3')!.getBoundingClientRect();
+      const canvas = picture.querySelector('canvas')!;
+      const box = canvas.getBoundingClientRect();
+      const context = canvas.getContext('2d')!;
+      const scale = canvas.height / box.height;
+      // Is anything but the ground drawn where the name and its line are?
+      const top = Math.round((name.top - box.top) * scale);
+      const pixels = context.getImageData(0, top, canvas.width, canvas.height - top).data;
+      const [r, g, b] = [pixels[0], pixels[1], pixels[2]];
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (Math.abs(pixels[i] - r) > 12 || Math.abs(pixels[i + 1] - g) > 12 || Math.abs(pixels[i + 2] - b) > 12) return false;
+      }
+      return true;
+    });
+    expect(clear).toBe(true);
+  });
+
+  test('opened, the picture has the panel, with the room\'s accessories under it', async ({ page }) => {
+    await openDemo(page);
+    await room(page, 'Living Room').locator(CARD).click({ force: true });
+    const opened = page.locator('[data-tile-opened]');
+    await expect(opened).toBeVisible();
+    await expect(opened.locator('canvas[role="img"]')).toBeVisible();
+    // As a camera's view has: the same room, each with its own control.
+    const under = page.locator('[data-camera-room]');
+    await expect(under).toBeVisible();
+    await expect(under.getByText('Ceiling Light', { exact: true })).toBeVisible();
+    await page.locator('[data-camera-close]').click();
+    await expect(opened).toHaveCount(0);
+  });
+});
+
+test.describe('making a tile', () => {
+  test('Create offers a tile, put together from what the home has with no kind to choose', async ({ page }) => {
+    await openDemo(page);
+    const dialog = await openNewTile(page);
+    // Nothing to pick a kind from: only things to start from, and Add.
+    for (const kind of ['One reading', 'A few readings', 'What is on', 'Time left', 'A message']) {
+      await expect(dialog.getByText(kind, { exact: true })).toHaveCount(0);
     }
-    await dialog.getByTestId('tile-kind-reading').click();
-    // Two previews: as a room crops it, and whole.
-    await expect(dialog.getByTestId('tile-previews').locator('canvas')).toHaveCount(2);
-    await expect(dialog.getByText('In a room')).toBeVisible();
-    await expect(dialog.getByText('Opened')).toBeVisible();
-    await dialog.getByTestId('tile-name').fill('Upstairs');
+    await expect(dialog.getByTestId('tile-suggestion').first()).toBeVisible();
+    await dialog.getByTestId('tile-add').click();
+    const choices = dialog.getByTestId('tile-choices');
+    await expect(choices).toBeVisible();
+    // Any mix: an accessory's reading and the time.
+    await choices.getByRole('checkbox').filter({ hasText: 'Front Door Lock' }).first().click();
+    await choices.getByRole('checkbox').filter({ hasText: 'The time and the date' }).click();
+    await dialog.getByTestId('tile-add-done').click();
+    await expect(dialog.getByTestId('tile-part')).toHaveCount(2);
+    await expect(dialog.getByTestId('tile-previews').locator('canvas').first()).toBeVisible();
     await dialog.getByTestId('tile-save').click();
     await expect(dialog).toHaveCount(0);
-    await expect(row.getByTestId('home-tile')).toHaveCount(3);
-    await expect(row.getByText('Upstairs')).toBeVisible();
+    // Everything on it that is in a room is at the front door, so it is there.
+    await expect(room(page, 'Front Door').locator(CARD)).toHaveCount(1);
+    await expect(page.locator(CARD)).toHaveCount(3);
   });
 
-  test('a tile with nothing chosen cannot be saved, and the button says why', async ({ page }) => {
+  test('a tile with nothing on it cannot be saved, and the button says why', async ({ page }) => {
     await openDemo(page);
-    await page.getByTestId('tiles-section').getByTestId('new-tile').click();
-    const dialog = page.getByTestId('tile-dialog');
-    await dialog.getByTestId('tile-kind-reading').click();
-    await dialog.getByTestId('tile-name').fill('');
+    const dialog = await openNewTile(page);
     await expect(dialog.getByTestId('tile-save')).toBeDisabled();
-    await expect(dialog.getByTestId('tile-save')).toHaveText('Give it a name');
+    await expect(dialog.getByTestId('tile-save')).toHaveText('Add something to show');
   });
 
-  test('Edit arranges and hides, and a hidden tile comes back', async ({ page }) => {
+  test('the room is worked out unless one is chosen, and a chosen room moves the card', async ({ page }) => {
     await openDemo(page);
-    const row = page.getByTestId('tiles-section');
-    await row.getByRole('button', { name: 'Edit', exact: true }).click();
-    await row.getByRole('button', { name: 'Hide', exact: true }).first().click();
-    await expect(row.getByRole('button', { name: 'Unhide', exact: true })).toHaveCount(1);
-    await row.getByRole('button', { name: 'Done', exact: true }).click();
-    await expect(row.getByTestId('home-tile')).toHaveCount(1);
-    // The way back is the same Edit.
-    await row.getByRole('button', { name: 'Edit', exact: true }).click();
-    await expect(row.getByTestId('home-tile')).toHaveCount(2);
-    await row.getByRole('button', { name: 'Unhide', exact: true }).click();
-    await row.getByRole('button', { name: 'Done', exact: true }).click();
-    await expect(row.getByTestId('home-tile')).toHaveCount(2);
+    const dialog = await openNewTile(page);
+    await dialog.getByTestId('tile-add').click();
+    await dialog.getByTestId('tile-choices').getByRole('checkbox').filter({ hasText: 'The time and the date' }).click();
+    await dialog.getByTestId('tile-add-done').click();
+    await dialog.getByTestId('tile-room').selectOption({ label: 'Bedroom' });
+    await dialog.getByTestId('tile-save').click();
+    await expect(dialog).toHaveCount(0);
+    await expect(room(page, 'Bedroom').locator(CARD)).toHaveCount(1);
   });
 });
 
 test.describe('the switch on each accessory', () => {
-  test('an accessory\'s own menu shows it in Apple Home, as a tile of its reading', async ({ page }, testInfo) => {
+  test('an accessory\'s own menu shows it in Apple Home, as a tile in its room', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'screenshots', 'the panel is opened with a mouse here; the menu is the same on touch');
     await openDemo(page);
-    const row = page.getByTestId('tiles-section');
     await page.getByText('Locked', { exact: true }).first().click();
     await page.locator('[data-panel-menu]').first().click();
     const item = page.getByRole('menuitemcheckbox', { name: 'Show in Apple Home' });
     await expect(item).toHaveAttribute('aria-checked', 'false');
     await item.click();
     await page.keyboard.press('Escape');
-    await expect(row.getByTestId('home-tile')).toHaveCount(3);
+    await expect(room(page, 'Front Door').locator(CARD)).toHaveCount(1);
+  });
+
+  test('a tile\'s own menu edits it, and hides it from the room', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'screenshots', 'a right-click menu: touch edits from the opened tile and hides in Edit Layout');
+    await openDemo(page);
+    const living = room(page, 'Living Room');
+    await living.locator(CARD).click({ button: 'right', force: true });
+    await page.getByRole('menuitem', { name: 'Edit Tile' }).click();
+    const dialog = page.getByTestId('tile-dialog');
+    await expect(dialog.getByTestId('tile-part')).toHaveCount(2);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await living.locator(CARD).click({ button: 'right', force: true });
+    await page.getByRole('menuitem', { name: 'Hide Tile' }).click();
+    await expect(living.locator(CARD)).toHaveCount(0);
   });
 });
