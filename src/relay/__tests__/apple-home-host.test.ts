@@ -20,7 +20,12 @@ const engine = vi.hoisted(() => ({
   operated: [] as unknown[],
 }));
 
+const announced = vi.hoisted(() => ({ writes: [] as unknown[] }));
+
 vi.mock('../../native/homekit-bridge', () => ({ HomeKit: native }));
+vi.mock('../relay-write', () => ({
+  announceRelayWrite: (changes: unknown[], origin: string) => { announced.writes.push([changes, origin]); },
+}));
 vi.mock('../../automation', () => ({
   getAutomationEngine: () => ({
     virtualManager: { getAllVirtualAccessories: () => engine.accessories },
@@ -49,6 +54,7 @@ beforeEach(() => {
   engine.accessories = [guest, mode, hidden];
   engine.states = { guest: true, mode: 'Away' };
   engine.operated = [];
+  announced.writes = [];
 });
 
 describe('which room Apple Home has a shown thing in', () => {
@@ -218,9 +224,22 @@ describe('a change made in the Apple Home app', () => {
     ]);
   });
 
+  // A switch flipped in the Apple Home app reached Homecast's apps only when
+  // they next asked, up to ten seconds later and on some screens never, because
+  // the relay applied it and told nobody (Rob, 2026-12-10).
+  it('is announced to everyone, as the same change made in Homecast is', async () => {
+    await host.serveAll([{ homeId: HOME }], []);
+    engine.states = { guest: false, mode: 'Away' };
+    host.written('guest', false);
+    expect(announced.writes).toEqual([
+      [[{ accessoryId: 'guest', characteristicType: 'power_state', value: false, homeId: HOME.toLowerCase() }], 'client'],
+    ]);
+  });
+
   it('is ignored for a thing that is not shown in Apple Home', async () => {
     host.written('hidden', true);
     host.written('nobody', true);
     expect(engine.operated).toEqual([]);
+    expect(announced.writes).toEqual([]);
   });
 });

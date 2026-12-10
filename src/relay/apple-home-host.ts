@@ -21,7 +21,8 @@ import { appleHomeValue, thingsToShow, valueFromAppleHome } from '../lib/apple-h
 import { drawTile, tileContent } from '../lib/apple-home/tile-render';
 import type { TileDefinition } from '../lib/apple-home/types';
 import { HomeKit } from '../native/homekit-bridge';
-import { applyVirtualWrite, listVirtualAccessories } from './virtual-accessories';
+import { announceRelayWrite } from './relay-write';
+import { applyVirtualWrite, listVirtualAccessories, VIRTUAL_CHARACTERISTIC } from './virtual-accessories';
 
 /** How often tiles are drawn again. A tile is a glance, not a live feed. */
 const DRAW_EVERY_MS = 30_000;
@@ -262,6 +263,12 @@ export function valueChanged(accessoryId: string, state: unknown): void {
  * Someone changed one of Homecast's things in the Apple Home app. It is
  * applied to the virtual accessory exactly as a change made in Homecast is,
  * so automations watching it fire the same way.
+ *
+ * And it is announced exactly as one is. The engine owns the value, so nothing
+ * else says it changed: without this every open Homecast heard of a switch
+ * flipped in the Apple Home app only when it next asked (every ten seconds, on
+ * the screens that ask at all), while the same switch flipped in Homecast
+ * reached Apple Home at once.
  */
 export function written(id: string, value: unknown): void {
   const accessory = getAutomationEngine()?.getVirtualAccessory(id);
@@ -269,7 +276,14 @@ export function written(id: string, value: unknown): void {
   const next = valueFromAppleHome(accessory, value);
   if (next === undefined) return;
   try {
-    applyVirtualWrite(id, next);
+    const applied = applyVirtualWrite(id, next);
+    if (!applied) return;
+    announceRelayWrite([{
+      accessoryId: accessory.id,
+      characteristicType: VIRTUAL_CHARACTERISTIC[accessory.type] ?? 'virtual_value',
+      value: applied.value,
+      homeId: accessory.homeId,
+    }], 'client');
   } catch (error) {
     console.warn('[AppleHome] a change made in Apple Home was not applied:', error);
   }
