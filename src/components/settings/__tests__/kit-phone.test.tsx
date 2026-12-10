@@ -10,35 +10,29 @@ afterEach(cleanup);
 const on = (phone: boolean, children: React.ReactNode) =>
   render(<SettingsLayoutProvider value={{ phone, navigate: () => {} }}>{children}</SettingsLayoutProvider>);
 
-describe('the kit on a phone', () => {
-  it('draws a card with no outline, where a desktop has one', () => {
-    on(true, <SettingsCard><div data-testid="in" /></SettingsCard>);
-    const phoneCard = screen.getByTestId('in').parentElement!;
-    expect(phoneCard.className.split(/\s+/)).not.toContain('border');
-    cleanup();
-    on(false, <SettingsCard><div data-testid="in" /></SettingsCard>);
-    expect(screen.getByTestId('in').parentElement!.className.split(/\s+/)).toContain('border');
+// A desktop was outlined cards on a white page until it was given the phone's
+// look; the surface is now the same on both, and only the structure differs.
+describe.each([['a phone', true], ['a desktop', false]])('the kit on %s', (_where, phone) => {
+  it('draws a card with no outline', () => {
+    on(phone, <SettingsCard><div data-testid="in" /></SettingsCard>);
+    const card = screen.getByTestId('in').parentElement!;
+    expect(card.className.split(/\s+/)).not.toContain('border');
+    expect(card.className).toContain('rounded-2xl');
   });
 
   it('writes a group heading in small capitals, in line with the rows', () => {
-    on(true, <SettingsGroup title="Homes"><div /></SettingsGroup>);
+    on(phone, <SettingsGroup title="Homes"><div /></SettingsGroup>);
     const heading = screen.getByRole('heading', { name: 'Homes' });
     expect(heading.className).toContain('uppercase');
     expect(heading.parentElement!.className).toContain('px-4');
-    cleanup();
-    on(false, <SettingsGroup title="Homes"><div /></SettingsGroup>);
-    expect(screen.getByRole('heading', { name: 'Homes' }).className).not.toContain('uppercase');
   });
 
-  it("starts a row's line at its words, except on an indented row, and never on a desktop", () => {
+  it("starts a row's line at its words, except on an indented row", () => {
     const words = (id: string) => screen.getByTestId(id).querySelector('.min-w-0.flex-1')!.className;
-    on(true, <><SettingsRow testId="plain" title="Text size" /><SettingsRow testId="under" indent title="Request Log" /></>);
+    on(phone, <><SettingsRow testId="plain" title="Text size" /><SettingsRow testId="under" indent title="Request Log" /></>);
     expect(words('plain')).toContain('before:bg-card');
     expect(screen.getByTestId('plain').className).toContain('overflow-x-clip');
     expect(words('under')).not.toContain('before:bg-card');
-    cleanup();
-    on(false, <SettingsRow testId="plain" title="Text size" />);
-    expect(words('plain')).not.toContain('before:bg-card');
   });
 });
 
@@ -49,6 +43,11 @@ describe('SettingsIconTile', () => {
     expect(tile.getAttribute('data-tone')).toBe('red');
     expect(tile.getAttribute('aria-hidden')).toBe('true');
     expect(tile.style.backgroundImage).toContain('linear-gradient');
+  });
+
+  it("is smaller in a desktop's side menu", () => {
+    render(<SettingsIconTile tone="blue" size="rail"><svg data-testid="glyph" /></SettingsIconTile>);
+    expect(screen.getByTestId('glyph').parentElement!.className).toContain('h-[1.375rem]');
   });
 });
 

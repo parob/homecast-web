@@ -184,6 +184,22 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('SettingsDialog on a desktop', () => {
+  it("wears the phone's look: the grey page, and a colour tile for every page in the menu", () => {
+    open();
+    expect(screen.getByRole('dialog').className).toContain('settings-grouped');
+    const tones = Array.from(rail().querySelectorAll('[data-tone]')).map(tile => tile.getAttribute('data-tone'));
+    // Each home in orange, then the pages in their own colours.
+    expect(tones.filter(tone => tone === 'orange').length).toBeGreaterThan(0);
+    for (const tone of ['blue', 'red', 'grey', 'mint', 'cyan']) expect(tones, tone).toContain(tone);
+    // Still the dashboard's own status for each home, after its name.
+    expect(within(rail()).getAllByTestId('home-status-dot').length).toBeGreaterThan(0);
+  });
+
+  it("names the plan beside Plan, as the phone's card does", () => {
+    open();
+    expect(within(rail()).getByTestId('settings-rail-plan').textContent).toBe('Standard');
+  });
+
   it("opens on the first home's Overview, with that home's pages under its name", () => {
     // The menu lists the homes; a page that listed them again was a second copy.
     open();

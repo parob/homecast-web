@@ -248,7 +248,7 @@ describe("a home: a feature's page", () => {
     expect(analytics.getByRole('button', { name: /Export CSV/ })).toBeTruthy();
     expect(analytics.getByRole('button', { name: 'Delete…' })).toBeTruthy();
     // One card under the title, with no heading saying "Analytics" again.
-    expect(screen.getByTestId('home-settings').querySelectorAll('.rounded-xl.border')).toHaveLength(1);
+    expect(screen.getByTestId('home-settings').querySelectorAll('.rounded-2xl.bg-card')).toHaveLength(1);
     expect(screen.getByTestId('home-settings').querySelector('h3')).toBeNull();
     expect(section('cameras')).toBeNull();
     expect(group('connection')).toBeNull();
