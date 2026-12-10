@@ -29,12 +29,30 @@ function renderAppearance(props: Record<string, unknown> = {}) {
 afterEach(cleanup);
 
 describe('AppearanceSection', () => {
-  it('has exactly three controls: text size, compact tiles and automatic backgrounds', () => {
+  it('has exactly three controls: text size, compact tiles and room pictures', () => {
     renderAppearance();
     expect(screen.getByRole('heading', { name: 'Appearance' })).toBeTruthy();
     expect(screen.getByRole('radiogroup', { name: 'Text size' })).toBeTruthy();
-    expect(screen.getAllByRole('switch').map(s => s.getAttribute('aria-label'))).toEqual(['Compact tiles', 'Automatic backgrounds']);
-    expect(screen.getByText('A picture for each room until you choose one')).toBeTruthy();
+    expect(screen.getAllByRole('switch').map(s => s.getAttribute('aria-label'))).toEqual(['Compact tiles', 'Room pictures']);
+  });
+
+  it('is one card of three plainly named rows, with no heading and no line of explanation', () => {
+    renderAppearance();
+    const card = within(screen.getByTestId('appearance-settings').querySelector('[data-settings-group="appearance"]') as HTMLElement);
+    expect(card.queryByRole('heading')).toBeNull();
+    // The old name needed a sentence under it; neither is on the page now.
+    expect(screen.queryByText('Automatic backgrounds')).toBeNull();
+    expect(screen.queryByText(/A picture for each room/)).toBeNull();
+    expect(screen.queryByText(/A picture behind each room/)).toBeNull();
+  });
+
+  it('keeps what Room pictures means one tap away, behind its ⓘ', () => {
+    renderAppearance();
+    const row = screen.getByText('Room pictures').closest('div[class*="min-h"]') as HTMLElement;
+    // The only row that carries one: text size and compact tiles say it all.
+    expect(screen.getAllByTestId('settings-info')).toHaveLength(1);
+    fireEvent.click(within(row).getByTestId('settings-info'));
+    expect(screen.getByText('A picture behind each room, until you choose one of your own.')).toBeTruthy();
   });
 
   it('no longer offers the switches that were fixed at their defaults', () => {
@@ -53,7 +71,7 @@ describe('AppearanceSection', () => {
     expect(changeFontSize).toHaveBeenCalledWith('large');
     fireEvent.click(screen.getByRole('switch', { name: 'Compact tiles' }));
     expect(toggleCompactMode).toHaveBeenCalledWith(true);
-    fireEvent.click(screen.getByRole('switch', { name: 'Automatic backgrounds' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Room pictures' }));
     expect(toggleAutoBackgrounds).toHaveBeenCalledWith(false);
   });
 

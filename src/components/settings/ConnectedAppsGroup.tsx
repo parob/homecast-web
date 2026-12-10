@@ -186,11 +186,8 @@ export function ConnectedAppsGroup() {
 
   return (
     <>
-      <SettingsGroup
-        id="connected-apps"
-        title="Connected apps"
-        description="Apps you signed in to with your Homecast account."
-      >
+      {/* No heading: the page is called Connected apps, and this is them. */}
+      <SettingsGroup id="connected-apps">
         {loading && apps.length === 0 && (
           <SettingsRow description={<span className="inline-flex items-center gap-2"><Loader2 className="h-3 w-3 animate-spin" /> Loading apps…</span>} />
         )}

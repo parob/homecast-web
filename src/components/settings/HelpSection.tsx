@@ -1,5 +1,5 @@
-import { useState, type ComponentType, type ReactNode } from 'react';
-import { BookOpen, ChevronRight } from 'lucide-react';
+import { useState } from 'react';
+import { BookOpen } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   AlertDialog,
@@ -24,19 +24,7 @@ import {
   SettingsFact, SettingsGroup, SettingsPageHeader, SettingsRow, SettingsSwitchRow,
 } from './kit';
 
-/** A page that opens from Advanced: Integrations, Agent, the relay page. */
-export interface AdvancedPageLink {
-  id: string;
-  label: string;
-  icon: ComponentType<{ className?: string }>;
-  /** A few words or a value beside the name. */
-  value?: ReactNode;
-  onOpen: () => void;
-}
-
-interface AdvancedSectionProps {
-  /** The pages that open from here, in order. */
-  pages: AdvancedPageLink[];
+interface HelpSectionProps {
   developerMode: boolean;
   toggleDeveloperMode: (value: boolean) => void;
   sendActivityLogs: boolean;
@@ -45,6 +33,10 @@ interface AdvancedSectionProps {
   serverVersion: string | undefined;
   onReplayTutorial?: () => void;
   onReplaySetup?: () => void;
+  /**
+   * Open at Login is drawn here. It is the Mac's own switch and sits on "This
+   * Mac" where that page exists; this is for a Mac app without one.
+   */
   showLaunchAtLogin: boolean;
   launchAtLogin: boolean;
   setLaunchAtLogin: (value: boolean) => void;
@@ -54,23 +46,18 @@ interface AdvancedSectionProps {
 }
 
 /**
- * Settings → Advanced: what most people never need, in one place.
+ * Settings → Help & About: how to use Homecast, what you are running, and the
+ * developer tools.
  *
- * Two kinds of thing, laid out differently on purpose:
+ * It is what was left of Advanced once the pages that opened from inside it
+ * (Integrations, Agent, the relay page) moved into the menu. "Advanced" held
+ * the tutorial and the version number, which are the least advanced things in
+ * Settings, so the page is named for what it now is.
  *
- *  - **Whole pages** — Integrations, Agent, and the relay page ("This Mac").
- *    Each is a page of several groups, two of them drawn by the cloud package,
- *    so they are rows here that open their page rather than being stacked
- *    into one very long one.
- *  - **Small things**, which are groups on this page: Developer Mode and the
- *    tools it reveals, Local Mode, startup, the tutorial and setup replays, and
- *    the version and legal links that were the App page.
- *
- * "Relay" is a word for this page and the ones it opens; nothing else in
- * Settings needs it.
+ * In the order people come for them: Help, then About, and the developer
+ * tools last — one switch, off, for nearly everyone.
  */
-export function AdvancedSection({
-  pages,
+export function HelpSection({
   developerMode,
   toggleDeveloperMode,
   sendActivityLogs,
@@ -84,7 +71,7 @@ export function AdvancedSection({
   setLaunchAtLogin,
   showLocalMode,
   resetAndUninstall,
-}: AdvancedSectionProps) {
+}: HelpSectionProps) {
   // Local rather than an account setting: the log has to be on before the app
   // starts fetching, and account settings arrive long after that — so it lives
   // in localStorage and is read synchronously at boot. See request-log.ts.
@@ -96,45 +83,79 @@ export function AdvancedSection({
   const server = serverVersion && serverVersion !== 'dev' ? serverVersion : null;
 
   return (
-    <div className="space-y-6" data-testid="advanced-settings">
+    <div className="space-y-6" data-testid="help-settings">
       <SettingsPageHeader
-        title={SETTINGS_PAGE_META.advanced.label}
-        description={SETTINGS_PAGE_META.advanced.description}
+        title={SETTINGS_PAGE_META.help.label}
+        description={SETTINGS_PAGE_META.help.description}
       />
 
-      {pages.length > 0 && (
-        <SettingsGroup id="pages">
-          {pages.map(page => {
-            const Icon = page.icon;
-            return (
-              <SettingsRow
-                key={page.id}
-                leading={(
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground" aria-hidden="true">
-                    <Icon className="h-4 w-4" />
-                  </span>
-                )}
-                title={page.label}
-                control={(
-                  <>
-                    {page.value != null && <span className="text-xs text-muted-foreground">{page.value}</span>}
-                    <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                  </>
-                )}
-                onClick={page.onOpen}
-                testId={`advanced-page-${page.id}`}
-              />
-            );
-          })}
+      {(onReplayTutorial || onReplaySetup) && (
+        <SettingsGroup title="Help" id="help">
+          {onReplayTutorial && (
+            <SettingsRow
+              title="App Tutorial"
+              control={(
+                <Button variant="outline" size="sm" onClick={onReplayTutorial}>
+                  <BookOpen className="h-3.5 w-3.5 mr-1.5" />
+                  Replay
+                </Button>
+              )}
+            />
+          )}
+          {/* The setup chooser normally only appears to a brand-new account with
+              no homes, which makes it the one screen nobody who could change it
+              can ever see. This is how you look at it again. */}
+          {onReplaySetup && (
+            <SettingsRow
+              title="Connection Setup"
+              info="Choose again how Homecast connects to your homes."
+              control={(
+                <Button variant="outline" size="sm" onClick={onReplaySetup}>
+                  <BookOpen className="h-3.5 w-3.5 mr-1.5" />
+                  Open
+                </Button>
+              )}
+            />
+          )}
         </SettingsGroup>
       )}
+
+      <SettingsGroup title="About" id="about">
+        {isCommunity && (
+          <SettingsRow
+            title="Homecast Community"
+            description="Fully local · unlimited accessories"
+            info="You're running the Community edition — fully local, with no cloud dependency and unlimited accessories."
+          />
+        )}
+        {(appVersion || webVersion || server) && (
+          <div className="py-1.5" data-testid="app-versions">
+            {appVersion && <SettingsFact label="App" value={appVersion} mono />}
+            {webVersion && <SettingsFact label="Web" value={webVersion} mono />}
+            {server && <SettingsFact label="Server" value={server} mono />}
+          </div>
+        )}
+        {isCommunity && <CommunityAbout noun={noun} resetAndUninstall={resetAndUninstall} />}
+        <SettingsRow
+          title="Legal"
+          control={(
+            <span className="text-xs text-muted-foreground">
+              <ExternalAnchor href="https://homecast.cloud/terms">Terms of Use</ExternalAnchor>
+              {' · '}
+              <ExternalAnchor href="https://homecast.cloud/privacy">Privacy Policy</ExternalAnchor>
+            </span>
+          )}
+        />
+      </SettingsGroup>
+
+      {showLaunchAtLogin && <StartupGroup launchAtLogin={launchAtLogin} setLaunchAtLogin={setLaunchAtLogin} />}
 
       <SettingsGroup title="Developer" id="developer">
         <SettingsSwitchRow
           title="Developer Mode"
           info={isCommunity
-            ? 'Show API access and developer tools. Adds endpoints and access tokens to Integrations, and MQTT to each home.'
-            : 'Show API access, webhooks and developer tools. Adds endpoints, access tokens and webhooks to Integrations, MQTT to each home, and Local Mode below.'}
+            ? 'Show API access and developer tools. Adds endpoints and access tokens to Connected apps, and MQTT to each home.'
+            : 'Show API access, webhooks and developer tools. Adds endpoints, access tokens and webhooks to Connected apps, MQTT to each home, and Local Mode below.'}
           checked={developerMode}
           onChange={toggleDeveloperMode}
           failed={settingSaveError === 'developerMode'}
@@ -166,87 +187,35 @@ export function AdvancedSection({
       </SettingsGroup>
 
       {showLocalMode && <LocalModeGroup />}
-
-      {showLaunchAtLogin && (
-        <SettingsGroup title="Startup" id="startup">
-          <SettingsSwitchRow
-            title="Open at Login"
-            info="Start Homecast when you log in to your Mac."
-            checked={launchAtLogin}
-            onChange={async (checked) => {
-              setLaunchAtLogin(checked);
-              try {
-                const result = await HomeKit.setLaunchAtLogin(checked);
-                setLaunchAtLogin(result.launchAtLogin);
-              } catch {
-                setLaunchAtLogin(!checked);
-              }
-            }}
-          />
-        </SettingsGroup>
-      )}
-
-      {(onReplayTutorial || onReplaySetup) && (
-        <SettingsGroup title="Help" id="help">
-          {onReplayTutorial && (
-            <SettingsRow
-              title="App Tutorial"
-              description="Learn how to use Homecast"
-              control={(
-                <Button variant="outline" size="sm" onClick={onReplayTutorial}>
-                  <BookOpen className="h-3.5 w-3.5 mr-1.5" />
-                  Replay
-                </Button>
-              )}
-            />
-          )}
-          {/* The setup chooser normally only appears to a brand-new account with
-              no homes, which makes it the one screen nobody who could change it
-              can ever see. This is how you look at it again. */}
-          {onReplaySetup && (
-            <SettingsRow
-              title="Connection Setup"
-              description="Choose how Homecast connects to your homes"
-              control={(
-                <Button variant="outline" size="sm" onClick={onReplaySetup}>
-                  <BookOpen className="h-3.5 w-3.5 mr-1.5" />
-                  Show
-                </Button>
-              )}
-            />
-          )}
-        </SettingsGroup>
-      )}
-
-
-      <SettingsGroup title="About" id="about">
-        {isCommunity && (
-          <SettingsRow
-            title="Homecast Community"
-            description="Fully local · unlimited accessories"
-            info="You're running the Community edition — fully local, with no cloud dependency and unlimited accessories."
-          />
-        )}
-        {(appVersion || webVersion || server) && (
-          <div className="py-1.5" data-testid="app-versions">
-            {appVersion && <SettingsFact label="App" value={appVersion} mono />}
-            {webVersion && <SettingsFact label="Web" value={webVersion} mono />}
-            {server && <SettingsFact label="Server" value={server} mono />}
-          </div>
-        )}
-        {isCommunity && <CommunityAbout noun={noun} resetAndUninstall={resetAndUninstall} />}
-        <SettingsRow
-          title="Legal"
-          control={(
-            <span className="text-xs text-muted-foreground">
-              <ExternalAnchor href="https://homecast.cloud/terms">Terms of Use</ExternalAnchor>
-              {' · '}
-              <ExternalAnchor href="https://homecast.cloud/privacy">Privacy Policy</ExternalAnchor>
-            </span>
-          )}
-        />
-      </SettingsGroup>
     </div>
+  );
+}
+
+/**
+ * Open at Login. The Mac's own switch, so it is drawn on the Mac's page
+ * ("This Mac") where there is one, and on Help & About where there is not.
+ */
+export function StartupGroup({ launchAtLogin, setLaunchAtLogin }: {
+  launchAtLogin: boolean;
+  setLaunchAtLogin: (value: boolean) => void;
+}) {
+  return (
+    <SettingsGroup title="Startup" id="startup">
+      <SettingsSwitchRow
+        title="Open at Login"
+        info="Start Homecast when you log in to your Mac."
+        checked={launchAtLogin}
+        onChange={async (checked) => {
+          setLaunchAtLogin(checked);
+          try {
+            const result = await HomeKit.setLaunchAtLogin(checked);
+            setLaunchAtLogin(result.launchAtLogin);
+          } catch {
+            setLaunchAtLogin(!checked);
+          }
+        }}
+      />
+    </SettingsGroup>
   );
 }
 

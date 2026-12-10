@@ -67,10 +67,11 @@ test.describe('simpler settings and menus', () => {
     await expect(appearance).toBeVisible();
     await expect(appearance.getByRole('radiogroup', { name: 'Text size' })).toBeVisible();
     await expect(appearance.getByRole('switch')).toHaveCount(2);
-    for (const title of ['Text size', 'Compact tiles', 'Automatic backgrounds']) {
+    for (const title of ['Text size', 'Compact tiles', 'Room pictures']) {
       await expect(appearance.getByText(title, { exact: true })).toBeVisible();
     }
-    await expect(appearance.getByText('A picture for each room until you choose one')).toBeVisible();
+    // Named for what you see, the third needs no line under it to explain it.
+    await expect(appearance.getByText('A picture for each room until you choose one')).toHaveCount(0);
     for (const gone of ['Tab bar', 'Group by room', 'Show counts', 'Home status', 'Hide info-only accessories', 'Full width', 'Homecast scenes']) {
       await expect(dialog.getByText(gone, { exact: true })).toHaveCount(0);
     }

@@ -10,7 +10,7 @@ import type {
 } from '@/lib/graphql/types';
 import { isCommunity } from '@/lib/config';
 import { buildMemberRows, summariseMembers } from '@/lib/home-members';
-import { canManageHome } from '@/lib/home-settings-sections';
+import { HOME_PAGE_LABEL, canManageHome } from '@/lib/home-settings-sections';
 import { SETTINGS_PAGE_META } from '@/lib/settings-nav';
 import { cn } from '@/lib/utils';
 import {
@@ -69,14 +69,14 @@ const isHomeGroup = (group: SharingGroup) => group.key.startsWith('home:');
  * Every link this account has handed out, grouped by the home it is in, from
  * the cache the rest of Settings already fills.
  */
-export function useShareLinks() {
+export function useShareLinks({ skip = false }: { skip?: boolean } = {}) {
   const { data, loading, refetch } = useQuery<GetMySharedEntitiesResponse>(
     GET_MY_SHARED_ENTITIES,
-    { fetchPolicy: 'cache-and-network' },
+    { fetchPolicy: 'cache-and-network', skip },
   );
   const { data: homesData } = useQuery<GetCachedHomesResponse>(
     GET_CACHED_HOMES,
-    { fetchPolicy: 'cache-first' },
+    { fetchPolicy: 'cache-first', skip },
   );
   const homes: SharingHome[] = useMemo(() => homesData?.cachedHomes ?? [], [homesData]);
   const items = useMemo(() => collectSharedItems(data?.mySharedEntities ?? []), [data]);
@@ -341,9 +341,12 @@ export function ShareLinkPage({ linkKey, home, developerMode, onUnresolved }: {
   const sep = <ChevronRight className="h-3 w-3 shrink-0" aria-hidden="true" />;
   const breadcrumb = (
     <span className="inline-flex min-w-0 flex-wrap items-center gap-1">
-      {crumb(SETTINGS_PAGE_META.homes.label, () => navigate('homes'))}
-      {sep}
-      {home && <>{crumb(home.name, () => navigate('homes', { homeId: home.id }))}{sep}</>}
+      {home
+        ? <>
+            {crumb(home.name, () => navigate('homes', { homeId: home.id }))}{sep}
+            {crumb(HOME_PAGE_LABEL.sharing, () => navigate('homes', { homeId: home.id, homePage: 'sharing' }))}{sep}
+          </>
+        : <>{crumb(SETTINGS_PAGE_META.account.label, () => navigate('account'))}{sep}</>}
       <span className="min-w-0 break-words">{home && item.entityType === 'home' ? LINK_TO_HOME : name}</span>
     </span>
   );
@@ -374,7 +377,7 @@ export function ShareLinkPage({ linkKey, home, developerMode, onUnresolved }: {
           <HomePeopleGroup
             peopleHome={peopleHome}
             entityType={item.entityType}
-            onOpen={() => navigate('homes', { homeId: home?.id ?? peopleHome.id, anchor: 'people' })}
+            onOpen={() => navigate('homes', { homeId: home?.id ?? peopleHome.id, homePage: 'sharing' })}
           />
         ) : undefined}
       />

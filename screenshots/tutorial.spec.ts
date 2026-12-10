@@ -6,9 +6,9 @@ const card = (page: Page) => page.getByTestId('tutorial-card');
 async function openTutorial(page: Page) {
   await page.locator('[data-tour="header-menu"]').click();
   await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
-  // Replay lives on Settings → Advanced. A phone's index row may carry the
+  // Replay lives on Settings → Help & About. A phone's index row may carry the
   // app's version after the name, so the row is matched by how its name starts.
-  await page.getByRole('dialog').first().getByRole('button', { name: /^Advanced/ }).first().click();
+  await page.getByRole('dialog').first().getByRole('button', { name: /^Help & About/ }).first().click();
   await page.getByRole('button', { name: 'Replay', exact: true }).click();
   await expect(card(page).locator('h3')).toHaveText('Welcome to Homecast');
 }

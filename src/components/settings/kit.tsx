@@ -3,6 +3,7 @@ import { ChevronRight, Info } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Switch } from '@/components/ui/switch';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import type { HomePageId } from '@/lib/home-settings-sections';
 import type { AnySettingsTab } from '@/lib/settings-nav';
 
 /**
@@ -118,6 +119,8 @@ export interface SettingsLayout {
 export interface SettingsTarget {
   anchor?: string;
   homeId?: string;
+  /** With a home: which of its pages. Without one, the first home's. */
+  homePage?: HomePageId;
   /** On Homes: open the way to add one. */
   add?: boolean;
   item?: { key: string; title: string };
