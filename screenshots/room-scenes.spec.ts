@@ -107,10 +107,8 @@ test('touch editing can hide and restore an in-room scene', async ({ page }, inf
   expect(layouts.at(-1).visibility.hiddenScenes).toEqual([]);
 });
 
-// Rooms only: "Group by room" is no longer a setting (it is held on where
-// stored settings are read), so a home is always grouped and there is no
-// ungrouped home to reorder in.
-for (const grouped of [true]) test(`desktop scenes reorder in ${grouped ? 'rooms' : 'the ungrouped home'}`, async ({ page }, info) => {
+// Both ways a home is laid out: "Group by room" is a setting again.
+for (const grouped of [true, false]) test(`desktop scenes reorder in ${grouped ? 'rooms' : 'the ungrouped home'}`, async ({ page }, info) => {
   test.skip(info.project.name !== 'screenshots', 'Mouse drag');
   const { saves } = await openHome(page, grouped);
   const source = page.getByText(sceneName, { exact: true });

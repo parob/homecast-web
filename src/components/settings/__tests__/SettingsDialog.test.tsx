@@ -5,11 +5,12 @@
 // the menu (every page by name, and the open home's pages under it), the
 // phone's push stack, search, and where an old link lands.
 
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 
 const state = vi.hoisted(() => ({
-  mobile: false, community: false, relayCapable: false, cloud: true,
+  mobile: false, community: false, relayCapable: false, cloud: true, planSummary: false,
   enrollments: [] as { id: string; homeName: string; status: string; codeEntryAvailable?: boolean }[],
   homePages: ['overview', 'sharing', 'analytics', 'cameras', 'notifications'] as string[],
   userName: 'Alex Morgan' as string | null,
@@ -40,11 +41,19 @@ vi.mock('@/components/layout/status/HomeConnectionSummary', () => ({
 vi.mock('@/components/icons/AgentIcon', () => ({ AgentIcon: () => null }));
 vi.mock('@/lib/cloud', () => {
   const pane = (name: string, kit: boolean) => Object.assign(
-    (props: Record<string, unknown>) => <div data-testid={`page-${name}`} data-smart-deals={props.smartDeals ? 'passed' : 'none'} />,
+    (props: Record<string, unknown>) => (
+      <div
+        data-testid={`page-${name}`}
+        data-smart-deals={props.smartDeals ? 'passed' : 'none'}
+        data-summary-on-account={String(!!props.summaryOnAccount)}
+      />
+    ),
     kit ? { settingsKit: true } : {},
   );
   const panes = { PlanSection: pane('plan', false), AgentSection: pane('agent', true), SelfHostedRelaySection: pane('relay', true) };
-  return { getCloud: () => (state.cloud ? panes : null) };
+  // A cloud package that states the plan on the Account page, and one from before it did.
+  const summary = (props: Record<string, unknown>) => <div data-testid="plan-summary" data-account-type={String(props.accountType)} />;
+  return { getCloud: () => (state.cloud ? (state.planSummary ? { ...panes, PlanSummary: summary } : panes) : null) };
 });
 
 vi.mock('../AccountSection', async () => {
@@ -52,10 +61,11 @@ vi.mock('../AccountSection', async () => {
   return {
     // The links that are no one home's are listed here, as on the real page.
     // And, on a phone, the plan: the row that opens the Plan page.
-    AccountSection: ({ plan }: { plan?: string | null }) => {
+    AccountSection: ({ plan, planSummary }: { plan?: string | null; planSummary?: ReactNode }) => {
       const { navigate } = useSettingsLayout();
       return (
         <div data-testid="page-account" data-plan={plan ?? ''}>
+          {planSummary}
           <button onClick={() => navigate('homes', { item: { key: 'collection-C1', title: 'Evening Lights' } })}>open evening lights</button>
           <button onClick={() => navigate('plan')}>open plan</button>
         </div>
@@ -177,7 +187,7 @@ const DEFAULT_HOME_PAGES = ['overview', 'sharing', 'analytics', 'cameras', 'noti
 
 beforeEach(() => {
   Object.assign(state, {
-    mobile: false, community: false, relayCapable: false, cloud: true, enrollments: [], homePages: DEFAULT_HOME_PAGES,
+    mobile: false, community: false, relayCapable: false, cloud: true, planSummary: false, enrollments: [], homePages: DEFAULT_HOME_PAGES,
     userName: 'Alex Morgan',
   });
 });
@@ -583,6 +593,25 @@ describe('SettingsDialog on a phone', () => {
     expect(showing('account')).toBe(true);
     back('Settings');
     expect(screen.getByTestId('settings-index')).toBeTruthy();
+  });
+
+  it('gives Account the plan itself to show, where the cloud package states it, and pares the Plan page back', () => {
+    state.planSummary = true;
+    open();
+    fireEvent.click(index().getByTestId('settings-index-account'));
+    expect(screen.getByTestId('plan-summary').getAttribute('data-account-type')).toBe('standard');
+    fireEvent.click(screen.getByText('open plan'));
+    expect(screen.getByTestId('page-plan').getAttribute('data-summary-on-account')).toBe('true');
+    back('Account');
+    expect(showing('account')).toBe(true);
+  });
+
+  it('keeps the Plan page whole for a cloud package from before the summary', () => {
+    open();
+    fireEvent.click(index().getByTestId('settings-index-account'));
+    expect(screen.queryByTestId('plan-summary')).toBeNull();
+    fireEvent.click(screen.getByText('open plan'));
+    expect(screen.getByTestId('page-plan').getAttribute('data-summary-on-account')).toBe('false');
   });
 
   it('keeps Plan a row of the index when there is no card to lead to it', () => {

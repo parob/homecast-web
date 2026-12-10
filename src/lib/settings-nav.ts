@@ -325,7 +325,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
   // Appearance
   { label: 'Text size', tab: 'appearance' },
   { label: 'Compact tiles', tab: 'appearance' },
-  { label: 'Room pictures', tab: 'appearance' },
+  // Tab bar (a phone's) and Full width (a browser window's) are not listed:
+  // each is on the page only where it does something, and a result that
+  // opens a page without its row is worse than none.
+  { label: 'Group by room', tab: 'appearance', anchor: 'home-screen', group: 'Home screen' },
+  { label: 'Show counts', tab: 'appearance', anchor: 'home-screen', group: 'Home screen' },
+  { label: 'Home status', tab: 'appearance', anchor: 'home-screen', group: 'Home screen' },
+  { label: 'Hide info-only accessories', tab: 'appearance', anchor: 'home-screen', group: 'Home screen' },
+  { label: 'Room pictures', tab: 'appearance', anchor: 'home-screen', group: 'Home screen' },
 
   // Notifications
   { label: 'Notifications on this device', tab: 'notifications', anchor: 'this-device', when: cloudOnly },

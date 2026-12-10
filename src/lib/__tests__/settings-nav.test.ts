@@ -177,8 +177,14 @@ describe('searchSettings', () => {
     expect(searchSettings('open at login', { ...cloud, relayPage: false }).map(e => e.tab)).toEqual(['help']);
   });
 
-  it('no longer offers the display switches that were fixed at their defaults', () => {
-    for (const gone of ['tab bar', 'group by room', 'show counts', 'home status', 'info-only', 'full width', 'homecast scenes']) {
+  it('finds the home screen switches on Appearance, under their group', () => {
+    for (const back of ['group by room', 'show counts', 'home status', 'info-only']) {
+      expect(searchSettings(back, cloud)[0], back).toMatchObject({ tab: 'appearance', anchor: 'home-screen' });
+    }
+  });
+
+  it('does not list a row that is only on some devices, or a switch that left Settings', () => {
+    for (const gone of ['tab bar', 'full width', 'homecast scenes']) {
       expect(searchSettings(gone, cloud), gone).toEqual([]);
     }
   });
@@ -190,7 +196,9 @@ describe('searchSettings', () => {
 
   it('finds every setting on a page by the page name', () => {
     const results = searchSettings('appearance', cloud, 50);
-    expect(results.map(e => e.label)).toEqual(['Text size', 'Compact tiles', 'Room pictures']);
+    expect(results.map(e => e.label)).toEqual([
+      'Text size', 'Compact tiles', 'Group by room', 'Show counts', 'Home status', 'Hide info-only accessories', 'Room pictures',
+    ]);
   });
 
   it('has nothing called Advanced to find any more', () => {

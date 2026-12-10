@@ -101,9 +101,9 @@ export interface SettingsDialogProps {
   showSmartDeals: boolean;
   settingsData: GetSettingsResponse | undefined;
   saveSettings: (updates: Partial<UserSettingsData>, settingName: string) => Promise<boolean>;
-  // Display. Only text size, compact tiles and automatic backgrounds are
-  // offered (Appearance); the rest are fixed at their defaults where stored
-  // settings are read, and stay in the props because the dashboard passes them.
+  // Display, offered on Appearance. The layout picker and the icon style
+  // were retired before that page was: the dashboard still passes them, and
+  // nothing offers them.
   hideInfoDevices: boolean;
   toggleHideInfoDevices: (value: boolean) => void;
   hideAccessoryCounts: boolean;
@@ -219,6 +219,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
   // initCloud() is async and hasn't completed when static imports run.
   const cloud = getCloud();
   const PlanSection = (cloud?.PlanSection ?? null) as unknown as CloudPane | null;
+  // The plan as the Account page states it. Absent on a cloud package older
+  // than it, where Account keeps the row that leads to the Plan page.
+  const PlanSummary = ((cloud as Record<string, unknown> | null)?.PlanSummary ?? null) as CloudPane | null;
   const SelfHostedRelaySection = (cloud?.SelfHostedRelaySection ?? null) as unknown as CloudPane | null;
   const AgentSection = (cloud?.AgentSection ?? null) as unknown as CloudPane | null;
 
@@ -440,6 +443,24 @@ export function SettingsDialog(props: SettingsDialogProps) {
     ? navigate('homes', { homeId: selectedHome.id, homePage: 'sharing' })
     : navigate('account'));
 
+  // What the Plan page and the Account page's summary of it are both given.
+  const planProps = {
+    accountType: props.accountType,
+    usedAccessorySlots: props.usedAccessorySlots,
+    accessoryLimit: props.accessoryLimit,
+    isInMacApp,
+    isInMobileApp,
+    pricing: props.pricing,
+    handleUpgrade: props.handleUpgrade,
+    handleManageSubscription: props.handleManageSubscription,
+    billingBusy: props.billingBusy,
+    subscriptionSource: props.subscriptionSource,
+    hasSubscription: props.hasSubscription,
+    isRelayCapable: props.isRelayCapable,
+    setAccessorySelectionOpen: props.setAccessorySelectionOpen,
+    smartDeals,
+  };
+
   const renderPage = (): ReactNode => {
     switch (sel.tab) {
       case 'homes':
@@ -499,9 +520,23 @@ export function SettingsDialog(props: SettingsDialogProps) {
             changeFontSize={props.changeFontSize}
             compactMode={props.compactMode}
             toggleCompactMode={props.toggleCompactMode}
+            tabBarMode={props.tabBarMode}
+            changeTabBarMode={props.changeTabBarMode}
+            groupByRoom={props.groupByRoom}
+            toggleGroupByRoom={props.toggleGroupByRoom}
+            hideAccessoryCounts={props.hideAccessoryCounts}
+            toggleHideAccessoryCounts={props.toggleHideAccessoryCounts}
+            showHomeStatus={props.showHomeStatus}
+            toggleShowHomeStatus={props.toggleShowHomeStatus}
+            hideInfoDevices={props.hideInfoDevices}
+            toggleHideInfoDevices={props.toggleHideInfoDevices}
             autoBackgrounds={props.autoBackgrounds}
             toggleAutoBackgrounds={props.toggleAutoBackgrounds}
+            fullWidth={props.fullWidth}
+            toggleFullWidth={props.toggleFullWidth}
             settingSaveError={props.settingSaveError}
+            isInMacApp={isInMacApp}
+            isInMobileApp={isInMobileApp}
           />
         );
       case 'notifications':
@@ -513,6 +548,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
             logout={props.logout}
             resetAndUninstall={props.resetAndUninstall}
             plan={planPage ? plan : null}
+            planSummary={planPage && PlanSummary ? <PlanSummary {...planProps} /> : null}
           />
         );
       case 'help':
@@ -567,22 +603,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 description={SETTINGS_PAGE_META.plan.description}
               />
             )}
-            <PlanSection
-              accountType={props.accountType}
-              usedAccessorySlots={props.usedAccessorySlots}
-              accessoryLimit={props.accessoryLimit}
-              isInMacApp={isInMacApp}
-              isInMobileApp={isInMobileApp}
-              pricing={props.pricing}
-              handleUpgrade={props.handleUpgrade}
-              handleManageSubscription={props.handleManageSubscription}
-              billingBusy={props.billingBusy}
-              subscriptionSource={props.subscriptionSource}
-              hasSubscription={props.hasSubscription}
-              isRelayCapable={props.isRelayCapable}
-              setAccessorySelectionOpen={props.setAccessorySelectionOpen}
-              smartDeals={smartDeals}
-            />
+            <PlanSection {...planProps} summaryOnAccount={!!PlanSummary} />
             {/* A cloud package older than this page has no Smart Deals row of
                 its own, and the switch has left Display — so until the package
                 catches up, the switch is drawn here rather than nowhere. */}

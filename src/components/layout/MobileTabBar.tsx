@@ -140,8 +140,8 @@ interface MobileTabBarProps {
   resolveAccessory: (tab: PinnedTab) => HomeKitAccessory | undefined;
   isDarkBackground?: boolean;
   /**
-   * How much of each pin to draw; see lib/tab-bar-mode.ts. No longer offered
-   * in Settings — stored values read as `regular` (`FIXED_DEVICE_SETTINGS`).
+   * How much of each pin to draw; see lib/tab-bar-mode.ts. Chosen on
+   * Settings → Appearance, on a phone.
    *
    * Arranging always uses `compact` whatever this says — five chips at their
    * full width do not fit a phone, and a row you have to scroll is a row you

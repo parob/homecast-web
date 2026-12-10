@@ -219,7 +219,7 @@ test.describe('Settings: the homes, then every page by name', () => {
     await expect(confirm).toBeHidden();
   });
 
-  test('Appearance is three plainly named rows', async ({ page }, testInfo) => {
+  test('Appearance is plainly named rows', async ({ page }, testInfo) => {
     const label = labelFor(testInfo.project.name);
     fs.mkdirSync(OUT, { recursive: true });
     const dialog = await openSettings(page);
@@ -228,6 +228,7 @@ test.describe('Settings: the homes, then every page by name', () => {
     await expect(appearance.getByRole('radiogroup', { name: 'Text size' })).toBeVisible();
     await expect(appearance.getByRole('switch', { name: 'Compact tiles' })).toBeVisible();
     await expect(appearance.getByRole('switch', { name: 'Room pictures' })).toBeVisible();
+    await expect(appearance.getByRole('switch', { name: 'Group by room' })).toBeVisible();
     await expect(appearance.getByText('Automatic backgrounds')).toHaveCount(0);
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(OUT, `${label}-6-appearance.png`) });

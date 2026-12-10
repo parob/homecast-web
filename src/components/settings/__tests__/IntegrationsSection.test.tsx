@@ -144,7 +144,7 @@ describe('IntegrationsSection', () => {
     expect(group('endpoints')).toBeTruthy();
   });
 
-  it('will not save a list with no homes in it, which the server would read as every home', () => {
+  it('does not turn the last home off: an app with no homes is removed instead', () => {
     show(false);
     fireEvent.click(screen.getByTestId('connected-app'));
     for (const row of screen.getAllByTestId('app-home')) fireEvent.click(within(row).getByRole('radio', { name: 'Off' }));
@@ -234,16 +234,20 @@ describe('IntegrationsSection', () => {
     });
   });
 
-  it('reads an app with no list at all as reaching everything', () => {
+  it('reads an app with no list at all as reaching no homes', () => {
+    // An app's sign-in carries its list or nothing; only a person's own
+    // session is unrestricted.
     state.data.set(GET_AUTHORIZED_APPS, { authorizedApps: [{
       clientId: 'c1', clientName: 'Claude', clientUri: null, logoUri: null, redirectDomain: 'claude.ai',
       scope: 'mcp', homePermissions: null, createdAt: '2026-08-10T00:00:00Z', lastUsedAt: null,
     }] });
     show(false);
-    expect(screen.getByTestId('connected-app-summary').textContent).toBe('Full access · never used');
+    expect(screen.getByTestId('connected-app-summary').textContent).toBe('No homes · never used');
     fireEvent.click(screen.getByTestId('connected-app'));
-    const chosen = screen.getAllByTestId('app-home').map(row => within(row).getByRole('radio', { checked: true }).textContent);
-    expect(chosen).toEqual(['Control', 'Control']);
+    const page = within(screen.getByTestId('connected-app-page'));
+    expect(within(page.getByTestId('app-can-see')).getByLabelText('No')).toBeTruthy();
+    const chosen = page.getAllByTestId('app-home').map(row => within(row).getByRole('radio', { checked: true }).textContent);
+    expect(chosen).toEqual(['Off', 'Off']);
   });
 
   it('holds the developer groups back until Developer Mode, and says where that is', () => {
