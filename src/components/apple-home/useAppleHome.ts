@@ -11,12 +11,26 @@ import {
 } from '@/lib/graphql/mutations';
 import { GET_APPLE_HOME, TILES, VIRTUAL_ACCESSORIES } from '@/lib/graphql/queries';
 import { HomeKit, isLocalCapable, isRelayCapable } from '@/native/homekit-bridge';
+import { invalidateHomeKitCache } from '@/hooks/useHomeKitData';
+import { invalidateCommunityAccessories } from '@/server/connection';
 
 /** While a home is being added, or its hub is awaited, the page keeps up closely. */
 const WATCHING_MS = 3_000;
 const RESTING_MS = 20_000;
 
 interface StoredRow { entityId: string; dataJson: string }
+
+/** The room and the name of each stored thing, as one comparable line. */
+function whereAndWhat(rows: StoredRow[] | undefined): string {
+  return JSON.stringify((rows ?? []).map((row) => {
+    try {
+      const definition = JSON.parse(row.dataJson) as { name?: unknown; roomId?: unknown };
+      return [row.entityId, definition.name ?? null, definition.roomId ?? null];
+    } catch {
+      return [row.entityId];
+    }
+  }));
+}
 
 /**
  * A home's Apple Home connection.
@@ -97,6 +111,34 @@ export function useAppleHomeThings(homeId: string | undefined, options: { skip?:
   const [saveAccessory] = useMutation(SAVE_VIRTUAL_ACCESSORY);
   const [saveTile] = useMutation(SAVE_TILE);
   const [deleteTileMutation] = useMutation(DELETE_TILE);
+
+  // The server follows Apple Home: a thing moved or renamed in the Home app is
+  // moved or renamed here, and the server says only that something changed.
+  // So both lists are read again, and where a virtual accessory's room or name
+  // is no longer what it was, the home's accessories are too, because that is
+  // where the dashboard takes a virtual accessory's room and name from. Not
+  // every time: the same message says the hub came or went, which is often.
+  const refetchAccessories = accessoriesQuery.refetch;
+  const refetchTiles = tilesQuery.refetch;
+  // Where each virtual accessory is and what it is called, as last read.
+  const placed = useRef<string | null>(null);
+  placed.current = accessoriesQuery.data ? whereAndWhat(accessoriesQuery.data.virtualAccessories) : placed.current;
+  useEffect(() => {
+    if (skip) return undefined;
+    const again = () => {
+      const before = placed.current;
+      void refetchTiles().catch(() => undefined);
+      void refetchAccessories().then((answer) => {
+        if (!answer.data) return;
+        if (before !== null && before !== whereAndWhat(answer.data.virtualAccessories)) {
+          invalidateCommunityAccessories();
+          invalidateHomeKitCache('accessories', { prefix: true });
+        }
+      }).catch(() => undefined);
+    };
+    window.addEventListener(APPLE_HOME_UPDATE_EVENT, again);
+    return () => window.removeEventListener(APPLE_HOME_UPDATE_EVENT, again);
+  }, [skip, refetchAccessories, refetchTiles]);
 
   const accessories = useMemo(() => {
     const list: VirtualAccessoryDefinition[] = [];

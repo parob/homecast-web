@@ -30,6 +30,7 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import { useDeals } from '@/contexts/DealsContext';
 import { useHistory } from '@/contexts/HistoryContext';
 import { useAppleHomeShow } from '@/contexts/AppleHomeShowContext';
+import { isTileAccessory } from '@/lib/apple-home/tile-rooms';
 import { usePinnedTabs } from '@/contexts/PinnedTabsContext';
 import { WidgetWrapper } from './WidgetWrapper';
 import { ExpandedActionMenu, type ExpandedAction } from './ExpandedActionMenu';
@@ -624,7 +625,10 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
       : null;
 
   const showEditActions = editMode || (isHidden && !!onHide);
-  const editTab: PinnedTab | null = editMode && accessory
+  // A tile is not pinned: a pinned tab is found again among the home's
+  // accessories, and a tile's stand-in is only ever in its room's grid.
+  const pinnable = !!accessory && !isTileAccessory(accessory);
+  const editTab: PinnedTab | null = editMode && accessory && pinnable
     ? { type: 'accessory', id: accessory.id, name: accessory.name, homeId: accessory.homeId }
     : null;
 
@@ -1076,7 +1080,7 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   // menu puts `pointer-events: none` on the body, which would kill the drag.
   // By context, not by prop — same reasoning as useDeals above.
   const pins = usePinnedTabs();
-  const canPin = pins.enabled && !!accessory;
+  const canPin = pins.enabled && pinnable;
   // On touch, hiding is Edit Layout's job — the tile carries a ⊘ badge there, so
   // the menu doesn't repeat it. Desktop has no edit mode and keeps Hide here.
   // Show Hidden Items is not a tile's business: it is one switch for the whole
