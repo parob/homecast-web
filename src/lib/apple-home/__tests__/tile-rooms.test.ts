@@ -44,11 +44,17 @@ describe('the room a tile is in', () => {
     expect(placeTile(tile({ kind: 'list', accessoryIds: ['SENSOR', 'LAMP'] }), ACCESSORIES, ROOMS).room).toEqual(ROOMS[0]);
   });
 
+  it('is settled by the things that are in a room: the time, a roomless timer and a summary of the home settle nothing', () => {
+    const placed = placeTile(tile({
+      parts: [{ type: 'clock' }, { type: 'timer', accessoryId: 'TIMER' }, { type: 'summary', of: 'lights_on' }, { type: 'reading', accessoryId: 'SENSOR' }],
+    }), ACCESSORIES, ROOMS);
+    expect(placed).toEqual({ room: ROOMS[0], from: 'automatic' });
+  });
+
   it.each([
     ['things in two rooms', [{ type: 'reading', accessoryId: 'SENSOR' }, { type: 'reading', accessoryId: 'DOOR' }]],
-    ['something that has no room', [{ type: 'reading', accessoryId: 'SENSOR' }, { type: 'timer', accessoryId: 'TIMER' }]],
-    ['a summary of the whole home', [{ type: 'reading', accessoryId: 'SENSOR' }, { type: 'summary', of: 'lights_on' }]],
-    ['only a clock', [{ type: 'clock' }]],
+    ['a room\'s reading and another room\'s summary', [{ type: 'reading', accessoryId: 'SENSOR' }, { type: 'summary', of: 'open', roomId: 'ROOM-HALL' }]],
+    ['only things in no room', [{ type: 'clock' }, { type: 'summary', of: 'lights_on' }]],
   ] as const)('is the home itself for a tile showing %s', (_what, parts) => {
     expect(placeTile(tile({ parts: [...parts] }), ACCESSORIES, ROOMS)).toEqual({ room: null, from: 'none' });
   });

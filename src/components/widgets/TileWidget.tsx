@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useMemo, useRef } from 'react';
+import React, { memo, useEffect, useRef } from 'react';
 import { LayoutDashboard } from 'lucide-react';
 import { WidgetCard } from './WidgetCard';
 import type { WidgetProps } from './types';
@@ -12,7 +12,9 @@ import { useCameraFrameHeight } from '@/hooks/useCameraFrameHeight';
 import { useCameraTileExpansion } from '@/hooks/useCameraTileExpansion';
 import { useOverlayViewport } from '@/hooks/useOverlayViewport';
 import { tileOf } from '@/lib/apple-home/tile-rooms';
-import { tileContent, TILE_HEIGHT, TILE_WIDTH, type TileContent } from '@/lib/apple-home/tile-render';
+import { TILE_HEIGHT, TILE_WIDTH } from '@/lib/apple-home/tile-render';
+import type { TileDefinition } from '@/lib/apple-home/types';
+import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import { prefersImmersiveCamera } from '@/lib/camera-viewer';
 import type { WidgetSizeCapability } from '@/lib/widget-sizes';
 
@@ -30,12 +32,19 @@ const OPEN_BAND = 64;
 const CARD_FOOT = 48;
 const CARD_EDGE = 12;
 
+/** What a drawing is made from: the tile as it is now and the home's accessories. */
+interface Drawn {
+  tile: TileDefinition;
+  accessories: HomeKitAccessory[];
+}
+
 /** The drawing as the whole card: what a camera's still is to a camera's card. */
-function TileCardPicture({ content }: { content: TileContent }) {
+function TileCardPicture({ tile, accessories }: Drawn) {
   return (
     <div data-tile-card-picture className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl bg-[#0f1217]">
       <TilePicture
-        content={content}
+        tile={tile}
+        accessories={accessories}
         view="card"
         inset={{ top: CARD_EDGE, right: CARD_EDGE, bottom: CARD_FOOT, left: CARD_EDGE }}
       />
@@ -47,7 +56,7 @@ function TileCardPicture({ content }: { content: TileContent }) {
  * The drawing, opened: as wide as the panel, under the band the name sits on.
  * Sized like a camera's picture, so a phone held sideways gives it the screen.
  */
-function TileOpened({ content, expanded }: { content: TileContent; expanded: boolean }) {
+function TileOpened({ tile, accessories, expanded }: Drawn & { expanded: boolean }) {
   const { frameRef, maxHeight } = useCameraFrameHeight(expanded);
   const frameWidth = maxHeight === undefined ? undefined : maxHeight * ASPECT;
   useExpandedOverlayWidth(expanded ? Math.round(Math.max(300, Math.min(OPEN_WIDTH, frameWidth ?? OPEN_WIDTH))) : undefined);
@@ -61,7 +70,7 @@ function TileOpened({ content, expanded }: { content: TileContent; expanded: boo
           aspectRatio: ASPECT,
         }}
       >
-        <TilePicture content={content} view="card" inset={{ top: 8, right: 28, bottom: 28, left: 28 }} />
+        <TilePicture tile={tile} accessories={accessories} view="card" inset={{ top: 8, right: 28, bottom: 28, left: 28 }} />
       </div>
     </div>
   );
@@ -101,10 +110,6 @@ export const TileWidget: React.FC<WidgetProps> = memo(({
   const home = useHomeTiles();
   // The tile as it is now: the stand-in carries the one it was made from.
   const tile = home.tiles.find((entry) => entry.id === accessory.id) ?? tileOf(accessory);
-  const content = useMemo(
-    () => (tile ? tileContent(tile, home.accessories) : { title: accessory.name, empty: 'No tile' }),
-    [tile, home.accessories, accessory.name],
-  );
 
   // Said once: the answer never changes, and the callback is new every render.
   const report = useRef(onSizeCapability);
@@ -129,7 +134,7 @@ export const TileWidget: React.FC<WidgetProps> = memo(({
         isOn={false}
         isReachable
         accessory={accessory}
-        collapsedPreview={<TileCardPicture content={content} />}
+        collapsedPreview={tile ? <TileCardPicture tile={tile} accessories={home.accessories} /> : undefined}
         size={size}
         sizeOptions={sizeOptions}
         onSizeChange={onSizeChange}
@@ -140,7 +145,7 @@ export const TileWidget: React.FC<WidgetProps> = memo(({
         heroShape="block"
         heroStack
         heroImmersive={preview.expanded}
-        hero={showHero ? <TileOpened content={content} expanded={preview.expanded} /> : undefined}
+        hero={showHero && tile ? <TileOpened tile={tile} accessories={home.accessories} expanded={preview.expanded} /> : undefined}
         childrenVisible={preview.expanded && !shortScreen}
         onEdit={tile && edit ? () => edit(tile) : undefined}
         editLabel="Edit Tile"

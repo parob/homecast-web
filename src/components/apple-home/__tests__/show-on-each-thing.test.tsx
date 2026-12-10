@@ -132,7 +132,8 @@ describe('a real accessory', () => {
     fireEvent.click(screen.getByRole('button'));
     await waitFor(() => expect(store.saveTile).toHaveBeenCalledTimes(1));
     expect(store.saveTile.mock.calls[0][0]).toMatchObject({
-      kind: 'reading', homeId: HOME, accessoryId: 'AAAA', characteristicType: 'current_temperature', name: 'Bedroom 2', appleHome: true,
+      kind: 'parts', homeId: HOME, name: 'Bedroom 2', appleHome: true,
+      parts: [{ type: 'reading', accessoryId: 'AAAA', characteristicType: 'current_temperature' }],
     });
     await waitFor(() => expect(toasts.success).toHaveBeenCalledWith('Shown in Apple Home'));
   });

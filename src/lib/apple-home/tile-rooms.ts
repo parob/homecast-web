@@ -8,7 +8,8 @@
  *
  *   1. shown in Apple Home, and a person has put it in a room there: that room;
  *   2. otherwise the room chosen for it in Homecast;
- *   3. otherwise worked out: everything it shows is in one room, so it is there;
+ *   3. otherwise worked out: everything it shows that is in a room is in the
+ *      same one, so it is there (`automaticRoomId`, which the editor shows too);
  *   4. otherwise the home itself, with the other things that have no room.
  *
  * A room's grid is a grid of accessories, so a tile goes into it as one: the
@@ -18,7 +19,7 @@
  */
 
 import type { HomeKitAccessory } from '@/lib/graphql/types';
-import { tileAccessoryIds } from './tiles';
+import { automaticRoomId } from './tiles';
 import type { TileDefinition } from './types';
 
 /** What a tile's stand-in says its category is. Only this module reads it. */
@@ -66,29 +67,12 @@ export function placeTile(
   const chosen = known(tile.roomId);
   if (chosen) return { room: chosen, from: 'chosen' };
 
-  // Worked out: one room holds everything it shows. Something with no room, or
-  // a summary of the whole home, means the tile is about the home.
-  let only: TileRoom | undefined;
-  let any = false;
-  const take = (roomId: string | null | undefined): boolean => {
-    const room = known(roomId ?? undefined);
-    if (!room) return false;
-    if (only && !same(only.id, room.id)) return false;
-    only = room;
-    any = true;
-    return true;
-  };
-  for (const id of tileAccessoryIds(tile)) {
-    const accessory = accessories.find((entry) => entry.id.toUpperCase() === id.toUpperCase());
-    // One that has gone says nothing about where the tile is.
-    if (!accessory) continue;
-    if (!take(accessory.roomId)) return { room: null, from: 'none' };
-  }
-  for (const part of tile.parts ?? []) {
-    if (part.type !== 'summary') continue;
-    if (!take(part.roomId)) return { room: null, from: 'none' };
-  }
-  return any && only ? { room: only, from: 'automatic' } : { room: null, from: 'none' };
+  // Worked out, by the rule the editor's "Automatic" states: the one room
+  // everything it shows is in. Things in no room (the time, typed words, a
+  // summary of the whole home) settle nothing; things in two rooms mean the
+  // tile is about the home.
+  const automatic = known(automaticRoomId(tile, accessories as Parameters<typeof automaticRoomId>[1]));
+  return automatic ? { room: automatic, from: 'automatic' } : { room: null, from: 'none' };
 }
 
 /**
