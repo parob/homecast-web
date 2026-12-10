@@ -10,6 +10,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import { AccountDetailsView, type AccountDetailsViewProps } from '../AccountDetailsSection';
+import { SettingsLayoutProvider } from '../kit';
 
 afterEach(cleanup);
 
@@ -161,5 +162,60 @@ describe('AccountDetailsView — password', () => {
     fireEvent.change(screen.getByLabelText(/^new password$/i), { target: { value: NEW_PASSWORD } });
     fireEvent.click(confirm());
     expect((await screen.findByRole('alert')).textContent).toContain('Network down');
+  });
+});
+
+describe('AccountDetailsView — on a phone', () => {
+  function onPhone(over: Partial<AccountDetailsViewProps> = {}) {
+    const props: AccountDetailsViewProps = {
+      email: 'ada@example.com',
+      name: 'Ada Lovelace',
+      onSaveName: vi.fn().mockResolvedValue({ success: true }),
+      onChangePassword: vi.fn().mockResolvedValue({ success: true }),
+      ...over,
+    };
+    render(
+      <SettingsLayoutProvider value={{ phone: true, navigate: () => {} }}>
+        <AccountDetailsView {...props} />
+      </SettingsLayoutProvider>,
+    );
+    return props;
+  }
+
+  it('heads the page with who you are, centred, over your address', () => {
+    onPhone();
+    const identity = screen.getByTestId('account-identity');
+    expect(within(identity).getByTestId('account-name').textContent).toBe('Ada Lovelace');
+    expect(within(identity).getByTestId('account-email').textContent).toBe('ada@example.com');
+    expect(identity.textContent).toContain('AL');
+    expect(identity.className).toContain('items-center');
+    // No Edit button beside it: the name is a row below.
+    expect(within(identity).queryByRole('button')).toBeNull();
+  });
+
+  it('says the address once when there is no name yet', () => {
+    onPhone({ name: null });
+    expect(screen.getByTestId('account-name').textContent).toBe('ada@example.com');
+    expect(screen.queryByTestId('account-email')).toBeNull();
+    expect(screen.getByTestId('account-name-row').textContent).toContain('Add your name');
+  });
+
+  it('makes the name a row that opens its field in place, and saves from there', async () => {
+    const props = onPhone();
+    const row = screen.getByTestId('account-name-row');
+    expect(row.textContent).toContain('Ada Lovelace');
+    fireEvent.click(row);
+    const field = screen.getByLabelText('Name') as HTMLInputElement;
+    fireEvent.change(field, { target: { value: 'Ada King' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(props.onSaveName).toHaveBeenCalledWith('Ada King'));
+    await waitFor(() => expect(screen.getByTestId('account-name-row')).toBeTruthy());
+  });
+
+  it('makes the password a row that opens the same dialog', () => {
+    onPhone();
+    expect(screen.queryByRole('button', { name: 'Change' })).toBeNull();
+    fireEvent.click(screen.getByTestId('account-password-row'));
+    expect(screen.getByRole('heading', { name: 'Change password' })).toBeTruthy();
   });
 });

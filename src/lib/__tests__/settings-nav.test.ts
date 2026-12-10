@@ -250,17 +250,15 @@ describe('settingsPhoneIndex', () => {
     expect(settingsPhoneIndex(settingsNav(cloud), false)).toEqual(settingsNav(cloud));
   });
 
-  it('drops Account, which the card stands for, and seats Connected apps beside Plan', () => {
+  it('drops Account and Plan: the card stands for one and Account lists the other', () => {
     expect(ids(cloud, true)).toEqual([
       ['homes'],
       ['appearance', 'notifications', 'agent'],
-      ['plan', 'integrations'],
-      ['self-hosted-relay', 'help'],
+      ['integrations', 'self-hosted-relay', 'help'],
     ]);
   });
 
-  it('leaves Connected apps where it was when Plan is not there to sit with', () => {
-    // Community has no Plan: the account group empties and goes.
+  it('is the same without a Plan page', () => {
     expect(ids(community, true)).toEqual([
       ['homes'],
       ['appearance'],
@@ -268,9 +266,9 @@ describe('settingsPhoneIndex', () => {
     ]);
   });
 
-  it('never lists a page twice or loses one other than Account', () => {
+  it('never lists a page twice, and loses only Account and Plan', () => {
     for (const flags of [cloud, community, { ...cloud, relayPage: false, planPage: false }]) {
-      const before = settingsNav(flags).flatMap(g => g.items.map(i => i.id)).filter(id => id !== 'account').sort();
+      const before = settingsNav(flags).flatMap(g => g.items.map(i => i.id)).filter(id => id !== 'account' && id !== 'plan').sort();
       const after = ids(flags, true).flat().sort();
       expect(after).toEqual(before);
     }

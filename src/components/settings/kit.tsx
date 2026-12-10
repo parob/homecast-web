@@ -374,7 +374,9 @@ export function SettingsRow({ title, description, info, control, leading, indent
     'flex min-h-[3.25rem] w-full items-center gap-3 px-4 py-2.5 text-left',
     phone && INSET_RULE_ROW,
     indent && 'min-h-[2.75rem] bg-muted/25 pl-11',
-    onClick && 'transition-colors hover:bg-muted/40',
+    // A touch has no hover, and a hover style there sticks to the row last
+    // pressed until something else is: on a phone the row answers the press.
+    onClick && (phone ? 'transition-colors active:bg-muted/60' : 'transition-colors hover:bg-muted/40'),
     className,
   );
   if (onClick) {

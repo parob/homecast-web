@@ -201,6 +201,11 @@ test.describe('Settings: the homes, then every page by name', () => {
     await expect(account).toBeVisible();
     await expect(account.getByTestId('account-identity')).toContainText('alex@example.com');
     await expect(account.getByText('Password', { exact: true })).toBeVisible();
+    if (label === 'phone') {
+      // Who you are heads the page; the name and password are rows beneath.
+      await expect(account.getByTestId('account-name-row')).toBeVisible();
+      await expect(account.getByTestId('account-sign-out')).toHaveText('Sign out');
+    }
     // Plan is its own page, not a row here.
     await expect(account.getByTestId('account-plan-row')).toHaveCount(0);
     await page.waitForTimeout(300);
@@ -277,6 +282,15 @@ test.describe('Settings: the homes, then every page by name', () => {
     await expect(menu.getByRole('button', { name: /^Add a home/ })).toBeVisible();
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(OUT, `${label}-9-menu.png`) });
+
+    // Add a home is a pop-up over whatever is showing, not a page to go to.
+    await menu.getByRole('button', { name: /^Add a home/ }).click();
+    await expect(page.getByTestId('add-home-chooser')).toBeVisible();
+    await expect(dialog.getByTestId('homes-settings')).toHaveCount(0);
+    if (mobile) await expect(dialog.getByTestId('settings-index')).toBeVisible();
+    else await expect(dialog.getByTestId('home-settings')).toBeVisible();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(OUT, `${label}-13-add-home.png`) });
   });
 
   test('on a phone it is drawn as iOS draws its own Settings: a grey page, white cards, colour tiles', async ({ page }, testInfo) => {

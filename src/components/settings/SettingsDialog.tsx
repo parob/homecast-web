@@ -30,7 +30,7 @@ import { isMQTTAvailable } from '@/lib/mqtt-bridge';
 import { FREE_PLAN_NAME, PAID_PLAN_NAME, isPaidPlan } from '@/lib/plan';
 import {
   DEFAULT_SETTINGS_TAB, SETTINGS_PAGE_META, SETTINGS_PAGE_TONE, resolveSettingsTab, settingsNav,
-  settingsPageLabel, settingsPhoneIndex, startupOnRelayPage, visibleSettingsTabs,
+  PHONE_PLAN_PARENT, settingsPageLabel, settingsPhoneIndex, startupOnRelayPage, visibleSettingsTabs,
   type AnySettingsTab, type SettingsNavFlags, type SettingsSearchEntry, type SettingsTab as SettingsPage,
 } from '@/lib/settings-nav';
 import { accountInitials } from '@/lib/account-initials';
@@ -182,8 +182,6 @@ interface Selection {
   item: { key: string; title: string } | null;
   /** A group on the page to scroll to. */
   anchor?: string;
-  /** Within Homes, with no home: adding one was asked for. */
-  adding?: boolean;
   /** Bumped on every navigation, so going to the same anchor twice scrolls twice. */
   nonce: number;
 }
@@ -247,6 +245,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const isMobile = useIsMobile();
   const phone = !!isMobile;
   const [sel, setSel] = useState<Selection>({ tab: DEFAULT_SETTINGS_TAB, homeId: null, homePage: null, item: null, nonce: 0 });
+  // Counts presses of "Add a home". Above zero the pop-ups are mounted, and
+  // each change opens them again.
+  const [addHome, setAddHome] = useState(0);
   // Phone only: whether the index is showing rather than a page.
   const [phoneIndex, setPhoneIndex] = useState(true);
   const [indexSearching, setIndexSearching] = useState(false);
@@ -303,6 +304,11 @@ export function SettingsDialog(props: SettingsDialogProps) {
   }, [flags]);
 
   const navigate = useCallback<SettingsLayout['navigate']>((tab, target) => {
+    // Adding a home is a pop-up over whatever is showing, not a page to go to.
+    if (tab === 'homes' && target?.add) {
+      setAddHome(count => count + 1);
+      return;
+    }
     pendingTab.current = null;
     const resolved = resolveSettingsTab(tab, flagsRef.current);
     setSel(prev => ({
@@ -312,7 +318,6 @@ export function SettingsDialog(props: SettingsDialogProps) {
       // Only for the page that was asked for: an item is that page's own.
       item: resolved.tab === tab ? target?.item ?? null : null,
       anchor: resolved.tab === tab ? target?.anchor : resolved.anchor,
-      adding: resolved.tab === 'homes' && tab === 'homes' && !!target?.add,
       nonce: prev.nonce + 1,
     }));
     setPhoneIndex(false);
@@ -358,7 +363,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
   // Homes with nothing more specific asked for is the first home. The page
   // behind it still exists for what belongs to no one home: adding one, a
   // setup that is under way, and somewhere to be when there are none yet.
-  const overviewAsked = !!sel.adding || !!sel.anchor || !!sel.item || !!props.autoOpenEnroll || !!props.cloudRelayPrefilledHome;
+  const overviewAsked = !!sel.anchor || !!sel.item || !!props.autoOpenEnroll || !!props.cloudRelayPrefilledHome;
   // A phone's index lists the homes, so it only lands on one when one of a
   // home's pages was asked for without saying whose (a search result).
   const landingHome = (!phone || !!sel.homePage) && sel.tab === 'homes' && !sel.homeId && !overviewAsked
@@ -485,7 +490,6 @@ export function SettingsDialog(props: SettingsDialogProps) {
             cloudSignupsAvailable={props.cloudSignupsAvailable}
             developerMode={developerMode}
             onSelectHome={homeId => navigate('homes', { homeId })}
-            openChooser={sel.adding ? sel.nonce : 0}
           />
         );
       case 'appearance':
@@ -508,6 +512,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
             userEmail={props.userEmail}
             logout={props.logout}
             resetAndUninstall={props.resetAndUninstall}
+            plan={planPage ? plan : null}
           />
         );
       case 'help':
@@ -748,8 +753,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                         type="button"
                         data-testid="settings-add-home"
                         onClick={() => navigate('homes', { add: true })}
-                        aria-current={sel.tab === 'homes' && !selectedHome ? 'page' : undefined}
-                        className={railRow(sel.tab === 'homes' && !selectedHome)}
+                        className={railRow(false)}
                       >
                         <Plus className="h-4 w-4 shrink-0" />
                         <span className="min-w-0 flex-1 truncate">Add a home</span>
@@ -792,8 +796,11 @@ export function SettingsDialog(props: SettingsDialogProps) {
     ? { label: selectedHome ? HOME_PAGE_LABEL.sharing : SETTINGS_PAGE_META.account.label, go: backFromLink }
     : selectedHome && homePage
       ? { label: selectedHome.name, go: () => navigate('homes', { homeId: selectedHome.id }) }
-      // The index lists the homes, so that is one step up from a home's menu.
-      : { label: 'Settings', go: () => setPhoneIndex(true) };
+      // Plan opens from Account when the index is headed by the account card.
+      : sel.tab === 'plan' && accountCard
+        ? { label: SETTINGS_PAGE_META[PHONE_PLAN_PARENT].label, go: () => navigate(PHONE_PLAN_PARENT) }
+        // The index lists the homes, so that is one step up from a home's menu.
+        : { label: 'Settings', go: () => setPhoneIndex(true) };
 
   // A home's own menu: the home, before any one of its pages.
   const phoneHomeMenu = phone && !!selectedHome && !homePage && !sel.item;
@@ -983,6 +990,23 @@ export function SettingsDialog(props: SettingsDialogProps) {
               different colour from the sheet between them. Its grey comes from
               `settings-grouped` changing what that one background-color is. */}
           {phone ? phoneView : desktop}
+          {/* The ways to add a home, and the setup that follows, over whatever
+              page is showing. Mounted on the first press: it asks the server
+              about enrolments, which nothing needs until then. */}
+          {addHome > 0 && (
+            <HomesSection
+              dialogsOnly
+              openChooser={addHome}
+              homes={props.homes}
+              accountType={props.accountType}
+              handleUpgradeForCloudRelay={props.handleUpgradeForCloudRelay}
+              isInMacApp={isInMacApp}
+              isInMobileApp={isInMobileApp}
+              cloudSignupsAvailable={props.cloudSignupsAvailable}
+              developerMode={developerMode}
+              onSelectHome={homeId => navigate('homes', { homeId })}
+            />
+          )}
         </SettingsLayoutProvider>
       </DialogContent>
     </Dialog>

@@ -17,7 +17,7 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { LogOut, Trash2, Plus, X, Key, Loader2 } from 'lucide-react';
+import { LogOut, Trash2, Plus, X, Key, Loader2, CreditCard } from 'lucide-react';
 import { config, isCommunity } from '@/lib/config';
 import { thisDeviceNoun } from '@/lib/platform';
 import { SETTINGS_PAGE_META } from '@/lib/settings-nav';
@@ -25,7 +25,8 @@ import { toast } from 'sonner';
 import { isRelayCapable } from '@/native/homekit-bridge';
 import { DeleteAccountSection } from './DeleteAccountSection';
 import { AccountDetailsSection } from './AccountDetailsSection';
-import { SettingsGroup, SettingsPageHeader, SettingsRow, useSettingsLayout } from './kit';
+import { SETTINGS_PAGE_TONE } from '@/lib/settings-nav';
+import { SettingsCard, SettingsGroup, SettingsNavRow, SettingsPageHeader, SettingsRow, useSettingsLayout } from './kit';
 
 interface CommunityUser {
   id: string;
@@ -35,6 +36,8 @@ interface CommunityUser {
 }
 
 interface AccountSectionProps {
+  /** The plan's name, where there is a Plan page: a phone lists it here. */
+  plan?: string | null;
   userEmail: string | undefined;
   logout: () => void;
   resetAndUninstall?: () => Promise<void>;
@@ -93,9 +96,9 @@ async function communityGraphQL(operationName: string, variables: Record<string,
  *
  * Startup, tutorial, developer and version rows are on Help & About.
  */
-export function AccountSection({ userEmail, logout, resetAndUninstall }: AccountSectionProps) {
+export function AccountSection({ userEmail, logout, resetAndUninstall, plan }: AccountSectionProps) {
   const [confirmingSignOut, setConfirmingSignOut] = useState(false);
-  const { navigate } = useSettingsLayout();
+  const { navigate, phone } = useSettingsLayout();
   const onRelayMac = isCommunity && isRelayCapable();
   const noun = thisDeviceNoun();
   const thisDevice = noun === 'device' ? 'this device' : `this ${noun}`;
@@ -124,6 +127,24 @@ export function AccountSection({ userEmail, logout, resetAndUninstall }: Account
         ) : (
           <AccountDetailsSection email={userEmail} />
         )
+      )}
+
+      {/* On a phone Plan is here and not on the index: the card that opens this
+          page names the plan, and this is where it leads. A desktop has it in
+          the menu beside Account. */}
+      {phone && plan && (
+        <section id="plan" data-settings-group="plan">
+          <SettingsCard>
+            <SettingsNavRow
+              testId="account-plan-row"
+              tone={SETTINGS_PAGE_TONE.plan}
+              icon={<CreditCard />}
+              label={SETTINGS_PAGE_META.plan.label}
+              value={plan}
+              onClick={() => navigate('plan')}
+            />
+          </SettingsCard>
+        </section>
       )}
 
       {/* Links that are no one home's: a collection's. Each home's own are on
@@ -167,12 +188,24 @@ export function AccountSection({ userEmail, logout, resetAndUninstall }: Account
         // One row, and the confirmation it opens. It was a row under a
         // "This session" heading with a red button at its end.
         <SettingsGroup id="session">
-          <SettingsRow
-            testId="account-sign-out"
-            leading={<LogOut className="h-[1.125rem] w-[1.125rem] text-muted-foreground" aria-hidden="true" />}
-            title="Sign out"
-            onClick={() => setConfirmingSignOut(true)}
-          />
+          {phone ? (
+            // An action, written as iOS writes one: the accent colour, no icon.
+            <button
+              type="button"
+              data-testid="account-sign-out"
+              onClick={() => setConfirmingSignOut(true)}
+              className="flex min-h-[3.125rem] w-full items-center px-4 py-2 text-left text-[0.9375rem] text-primary transition-colors active:bg-muted/60"
+            >
+              Sign out
+            </button>
+          ) : (
+            <SettingsRow
+              testId="account-sign-out"
+              leading={<LogOut className="h-[1.125rem] w-[1.125rem] text-muted-foreground" aria-hidden="true" />}
+              title="Sign out"
+              onClick={() => setConfirmingSignOut(true)}
+            />
+          )}
           <AlertDialog open={confirmingSignOut} onOpenChange={setConfirmingSignOut}>
             <AlertDialogContent>
               <AlertDialogHeader>
