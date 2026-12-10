@@ -1,5 +1,5 @@
 import { CrossHomeShareLinks } from './ShareLinks';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback , type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -38,6 +38,12 @@ interface CommunityUser {
 interface AccountSectionProps {
   /** The plan's name, where there is a Plan page: a phone lists it here. */
   plan?: string | null;
+  /**
+   * The plan itself — name, price, what to do about it — drawn by the cloud
+   * package, where it has one. A phone shows it here in place of the row that
+   * only led to the Plan page.
+   */
+  planSummary?: ReactNode;
   userEmail: string | undefined;
   logout: () => void;
   resetAndUninstall?: () => Promise<void>;
@@ -96,7 +102,7 @@ async function communityGraphQL(operationName: string, variables: Record<string,
  *
  * Startup, tutorial, developer and version rows are on Help & About.
  */
-export function AccountSection({ userEmail, logout, resetAndUninstall, plan }: AccountSectionProps) {
+export function AccountSection({ userEmail, logout, resetAndUninstall, plan, planSummary }: AccountSectionProps) {
   const [confirmingSignOut, setConfirmingSignOut] = useState(false);
   const { navigate, phone } = useSettingsLayout();
   const onRelayMac = isCommunity && isRelayCapable();
@@ -130,9 +136,11 @@ export function AccountSection({ userEmail, logout, resetAndUninstall, plan }: A
       )}
 
       {/* On a phone Plan is here and not on the index: the card that opens this
-          page names the plan, and this is where it leads. A desktop has it in
-          the menu beside Account. */}
-      {phone && plan && (
+          page names the plan, so this page says what it is and what to do
+          about it. A desktop has Plan in the menu beside Account. A cloud
+          package older than the summary gets the row that leads to its page. */}
+      {phone && planSummary}
+      {phone && !planSummary && plan && (
         <section id="plan" data-settings-group="plan">
           <SettingsCard>
             <SettingsNavRow
