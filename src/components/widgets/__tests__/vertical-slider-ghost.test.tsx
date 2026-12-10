@@ -166,3 +166,72 @@ describe('what the number says', () => {
     expect(screen.getByText('42%')).toBeTruthy();
   });
 });
+
+describe('a drag always ends', () => {
+  /** What the bar says its value is: the finger's while one is down. */
+  const shown = () => slider().getAttribute('aria-valuenow');
+
+  const down = (y: number) => fireEvent.pointerDown(prepare(slider()), { clientY: y, pointerId: 1 });
+
+  it('writes once on release, and goes back to showing the value', () => {
+    const onCommit = vi.fn();
+    const onDragChange = vi.fn();
+    render(<VerticalSlider value={30} invert commitMode="release" step={5} onCommit={onCommit} onDragChange={onDragChange} />);
+    down(60);
+    fireEvent.pointerMove(slider(), { clientY: 160, pointerId: 1 });
+    expect(shown()).toBe('80');
+    expect(onCommit).not.toHaveBeenCalled();
+
+    fireEvent.pointerUp(slider(), { clientY: 160, pointerId: 1 });
+    // The browser follows a release with lost capture; one release, one write.
+    fireEvent.lostPointerCapture(slider(), { pointerId: 1 });
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenCalledWith(80);
+    expect(shown()).toBe('30');
+    // Whoever is showing the finger's value outside the bar is told it is up.
+    expect(onDragChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it('ends when the bar is disabled mid-drag, without writing', () => {
+    // The accessory dropped out while the finger was down. The release used to
+    // be ignored outright, leaving the bar on the finger's value for good.
+    const onCommit = vi.fn();
+    const { rerender } = render(<VerticalSlider value={30} invert commitMode="release" step={5} onCommit={onCommit} />);
+    down(160);
+    expect(shown()).toBe('80');
+
+    rerender(<VerticalSlider value={30} invert commitMode="release" step={5} onCommit={onCommit} disabled />);
+    fireEvent.pointerUp(slider(), { clientY: 160, pointerId: 1 });
+    expect(shown()).toBe('30');
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it('ends when capture is lost with no release at all, without writing', () => {
+    const onCommit = vi.fn();
+    render(<VerticalSlider value={30} invert commitMode="release" step={5} onCommit={onCommit} />);
+    down(160);
+    fireEvent.lostPointerCapture(slider(), { pointerId: 1 });
+    expect(shown()).toBe('30');
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it('does not move a blind because the system took the touch', () => {
+    // One write per drag, made on release — and a cancel is not a release.
+    const onCommit = vi.fn();
+    render(<VerticalSlider value={30} invert commitMode="release" step={5} onCommit={onCommit} />);
+    down(160);
+    fireEvent.pointerCancel(slider(), { pointerId: 1 });
+    expect(shown()).toBe('30');
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it('still lands a live bar on its last step when cancelled', () => {
+    // A bar that writes as it goes has sent everything but the final value.
+    const onCommit = vi.fn();
+    render(<VerticalSlider value={30} step={5} onCommit={onCommit} />);
+    down(100);
+    fireEvent.pointerCancel(slider(), { pointerId: 1 });
+    expect(onCommit).toHaveBeenLastCalledWith(50);
+    expect(shown()).toBe('30');
+  });
+});

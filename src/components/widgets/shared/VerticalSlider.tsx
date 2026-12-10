@@ -132,7 +132,14 @@ export const VerticalSlider: React.FC<VerticalSliderProps> = ({
   const { heroDense } = useWidgetColors();
   const isDense = dense ?? heroDense;
   const trackRef = useRef<HTMLDivElement>(null);
-  const [dragging, setDragging] = useState<number | null>(null);
+  const [dragging, setDraggingState] = useState<number | null>(null);
+  // Where the finger is, as the handlers know it rather than as the last render
+  // did — so a release can read it and act on it from the event itself.
+  const draggingNow = useRef<number | null>(null);
+  const setDragging = useCallback((next: number | null) => {
+    draggingNow.current = next;
+    setDraggingState(next);
+  }, []);
   // After the render, not inside the state update: telling a parent mid-update
   // is a render of one component setting another's state.
   const dragListener = useRef(onDragChange);
@@ -171,7 +178,7 @@ export const VerticalSlider: React.FC<VerticalSliderProps> = ({
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     setDragging(valueFromY(e.clientY));
-  }, [disabled, valueFromY]);
+  }, [disabled, setDragging, valueFromY]);
 
   const handlePointerMove = useCallback((e: React.PointerEvent) => {
     if (disabled || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
@@ -183,18 +190,46 @@ export const VerticalSlider: React.FC<VerticalSliderProps> = ({
       lastCommit.current = now;
       onCommit(next);
     }
-  }, [commitMode, disabled, onCommit, valueFromY]);
+  }, [commitMode, disabled, onCommit, setDragging, valueFromY]);
+
+  /**
+   * The drag is over, however it ended. Always clears it; writes only if asked.
+   *
+   * Three things this used to get wrong, each of which could leave the bar
+   * showing the finger's value for good — the preview frame, frozen, over a
+   * device doing something else:
+   *
+   * - It returned early when the bar was disabled, so a bar that went disabled
+   *   mid-drag (the accessory dropping out as you held it) never saw the
+   *   release at all.
+   * - It only heard `pointerup` and `pointercancel`. Capture can be lost with
+   *   neither — the element leaving the page, the system taking the touch.
+   * - The write was made from inside the state updater, which React may run
+   *   during a render and may run twice. A device write is not something to
+   *   make twice, and everything it sets off was happening mid-render.
+   *
+   * Idempotent, because a release is normally followed by lost capture.
+   */
+  const endDrag = useCallback((commit: boolean) => {
+    const value = draggingNow.current;
+    if (value === null) return;
+    setDragging(null);
+    if (commit && !disabled) onCommit(value);
+  }, [disabled, onCommit, setDragging]);
 
   const handlePointerUp = useCallback((e: React.PointerEvent) => {
-    if (disabled) return;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
-    setDragging(prev => {
-      if (prev !== null) onCommit(prev);
-      return null;
-    });
-  }, [disabled, onCommit]);
+    endDrag(true);
+  }, [endDrag]);
+
+  // Cancelled is not released: the system took the gesture, and where the
+  // finger happened to be is not somewhere it chose. A bar that writes as it
+  // goes has already sent everything but the last step, so it keeps that; a
+  // bar that sends one write on release has not been released.
+  const handlePointerCancel = useCallback(() => endDrag(commitMode === 'live'), [commitMode, endDrag]);
+  const handleLostCapture = useCallback(() => endDrag(false), [endDrag]);
 
   // The finger if there is one, else the device's own reading, else the value.
   const readoutSource = dragging ?? readoutValue ?? value;
@@ -222,7 +257,8 @@ export const VerticalSlider: React.FC<VerticalSliderProps> = ({
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
+      onLostPointerCapture={handleLostCapture}
       onClick={(e) => e.stopPropagation()}
       // touch-action:none — without it the browser claims the vertical drag for
       // page scrolling and the bar only ever sees a tap.
