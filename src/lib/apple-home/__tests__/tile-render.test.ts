@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import {
   GLANCE_SAFE, MIN_CELL, MIN_ROW_HEIGHT, TILE_HEIGHT, TILE_WIDTH, clockWords, describeContent, formatReading, formatTimeLeft,
-  layoutParts, ticksEvery, tileContent,
+  layoutParts, paintTileCard, ticksEvery, tileContent,
 } from '../tile-render';
 import type { TileDefinition, TilePart } from '../types';
 

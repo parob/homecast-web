@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import {
-  WHOLE_HOME, addableParts, asPartsTile, automaticRoomId, describePart, findReadingTile, isTileHidden, mainReading, orderTiles,
+  WHOLE_HOME, addableParts, asPartsTile, automaticRoomId, describePart, findReadingTile, mainReading,
   partKey, partsOf, readingChoices, readingDraft, suggestedTiles, tileAccessoryIds, tileAutoName, tileName, whyNotSaveable,
-  withTileHidden,
 } from '../tiles';
 import { TILE_PART_LIMIT, type TileDefinition, type TilePart } from '../types';
 
@@ -271,31 +270,5 @@ describe('whether a tile can be saved', () => {
     expect(whyNotSaveable({ name: 'Empty', homeId: HOME, kind: 'parts', parts: [] })).toBe('Add something to show');
     expect(whyNotSaveable({ name: 'Old', homeId: HOME, kind: 'list', accessoryIds: [] })).toBe('Add something to show');
     expect(whyNotSaveable({ name: 'Note', homeId: HOME, kind: 'parts', parts: [{ type: 'text', text: '  ' }] })).toBe('Type the words');
-  });
-});
-
-describe('the order of the home\'s tiles', () => {
-  const tiles = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
-
-  it('is as arranged, with anything not arranged after, as it was made', () => {
-    expect(orderTiles(tiles, ['c', 'a']).map((entry) => entry.id)).toEqual(['c', 'a', 'b']);
-    expect(orderTiles(tiles, undefined).map((entry) => entry.id)).toEqual(['a', 'b', 'c']);
-  });
-
-  it('skips a tile that has since been deleted, and one named twice', () => {
-    expect(orderTiles(tiles, ['gone', 'b', 'b']).map((entry) => entry.id)).toEqual(['b', 'a', 'c']);
-  });
-});
-
-describe('hiding a tile from the home', () => {
-  it('is a list of the hidden ones, so a tile nobody has hidden is shown', () => {
-    expect(isTileHidden(undefined, 'a')).toBe(false);
-    expect(isTileHidden(['a'], 'a')).toBe(true);
-  });
-
-  it('writes the same list for the same set', () => {
-    expect(withTileHidden(['b'], 'a', true)).toEqual(['a', 'b']);
-    expect(withTileHidden(['a', 'b'], 'a', true)).toEqual(['a', 'b']);
-    expect(withTileHidden(['a', 'b'], 'a', false)).toEqual(['b']);
   });
 });

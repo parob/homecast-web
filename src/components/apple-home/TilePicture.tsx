@@ -17,6 +17,8 @@ interface Shared {
   view?: 'picture' | 'room' | 'card';
   /** `card` only: what to keep clear, in CSS pixels, where the card writes over the picture. */
   inset?: CardInset;
+  /** `card` only: nothing is written beneath the drawing, so it sits in the middle of its space. */
+  middle?: boolean;
   className?: string;
 }
 
@@ -48,7 +50,7 @@ export function useTileContent(tile: TileDefinition | undefined, accessories: Ho
  * A tile, drawn. The drawing is the one the relay hands to Apple Home, so a
  * tile looks here the way it looks there; nothing is redrawn in markup.
  */
-export function TilePicture({ content: given, tile, accessories, view = 'picture', inset, className }: Props) {
+export function TilePicture({ content: given, tile, accessories, view = 'picture', inset, middle, className }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const live = useTileContent(tile, accessories);
   const content = given ?? live ?? { title: '', parts: [] };
@@ -62,7 +64,11 @@ export function TilePicture({ content: given, tile, accessories, view = 'picture
     const element = canvas.current;
     if (!card || !element) return;
     const measure = () => {
-      const { width, height } = element.getBoundingClientRect();
+      // Its laid-out size, not its size on screen: a panel that is opening is
+      // scaled up from the card it came from, and measured then, the drawing
+      // was made small and stretched (it looked out of focus once open).
+      const width = element.clientWidth;
+      const height = element.clientHeight;
       setSize((was) => (was && Math.abs(was.width - width) < 0.5 && Math.abs(was.height - height) < 0.5 ? was : { width, height }));
     };
     measure();
@@ -85,7 +91,7 @@ export function TilePicture({ content: given, tile, accessories, view = 'picture
       // Setting a canvas's size clears it, so only when it has changed.
       if (element.width !== width) element.width = width;
       if (element.height !== height) element.height = height;
-      paintTileCard(context, content, { width: size.width, height: size.height, scale, inset });
+      paintTileCard(context, content, { width: size.width, height: size.height, scale, inset, middle });
       return;
     }
     const now = new Date();
@@ -97,7 +103,7 @@ export function TilePicture({ content: given, tile, accessories, view = 'picture
     context.restore();
     // `content` is a new object on every render; what it says is what this follows.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature, room, card, size?.width, size?.height, insetKey]);
+  }, [signature, room, card, size?.width, size?.height, insetKey, middle]);
 
   if (card) {
     return (

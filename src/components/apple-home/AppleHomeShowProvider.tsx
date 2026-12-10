@@ -32,7 +32,7 @@ interface Props {
   /** The home's accessories, with their values. */
   accessories: HomeKitAccessory[];
   /** The home's rooms: where a tile can be. */
-  rooms: readonly TileRoom[];
+  rooms: TileRoom[];
   /** False for someone who may look and not change, and on a share link. */
   canEdit: boolean;
   /** Filled in while tiles can be made here, and emptied when they cannot. */

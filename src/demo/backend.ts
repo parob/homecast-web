@@ -122,7 +122,7 @@ const homekitAutomations = rows(MOCK_HOMEKIT_AUTOMATIONS).map((row) => homekitAu
 const virtualAccessories: Json[] = [];
 // Tiles: pictures Homecast draws. The demo home starts with two, both shown
 // in Apple Home, drawn from accessories it really has so that what a visitor
-// sees listed is something they can find on the dashboard.
+// sees on a tile is something they can find on the dashboard beside it.
 const tiles: Json[] = [];
 const accessTokens = rows(MOCK_ACCESS_TOKENS);
 const webhooks = rows(MOCK_WEBHOOKS).map((row) => webhookRow({}, row));
@@ -673,20 +673,25 @@ function demoTiles(): Json[] {
   const here = homeAccessories[HOME_ID] ?? [];
   const has = (accessory: DemoAccessory, type: string) =>
     accessory.services.some((service) => service.characteristics.some((characteristic) => characteristic.characteristicType === type));
+  // One in a room and one about the whole home, so a visitor meets both: a
+  // tile is in the room everything on it is in, and on the home otherwise.
   const warm = here.find((accessory) => has(accessory, 'current_temperature'));
   if (warm) {
+    const room = DEMO_ROOMS.find((entry) => entry.id === warm.roomId);
     tiles.push(storedRow('hc_tile', 'tile-temperature', HOME_ID, {
-      id: 'tile-temperature', name: warm.name, homeId: HOME_ID, kind: 'reading',
-      accessoryId: warm.id, characteristicType: 'current_temperature', appleHome: true,
+      id: 'tile-temperature', name: room?.name ?? warm.name, nameIsAutomatic: true, homeId: HOME_ID, kind: 'parts',
+      parts: [
+        { type: 'reading', accessoryId: warm.id, characteristicType: 'current_temperature', label: 'Temperature' },
+        ...(room ? [{ type: 'summary', of: 'lights_on', roomId: room.id }] : []),
+      ],
+      appleHome: true,
     }));
   }
-  const lights = here.filter((accessory) => has(accessory, 'power_state')).slice(0, 4);
-  if (lights.length > 0) {
-    tiles.push(storedRow('hc_tile', 'tile-lights', HOME_ID, {
-      id: 'tile-lights', name: 'Lights', homeId: HOME_ID, kind: 'list',
-      accessoryIds: lights.map((accessory) => accessory.id), appleHome: true,
-    }));
-  }
+  tiles.push(storedRow('hc_tile', 'tile-home', HOME_ID, {
+    id: 'tile-home', name: 'Home', homeId: HOME_ID, kind: 'parts',
+    parts: [{ type: 'summary', of: 'lights_on' }, { type: 'summary', of: 'unlocked' }],
+    appleHome: true,
+  }));
   return tiles;
 }
 let tilesSeeded = false;

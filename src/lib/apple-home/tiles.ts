@@ -437,32 +437,3 @@ export function whyNotSaveable(tile: TileDraft): string | null {
   // No name is not a reason: a tile nobody has named is named for what it shows.
   return null;
 }
-
-/**
- * The home's tiles in the order they were arranged. A tile not named in the
- * order comes after the ones that are, as it was made, so a new tile appears
- * at the end and an order written before it existed needs no change.
- */
-export function orderTiles<T extends { id: string }>(tiles: readonly T[], order: readonly string[] | undefined): T[] {
-  if (!order?.length) return [...tiles];
-  const remaining = new Map(tiles.map((tile) => [tile.id, tile]));
-  const ordered: T[] = [];
-  for (const id of order) {
-    const tile = remaining.get(id);
-    if (!tile) continue;
-    ordered.push(tile);
-    remaining.delete(id);
-  }
-  return [...ordered, ...remaining.values()];
-}
-
-export function isTileHidden(hidden: readonly string[] | undefined, id: string): boolean {
-  return !!hidden?.includes(id);
-}
-
-/** Hide a tile from the home's row, or put it back. Sorted, so the same set always writes the same list. */
-export function withTileHidden(hidden: readonly string[] | undefined, id: string, hide: boolean): string[] {
-  const next = new Set(hidden ?? []);
-  if (hide) next.add(id); else next.delete(id);
-  return [...next].sort();
-}

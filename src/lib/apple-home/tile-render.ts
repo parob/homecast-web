@@ -576,6 +576,12 @@ interface CellMetrics {
   /** Whether there is room for the line beneath the label, and any cell has one. */
   detail: boolean;
   bar: boolean;
+  /**
+   * How much of a cell's spare height goes under its figure. A card writes its
+   * name beneath the drawing, so the figure sits low, near it; opened, with
+   * nothing beneath, it sits in the middle.
+   */
+  under?: number;
 }
 
 /** A figure short enough to be a number or a word like "On": these are drawn alike. */
@@ -609,7 +615,7 @@ function drawCell(context: Context, said: TileSaid, box: Box, pt: number, metric
   const { x, width, barHeight, space } = cellGeometry(box, pt, metrics);
   // Every figure in the grid sits on the same line; a long word is drawn smaller on it.
   const size = isShort(said) ? metrics.size : fitFigure(context, said.figure, said.unit, metrics.size, width, Math.round(10 * pt));
-  const baseline = y + height * 0.06 + space - Math.max(0, (space - metrics.size) * 0.3);
+  const baseline = y + height * 0.06 + space - Math.max(0, (space - metrics.size) * (metrics.under ?? 0.3));
   drawFigure(context, said, x, baseline, size);
   let top = baseline + labelSize * 0.45;
   if (barHeight) {
@@ -682,7 +688,7 @@ function drawMore(context: Context, placed: Placed, box: Box, pt: number): void 
  * the picture and the glance are drawn large and shown small, so theirs is
  * well above one; a card's is the screen's own pixel ratio.
  */
-function paintParts(context: Context, content: TileContent, box: Box, pt: number): void {
+function paintParts(context: Context, content: TileContent, box: Box, pt: number, middle = false): void {
   context.textBaseline = 'alphabetic';
   if (content.empty || content.parts.length === 0) {
     const words = content.empty ?? 'Nothing to show';
@@ -699,7 +705,7 @@ function paintParts(context: Context, content: TileContent, box: Box, pt: number
   });
   const cells = placement.filter((placed) => placed.as === 'cell' && placed.index >= 0)
     .map((placed) => ({ said: content.parts[placed.index], box: boxOf(placed) }));
-  const metrics = cells.length ? measureCells(context, cells, pt) : null;
+  const metrics: CellMetrics | null = cells.length ? { ...measureCells(context, cells, pt), under: middle ? 0.5 : 0.3 } : null;
   for (const placed of placement) {
     const inside = boxOf(placed);
     if (placed.index < 0) {
@@ -770,9 +776,12 @@ export interface CardInset { top?: number; right?: number; bottom?: number; left
  * `width` and `height` are the card's size in points and `scale` is how many
  * canvas pixels a point is (the screen's pixel ratio). `inset` is what to keep
  * clear, in points: a card writes its own name over part of the picture.
+ * `middle` is for a drawing with nothing written beneath it, as when a tile is
+ * opened: its figures sit in the middle of their space and not low in it.
  */
 export function paintTileCard(
-  context: Context, content: TileContent, size: { width: number; height: number; scale?: number; inset?: CardInset },
+  context: Context, content: TileContent,
+  size: { width: number; height: number; scale?: number; inset?: CardInset; middle?: boolean },
 ): void {
   const scale = size.scale ?? 1;
   const { width, height, inset = {} } = size;
@@ -788,7 +797,7 @@ export function paintTileCard(
   if (box.width <= 0 || box.height <= 0) return;
   // A large card is looked at from further off: its ink grows with it, to a point.
   const grown = Math.min(2.6, Math.max(1, Math.min(width / 380, height / 215)));
-  paintParts(context, content, box, scale * grown);
+  paintParts(context, content, box, scale * grown, size.middle === true);
 }
 
 function jpeg(canvas: HTMLCanvasElement): string {
