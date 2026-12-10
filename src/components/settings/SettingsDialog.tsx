@@ -546,6 +546,11 @@ export function SettingsDialog(props: SettingsDialogProps) {
             copyToClipboard={props.copyToClipboard}
             accountType={props.accountType}
             developerMode={developerMode}
+            // One app's own page is an item of this page, as a share link is
+            // of a home's Sharing: the shell holds which, and steps back.
+            openApp={sel.item}
+            onOpenApp={(key, title) => navigate('integrations', { item: { key, title } })}
+            onCloseApp={() => navigate('integrations')}
           />
         );
       case 'agent':
@@ -792,7 +797,11 @@ export function SettingsDialog(props: SettingsDialogProps) {
   // and a home's menu or any other page to the index.
   const phoneTitle = sel.item?.title
     || (selectedHome ? (homePage ? HOME_PAGE_LABEL[homePage] : selectedHome.name) : pageLabel(sel.tab));
-  const phoneBack = sel.item
+  // A connected app's own page, which the app itself heads.
+  const appItem = sel.tab === 'integrations' && !!sel.item;
+  const phoneBack = appItem
+    ? { label: SETTINGS_PAGE_META.integrations.label, go: () => navigate('integrations') }
+    : sel.item
     ? { label: selectedHome ? HOME_PAGE_LABEL.sharing : SETTINGS_PAGE_META.account.label, go: backFromLink }
     : selectedHome && homePage
       ? { label: selectedHome.name, go: () => navigate('homes', { homeId: selectedHome.id }) }
@@ -942,7 +951,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
             'pointer-events-none absolute inset-x-24 bottom-1 flex h-9 items-center justify-center text-sm font-semibold',
             // The index has its own large title, and a home's menu is headed
             // by the home itself; the bar names every other page.
-            (phoneIndex || phoneHomeMenu) && 'sr-only',
+            (phoneIndex || phoneHomeMenu || appItem) && 'sr-only',
           )}
         >
           <span className="truncate">{phoneIndex ? 'Settings' : phoneTitle}</span>

@@ -9,13 +9,12 @@ import type {
   RevokeAuthorizedAppResponse,
   UpdateAuthorizedAppResponse,
 } from '@/lib/graphql/types';
-import { WELL_KNOWN_CLIENTS } from '@/lib/oauth-clients';
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+  accessSummary, appCan, homeCount, parseHomePermissions, reachedHomes, shortDate, usedWords, type HomeRole,
+} from '@/lib/connected-apps';
+import { WELL_KNOWN_CLIENTS } from '@/lib/oauth-clients';
+import { SETTINGS_PAGE_META } from '@/lib/settings-nav';
+import { cn } from '@/lib/utils';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -26,11 +25,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
-import { ArrowLeft, ChevronRight, Eye, Home as HomeIcon, Loader2, Shield, Zap } from 'lucide-react';
-import { SettingsGroup, SettingsRow } from './kit';
+import { Check, ChevronRight, Loader2, Minus, Shield } from 'lucide-react';
+import {
+  SettingsCard, SettingsGroup, SettingsPageHeader, SettingsRow, SettingsSegmented, useSettingsLayout,
+} from './kit';
 
 /**
  * Apps signed in to with a Homecast account, and what each may reach.
@@ -41,13 +40,6 @@ import { SettingsGroup, SettingsRow } from './kit';
  * tokens and webhooks it is not a developer feature: signing an assistant in
  * is something anyone does, so the group shows without Developer Mode.
  */
-
-interface HomePermission {
-  homeId: string;
-  homeName: string;
-  enabled: boolean;
-  role: 'view' | 'control';
-}
 
 function appLogo(app: AuthorizedAppInfo): string | null {
   if (app.logoUri) return app.logoUri;
@@ -67,36 +59,42 @@ function appName(app: AuthorizedAppInfo): string {
   return app.redirectDomain || app.clientId;
 }
 
-const appScopes = (app: AuthorizedAppInfo) => (app.scope ? app.scope.split(' ').filter(Boolean) : []);
-
-function parsePermissions(raw: string | null): Record<string, string> {
-  if (!raw) return {};
-  try { return JSON.parse(raw) as Record<string, string>; } catch { return {}; }
-}
-
-function AppLogo({ app }: { app: AuthorizedAppInfo }) {
+function AppLogo({ app, large }: { app: AuthorizedAppInfo; large?: boolean }) {
   const [broken, setBroken] = useState(false);
   const logo = appLogo(app);
+  const box = large ? 'h-[3.75rem] w-[3.75rem] rounded-2xl' : 'h-9 w-9 rounded-lg';
   return (
-    <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted">
+    <div className={cn('flex shrink-0 items-center justify-center overflow-hidden bg-muted', box)}>
       {logo && !broken
-        ? <img src={logo} alt="" className="h-9 w-9 rounded-lg object-cover" onError={() => setBroken(true)} />
-        : <Shield className="h-4 w-4 text-violet-600" />}
+        ? <img src={logo} alt="" className={cn('object-cover', box)} onError={() => setBroken(true)} />
+        : <Shield className={cn('text-violet-600', large ? 'h-7 w-7' : 'h-4 w-4')} />}
     </div>
   );
 }
 
-const usage = (app: AuthorizedAppInfo) => (
-  <>
-    Authorized {new Date(app.createdAt).toLocaleDateString()}
-    {app.lastUsedAt && <> · Last used {new Date(app.lastUsedAt).toLocaleDateString()}</>}
-  </>
-);
+type HomeChoice = 'off' | HomeRole;
+const HOME_CHOICES: readonly { value: HomeChoice; label: string }[] = [
+  { value: 'off', label: 'Off' },
+  { value: 'view', label: 'View' },
+  { value: 'control', label: 'Control' },
+];
 
-export function ConnectedAppsGroup() {
-  const [revokeTarget, setRevokeTarget] = useState<AuthorizedAppInfo | null>(null);
-  const [editingApp, setEditingApp] = useState<AuthorizedAppInfo | null>(null);
-  const [homePermissions, setHomePermissions] = useState<HomePermission[]>([]);
+export interface ConnectedAppsGroupProps {
+  /**
+   * The app whose own page is open, and the ways to open and leave one. The
+   * shell holds which, so a phone's bar can step back to the list and a
+   * desktop can draw the way back. Without them the group keeps it itself.
+   */
+  openAppId?: string | null;
+  onOpenApp?: (clientId: string, name: string) => void;
+  onCloseApp?: () => void;
+}
+
+export function ConnectedAppsGroup({ openAppId, onOpenApp, onCloseApp }: ConnectedAppsGroupProps = {}) {
+  const [ownOpenId, setOwnOpenId] = useState<string | null>(null);
+  const openId = onOpenApp ? openAppId ?? null : ownOpenId;
+  const open = (app: AuthorizedAppInfo) => (onOpenApp ? onOpenApp(app.clientId, appName(app)) : setOwnOpenId(app.clientId));
+  const close = () => (onCloseApp ? onCloseApp() : setOwnOpenId(null));
 
   const { data, loading, refetch } = useQuery<GetAuthorizedAppsResponse>(
     GET_AUTHORIZED_APPS,
@@ -107,6 +105,77 @@ export function ConnectedAppsGroup() {
     { fetchPolicy: 'cache-first' },
   );
 
+  const homes = useMemo(() => homesData?.cachedHomes ?? [], [homesData]);
+  const apps = data?.authorizedApps || [];
+  const total = homeCount(homes);
+  const openApp = openId ? apps.find(app => app.clientId === openId) ?? null : null;
+
+  // The app whose page was open is gone (removed here, or from elsewhere):
+  // back to the list, once the list has actually been read.
+  const missing = !!openId && !!data && !openApp;
+  useEffect(() => {
+    if (missing) close();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [missing]);
+
+  if (openApp) {
+    return <ConnectedAppPage app={openApp} homes={homes} onClose={close} onChanged={() => { void refetch(); }} />;
+  }
+
+  return (
+    // No heading: the page is called Connected apps, and this is them.
+    <SettingsGroup id="connected-apps">
+      {loading && apps.length === 0 && (
+        <SettingsRow description={<span className="inline-flex items-center gap-2"><Loader2 className="h-3 w-3 animate-spin" /> Loading apps…</span>} />
+      )}
+      {!loading && apps.length === 0 && (
+        <SettingsRow
+          title="No connected apps"
+          description="You haven't authorized any third-party applications to access your Homecast account."
+        />
+      )}
+      {apps.map(app => (
+        <SettingsRow
+          key={app.clientId}
+          testId="connected-app"
+          onClick={() => open(app)}
+          leading={<AppLogo app={app} />}
+          title={<span className="min-w-0 break-words">{appName(app)}</span>}
+          // What it may reach, in two words, and when it last did: the row was
+          // six scope tags every app is granted alike, and two dates.
+          description={(
+            <span data-testid="connected-app-summary">
+              {accessSummary(reachedHomes(parseHomePermissions(app.homePermissions), homes), total)} · {usedWords(app.lastUsedAt)}
+            </span>
+          )}
+          control={<ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/50" aria-hidden="true" />}
+        />
+      ))}
+    </SettingsGroup>
+  );
+}
+
+/**
+ * One app's own page: what it can do, in which homes, and the way out.
+ *
+ * It was a dialog of checkboxes and two pills per home with Save and Cancel
+ * at its foot. A home is now one choice of three — Off, View, Control — that
+ * saves as it is made.
+ */
+function ConnectedAppPage({ app, homes, onClose, onChanged }: {
+  app: AuthorizedAppInfo;
+  homes: readonly { id: string; name: string }[];
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const { phone } = useSettingsLayout();
+  const [removing, setRemoving] = useState(false);
+  // What has been chosen here, ahead of the server's answer.
+  const [permissions, setPermissions] = useState<Record<string, HomeRole>>(() => parseHomePermissions(app.homePermissions));
+  useEffect(() => { setPermissions(parseHomePermissions(app.homePermissions)); }, [app.clientId, app.homePermissions]);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  const [updateApp, { loading: updating }] = useMutation<UpdateAuthorizedAppResponse>(UPDATE_AUTHORIZED_APP);
   const [revokeApp, { loading: revoking }] = useMutation<RevokeAuthorizedAppResponse>(
     REVOKE_AUTHORIZED_APP,
     {
@@ -115,240 +184,141 @@ export function ConnectedAppsGroup() {
           cache.updateQuery<GetAuthorizedAppsResponse>(
             { query: GET_AUTHORIZED_APPS },
             existing => existing ? {
-              authorizedApps: existing.authorizedApps.filter(app => app.clientId !== variables.clientId),
+              authorizedApps: existing.authorizedApps.filter(other => other.clientId !== variables.clientId),
             } : existing,
           );
         }
       },
       refetchQueries: [{ query: GET_AUTHORIZED_APPS }],
-      onCompleted: result => {
-        if (result.revokeAuthorizedApp.success) setRevokeTarget(null);
-      },
     },
   );
 
-  const [updateApp, { loading: updating }] = useMutation<UpdateAuthorizedAppResponse>(
-    UPDATE_AUTHORIZED_APP,
-    {
-      onCompleted: result => {
-        if (result.updateAuthorizedApp.success) {
-          setEditingApp(null);
-          void refetch();
-        }
-      },
-    },
-  );
-
-  const homes = useMemo(() => homesData?.cachedHomes ?? [], [homesData]);
-  const homeNameMap = new Map(homes.map(h => [h.id, h.name]));
-  const apps = data?.authorizedApps || [];
-
-  useEffect(() => {
-    if (editingApp && homes.length > 0) {
-      const existing = parsePermissions(editingApp.homePermissions);
-      setHomePermissions(homes.map(h => ({
-        homeId: h.id,
-        homeName: h.name,
-        enabled: h.id in existing,
-        role: (existing[h.id] as 'view' | 'control') || 'control',
-      })));
+  const choose = async (homeId: string, choice: HomeChoice) => {
+    const before = permissions;
+    const next = { ...permissions };
+    if (choice === 'off') delete next[homeId]; else next[homeId] = choice;
+    setPermissions(next);
+    setSaveError(null);
+    try {
+      const { data: result } = await updateApp({ variables: { clientId: app.clientId, homePermissions: JSON.stringify(next) } });
+      if (!result?.updateAuthorizedApp.success) throw new Error('refused');
+      onChanged();
+    } catch {
+      setPermissions(before);
+      setSaveError('That could not be saved. Please try again.');
     }
-  }, [editingApp, homes]);
-
-  const toggleHomeEnabled = (homeId: string) => {
-    setHomePermissions(prev => prev.map(hp => hp.homeId === homeId ? { ...hp, enabled: !hp.enabled } : hp));
-  };
-  const setHomeRole = (homeId: string, role: 'view' | 'control') => {
-    setHomePermissions(prev => prev.map(hp => hp.homeId === homeId ? { ...hp, role, enabled: true } : hp));
-  };
-  const savePermissions = () => {
-    if (!editingApp) return;
-    const perms = homePermissions
-      .filter(hp => hp.enabled)
-      .reduce((acc, hp) => ({ ...acc, [hp.homeId]: hp.role }), {} as Record<string, string>);
-    void updateApp({ variables: { clientId: editingApp.clientId, homePermissions: JSON.stringify(perms) } });
   };
 
-  /** "County Hall (control), Beach House (view)" — what the app may reach. */
-  const reach = (app: AuthorizedAppInfo): string | null => {
-    // Deduplicated by resolved name: expanded permissions may list more than
-    // one id for the same physical home (an owned copy and a cloud-relay copy).
-    const byName = new Map<string, string>();
-    for (const [homeId, role] of Object.entries(parsePermissions(app.homePermissions))) {
-      const name = homeNameMap.get(homeId);
-      if (name && !byName.has(name)) byName.set(name, role);
+  const remove = async () => {
+    const { data: result } = await revokeApp({ variables: { clientId: app.clientId } });
+    if (result?.revokeAuthorizedApp.success) {
+      setRemoving(false);
+      onClose();
     }
-    if (byName.size === 0) return null;
-    return [...byName].map(([name, role]) => `${name} (${role})`).join(', ');
   };
 
-  const enabledHomes = homePermissions.filter(hp => hp.enabled);
+  const name = appName(app);
+  const reached = reachedHomes(permissions, homes);
+  const can = appCan(reached);
+  const connected = shortDate(app.createdAt);
+  const facts = [connected && `Connected ${connected}`, app.lastUsedAt ? `last ${usedWords(app.lastUsedAt)}` : 'never used']
+    .filter(Boolean).join(' · ');
+  const mark = (yes: boolean) => (yes
+    ? <Check className="h-[1.125rem] w-[1.125rem] text-green-600" aria-label="Yes" />
+    : <Minus className="h-[1.125rem] w-[1.125rem] text-muted-foreground/50" aria-label="No" />);
 
   return (
-    <>
-      {/* No heading: the page is called Connected apps, and this is them. */}
-      <SettingsGroup id="connected-apps">
-        {loading && apps.length === 0 && (
-          <SettingsRow description={<span className="inline-flex items-center gap-2"><Loader2 className="h-3 w-3 animate-spin" /> Loading apps…</span>} />
-        )}
-        {!loading && apps.length === 0 && (
-          <SettingsRow
-            title="No connected apps"
-            description="You haven't authorized any third-party applications to access your Homecast account."
-          />
-        )}
-        {apps.map(app => {
-          const homesLine = reach(app);
-          return (
-            <SettingsRow
-              key={app.clientId}
-              testId="connected-app"
-              onClick={() => setEditingApp(app)}
-              leading={<AppLogo app={app} />}
-              title={(
-                <span className="flex flex-wrap items-center gap-1.5">
-                  <span className="min-w-0 break-words">{appName(app)}</span>
-                  {appScopes(app).map(scope => (
-                    <Badge key={scope} variant="secondary" className="h-5 text-[10px] font-normal">{scope}</Badge>
-                  ))}
-                </span>
-              )}
-              description={<>{homesLine && <>{homesLine} · </>}{usage(app)}</>}
-              control={<ChevronRight className="h-4 w-4 text-muted-foreground" />}
-            />
-          );
-        })}
+    <div className="space-y-6" data-testid="connected-app-page" data-app={app.clientId}>
+      {phone ? (
+        // The app heads its own page, as a home heads its own; the dialog's
+        // bar leaves the name to this card.
+        <SettingsCard>
+          <div className="flex flex-col items-center px-4 pb-5 pt-6 text-center">
+            <AppLogo app={app} large />
+            <h2 className="mt-3 max-w-full break-words text-[1.375rem] font-bold leading-tight tracking-tight">{name}</h2>
+            <p className="mt-1.5 max-w-full text-balance text-sm text-muted-foreground" data-testid="connected-app-facts">{facts}</p>
+          </div>
+        </SettingsCard>
+      ) : (
+        <SettingsPageHeader
+          title={name}
+          subtitle={<span data-testid="connected-app-facts">{facts}</span>}
+          breadcrumb={(
+            <span className="inline-flex min-w-0 items-center gap-1">
+              <button type="button" onClick={onClose} className="hover:text-foreground hover:underline">{SETTINGS_PAGE_META.integrations.label}</button>
+              <ChevronRight className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 break-words">{name}</span>
+            </span>
+          )}
+        />
+      )}
+
+      <SettingsGroup title="It can" id="app-can">
+        <SettingsRow testId="app-can-see" title={<span className="font-normal">See your homes and accessories</span>} control={mark(can.see)} />
+        <SettingsRow testId="app-can-control" title={<span className="font-normal">Control accessories and run scenes</span>} control={mark(can.control)} />
       </SettingsGroup>
 
-      {/* Edit app permissions */}
-      <Dialog open={!!editingApp} onOpenChange={isOpen => { if (!isOpen) setEditingApp(null); }}>
-        {editingApp && (
-          <DialogContent className="max-w-lg max-h-[85vh] overflow-hidden flex flex-col" style={{ zIndex: 10020 }}>
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                <button
-                  onClick={() => setEditingApp(null)}
-                  className="p-1 -ml-1 rounded-md hover:bg-muted transition-colors"
-                  aria-label="Back"
-                >
-                  <ArrowLeft className="h-4 w-4" />
-                </button>
-                Edit App Permissions
-              </DialogTitle>
-            </DialogHeader>
-
-            <div className="flex items-center gap-3 pb-3 border-b">
-              <AppLogo app={editingApp} />
-              <div className="flex-1 min-w-0">
-                <h4 className="font-medium truncate">{appName(editingApp)}</h4>
-                <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                  {appScopes(editingApp).map(scope => (
-                    <Badge key={scope} variant="secondary" className="h-5 text-[10px]">{scope}</Badge>
-                  ))}
-                  <span className="text-xs text-muted-foreground">· {usage(editingApp)}</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex-1 min-h-0 overflow-y-auto -mx-6 px-6">
-              {homes.length > 0 ? (
-                <div className="space-y-2 py-2">
-                  <p className="text-sm font-medium text-muted-foreground">Home permissions:</p>
-                  <div className="rounded-lg border bg-card divide-y">
-                    {homePermissions.map(hp => (
-                      <div key={hp.homeId} className="p-3 space-y-2">
-                        <div className="flex items-center gap-3">
-                          <Checkbox
-                            id={`edit-home-${hp.homeId}`}
-                            checked={hp.enabled}
-                            onCheckedChange={() => toggleHomeEnabled(hp.homeId)}
-                          />
-                          <label
-                            htmlFor={`edit-home-${hp.homeId}`}
-                            className={`flex items-center gap-2 text-sm font-medium cursor-pointer flex-1 ${!hp.enabled ? 'text-muted-foreground' : ''}`}
-                          >
-                            <HomeIcon className={`h-4 w-4 flex-shrink-0 ${hp.enabled ? 'text-primary' : 'text-muted-foreground'}`} />
-                            {hp.homeName}
-                          </label>
-                        </div>
-                        {hp.enabled && (
-                          <div className="flex items-center gap-2 ml-7">
-                            <button
-                              type="button"
-                              onClick={() => setHomeRole(hp.homeId, 'view')}
-                              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs transition-colors ${
-                                hp.role === 'view'
-                                  ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300'
-                                  : 'bg-muted text-muted-foreground hover:bg-muted/80'
-                              }`}
-                            >
-                              <Eye className="h-3 w-3" />
-                              View only
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setHomeRole(hp.homeId, 'control')}
-                              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs transition-colors ${
-                                hp.role === 'control'
-                                  ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300'
-                                  : 'bg-muted text-muted-foreground hover:bg-muted/80'
-                              }`}
-                            >
-                              <Zap className="h-3 w-3" />
-                              Full control
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                  {enabledHomes.length === 0 && (
-                    <p className="text-xs text-amber-600 dark:text-amber-400">
-                      No homes selected. The app won't be able to reach any accessories.
-                    </p>
-                  )}
-                </div>
-              ) : (
-                <div className="text-center py-8">
-                  <p className="text-sm text-muted-foreground">
-                    No homes found. Home permissions appear here once a relay is serving one of your homes.
-                  </p>
-                </div>
-              )}
-            </div>
-
-            <p className="text-xs text-muted-foreground bg-muted/50 rounded-md px-3 py-2">
-              Permission changes take effect within an hour when the app refreshes its token.
-            </p>
-
-            <div className="flex items-center justify-between pt-3 border-t">
-              <Button
-                variant="ghost"
-                size="sm"
-                className="text-destructive hover:text-destructive hover:bg-destructive/10"
-                onClick={() => setRevokeTarget(editingApp)}
-              >
-                Revoke App
-              </Button>
-              <div className="flex items-center gap-2">
-                <Button variant="outline" size="sm" onClick={() => setEditingApp(null)}>Cancel</Button>
-                <Button size="sm" onClick={savePermissions} disabled={updating}>
-                  {updating && <Loader2 className="h-4 w-4 animate-spin mr-1" />}
-                  Save
-                </Button>
-              </div>
-            </div>
-          </DialogContent>
+      <SettingsGroup
+        title="Homes"
+        id="app-homes"
+        description="A change takes effect within an hour, when the app next refreshes its sign-in."
+        footer={saveError ? <span className="text-destructive" role="alert">{saveError}</span> : undefined}
+      >
+        {homes.length === 0 && (
+          <SettingsRow description="No homes yet. They appear here once a relay is serving one of your homes." />
         )}
-      </Dialog>
+        {homes.map(home => (
+          <SettingsRow
+            key={home.id}
+            testId="app-home"
+            title={<span className="font-normal">{home.name}</span>}
+            control={(
+              <SettingsSegmented<HomeChoice>
+                ariaLabel={`${name} in ${home.name}`}
+                value={permissions[home.id] ?? 'off'}
+                options={HOME_CHOICES}
+                onChange={choice => { void choose(home.id, choice); }}
+                disabled={updating}
+              />
+            )}
+          />
+        ))}
+      </SettingsGroup>
 
-      {/* Revoke confirmation */}
-      <AlertDialog open={!!revokeTarget} onOpenChange={isOpen => { if (!isOpen) setRevokeTarget(null); }}>
+      <SettingsGroup id="app-remove">
+        {phone ? (
+          <button
+            type="button"
+            data-testid="app-remove"
+            onClick={() => setRemoving(true)}
+            className="flex min-h-[3.125rem] w-full items-center px-4 py-2 text-left text-[0.9375rem] text-destructive transition-colors active:bg-muted/60"
+          >
+            Remove access
+          </button>
+        ) : (
+          <SettingsRow
+            title="Remove access"
+            control={(
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid="app-remove"
+                className="h-8 text-xs text-destructive hover:text-destructive"
+                onClick={() => setRemoving(true)}
+              >
+                Remove…
+              </Button>
+            )}
+          />
+        )}
+      </SettingsGroup>
+
+      <AlertDialog open={removing} onOpenChange={isOpen => { if (!isOpen && !revoking) setRemoving(false); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Revoke Access</AlertDialogTitle>
+            <AlertDialogTitle>Remove {name}'s access?</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to revoke access for <span className="font-medium">{revokeTarget ? appName(revokeTarget) : ''}</span>? This app will no longer be able to access your Homecast account and all its tokens will be invalidated.
+              {name} will no longer be able to reach your Homecast account, and is signed out everywhere it was signed in.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -356,21 +326,14 @@ export function ConnectedAppsGroup() {
             <AlertDialogAction
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               disabled={revoking}
-              onClick={() => {
-                if (revokeTarget) {
-                  void revokeApp({
-                    variables: { clientId: revokeTarget.clientId },
-                    onCompleted: () => { setEditingApp(null); },
-                  });
-                }
-              }}
+              onClick={event => { event.preventDefault(); void remove(); }}
             >
-              {revoking ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : null}
-              Revoke
+              {revoking ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}
+              Remove access
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </>
+    </div>
   );
 }

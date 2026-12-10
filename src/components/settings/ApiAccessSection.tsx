@@ -29,7 +29,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Copy, AlertTriangle, ExternalLink } from 'lucide-react';
+import { Check, Copy, AlertTriangle, ExternalLink } from 'lucide-react';
 import { toast } from 'sonner';
 import { config, isCommunity } from '@/lib/config';
 import { isPaidPlan, PAID_PLAN_NAME } from '@/lib/plan';
@@ -41,7 +41,8 @@ import type {
   CreateAccessTokenResponse,
   RevokeAccessTokenResponse,
 } from '@/lib/graphql/types';
-import { DevBadge, SettingsGroup, SettingsRow } from './kit';
+import { accessSummary, displayAddress, homeCount, reachedHomes, shortDate, usedWords } from '@/lib/connected-apps';
+import { DevBadge, SettingsGroup, SettingsRow, useSettingsLayout } from './kit';
 
 interface ApiAccessSectionProps {
   homes: HomeKitHome[];
@@ -74,9 +75,13 @@ function ExternalTextLink({ href, children }: { href: string; children: React.Re
 /**
  * Where each API lives.
  *
- * One row per endpoint: what it is, its address, a line on how to use it, and
- * Copy. The line under an address used to be a green pill, which made a
- * sentence of help look like a status.
+ * One row per endpoint: its name, its address on one line beneath, and a
+ * button that copies it. How to use it is behind ⓘ. It was a label column, an
+ * address that broke mid-word beside it and a sentence under that; on a phone
+ * the three were three narrow columns of wrapped text.
+ *
+ * The address is shown without its scheme, which is the same for all of them;
+ * what is copied is the whole thing.
  */
 export function EndpointsGroup({ copyToClipboard, accountType }: Pick<ApiAccessSectionProps, 'copyToClipboard' | 'accountType'>) {
   // The Homecast MQTT broker comes with the paid plan.
@@ -120,21 +125,23 @@ export function EndpointsGroup({ copyToClipboard, accountType }: Pick<ApiAccessS
   return (
     <SettingsGroup id="endpoints" title="Endpoints" badge={<DevBadge />}>
       {endpoints.map(({ label, url, key, info }) => (
-        <div key={key} className="flex items-baseline gap-3 px-4 py-2.5 text-xs" data-testid="api-endpoint">
-          <span className="w-24 shrink-0 text-muted-foreground sm:w-28">{label}</span>
-          <div className="min-w-0 flex-1">
-            <code className="block break-all font-mono text-[11px] selectable">{url}</code>
-            {info && <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{info}</p>}
-          </div>
-          <button
-            type="button"
-            className="shrink-0 font-medium text-primary hover:underline"
-            onClick={() => copyUrl(url, key, label)}
-            aria-label={`Copy ${label} URL`}
-          >
-            {copiedUrl === key ? 'Copied' : 'Copy'}
-          </button>
-        </div>
+        <SettingsRow
+          key={key}
+          testId="api-endpoint"
+          title={label}
+          info={info}
+          description={<code className="block truncate font-mono text-[0.6875rem] selectable" title={url} data-testid="api-endpoint-address">{displayAddress(url)}</code>}
+          control={(
+            <button
+              type="button"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-primary transition-colors hover:bg-muted/70"
+              onClick={() => copyUrl(url, key, label)}
+              aria-label={`Copy ${label} URL`}
+            >
+              {copiedUrl === key ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
+            </button>
+          )}
+        />
       ))}
     </SettingsGroup>
   );
@@ -142,6 +149,7 @@ export function EndpointsGroup({ copyToClipboard, accountType }: Pick<ApiAccessS
 
 /** The account's API tokens: every one issued, a way to make another, a way to revoke. */
 export function AccessTokensGroup({ homes, copyToClipboard }: Pick<ApiAccessSectionProps, 'homes' | 'copyToClipboard'>) {
+  const { phone } = useSettingsLayout();
   const [createTokenDialogOpen, setCreateTokenDialogOpen] = useState(false);
   const [newTokenName, setNewTokenName] = useState('');
   const [newTokenPermissions, setNewTokenPermissions] = useState<Record<string, 'view' | 'control'>>({});
@@ -232,7 +240,9 @@ export function AccessTokensGroup({ homes, copyToClipboard }: Pick<ApiAccessSect
         title="Access tokens"
         badge={<DevBadge />}
         description="Use as a Bearer token in the Authorization header."
-        action={(
+        // On a phone the way to make one is the last row, in the accent
+        // colour, where iOS puts an action; a desktop has it beside the heading.
+        action={phone ? undefined : (
           <button type="button" className="font-medium text-primary hover:underline" onClick={() => setCreateTokenDialogOpen(true)}>
             Create Token
           </button>
@@ -241,10 +251,9 @@ export function AccessTokensGroup({ homes, copyToClipboard }: Pick<ApiAccessSect
         {tokens.length === 0 && <SettingsRow description="No access tokens created yet." />}
         {tokens.map((token) => {
           const permissions = JSON.parse(token.homePermissions) as Record<string, 'view' | 'control'>;
-          const homeNames = Object.entries(permissions).map(([homeId, role]) => {
-            const home = homes.find(h => h.id === homeId);
-            return `${home?.name || homeId.slice(0, 8)} (${role})`;
-          });
+          // What it reaches in two words, as a connected app's row says it.
+          const reach = accessSummary(reachedHomes(permissions, homes), homeCount(homes));
+          const expires = shortDate(token.expiresAt);
           return (
             <SettingsRow
               key={token.id}
@@ -255,13 +264,7 @@ export function AccessTokensGroup({ homes, copyToClipboard }: Pick<ApiAccessSect
                   <code className="font-mono text-xs font-normal text-muted-foreground selectable">{token.tokenPrefix}</code>
                 </span>
               )}
-              description={(
-                <>
-                  {homeNames.length > 0 && <>{homeNames.join(', ')} · </>}
-                  Expires: {token.expiresAt ? new Date(token.expiresAt).toLocaleDateString() : 'Never'}
-                  {token.lastUsedAt && ` · Last used: ${new Date(token.lastUsedAt).toLocaleDateString()}`}
-                </>
-              )}
+              description={<span data-testid="access-token-summary">{reach} · {usedWords(token.lastUsedAt)} · {expires ? `expires ${expires}` : 'never expires'}</span>}
               control={(
                 <AlertDialog open={revokeTokenId === token.id} onOpenChange={(open) => !open && setRevokeTokenId(null)}>
                   <AlertDialogTrigger asChild>
@@ -291,6 +294,16 @@ export function AccessTokensGroup({ homes, copyToClipboard }: Pick<ApiAccessSect
             />
           );
         })}
+        {phone && (
+          <button
+            type="button"
+            data-testid="access-token-new"
+            onClick={() => setCreateTokenDialogOpen(true)}
+            className="flex min-h-[3.125rem] w-full items-center px-4 py-2 text-left text-[0.9375rem] text-primary transition-colors active:bg-muted/60"
+          >
+            New token
+          </button>
+        )}
       </SettingsGroup>
 
         {/* Create Token Button + Dialog */}
