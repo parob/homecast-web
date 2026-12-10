@@ -630,6 +630,13 @@ interface BaseVirtualAccessory {
    * has an accessory for can be shown; see `lib/apple-home/things.ts`.
    */
   appleHome?: boolean;
+  /**
+   * The room above is the one Apple Home has it in. Set by the server when it
+   * follows a move made in the Home app, and cleared when the accessory stops
+   * being shown there. While it is set the room is Apple Home's to decide, as
+   * it is for every real accessory, and Homecast does not offer to change it.
+   */
+  roomFromAppleHome?: boolean;
 }
 
 export interface BooleanVirtualAccessory extends BaseVirtualAccessory {

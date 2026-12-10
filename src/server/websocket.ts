@@ -2252,6 +2252,11 @@ export class ServerWebSocket {
   }
 
   private subscribeToHomeKitEvents(): void {
+    // Which room Apple Home has each shown thing in, read by the bridges'
+    // host and passed to the server as it is. The server decides what follows.
+    void import('../relay/apple-home-host').then((host) => host.setRoomsReporter((homeId, rooms) => {
+      this.sendEvent({ id: `evt_${Date.now()}_apple_home_rooms`, type: 'event', action: 'appleHome.rooms', payload: { homeId, rooms } });
+    }));
     // Unsubscribe from previous if any
     this.eventUnsubscribe?.();
 

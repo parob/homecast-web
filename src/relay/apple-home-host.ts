@@ -28,6 +28,18 @@ const DRAW_EVERY_MS = 30_000;
 /** Several changes close together (a sync delivers them one after another) are told to the bridge once. */
 const SETTLE_MS = 250;
 
+/** How often the rooms Apple Home has things in are read. A person moves a thing rarely. */
+const ROOMS_EVERY_MS = 60_000;
+
+/** A thing and the room Apple Home has it in, as the Mac reads it from the home. */
+export interface ShownRoom {
+  id: string;
+  room: string | null;
+  roomId: string | null;
+  /** In the home's own default room: Apple Home's way of saying "no room". */
+  default?: boolean;
+}
+
 /** The homes this relay hosts a bridge for, by id as the server gave it, uppercase. */
 const hosted = new Map<string, string>();
 const tiles = new Map<string, TileDefinition>();
@@ -35,6 +47,10 @@ const tiles = new Map<string, TileDefinition>();
 const drawn = new Map<string, string>();
 let settle: ReturnType<typeof setTimeout> | null = null;
 let drawTimer: ReturnType<typeof setInterval> | null = null;
+let roomsTimer: ReturnType<typeof setInterval> | null = null;
+/** What was last told to the server about each home's rooms, so the same answer is not sent again. */
+const roomsTold = new Map<string, string>();
+let tellRooms: ((homeId: string, rooms: ShownRoom[]) => void) | null = null;
 
 function key(homeId: string): string {
   return homeId.toUpperCase();
@@ -52,9 +68,45 @@ function keepDrawing(): void {
   if (hosted.size === 0) {
     if (drawTimer) clearInterval(drawTimer);
     drawTimer = null;
+    if (roomsTimer) clearInterval(roomsTimer);
+    roomsTimer = null;
+    roomsTold.clear();
     return;
   }
   if (!drawTimer) drawTimer = setInterval(() => void drawAll(), DRAW_EVERY_MS);
+  if (!roomsTimer) roomsTimer = setInterval(() => void readRooms(), ROOMS_EVERY_MS);
+}
+
+/**
+ * Where the server is told which room Apple Home has each shown thing in.
+ * The relay's socket to the server sets this; with none set, nothing is read.
+ */
+export function setRoomsReporter(report: ((homeId: string, rooms: ShownRoom[]) => void) | null): void {
+  tellRooms = report;
+  // A new socket has heard nothing yet.
+  roomsTold.clear();
+}
+
+/**
+ * Read which room Apple Home has each hosted home's things in, and tell the
+ * server when that is not what it was last told.
+ *
+ * Once a thing is shown in Apple Home, the room it is in is Apple Home's to
+ * decide, as it is for every real accessory: a person moves it in the Home
+ * app, and Homecast follows. Nothing is written to Apple Home from here.
+ */
+export async function readRooms(): Promise<void> {
+  if (!tellRooms) return;
+  for (const homeId of hosted.values()) {
+    const rooms = await HomeKit.appleHomeRooms(homeId);
+    // Nothing read yet (the home has not read the things' serials) is not "no rooms".
+    if (rooms.length === 0) continue;
+    const sorted = [...rooms].sort((a, b) => a.id.localeCompare(b.id));
+    const signature = JSON.stringify(sorted.map((entry) => [entry.id, entry.roomId, entry.default === true]));
+    if (roomsTold.get(key(homeId)) === signature) continue;
+    roomsTold.set(key(homeId), signature);
+    tellRooms(homeId, sorted);
+  }
 }
 
 /** Tell one home's bridge everything it should hold now. */
@@ -229,6 +281,10 @@ export function resetAppleHomeHost(): void {
   settle = null;
   if (drawTimer) clearInterval(drawTimer);
   drawTimer = null;
+  if (roomsTimer) clearInterval(roomsTimer);
+  roomsTimer = null;
+  roomsTold.clear();
+  tellRooms = null;
 }
 
 export function hostedHomes(): string[] {

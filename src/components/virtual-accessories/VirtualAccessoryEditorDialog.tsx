@@ -142,6 +142,9 @@ export function VirtualAccessoryEditorDialog({
                 data-testid="helper-room"
                 className="w-full h-9 rounded-md border bg-background px-3 text-sm"
                 value={draft.roomId ?? ''}
+                // Shown in Apple Home, it is in the room Apple Home has it in,
+                // and is moved there.
+                disabled={draft.appleHome === true && draft.roomFromAppleHome === true}
                 onChange={e => patch({ roomId: e.target.value || undefined })}
               >
                 {/* Not a HomeKit room: virtual accessories are ours, so they
@@ -153,6 +156,9 @@ export function VirtualAccessoryEditorDialog({
                   <option key={r.id} value={r.id}>{r.name}</option>
                 ))}
               </select>
+              {draft.appleHome === true && draft.roomFromAppleHome === true && (
+                <p className="text-[11px] text-muted-foreground" data-testid="helper-room-apple-home">Set in Apple Home</p>
+              )}
             </div>
 
             <div className="flex items-start justify-between gap-3">
@@ -187,7 +193,9 @@ export function VirtualAccessoryEditorDialog({
                   id="helper-apple-home"
                   data-testid="helper-apple-home"
                   checked={draft.appleHome === true}
-                  onCheckedChange={v => patch({ appleHome: v })}
+                  // No longer shown, it keeps the room it was in and is
+                  // Homecast's to move again.
+                  onCheckedChange={v => patch(v ? { appleHome: true } : { appleHome: false, roomFromAppleHome: undefined })}
                 />
               </div>
             )}
