@@ -8,6 +8,7 @@ import {
   resolveWidgetSize,
   storedWidgetSize,
   widgetGridLayout,
+  liftedWidgetClass,
   widgetSizeStyle,
   widgetSpan,
   withWidgetSize,
@@ -279,3 +280,18 @@ describe('gridHasSizedWidget', () => {
     expect(gridHasSizedWidget(fromTheFuture, ['a', 'b'])).toBe(false);
   });
 });
+
+describe('liftedWidgetClass', () => {
+  // The drag overlay is a box the size of the tile that was picked up. Only a
+  // sized tile's copy has to fill it; an ordinary one keeps its own height.
+  it('fills the lifted box for a sized tile', () => {
+    expect(liftedWidgetClass('large')).toBe('h-full');
+    expect(liftedWidgetClass('tall')).toBe('h-full');
+  });
+
+  it('leaves an ordinary tile alone', () => {
+    expect(liftedWidgetClass('regular')).toBe('');
+    expect(liftedWidgetClass(undefined)).toBe('');
+  });
+});
+

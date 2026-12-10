@@ -411,6 +411,40 @@ test.describe('camera tile sizes on the dashboard', () => {
   });
 
   /**
+   * Reported: "whenever you drag it it switches to the small icon".
+   *
+   * The copy that follows the pointer was drawn without the tile's size, in a
+   * box the size of the tile it came from. Measured before the fix: a 387×246
+   * Large camera whose lifted copy was 387×118.
+   */
+  for (const compact of [true, false]) {
+    test(`a Large camera is still Large while it is dragged (compact tiles ${compact ? 'on' : 'off'})`, async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await openDemo(page, compact);
+      await setSize(page, 'Large');
+      const resting = await dashboard(page);
+
+      const camera = page.getByRole('heading', { name: CAMERA }).first();
+      const box = (await camera.boundingBox())!;
+      await page.mouse.move(box.x + 20, box.y + 5);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 40, box.y + 25, { steps: 6 });
+      await page.mouse.move(box.x + 60, box.y + 45, { steps: 6 });
+
+      const lifted = page.locator('.cursor-grabbing').filter({ has: page.getByRole('heading', { name: CAMERA }) }).first();
+      await expect(lifted).toBeVisible();
+      const size = async (target: import('@playwright/test').Locator) => (await target.boundingBox())!;
+      const card = await size(lifted.locator('.backdrop-blur-xl').first());
+      const picture = await size(lifted.locator('[data-camera-tile-preview]').first());
+      await page.mouse.up();
+
+      expect(card.width).toBeCloseTo(resting.card.width, 0);
+      expect(card.height).toBeCloseTo(resting.card.height, 0);
+      expect(picture.height).toBeCloseTo(resting.preview.height, 0);
+    });
+  }
+
+  /**
    * Reported: "in editing mode the camera takes 4 tiles which is correct but
    * when you exit editing mode it goes down to two horizontal tiles".
    *
