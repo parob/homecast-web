@@ -30,6 +30,8 @@ import { ContactSensorWidget } from './ContactSensorWidget';
 import { SmokeAlarmWidget } from './SmokeAlarmWidget';
 import { MotionSensorWidget } from './MotionSensorWidget';
 import { VirtualAccessoryWidget } from './VirtualAccessoryWidget';
+import { TileWidget } from './TileWidget';
+import { isTileAccessory } from '@/lib/apple-home/tile-rooms';
 
 interface AccessoryWidgetProps extends WidgetProps {
   accessory: HomeKitAccessory;
@@ -96,6 +98,10 @@ const accessoryWidgetPropsAreEqual = (
  */
 const AccessoryWidgetInner: React.FC<AccessoryWidgetProps> = (props) => {
   const { accessory, hideInfoDevices } = props;
+
+  // A Homecast tile, standing in the grid as an accessory. Asked first: it has
+  // no services, which everything below would read as "nothing to control".
+  if (isTileAccessory(accessory)) return <TileWidget {...props} />;
 
   const { widgetType, sensorType, deviceType } = resolveWidgetType({
     category: accessory.category,

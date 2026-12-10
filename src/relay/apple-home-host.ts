@@ -31,11 +31,13 @@ const SETTLE_MS = 250;
 /** How often the rooms Apple Home has things in are read. A person moves a thing rarely. */
 const ROOMS_EVERY_MS = 60_000;
 
-/** A thing and the room Apple Home has it in, as the Mac reads it from the home. */
+/** A thing, the room Apple Home has it in and what it is called there, as the Mac reads them from the home. */
 export interface ShownRoom {
   id: string;
   room: string | null;
   roomId: string | null;
+  /** What the person sees it called in the Home app. Absent from a Mac app that does not read it. */
+  name?: string;
   /** In the home's own default room: Apple Home's way of saying "no room". */
   default?: boolean;
 }
@@ -102,7 +104,8 @@ export async function readRooms(): Promise<void> {
     // Nothing read yet (the home has not read the things' serials) is not "no rooms".
     if (rooms.length === 0) continue;
     const sorted = [...rooms].sort((a, b) => a.id.localeCompare(b.id));
-    const signature = JSON.stringify(sorted.map((entry) => [entry.id, entry.roomId, entry.default === true]));
+    // A rename in the Home app is news too: once shown there, a thing's name is Apple Home's.
+    const signature = JSON.stringify(sorted.map((entry) => [entry.id, entry.roomId, entry.default === true, entry.name ?? null]));
     if (roomsTold.get(key(homeId)) === signature) continue;
     roomsTold.set(key(homeId), signature);
     tellRooms(homeId, sorted);

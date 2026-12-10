@@ -63,7 +63,20 @@ export const APPLE_HOME_UNAVAILABLE: AppleHomeInfo = {
 };
 
 /** What a tile draws. */
-export type TileKind = 'reading' | 'readings' | 'list' | 'timer' | 'message';
+export type TileKind = 'reading' | 'readings' | 'list' | 'timer' | 'message' | 'parts';
+
+export type TileSummaryOf = 'lights_on' | 'open' | 'unlocked' | 'motion' | 'low_battery' | 'no_response';
+
+/** One thing a tile shows. */
+export type TilePart =
+  | { type: 'reading'; accessoryId: string; characteristicType?: string; unit?: string; label?: string }
+  | { type: 'timer'; accessoryId: string; label?: string }
+  | { type: 'text'; accessoryId?: string; text?: string }
+  | { type: 'clock' }
+  | { type: 'summary'; of: TileSummaryOf; roomId?: string; label?: string };
+
+/** The most parts a tile holds. */
+export const TILE_PART_LIMIT = 8;
 
 /** Every kind, for reading a stored tile: one of a kind this build does not know is not offered. */
 export const TILE_KIND_NAMES: readonly TileKind[] = ['reading', 'readings', 'list', 'timer', 'message'];
@@ -99,6 +112,12 @@ export interface TileDefinition {
   accessoryIds?: string[];
   /** `readings`: up to four values, side by side. */
   readings?: TileReading[];
+  /** `parts`: what it shows, in order. */
+  parts?: TilePart[];
+  /** The room chosen for it in Homecast. Absent means worked out from what it shows. */
+  roomId?: string;
+  /** The room Apple Home has it in. Only the server writes this. */
+  appleHomeRoomId?: string;
 }
 
 /** One thing as the Mac's bridge is told to declare it. */

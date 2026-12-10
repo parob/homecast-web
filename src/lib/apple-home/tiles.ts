@@ -144,6 +144,18 @@ export function findReadingTile(
     && !!tile.characteristicType && canonicalHistoryType(tile.characteristicType) === wanted);
 }
 
+/** Every accessory a tile names, whichever way it was made. */
+export function tileAccessoryIds(tile: Pick<TileDefinition, 'accessoryId' | 'accessoryIds' | 'readings' | 'parts'>): string[] {
+  const ids = new Set<string>();
+  if (tile.accessoryId) ids.add(tile.accessoryId);
+  for (const id of tile.accessoryIds ?? []) ids.add(id);
+  for (const reading of tile.readings ?? []) ids.add(reading.accessoryId);
+  for (const part of tile.parts ?? []) {
+    if ('accessoryId' in part && part.accessoryId) ids.add(part.accessoryId);
+  }
+  return [...ids];
+}
+
 /** A tile that has not been saved yet. */
 export type TileDraft = Omit<TileDefinition, 'id'> & { id?: string };
 

@@ -12,7 +12,7 @@ const native = vi.hoisted(() => ({
   appleHomeSetValue: vi.fn(async () => ({ ok: true })),
   appleHomeSetPicture: vi.fn(async () => ({ ok: true })),
   listAccessories: vi.fn(async () => []),
-  appleHomeRooms: vi.fn(async (_homeId: string) => [] as Array<{ id: string; room: string | null; roomId: string | null; default?: boolean }>),
+  appleHomeRooms: vi.fn(async (_homeId: string) => [] as Array<{ id: string; room: string | null; roomId: string | null; default?: boolean; name?: string }>),
 }));
 const engine = vi.hoisted(() => ({
   accessories: [] as unknown[],
@@ -69,6 +69,20 @@ describe('which room Apple Home has a shown thing in', () => {
     await host.readRooms();
     expect(told).toHaveBeenLastCalledWith(HOME, [hall]);
     expect(told).toHaveBeenCalledTimes(2);
+  });
+
+  // Once shown in Apple Home, a thing's name is Apple Home's: a rename in the
+  // Home app has to reach the server even when the room has not changed.
+  it('is told again when the thing is renamed in the Home app', async () => {
+    const told = vi.fn();
+    host.setRoomsReporter(told);
+    await host.serveAll([{ homeId: HOME }], []);
+    native.appleHomeRooms.mockResolvedValue([{ ...kitchen, name: 'Guest Mode' }]);
+    await host.readRooms();
+    native.appleHomeRooms.mockResolvedValue([{ ...kitchen, name: 'Guests' }]);
+    await host.readRooms();
+    expect(told).toHaveBeenCalledTimes(2);
+    expect(told).toHaveBeenLastCalledWith(HOME, [{ ...kitchen, name: 'Guests' }]);
   });
 
   it('is read every minute while a bridge is hosted', async () => {

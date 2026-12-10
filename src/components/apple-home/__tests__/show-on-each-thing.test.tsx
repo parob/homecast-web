@@ -43,6 +43,8 @@ const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('sonner', () => ({ toast: toasts }));
 
 import { useAppleHomeShow } from '@/contexts/AppleHomeShowContext';
+import { useHomeTiles } from '@/contexts/HomeTilesContext';
+import { tilesAsAccessories } from '@/lib/apple-home/tile-rooms';
 import { AppleHomeShowProvider } from '../AppleHomeShowProvider';
 
 const sensor = {
@@ -69,13 +71,20 @@ function Probe({ accessory }: { accessory: ShownAccessory }) {
   );
 }
 
+/** What a tile's card in a room reads: the home's tiles, and whether they can be changed. */
+function TilesProbe() {
+  const home = useHomeTiles();
+  return <output data-testid="home-tiles">{`${home.tiles.length} tile(s), ${home.edit ? 'editable' : 'read only'}`}</output>;
+}
+
 function mount(accessory: ShownAccessory, given: Partial<AppleHomeInfo> = {}, canEdit = true) {
   return render(
     <AppleHomeShowProvider
       homeId={HOME} homeName="County Hall" info={info(given)} begin={async () => null}
-      accessories={[sensor as unknown as HomeKitAccessory]} canEdit={canEdit}
+      accessories={[sensor as unknown as HomeKitAccessory]} rooms={[]} canEdit={canEdit}
     >
       <Probe accessory={accessory} />
+      <TilesProbe />
     </AppleHomeShowProvider>,
   );
 }
@@ -177,5 +186,38 @@ describe('the first switch in a home that is not in Apple Home yet', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'not shown' })); });
     await waitFor(() => expect(store.saveTile).toHaveBeenCalledTimes(1));
     expect(screen.queryByTestId('apple-home-first-show')).toBeNull();
+  });
+});
+
+describe('a tile, standing in its room as a card', () => {
+  const tile: TileDefinition = { id: 'tile-1', name: 'Kitchen', homeId: HOME, kind: 'parts', parts: [{ type: 'clock' }] };
+  const card = (given: TileDefinition) => tilesAsAccessories([given], [], [], HOME)[0];
+
+  it('has the tile\'s own switch, which changes that tile and makes no other', async () => {
+    store.tiles = [tile];
+    mount(card(tile));
+    expect(screen.getByRole('button').textContent).toBe('not shown');
+    await act(async () => { fireEvent.click(screen.getByRole('button')); });
+    await waitFor(() => expect(store.saveTile).toHaveBeenCalledTimes(1));
+    expect(store.saveTile).toHaveBeenCalledWith({ ...tile, appleHome: true });
+  });
+
+  it('reads the tile as it is now, not as it was when its card was laid out', async () => {
+    // The card was made while the tile was not shown; the tile has been shown since.
+    store.tiles = [{ ...tile, appleHome: true }];
+    mount(card(tile));
+    expect(screen.getByRole('button').textContent).toBe('shown');
+    await act(async () => { fireEvent.click(screen.getByRole('button')); });
+    await waitFor(() => expect(store.saveTile).toHaveBeenCalledWith({ ...tile, appleHome: false }));
+  });
+
+  it('is drawn for someone who may only look, with nothing to change it by', () => {
+    store.tiles = [tile];
+    mount(card(tile), {}, false);
+    expect(screen.getByTestId('home-tiles').textContent).toBe('1 tile(s), read only');
+    expect(store.skipped.some((skip) => !skip)).toBe(true);
+    cleanup();
+    mount(card(tile));
+    expect(screen.getByTestId('home-tiles').textContent).toBe('1 tile(s), editable');
   });
 });

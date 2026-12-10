@@ -129,8 +129,14 @@ export function VirtualAccessoryEditorDialog({
                 autoFocus
                 value={draft.name}
                 placeholder="Home Mode"
+                // Once Apple Home has said what it calls it, the name is set
+                // there, as the room is: a rename in the Home app is followed.
+                disabled={draft.appleHome === true && draft.nameFromAppleHome === true}
                 onChange={e => patch({ name: e.target.value })}
               />
+              {draft.appleHome === true && draft.nameFromAppleHome === true && (
+                <p className="text-[11px] text-muted-foreground" data-testid="helper-name-apple-home">Set in Apple Home</p>
+              )}
             </div>
 
             <VirtualAccessoryTypeFields draft={draft} patch={patch} />
@@ -195,7 +201,7 @@ export function VirtualAccessoryEditorDialog({
                   checked={draft.appleHome === true}
                   // No longer shown, it keeps the room it was in and is
                   // Homecast's to move again.
-                  onCheckedChange={v => patch(v ? { appleHome: true } : { appleHome: false, roomFromAppleHome: undefined })}
+                  onCheckedChange={v => patch(v ? { appleHome: true } : { appleHome: false, roomFromAppleHome: undefined, nameFromAppleHome: undefined })}
                 />
               </div>
             )}

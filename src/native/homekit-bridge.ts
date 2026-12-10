@@ -986,11 +986,11 @@ export const HomeKit = {
    * Read from HomeKit on the Mac that hosts the bridge; nothing is written.
    * Empty where this device hosts no bridge for the home, or is too old to know.
    */
-  async appleHomeRooms(homeId: string): Promise<Array<{ id: string; room: string | null; roomId: string | null; default?: boolean }>> {
+  async appleHomeRooms(homeId: string): Promise<Array<{ id: string; room: string | null; roomId: string | null; default?: boolean; name?: string }>> {
     const bridge = getNativeBridge();
     if (!bridge) return [];
     try {
-      const answer = await bridge.call<{ rooms?: Array<{ id: string; room: string | null; roomId: string | null; default?: boolean }> }>(
+      const answer = await bridge.call<{ rooms?: Array<{ id: string; room: string | null; roomId: string | null; default?: boolean; name?: string }> }>(
         'appleHome.rooms', { homeId },
       );
       return Array.isArray(answer?.rooms) ? answer.rooms : [];

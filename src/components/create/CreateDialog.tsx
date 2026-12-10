@@ -1,4 +1,4 @@
-import { Blocks, ChevronRight, Folder, Sparkles, Zap } from 'lucide-react';
+import { Blocks, ChevronRight, Folder, LayoutDashboard, Sparkles, Zap } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -24,6 +24,7 @@ const ICONS: Record<CreateOptionId, typeof Zap> = {
   scene: Sparkles,
   collection: Folder,
   'virtual-accessory': Blocks,
+  tile: LayoutDashboard,
 };
 
 interface CreateDialogProps {
