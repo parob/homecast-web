@@ -109,6 +109,34 @@ describe('appReach', () => {
     expect(reachCan(reach)).toEqual({ see: true, control: true });
   });
 
+  describe("with the server's own answer", () => {
+    it('names and counts homes stored under ids this list of homes does not carry', () => {
+      const reach = appReach(STABLE, HOMES, [
+        { id: 'h1', name: 'Maple Road', role: 'control' },
+        { id: 'h2', name: 'The Cabin', role: 'control' },
+        { id: 'h3', name: "Mum & Dad's", role: 'control' },
+      ]);
+      expect(reach.kind).toBe('known');
+      expect(reachWords(reach)).toBe('Full access');
+    });
+
+    it('counts what it reaches against every home the account has', () => {
+      expect(reachWords(appReach(STABLE, HOMES, [{ id: 'h2', name: 'The Cabin', role: 'view' }]))).toBe('1 of 3 homes');
+    });
+
+    it('believes a list that reaches none of them', () => {
+      const reach = appReach(STABLE, HOMES, []);
+      expect(reachWords(reach)).toBe('No homes');
+      expect(reachCan(reach)).toEqual({ see: false, control: false });
+    });
+
+    it('falls back to the stored list when the server gives none', () => {
+      expect(appReach(STABLE, HOMES, null).kind).toBe('unnamed');
+      expect(appReach(null, HOMES, null).kind).toBe('everything');
+      expect(appReach('{"h1":"view"}', HOMES, undefined).kind).toBe('known');
+    });
+  });
+
   it('reads nothing listed as everything, which is how the server reads it', () => {
     for (const raw of [null, undefined, '', '{}']) {
       const reach = appReach(raw, HOMES);

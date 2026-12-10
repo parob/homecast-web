@@ -1253,6 +1253,9 @@ async function resolveOperation(
             homePermissions: JSON.stringify(c.home_permissions || {}),
             createdAt: c.created_at,
             lastUsedAt: c.last_used_at || null,
+            // A relay knows a home by one id, so the list above is read as
+            // it is. Present because the query asks for it.
+            homes: null,
             __typename: 'AuthorizedApp',
           };
         }),

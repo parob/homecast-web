@@ -1687,6 +1687,13 @@ export interface AuthorizedAppInfo {
   homePermissions: string | null;  // JSON string: { homeId: 'view'|'control' }
   createdAt: string;
   lastUsedAt: string | null;
+  /**
+   * Which of the caller's homes it reaches, by the ids `cachedHomes` gives
+   * them — resolved by the server, which alone can tell that two ids are one
+   * home. Null when nothing is listed (no restriction), and from a relay's own
+   * server, where there is one id per home and `homePermissions` is enough.
+   */
+  homes?: { id: string; name: string; role: 'view' | 'control' }[] | null;
 }
 
 export interface RevokeAuthorizedAppResult {

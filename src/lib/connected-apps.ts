@@ -95,7 +95,20 @@ export type AppReach =
 export function appReach(
   raw: string | null | undefined,
   homes: readonly { id: string; name: string }[],
+  /**
+   * The server's own answer, where it gives one: the homes it reaches, by the
+   * ids `homes` uses. It resolves a home's several ids to one home, so with it
+   * every home can be named.
+   */
+  resolved?: readonly { id: string; name: string; role: HomeRole }[] | null,
 ): AppReach {
+  if (resolved) {
+    return {
+      kind: 'known',
+      homes: reachedHomes(Object.fromEntries(resolved.map(home => [home.id, home.role])), resolved),
+      total: Math.max(homeCount(homes), homeCount(resolved)),
+    };
+  }
   const permissions = parseHomePermissions(raw);
   const entries = Object.entries(permissions);
   if (entries.length === 0) return { kind: 'everything' };

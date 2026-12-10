@@ -939,6 +939,11 @@ export const UPDATE_AUTHORIZED_APP = gql`
         scope
         homePermissions
         createdAt
+        homes {
+          id
+          name
+          role
+        }
       }
     }
   }

@@ -144,7 +144,7 @@ export function ConnectedAppsGroup({ openAppId, onOpenApp, onCloseApp }: Connect
           // six scope tags every app is granted alike, and two dates.
           description={(
             <span data-testid="connected-app-summary">
-              {reachWords(appReach(app.homePermissions, homes))} · {usedWords(app.lastUsedAt)}
+              {reachWords(appReach(app.homePermissions, homes, app.homes))} · {usedWords(app.lastUsedAt)}
             </span>
           )}
           control={<ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/50" aria-hidden="true" />}
@@ -181,15 +181,18 @@ function ConnectedAppPage({ app, homes, onClose, onChanged }: {
 }) {
   const { phone } = useSettingsLayout();
   const [removing, setRemoving] = useState(false);
-  const reach = appReach(app.homePermissions, homes);
-  // What the app has now, as choices: with nothing listed it reaches every
-  // home, so every home starts on Control.
+  const reach = appReach(app.homePermissions, homes, app.homes);
+  // What the app has now, as choices by the ids the rows below are keyed by.
+  // The server's own list where it gives one; with nothing listed at all it
+  // reaches every home, so every home starts on Control.
   const saved = useMemo<Record<string, HomeRole>>(
-    () => (reach.kind === 'everything'
-      ? Object.fromEntries(homes.map(home => [home.id, 'control' as HomeRole]))
-      : parseHomePermissions(app.homePermissions)),
+    () => (app.homes
+      ? Object.fromEntries(app.homes.map(home => [home.id, home.role]))
+      : reach.kind === 'everything'
+        ? Object.fromEntries(homes.map(home => [home.id, 'control' as HomeRole]))
+        : parseHomePermissions(app.homePermissions)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [app.clientId, app.homePermissions, reach.kind, homes],
+    [app.clientId, app.homePermissions, app.homes, reach.kind, homes],
   );
   const [draft, setDraft] = useState<Record<string, HomeRole>>(saved);
   useEffect(() => { setDraft(saved); }, [saved]);

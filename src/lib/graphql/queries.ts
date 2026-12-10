@@ -1008,6 +1008,13 @@ export const GET_AUTHORIZED_APPS = gql`
       homePermissions
       createdAt
       lastUsedAt
+      # Which of your homes it reaches, by the ids cachedHomes uses: the keys
+      # of homePermissions are whichever of a home's ids the server stored.
+      homes {
+        id
+        name
+        role
+      }
     }
   }
 `;
