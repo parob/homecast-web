@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  accessSummary, appCan, displayAddress, homeCount, parseHomePermissions, reachedHomes, shortDate, usedWords,
+  accessSummary, appReach, displayAddress, homeCount, parseHomePermissions, reachCan, reachWords,
+  reachedHomes, shortDate, usedWords,
 } from '../connected-apps';
 
 const HOMES = [
@@ -74,11 +75,47 @@ describe('accessSummary', () => {
   });
 });
 
-describe('appCan', () => {
-  it('sees with any home, and controls with control of one', () => {
-    expect(appCan([])).toEqual({ see: false, control: false });
-    expect(appCan([{ name: 'A', role: 'view' }])).toEqual({ see: true, control: false });
-    expect(appCan([{ name: 'A', role: 'view' }, { name: 'B', role: 'control' }])).toEqual({ see: true, control: true });
+describe('appReach', () => {
+  // As the server stores them: under the home's stable id, which is not the
+  // id this account's list of homes carries.
+  const STABLE = JSON.stringify({
+    '9F7051E7-7C70-53A6-BCC6-A2878761DC3E': 'control',
+    'F9D98C0D-55F1-51A0-9B0C-000000000001': 'control',
+    '3C4399F4-B7E7-5697-9866-D15A8C7CCFE5': 'control',
+  });
+
+  it('does not call an app with homes it cannot name an app with no homes', () => {
+    const reach = appReach(STABLE, HOMES);
+    expect(reach.kind).toBe('unnamed');
+    expect(reachWords(reach)).toBe('Can control');
+    expect(reachWords(reach)).not.toBe('No homes');
+    expect(reachCan(reach)).toEqual({ see: true, control: true });
+  });
+
+  it('reads the roles of homes it cannot name', () => {
+    expect(reachWords(appReach('{"x":"view","y":"view"}', HOMES))).toBe('View only');
+    expect(reachWords(appReach('{"x":"view","y":"control"}', HOMES))).toBe('View and control');
+    expect(reachCan(appReach('{"x":"view"}', HOMES))).toEqual({ see: true, control: false });
+  });
+
+  it('is unnamed when even one listed home is not one it knows: a count would be a guess', () => {
+    expect(appReach('{"h1":"control","x":"control"}', HOMES).kind).toBe('unnamed');
+  });
+
+  it('names and counts the homes when it knows every one', () => {
+    const reach = appReach('{"h1":"control","h2":"view"}', HOMES);
+    expect(reach).toEqual({ kind: 'known', total: 3, homes: [{ name: 'Maple Road', role: 'control' }, { name: 'The Cabin', role: 'view' }] });
+    expect(reachWords(reach)).toBe('2 of 3 homes');
+    expect(reachCan(reach)).toEqual({ see: true, control: true });
+  });
+
+  it('reads nothing listed as everything, which is how the server reads it', () => {
+    for (const raw of [null, undefined, '', '{}']) {
+      const reach = appReach(raw, HOMES);
+      expect(reach).toEqual({ kind: 'everything' });
+      expect(reachWords(reach)).toBe('Full access');
+      expect(reachCan(reach)).toEqual({ see: true, control: true });
+    }
   });
 });
 

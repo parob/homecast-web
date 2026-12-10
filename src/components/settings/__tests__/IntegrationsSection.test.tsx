@@ -54,6 +54,7 @@ beforeEach(() => {
   state.data.clear();
   state.isCommunity = false;
   state.navigate.mockClear();
+  state.mutate.mockReset();
   copy.mockClear();
   state.data.set(GET_CACHED_HOMES, { cachedHomes: HOMES });
   state.data.set(GET_AUTHORIZED_APPS, { authorizedApps: [{
@@ -117,19 +118,22 @@ describe('IntegrationsSection', () => {
     expect(within(page.getByTestId('app-can-see')).getByLabelText('Yes')).toBeTruthy();
     expect(within(page.getByTestId('app-can-control')).getByLabelText('Yes')).toBeTruthy();
 
-    const homes = page.getAllByTestId('app-home');
-    expect(homes.map(row => row.textContent?.replace(/OffViewControl$/, ''))).toEqual(['County Hall', 'Beach House']);
+    const homes = () => page.getAllByTestId('app-home');
+    expect(homes().map(row => row.textContent?.replace(/OffViewControl$/, ''))).toEqual(['County Hall', 'Beach House']);
     const chosen = (row: HTMLElement) => within(row).getByRole('radio', { checked: true }).textContent;
-    expect(homes.map(chosen)).toEqual(['Control', 'View']);
+    expect(homes().map(chosen)).toEqual(['Control', 'View']);
 
-    // A choice saves as it is made: no Save button.
-    expect(page.queryByRole('button', { name: 'Save' })).toBeNull();
+    // Saving signs the app out, so nothing is saved by a tap: a choice is
+    // made, and then saved, once.
+    expect(page.queryByTestId('app-homes-save')).toBeNull();
+    fireEvent.click(within(homes()[1]).getByRole('radio', { name: 'Off' }));
+    expect(chosen(homes()[1])).toBe('Off');
+    expect(state.mutate).not.toHaveBeenCalled();
     state.mutate.mockResolvedValue({ data: { updateAuthorizedApp: { success: true } } });
-    fireEvent.click(within(homes[1]).getByRole('radio', { name: 'Off' }));
-    expect(state.mutate).toHaveBeenCalledWith({ variables: {
+    fireEvent.click(page.getByTestId('app-homes-save'));
+    await waitFor(() => expect(state.mutate).toHaveBeenCalledWith({ variables: {
       clientId: 'c1', homePermissions: JSON.stringify({ HALL: 'control' }),
-    } });
-    await waitFor(() => expect(chosen(page.getAllByTestId('app-home')[1])).toBe('Off'));
+    } }));
 
     // The way back, and the way out.
     fireEvent.click(page.getByTestId('app-remove'));
@@ -140,14 +144,70 @@ describe('IntegrationsSection', () => {
     expect(group('endpoints')).toBeTruthy();
   });
 
-  it('puts a choice back, and says so, when it could not be saved', async () => {
+  it('will not save a list with no homes in it, which the server would read as every home', () => {
+    show(false);
+    fireEvent.click(screen.getByTestId('connected-app'));
+    for (const row of screen.getAllByTestId('app-home')) fireEvent.click(within(row).getByRole('radio', { name: 'Off' }));
+    expect((screen.getByTestId('app-homes-save') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId('app-homes-none').textContent).toContain('remove its access');
+    fireEvent.click(screen.getByTestId('app-homes-save'));
+    expect(state.mutate).not.toHaveBeenCalled();
+  });
+
+  it('says so when a save is refused, and keeps the choice to try again', async () => {
     show(false);
     fireEvent.click(screen.getByTestId('connected-app'));
     state.mutate.mockRejectedValue(new Error('offline'));
-    const beach = () => screen.getAllByTestId('app-home')[1];
-    fireEvent.click(within(beach()).getByRole('radio', { name: 'Control' }));
+    fireEvent.click(within(screen.getAllByTestId('app-home')[1]).getByRole('radio', { name: 'Control' }));
+    fireEvent.click(screen.getByTestId('app-homes-save'));
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('could not be saved'));
-    expect(within(beach()).getByRole('radio', { checked: true }).textContent).toBe('View');
+    expect(screen.getByTestId('app-homes-save')).toBeTruthy();
+  });
+
+  describe('an app whose homes are kept under ids this list of homes does not carry', () => {
+    // As production stores them: under each home's stable id.
+    beforeEach(() => {
+      state.data.set(GET_AUTHORIZED_APPS, { authorizedApps: [{
+        clientId: 'c1', clientName: 'Claude', clientUri: null, logoUri: null, redirectDomain: 'claude.ai',
+        scope: 'mcp', createdAt: '2026-08-10T00:00:00Z', lastUsedAt: '2026-12-02T00:00:00Z',
+        homePermissions: JSON.stringify({
+          '9F7051E7-7C70-53A6-BCC6-A2878761DC3E': 'control',
+          'F9D98C0D-55F1-51A0-9B0C-000000000001': 'control',
+        }),
+      }] });
+    });
+
+    it('is not called an app with no homes', () => {
+      show(false);
+      const summary = screen.getByTestId('connected-app-summary').textContent ?? '';
+      expect(summary).toMatch(/^Can control · used /);
+      expect(summary).not.toContain('No homes');
+    });
+
+    it('says it can see and control, and offers no choices that would overwrite homes it cannot see', () => {
+      show(false);
+      fireEvent.click(screen.getByTestId('connected-app'));
+      const page = within(screen.getByTestId('connected-app-page'));
+      expect(within(page.getByTestId('app-can-see')).getByLabelText('Yes')).toBeTruthy();
+      expect(within(page.getByTestId('app-can-control')).getByLabelText('Yes')).toBeTruthy();
+      expect(page.queryAllByTestId('app-home')).toHaveLength(0);
+      expect(page.queryByRole('radio')).toBeNull();
+      expect(page.getByTestId('app-homes-fixed').textContent).toContain('Chosen when connected');
+      // Removing it is still there.
+      expect(page.getByTestId('app-remove')).toBeTruthy();
+    });
+  });
+
+  it('reads an app with no list at all as reaching everything', () => {
+    state.data.set(GET_AUTHORIZED_APPS, { authorizedApps: [{
+      clientId: 'c1', clientName: 'Claude', clientUri: null, logoUri: null, redirectDomain: 'claude.ai',
+      scope: 'mcp', homePermissions: null, createdAt: '2026-08-10T00:00:00Z', lastUsedAt: null,
+    }] });
+    show(false);
+    expect(screen.getByTestId('connected-app-summary').textContent).toBe('Full access · never used');
+    fireEvent.click(screen.getByTestId('connected-app'));
+    const chosen = screen.getAllByTestId('app-home').map(row => within(row).getByRole('radio', { checked: true }).textContent);
+    expect(chosen).toEqual(['Control', 'Control']);
   });
 
   it('holds the developer groups back until Developer Mode, and says where that is', () => {
