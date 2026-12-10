@@ -13,8 +13,8 @@ import type { HistoryStorageStatsData } from '@/lib/graphql/types';
 
 /**
  * Per-home Analytics settings — ONE toggle, storage figures, export and the
- * delete-everything button the privacy story requires. These are rows in the
- * home's "Features for this home" card (Settings → Homes → home), where a
+ * delete-everything button the privacy story requires. These are the rows of
+ * the home's Analytics page (Settings → the home → Analytics), where a
  * per-home switch belongs. "History" survives only in the API and storage
  * layer (get_history, historyStorageStats, history_sample) — everything a
  * person reads says Analytics.

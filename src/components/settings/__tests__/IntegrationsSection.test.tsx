@@ -28,10 +28,11 @@ import { GET_ACCESS_TOKENS, GET_AUTHORIZED_APPS, GET_CACHED_HOMES, GET_WEBHOOKS 
 import type { HomeKitHome } from '@/lib/graphql/types';
 
 /**
- * Integrations gathers the apps you signed in to (once a tab of Sharing), the
- * API's addresses and tokens (once API Access) and webhooks (once their own
- * pane). Nothing any of them showed may go missing in the move, and the two
- * developer halves stay behind Developer Mode.
+ * Connected apps (the page was called Integrations) gathers the apps you
+ * signed in to (once a tab of Sharing), the API's addresses and tokens (once
+ * API Access) and webhooks (once their own pane). Nothing any of them showed
+ * may go missing in the move, and the two developer halves stay behind
+ * Developer Mode — which is on Help & About now that Advanced is gone.
  */
 
 const HOMES = [
@@ -72,6 +73,25 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('IntegrationsSection', () => {
+  it('is called Connected apps, and lists them under the title with no second heading', () => {
+    show(false);
+    expect(screen.getByRole('heading', { level: 2, name: 'Connected apps' })).toBeTruthy();
+    expect(screen.queryByText('Integrations')).toBeNull();
+    // The page is named for its first group, so the group says nothing: a
+    // heading there would be the title again, one line down.
+    const apps = group('connected-apps') as HTMLElement;
+    expect(within(apps).queryByRole('heading')).toBeNull();
+    expect(screen.getAllByText('Connected apps')).toHaveLength(1);
+    expect(within(apps).getByTestId('connected-app')).toBeTruthy();
+  });
+
+  it('keeps a heading on each developer group, which the page title does not name', () => {
+    show(true);
+    for (const id of ['endpoints', 'access-tokens', 'webhooks']) {
+      expect(within(group(id) as HTMLElement).getAllByRole('heading').length).toBeGreaterThan(0);
+    }
+  });
+
   it('shows connected apps to everyone, with what each may reach and when it was used', () => {
     show(false);
     const apps = within(group('connected-apps') as HTMLElement);
@@ -104,7 +124,8 @@ describe('IntegrationsSection', () => {
     expect(group('access-tokens')).toBeNull();
     expect(group('webhooks')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Turn it on' }));
-    expect(state.navigate).toHaveBeenCalledWith('advanced', { anchor: 'developer' });
+    // Developer Mode is at the foot of Help & About; Advanced no longer exists.
+    expect(state.navigate).toHaveBeenCalledWith('help', { anchor: 'developer' });
   });
 
   it('lists every endpoint with its address and a way to copy it', () => {

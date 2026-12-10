@@ -28,7 +28,8 @@ const TEXT_SIZES = [
  * saved display settings, almost nobody had moved most of them, so the rest
  * are fixed at the value nearly everyone had (`FIXED_DEVICE_SETTINGS`, where
  * stored settings are read) and only these three are offered — one card, no
- * headings, because three rows need none.
+ * headings and no lines of explanation, because three plainly named rows need
+ * neither.
  */
 export function AppearanceSection({
   fontSize,
@@ -59,8 +60,10 @@ export function AppearanceSection({
           failed={settingSaveError === 'compactMode'}
         />
         <SettingsSwitchRow
-          title="Automatic backgrounds"
-          description="A picture for each room until you choose one"
+          // "Automatic backgrounds" needed a line under it to say what it
+          // meant. Named for what you see, it needs none.
+          title="Room pictures"
+          info="A picture behind each room, until you choose one of your own."
           checked={autoBackgrounds}
           onChange={toggleAutoBackgrounds}
           failed={settingSaveError === 'autoBackgrounds'}

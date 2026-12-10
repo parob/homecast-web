@@ -4,13 +4,18 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 
 const state = vi.hoisted(() => ({
   data: new Map<unknown, unknown>(),
+  /** Every query that was actually asked — a skipped one is not. */
+  asked: [] as unknown[],
   loading: false,
   mutate: vi.fn(),
   navigate: vi.fn(),
 }));
 
 vi.mock('@apollo/client/react', () => ({
-  useQuery: (doc: unknown) => ({ data: state.data.get(doc), loading: state.loading, refetch: vi.fn() }),
+  useQuery: (doc: unknown, options?: { skip?: boolean }) => {
+    if (!options?.skip) state.asked.push(doc);
+    return { data: options?.skip ? undefined : state.data.get(doc), loading: state.loading, refetch: vi.fn() };
+  },
   useMutation: () => [state.mutate, { loading: false }],
 }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { email: 'me@example.com' } }) }));
@@ -33,17 +38,17 @@ vi.mock('@/components/shared/ShareQRCode', () => ({ ShareQRCode: () => <button t
 vi.mock('@/components/schedule', () => ({ SchedulePicker: () => null, formatScheduleSummary: () => 'Weekdays' }));
 vi.mock('@/components/widgets', () => ({ getPrimaryServiceType: () => 'lightbulb' }));
 
-import { CrossHomeShareLinks, HomeShareLinks, ShareLinkPage } from '../ShareLinks';
+import { CrossHomeShareLinks, HomeShareLinks, ShareLinkPage, useShareLinks } from '../ShareLinks';
 import { SettingsLayoutProvider } from '../kit';
 import {
   GET_CACHED_HOMES, GET_ENTITY_ACCESS, GET_MY_SHARED_ENTITIES, GET_SHARING_INFO,
 } from '@/lib/graphql/queries';
 
 /**
- * Share links live where they belong: a home's on its page under People, a
- * collection's on Account, and each opens its own page — the Share dialog's
- * editor, drawn as Settings groups, under a breadcrumb back to where it was
- * opened from. There is no Sharing page any more.
+ * Share links live where they belong: a home's on that home's Sharing page,
+ * under its people; a collection's on Account; and each opens its own page —
+ * the Share dialog's editor, drawn as Settings groups, under a breadcrumb back
+ * to where it was opened from. There is no one Sharing page for every home.
  */
 
 const access = (over: Record<string, unknown>) => ({
@@ -73,7 +78,7 @@ const inShell = (node: React.ReactNode, phone = false) => render(
   <SettingsLayoutProvider value={{ phone, navigate: state.navigate }}>{node}</SettingsLayoutProvider>,
 );
 
-beforeEach(() => { state.data.clear(); state.loading = false; state.navigate.mockClear(); seed(); });
+beforeEach(() => { state.data.clear(); state.asked.length = 0; state.loading = false; state.navigate.mockClear(); seed(); });
 afterEach(cleanup);
 
 describe('a home\'s share links', () => {
@@ -126,6 +131,30 @@ describe('links that span homes', () => {
   });
 });
 
+describe('the list of links, asked for by something that may have no home open', () => {
+  // The Settings shell asks which pages the open home has, and that depends on
+  // whether it has links. With another page of Settings showing there is no
+  // home to ask about, and so nothing to fetch.
+  function Probe({ skip }: { skip?: boolean }) {
+    const { groups, loading } = useShareLinks({ skip });
+    return <div data-testid="probe" data-groups={groups.map(g => g.key).join(',')} data-loading={String(loading)} />;
+  }
+
+  it('asks the server nothing while skipped, and answers with no links', () => {
+    render(<Probe skip />);
+    expect(state.asked).toEqual([]);
+    expect(screen.getByTestId('probe').dataset.groups).toBe('');
+    expect(screen.getByTestId('probe').dataset.loading).toBe('false');
+  });
+
+  it('asks as before when not skipped', () => {
+    render(<Probe />);
+    expect(state.asked).toContain(GET_MY_SHARED_ENTITIES);
+    expect(state.asked).toContain(GET_CACHED_HOMES);
+    expect(screen.getByTestId('probe').dataset.groups).toContain('home:County Hall');
+  });
+});
+
 describe('a link\'s page', () => {
   const open = (key: string, home: { id: string; name: string } | null = HALL, onUnresolved = vi.fn()) =>
     inShell(<ShareLinkPage linkKey={key} home={home} developerMode onUnresolved={onUnresolved} />);
@@ -144,19 +173,29 @@ describe('a link\'s page', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('is under a breadcrumb back through its home to Homes', () => {
+  it('is under a breadcrumb back to its home, then to that home\'s Sharing page', () => {
     open('room-ROOM-1');
+    const crumbs = screen.getByTestId('settings-page-header').querySelectorAll('button');
+    // Home › Sharing › the link: the way it was reached, and nothing above the
+    // home — there is no page that lists the homes to go back to.
+    expect(Array.from(crumbs).slice(0, 2).map(c => c.textContent)).toEqual(['County Hall', 'Sharing']);
+    expect(screen.queryByRole('button', { name: 'Homes' })).toBeNull();
+
     fireEvent.click(screen.getByRole('button', { name: 'County Hall' }));
-    expect(state.navigate).toHaveBeenCalledWith('homes', { homeId: 'HALL' });
-    fireEvent.click(screen.getByRole('button', { name: 'Homes' }));
-    expect(state.navigate).toHaveBeenCalledWith('homes');
+    expect(state.navigate).toHaveBeenLastCalledWith('homes', { homeId: 'HALL' });
+    fireEvent.click(screen.getByRole('button', { name: 'Sharing' }));
+    expect(state.navigate).toHaveBeenLastCalledWith('homes', { homeId: 'HALL', homePage: 'sharing' });
   });
 
-  it('goes straight back to Homes for a collection, which is no one home\'s', () => {
+  it('goes back to Account for a collection, which is no one home\'s', () => {
     open('collection-C1', null);
     expect(screen.getByRole('heading', { name: 'Evening Lights' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'County Hall' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Homes' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Sharing' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Homes' })).toBeNull();
+    // Account is where the links that are no one home's are listed.
+    fireEvent.click(screen.getByRole('button', { name: 'Account' }));
+    expect(state.navigate).toHaveBeenLastCalledWith('account');
   });
 
   it('titles a home share after its home, never the bare word "Home"', () => {
@@ -168,7 +207,7 @@ describe('a link\'s page', () => {
     expect(within(screen.getByTestId('settings-page-header')).getByText('Share link')).toBeTruthy();
   });
 
-  it('says where a room\'s people are in one row, opening the home\'s People', () => {
+  it('says where a room\'s people are in one row, opening the home\'s Sharing page', () => {
     open('room-ROOM-1');
     fireEvent.click(screen.getByRole('button', { name: 'About People' }));
     expect(screen.getByText('Invited to all of County Hall, not to one room.')).toBeTruthy();
@@ -176,7 +215,8 @@ describe('a link\'s page', () => {
     expect(row.textContent).toBe('Members of County HallSam');
     expect(screen.queryByTestId('home-members')).toBeNull();
     fireEvent.click(row);
-    expect(state.navigate).toHaveBeenCalledWith('homes', { homeId: 'HALL', anchor: 'people' });
+    // The home's people are a page of the home now, not a group to scroll to.
+    expect(state.navigate).toHaveBeenCalledWith('homes', { homeId: 'HALL', homePage: 'sharing' });
   });
 
   it('keeps developer endpoints with the share, and says why a room has no control endpoints', () => {

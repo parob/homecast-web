@@ -3,7 +3,7 @@
  *
  * Members used to live only in the home's Share dialog, which is opened from a
  * sidebar menu a touch device does not have. They are now the People group of
- * the home's own settings page, summarised on its row in the homes list.
+ * the home's Sharing page in Settings.
  *
  *   npx playwright test home-members-settings.spec.ts
  *
@@ -29,12 +29,14 @@ async function openHomesSettings(page: Page, mobile: boolean) {
   await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
   const dialog = page.locator('[role="dialog"]').first();
   await expect(dialog).toBeVisible();
-  // The menu lists the homes: a desktop's rail, a phone's index. There is no
-  // page that lists them again, so the home's own page is one tap away.
-  const homeRow = mobile
-    ? dialog.getByTestId('settings-index').getByRole('button', { name: /My Home/ }).first()
-    : dialog.locator('nav button', { hasText: 'My Home' }).first();
-  await homeRow.click();
+  // The menu lists the homes, and a home's people are on its Sharing page:
+  // under the home's name on a desktop, a row of the home's menu on a phone.
+  if (mobile) {
+    await dialog.getByTestId('settings-index').getByRole('button', { name: /My Home/ }).first().click();
+    await dialog.getByTestId('home-menu-sharing').click();
+  } else {
+    await dialog.getByTestId('settings-home-page-sharing').click();
+  }
   return dialog;
 }
 

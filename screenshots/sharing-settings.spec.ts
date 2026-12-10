@@ -2,9 +2,9 @@
  * Share links must actually render under the harness, where they live now.
  *
  * There is no Sharing page any more. A home's links are on that home's page,
- * under its People; a collection's are on Account; and each opens its own
+ * under its People, on its Sharing page; a collection's are on Account; and each opens its own
  * page with the Share dialog's editor. The apps you have signed in to are on
- * Advanced → Integrations. These assert unconditionally: a crash into the
+ * Connected apps. These assert unconditionally: a crash into the
  * error boundary takes the dialog away and fails them.
  *
  * Run: cd app-web/screenshots && npx playwright test sharing-settings.spec.ts
@@ -45,7 +45,9 @@ test.describe('Settings → share links', () => {
     const pageErrors: Error[] = [];
     page.on('pageerror', (e) => pageErrors.push(e));
 
+    // Settings opens on the first home; its links are on its Sharing page.
     await openSettings(page, 'My Home');
+    await page.locator('[role="dialog"]').first().getByTestId('settings-home-page-sharing').click();
 
     // The settings dialog must still be on screen. The error boundary is not a
     // [role="dialog"], so a crash takes this to 0.
@@ -59,15 +61,16 @@ test.describe('Settings → share links', () => {
     const row = links.getByTestId('share-link-row').first();
     await expect(row).toBeVisible();
 
-    // And a link is a page of its own, under a breadcrumb back to its home.
+    // And a link is a page of its own, under a breadcrumb back to Sharing.
     await row.click();
     await expect(settingsPage.getByTestId('share-editor')).toBeVisible();
     await expect(settingsPage.getByRole('radiogroup', { name: 'Anyone with the link' })).toBeVisible();
-    await settingsPage.getByTestId('settings-page-header').getByRole('button', { name: 'My Home' }).click();
+    await settingsPage.getByTestId('settings-page-header').getByRole('button', { name: 'Sharing' }).click();
     await expect(links).toBeVisible();
 
-    // No page called Sharing is left in the rail.
-    await expect(dialog.locator('nav button', { hasText: 'Sharing' })).toHaveCount(0);
+    // Sharing is a home's page: there is one row for it, under the open home,
+    // and none among the pages that are about every home.
+    await expect(dialog.locator('nav button', { hasText: 'Sharing' })).toHaveCount(1);
 
     expect(
       pageErrors.map((e) => e.message),
@@ -75,16 +78,14 @@ test.describe('Settings → share links', () => {
     ).toEqual([]);
   });
 
-  test('the apps you have signed in to render on Advanced → Integrations', async ({ page }) => {
+  test('the apps you have signed in to render on Connected apps, a page in the menu', async ({ page }) => {
     const pageErrors: Error[] = [];
     page.on('pageerror', (e) => pageErrors.push(e));
 
-    await openSettings(page, 'Advanced');
+    await openSettings(page, 'Connected apps');
     const dialog = page.locator('[role="dialog"]').first();
-    await dialog.getByTestId('advanced-page-integrations').click();
     await expect(dialog.locator('[data-settings-group="connected-apps"]')).toBeVisible();
-    // Advanced stays lit while one of its pages is open.
-    await expect(dialog.locator('nav button', { hasText: 'Advanced' }).first()).toHaveAttribute('aria-current', 'page');
+    await expect(dialog.locator('nav button', { hasText: 'Connected apps' }).first()).toHaveAttribute('aria-current', 'page');
 
     expect(pageErrors.map((e) => e.message)).toEqual([]);
   });

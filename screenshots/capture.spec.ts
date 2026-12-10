@@ -156,23 +156,20 @@ async function gotoMyHome(page: Page, roomName?: string) {
 }
 
 /**
- * Pages that open from inside a rail page rather than from the rail itself:
- * the rail page to click, then the row on it that opens the page.
+ * What a page used to be called, for the captures that still ask for it by
+ * that name. Every page is a row of Settings' menu now; none opens from
+ * inside another.
  */
-const INNER_PAGES: Record<string, { rail: string; row: string }> = {
-  Integrations: { rail: 'Advanced', row: '[data-testid="advanced-page-integrations"]' },
-  Agent: { rail: 'Advanced', row: '[data-testid="advanced-page-agent"]' },
-  'This Mac': { rail: 'Advanced', row: '[data-testid="advanced-page-self-hosted-relay"]' },
-  Plan: { rail: 'Account', row: '[data-testid="account-plan-row"]' },
+const PAGE_LABELS: Record<string, string> = {
+  Integrations: 'Connected apps',
 };
 
 /**
  * Open the settings dialog from the dashboard, optionally on a specific page
- * (by its label in the rail, or for a page inside one — Integrations, Agent,
- * This Mac, Plan — by its own name) and scrolled to one of that page's groups.
+ * (by its label in the menu) and scrolled to one of that page's groups.
  *
- * API access and webhooks are groups on Integrations, which opens from
- * Advanced, and both need Developer Mode.
+ * API access and webhooks are groups on Connected apps, and both need
+ * Developer Mode.
  */
 async function openSettings(page: Page, tabLabel?: string, group?: string) {
   const menuTrigger = page.locator('[data-tour="header-menu"]').first();
@@ -181,13 +178,8 @@ async function openSettings(page: Page, tabLabel?: string, group?: string) {
   await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
   await page.waitForTimeout(500);
   if (tabLabel) {
-    const inner = INNER_PAGES[tabLabel];
-    await page.locator('[role="dialog"] nav button', { hasText: inner?.rail ?? tabLabel }).first().click({ force: true });
+    await page.locator('[role="dialog"] nav button', { hasText: PAGE_LABELS[tabLabel] ?? tabLabel }).first().click({ force: true });
     await page.waitForTimeout(400);
-    if (inner) {
-      await page.locator(`[role="dialog"] ${inner.row}`).first().click({ force: true });
-      await page.waitForTimeout(400);
-    }
   }
   if (group) {
     const target = page.locator(`[role="dialog"] [data-settings-group="${group}"]`).first();

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_SETTINGS_TAB, SETTINGS_PAGE_META, SETTINGS_PARENT, SETTINGS_SEARCH_ENTRIES,
-  resolveSettingsTab, searchSettings, settingsNav, settingsPageLabel, topTabOf, visibleSettingsTabs, visibleSubTabs,
+  DEFAULT_SETTINGS_TAB, SETTINGS_PAGE_META, SETTINGS_SEARCH_ENTRIES,
+  resolveSettingsTab, searchSettings, settingsNav, settingsPageLabel, startupOnRelayPage, visibleSettingsTabs,
   type SettingsNavFlags,
 } from '../settings-nav';
 
@@ -9,12 +9,16 @@ const cloud: SettingsNavFlags = { isCommunity: false, developerMode: false, agen
 const community: SettingsNavFlags = { isCommunity: true, developerMode: false, agentAvailable: false, relayPage: true, planPage: false, relayMac: false };
 
 describe('settingsNav', () => {
-  it('is the homes under a heading, then four pages under none', () => {
+  it('is the homes under a heading, then every other page by name, in three groups under none', () => {
     expect(settingsNav(cloud).map(g => [g.id, g.label, g.items.map(i => i.id)])).toEqual([
       ['homes', 'Homes', ['homes']],
-      ['pages', undefined, ['appearance', 'notifications', 'account', 'advanced']],
+      ['everyday', undefined, ['appearance', 'notifications', 'agent']],
+      ['account', undefined, ['plan', 'account']],
+      ['more', undefined, ['integrations', 'self-hosted-relay', 'help']],
     ]);
-    expect(settingsNav(cloud)[1].items.map(i => i.label)).toEqual(['Appearance', 'Notifications', 'Account', 'Advanced']);
+    expect(settingsNav(cloud).slice(1).flatMap(g => g.items.map(i => i.label))).toEqual([
+      'Appearance', 'Notifications', 'Agent', 'Plan', 'Account', 'Connected apps', 'This Mac', 'Help & About',
+    ]);
   });
 
   it('opens on Homes', () => {
@@ -22,18 +26,20 @@ describe('settingsNav', () => {
     expect(visibleSettingsTabs(cloud)[0]).toBe('homes');
   });
 
-  it('opens Plan from Account, and Integrations, Agent and the relay page from Advanced', () => {
-    expect(SETTINGS_PARENT).toEqual({
-      plan: 'account', integrations: 'advanced', agent: 'advanced', 'self-hosted-relay': 'advanced',
-    });
-    expect(topTabOf('plan')).toBe('account');
-    expect(topTabOf('integrations')).toBe('advanced');
-    expect(topTabOf('appearance')).toBe('appearance');
+  it('has every page in the menu: nothing opens from inside another', () => {
+    // Plan was inside Account, and Agent, Integrations and the relay page
+    // inside Advanced: four destinations the menu did not mention.
+    const inMenu = new Set(settingsNav({ ...cloud, developerMode: true }).flatMap(g => g.items.map(i => i.id)));
+    expect(inMenu).toEqual(new Set(Object.keys(SETTINGS_PAGE_META)));
+    expect(Object.keys(SETTINGS_PAGE_META)).not.toContain('advanced');
   });
 
-  it('has no Notifications in Community, and nothing billed', () => {
-    expect(settingsNav(community)[1].items.map(i => i.id)).toEqual(['appearance', 'account', 'advanced']);
-    expect(visibleSubTabs(community)).toEqual(['integrations', 'self-hosted-relay']);
+  it('has no Notifications, Agent or Plan in Community, and nothing billed', () => {
+    expect(settingsNav(community).slice(1).map(g => g.items.map(i => i.id))).toEqual([
+      ['appearance'],
+      ['account'],
+      ['integrations', 'self-hosted-relay', 'help'],
+    ]);
   });
 
   it('shows Agent only when the account has it', () => {
@@ -52,11 +58,11 @@ describe('settingsNav', () => {
     expect(visibleSettingsTabs({ ...community, planPage: true })).not.toContain('plan');
   });
 
-  it('keeps Integrations and Advanced whatever Developer Mode says', () => {
+  it('keeps Connected apps and Help & About whatever Developer Mode says', () => {
     for (const developerMode of [true, false]) {
       const tabs = visibleSettingsTabs({ ...cloud, developerMode });
       expect(tabs).toContain('integrations');
-      expect(tabs).toContain('advanced');
+      expect(tabs).toContain('help');
     }
   });
 
@@ -64,7 +70,18 @@ describe('settingsNav', () => {
     expect(settingsPageLabel('self-hosted-relay', cloud)).toBe('This Mac');
     expect(settingsPageLabel('self-hosted-relay', { ...community, relayMac: true })).toBe('This Mac');
     expect(settingsPageLabel('self-hosted-relay', community)).toBe('Relay');
-    expect(settingsPageLabel('advanced', community)).toBe('Advanced');
+    expect(settingsPageLabel('help', community)).toBe('Help & About');
+    // The menu's row is named the same way as the page it opens.
+    const relayRow = (flags: SettingsNavFlags) => settingsNav(flags).flatMap(g => g.items).find(i => i.id === 'self-hosted-relay');
+    expect(relayRow(community)?.label).toBe('Relay');
+    expect(relayRow(cloud)?.label).toBe('This Mac');
+  });
+
+  it("puts Open at Login on the Mac's own page only where this device is the relay Mac", () => {
+    expect(startupOnRelayPage(cloud)).toBe(true);
+    expect(startupOnRelayPage({ ...cloud, relayPage: false })).toBe(false);
+    // A Community client's relay page is about another machine.
+    expect(startupOnRelayPage(community)).toBe(false);
   });
 
   it('describes every page', () => {
@@ -89,7 +106,7 @@ describe('resolveSettingsTab', () => {
     expect(resolveSettingsTab('no-such-page', cloud)).toEqual({ tab: 'homes' });
   });
 
-  it('passes a visible page through, including one inside another', () => {
+  it('passes a visible page through', () => {
     expect(resolveSettingsTab('appearance', cloud)).toEqual({ tab: 'appearance' });
     expect(resolveSettingsTab('plan', cloud)).toEqual({ tab: 'plan' });
     expect(resolveSettingsTab('integrations', community)).toEqual({ tab: 'integrations' });
@@ -100,14 +117,17 @@ describe('resolveSettingsTab', () => {
     expect(resolveSettingsTab('display', cloud)).toEqual({ tab: 'appearance' });
     expect(resolveSettingsTab('sharing', cloud)).toEqual({ tab: 'homes' });
     expect(resolveSettingsTab('sharing', community)).toEqual({ tab: 'homes' });
-    expect(resolveSettingsTab('app', cloud)).toEqual({ tab: 'advanced' });
+    expect(resolveSettingsTab('app', cloud)).toEqual({ tab: 'help' });
+    // Advanced itself: its pages are in the menu and the rest is Help & About.
+    expect(resolveSettingsTab('advanced', cloud)).toEqual({ tab: 'help' });
+    expect(resolveSettingsTab('advanced', community)).toEqual({ tab: 'help' });
     expect(resolveSettingsTab('api-access', cloud)).toEqual({ tab: 'integrations', anchor: 'access-tokens' });
     expect(resolveSettingsTab('webhooks', cloud)).toEqual({ tab: 'integrations', anchor: 'webhooks' });
-    expect(resolveSettingsTab('local-mode', cloud)).toEqual({ tab: 'advanced', anchor: 'local-mode' });
+    expect(resolveSettingsTab('local-mode', cloud)).toEqual({ tab: 'help', anchor: 'local-mode' });
   });
 
-  it("sends Community's old Plan slot to Advanced → About", () => {
-    expect(resolveSettingsTab('plan', community)).toEqual({ tab: 'advanced', anchor: 'about' });
+  it("sends Community's old Plan slot to Help & About → About", () => {
+    expect(resolveSettingsTab('plan', community)).toEqual({ tab: 'help', anchor: 'about' });
   });
 
   it('falls back when the page is hidden for this session', () => {
@@ -132,11 +152,28 @@ describe('searchSettings', () => {
 
   it('finds the settings that moved, where they went', () => {
     expect(searchSettings('compact', cloud)[0]).toMatchObject({ label: 'Compact tiles', tab: 'appearance' });
-    expect(searchSettings('developer mode', cloud)[0]).toMatchObject({ tab: 'advanced', anchor: 'developer' });
-    expect(searchSettings('app tutorial', cloud)[0]).toMatchObject({ tab: 'advanced', anchor: 'help' });
+    expect(searchSettings('developer mode', cloud)[0]).toMatchObject({ tab: 'help', anchor: 'developer' });
+    expect(searchSettings('app tutorial', cloud)[0]).toMatchObject({ tab: 'help', anchor: 'help' });
     expect(searchSettings('your plan', cloud)[0]).toMatchObject({ tab: 'plan' });
-    expect(searchSettings('share links', cloud)[0]).toMatchObject({ tab: 'homes' });
-    expect(searchSettings('collection links', cloud)[0]).toMatchObject({ tab: 'homes', anchor: 'collection-links' });
+    expect(searchSettings('collection links', cloud)[0]).toMatchObject({ tab: 'account', anchor: 'collection-links' });
+    expect(searchSettings('room pictures', cloud)[0]).toMatchObject({ tab: 'appearance' });
+  });
+
+  it("says which of a home's pages a thing is on", () => {
+    expect(searchSettings('share links', cloud)[0]).toMatchObject({ tab: 'homes', homePage: 'sharing' });
+    expect(searchSettings('people', cloud)[0]).toMatchObject({ tab: 'homes', homePage: 'sharing' });
+    expect(searchSettings('analytics', cloud)[0]).toMatchObject({ tab: 'homes', homePage: 'analytics' });
+    expect(searchSettings('connection and', cloud)[0]).toMatchObject({ tab: 'homes', homePage: 'overview' });
+    expect(searchSettings('mqtt', dev)[0]).toMatchObject({ tab: 'homes', homePage: 'mqtt' });
+  });
+
+  it('finds Add a home, and opens the ways to add one', () => {
+    expect(searchSettings('add a home', cloud)[0]).toMatchObject({ tab: 'homes', add: true });
+  });
+
+  it('finds Open at Login on whichever page has it', () => {
+    expect(searchSettings('open at login', cloud).map(e => e.tab)).toEqual(['self-hosted-relay']);
+    expect(searchSettings('open at login', { ...cloud, relayPage: false }).map(e => e.tab)).toEqual(['help']);
   });
 
   it('no longer offers the display switches that were fixed at their defaults', () => {
@@ -152,12 +189,11 @@ describe('searchSettings', () => {
 
   it('finds every setting on a page by the page name', () => {
     const results = searchSettings('appearance', cloud, 50);
-    expect(results.map(e => e.label)).toEqual(['Text size', 'Compact tiles', 'Automatic backgrounds']);
+    expect(results.map(e => e.label)).toEqual(['Text size', 'Compact tiles', 'Room pictures']);
   });
 
-  it('finds the pages inside Advanced by its name too', () => {
-    const tabs = new Set(searchSettings('advanced', dev, 80).map(e => e.tab));
-    expect(tabs).toEqual(new Set(['advanced', 'integrations', 'agent', 'self-hosted-relay']));
+  it('has nothing called Advanced to find any more', () => {
+    expect(searchSettings('advanced', dev, 80)).toEqual([]);
   });
 
   it('never offers a setting this session cannot reach', () => {
@@ -185,9 +221,17 @@ describe('the search catalog', () => {
     }
   });
 
-  it('gives every anchored entry the name of the group it scrolls to', () => {
+  it('says where every named group is: a place on the page, or one of a home\'s pages', () => {
+    // A group's name is shown beside the result. Not every anchor has one —
+    // a page's only card has no heading to name.
     for (const entry of SETTINGS_SEARCH_ENTRIES) {
-      if (entry.anchor) expect(entry.group, entry.label).toBeTruthy();
+      if (entry.group) expect(entry.anchor ?? entry.homePage, entry.label).toBeTruthy();
+    }
+  });
+
+  it("keeps a home's pages to the home", () => {
+    for (const entry of SETTINGS_SEARCH_ENTRIES) {
+      if (entry.homePage || entry.add) expect(entry.tab, entry.label).toBe('homes');
     }
   });
 

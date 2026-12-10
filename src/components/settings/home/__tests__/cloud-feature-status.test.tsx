@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { HomeDetailView } from '../../HomeDetailView';
 import { ingestHomeServingPush, resetHomeServing, setDeviceServing } from '@/server/home-serving';
 import type { HomeKitHome } from '@/lib/graphql/types';
+import type { HomePageId } from '@/lib/home-settings-sections';
 
 const state = vi.hoisted(() => ({
   request: vi.fn(), refetch: vi.fn(), quality: 'good',
@@ -27,12 +28,28 @@ function fact(status: string, by = 'mini') {
     by: status === 'served' ? by : null, kind: status === 'served' ? 'cloud' : null,
     graceEndsAt: status === 'waiting' ? new Date(Date.now() + 180_000).toISOString() : null } });
 }
-// The home's settings are one page: the overview (which has its own connection
-// line) and then the sections. Assertions are scoped to the section under test.
+// A home's settings are a few pages, one showing at a time: its Overview (which
+// has its own connection line), then a page per feature. Each test opens the
+// page of the feature it is about, and its assertions are scoped to that
+// feature's section.
+function show(pages: HomePageId[], asked: HomePageId, cloudManaged = true) {
+  return render(
+    <HomeDetailView
+      home={home}
+      sections={pages.filter((p): p is 'cameras' | 'mqtt' => p === 'cameras' || p === 'mqtt')}
+      pages={pages}
+      page={asked}
+      onOpenPage={vi.fn()}
+      cloudManaged={cloudManaged}
+    />,
+  );
+}
 function page(section: 'cameras' | 'mqtt', cloudManaged = true) {
-  const { container } = render(<HomeDetailView home={home} sections={[section]} cloudManaged={cloudManaged} />);
+  const { container } = show(['overview', section], section, cloudManaged);
   return within(container.querySelector(`[data-home-section="${section}"]`) as HTMLElement);
 }
+const sectionsShown = (container: HTMLElement) =>
+  [...container.querySelectorAll('[data-home-section]')].map(el => el.getAttribute('data-home-section'));
 beforeEach(() => {
   resetHomeServing(); state.homes = []; state.quality = 'good';
   state.mqtt = { serving: false, brokerConnected: true };
@@ -72,10 +89,21 @@ it('says Cameras works on Homecast Cloud on any other home, with no switch that 
   expect(screen.getByText('Homecast Cloud only')).toBeTruthy();
 });
 
-it('stacks every section on the home page, in the order given', () => {
-  const { container } = render(
-    <HomeDetailView home={home} sections={['mqtt', 'cameras']} cloudManaged />,
-  );
-  const ids = [...container.querySelectorAll('[data-home-section]')].map(el => el.getAttribute('data-home-section'));
-  expect(ids).toEqual(['mqtt', 'cameras']);
+it('shows the feature that was asked for and no other: a home is pages, not one page of everything', () => {
+  const mqtt = show(['overview', 'cameras', 'mqtt'], 'mqtt');
+  expect(sectionsShown(mqtt.container)).toEqual(['mqtt']);
+  expect(mqtt.container.querySelector('[data-home-page]')?.getAttribute('data-home-page')).toBe('mqtt');
+  cleanup();
+  const cameras = show(['overview', 'cameras', 'mqtt'], 'cameras');
+  expect(sectionsShown(cameras.container)).toEqual(['cameras']);
+  expect(cameras.container.querySelector('[data-home-page]')?.getAttribute('data-home-page')).toBe('cameras');
+});
+
+it('falls back to the Overview for a feature this home does not have, rather than a page with nothing on it', () => {
+  // Asked for MQTT (a search result is about "a home", not this one), on a
+  // home whose pages do not include it.
+  const { container } = show(['overview', 'cameras'], 'mqtt');
+  expect(sectionsShown(container)).toEqual([]);
+  expect(container.querySelector('[data-home-page]')?.getAttribute('data-home-page')).toBe('overview');
+  expect(within(container).getByRole('heading', { level: 2, name: 'Test Home' })).toBeTruthy();
 });

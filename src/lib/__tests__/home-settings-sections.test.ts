@@ -1,15 +1,21 @@
 /**
- * The home section catalog decides what a home's settings page shows: who gets
- * the People group, and which rows the Features group lists, in what order.
- * The gates are pinned here rather than left to the page.
+ * The home section catalog decides what a home has in Settings: who gets the
+ * People group, which features there are, and so which pages the home's menu
+ * lists and in what order. The gates are pinned here rather than left to the
+ * page.
  */
 
 import { describe, it, expect } from 'vitest';
 import {
+  DEFAULT_HOME_PAGE,
+  HOME_PAGE_LABEL,
   HOME_SETTINGS_SECTION_ORDER,
   canManageHome,
   homeSettingsGroups,
+  homeSettingsPages,
+  resolveHomePage,
   visibleHomeSettingsSections,
+  type HomePageFacts,
   type HomeSettingsSectionFlags,
 } from '@/lib/home-settings-sections';
 
@@ -119,5 +125,67 @@ describe('canManageHome', () => {
     expect(canManageHome('admin')).toBe(true);
     expect(canManageHome('control')).toBe(false);
     expect(canManageHome('view')).toBe(false);
+  });
+});
+
+describe('homeSettingsPages', () => {
+  const ALL: HomePageFacts = { appleHomeOffered: true, hasShareLinks: true };
+  const NONE: HomePageFacts = { appleHomeOffered: false, hasShareLinks: false };
+  const pages = (overrides: Partial<HomeSettingsSectionFlags> = {}, facts: HomePageFacts = ALL) =>
+    homeSettingsPages(visibleHomeSettingsSections(flags(overrides)), facts);
+
+  it('is Overview, Sharing, then a page per feature, in the order the menu lists them', () => {
+    expect(pages({ developerMode: true })).toEqual([
+      'overview', 'sharing', 'analytics', 'cameras', 'appleHome', 'notifications', 'mqtt',
+    ]);
+  });
+
+  it('always starts with the Overview, which is where a home opens', () => {
+    expect(DEFAULT_HOME_PAGE).toBe('overview');
+    for (const overrides of [{}, { isCommunity: true }, { canManageMembers: false }]) {
+      expect(pages(overrides, NONE)[0]).toBe('overview');
+    }
+  });
+
+  it('leaves Apple Home out where it is not offered: its page would be blank', () => {
+    expect(pages({}, { ...ALL, appleHomeOffered: false })).not.toContain('appleHome');
+    // Not offered in Community at all, whatever the server were to say.
+    expect(pages({ isCommunity: true }, ALL)).not.toContain('appleHome');
+  });
+
+  it('has Sharing when there are people to list or links to show, and not for nothing', () => {
+    // An owner or admin has the People group, links or no links.
+    expect(pages({}, NONE)).toContain('sharing');
+    // Someone who cannot manage the home sees only its links, if it has any.
+    expect(pages({ canManageMembers: false }, { ...NONE, hasShareLinks: true })).toContain('sharing');
+    expect(pages({ canManageMembers: false }, NONE)).not.toContain('sharing');
+  });
+
+  it('is two or three pages in Community: no people, no push, no cameras', () => {
+    expect(pages({ isCommunity: true }, NONE)).toEqual(['overview', 'analytics']);
+    expect(pages({ isCommunity: true }, { ...NONE, hasShareLinks: true })).toEqual(['overview', 'sharing', 'analytics']);
+  });
+
+  it('names every page', () => {
+    for (const page of pages({ developerMode: true })) expect(HOME_PAGE_LABEL[page]).toBeTruthy();
+  });
+
+  it('drops an id it does not know, as the groups do', () => {
+    expect(homeSettingsPages(['home-screen', 'cameras'], NONE)).toEqual(['overview', 'cameras']);
+  });
+});
+
+describe('resolveHomePage', () => {
+  const offered = ['overview', 'sharing', 'analytics'] as const;
+
+  it('shows the page that was asked for when the home has it', () => {
+    expect(resolveHomePage('analytics', offered)).toBe('analytics');
+  });
+
+  it('shows the Overview for a page the home does not have, or for nothing', () => {
+    expect(resolveHomePage('appleHome', offered)).toBe('overview');
+    expect(resolveHomePage('no-such-page', offered)).toBe('overview');
+    expect(resolveHomePage(null, offered)).toBe('overview');
+    expect(resolveHomePage(undefined, offered)).toBe('overview');
   });
 });

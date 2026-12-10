@@ -14,7 +14,7 @@ interface IntegrationsSectionProps {
 }
 
 /**
- * Settings → Integrations: everything that is software reaching your homes.
+ * Settings → Connected apps: everything that is software reaching your homes.
  *
  * It gathers three things that were in three places — the apps you signed in
  * to (a tab of Sharing), the API's addresses and tokens (API Access), and
@@ -58,7 +58,7 @@ export function IntegrationsSection({ homes, copyToClipboard, accountType, devel
           <button
             type="button"
             className="font-medium text-primary hover:underline"
-            onClick={() => navigate('advanced', { anchor: 'developer' })}
+            onClick={() => navigate('help', { anchor: 'developer' })}
           >
             Turn it on
           </button>

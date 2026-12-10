@@ -2,7 +2,8 @@
 //
 // The shell: which page is showing, and how you get to another. The pages
 // themselves are stood in — each has its own tests — so what is pinned here is
-// the rail, the phone's push stack, search, and where an old link lands.
+// the menu (every page by name, and the open home's pages under it), the
+// phone's push stack, search, and where an old link lands.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -10,6 +11,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 const state = vi.hoisted(() => ({
   mobile: false, community: false, relayCapable: false, cloud: true,
   enrollments: [] as { id: string; homeName: string; status: string; codeEntryAvailable?: boolean }[],
+  homePages: ['overview', 'sharing', 'analytics', 'cameras', 'notifications'] as string[],
 }));
 const page = vi.hoisted(() => (name: string) => () => <div data-testid={`page-${name}`} />);
 
@@ -48,23 +50,23 @@ vi.mock('../AccountSection', async () => {
   const { useSettingsLayout } = await import('../kit');
   return {
     // The links that are no one home's are listed here, as on the real page.
-    AccountSection: ({ plan }: { plan?: { name: string | null } | null }) => {
+    AccountSection: () => {
       const { navigate } = useSettingsLayout();
       return (
-        <div data-testid="page-account" data-plan={plan ? plan.name ?? '' : 'none'}>
+        <div data-testid="page-account">
           <button onClick={() => navigate('homes', { item: { key: 'collection-C1', title: 'Evening Lights' } })}>open evening lights</button>
         </div>
       );
     },
   };
 });
-vi.mock('../AdvancedSection', () => ({
-  AdvancedSection: ({ pages, showLocalMode }: { pages: { id: string; label: string; onOpen: () => void }[]; showLocalMode: boolean }) => (
-    <div data-testid="page-advanced">
-      {pages.map(p => <button key={p.id} type="button" onClick={p.onOpen}>{`open ${p.label}`}</button>)}
+vi.mock('../HelpSection', () => ({
+  HelpSection: ({ showLocalMode, showLaunchAtLogin }: { showLocalMode: boolean; showLaunchAtLogin: boolean }) => (
+    <div data-testid="page-help" data-startup={String(showLaunchAtLogin)}>
       <section data-settings-group="about" data-local-mode={String(showLocalMode)} />
     </div>
   ),
+  StartupGroup: () => <div data-testid="startup-group" />,
 }));
 vi.mock('../CommunityRelaySection', () => ({ CommunityRelaySection: page('community-relay') }));
 vi.mock('../AppearanceSection', () => ({ AppearanceSection: page('appearance') }));
@@ -75,11 +77,18 @@ vi.mock('../HomesSection', () => ({
     </div>
   ),
 }));
+// The home's pages are the server's answer for that home; here they are given.
+vi.mock('../home/useHomePages', () => ({ useHomePages: (home: unknown) => (home ? state.homePages : ['overview']) }));
 vi.mock('../HomeDetailView', () => ({
-  HomeDetailView: ({ home, onBack, onOpenShare }: { home: { name: string }; onBack: () => void; onOpenShare?: (key: string, title: string) => void }) => (
-    <div data-testid="page-home">
+  HomeDetailView: ({ home, page: showingPage, onOpenPage, onOpenShare }: {
+    home: { name: string };
+    page: string | null;
+    onOpenPage: (page: string) => void;
+    onOpenShare?: (key: string, title: string) => void;
+  }) => (
+    <div data-testid="page-home" data-page={showingPage ?? 'menu'}>
       {home.name}
-      <button onClick={onBack}>back to homes</button>
+      <button onClick={() => onOpenPage('analytics')}>open analytics</button>
       <button onClick={() => onOpenShare?.('room-KITCHEN', 'Kitchen')}>open kitchen</button>
     </div>
   ),
@@ -153,54 +162,108 @@ function open(over: Partial<SettingsDialogProps> = {}) {
 
 const rail = () => screen.getByTestId('settings-rail');
 const showing = (name: string) => screen.queryByTestId(`page-${name}`) !== null;
+const homePage = () => screen.getByTestId('page-home').getAttribute('data-page');
+const homeRow = (name: RegExp) => within(rail()).getByRole('button', { name });
+const pageRow = (page: string) => within(rail()).getByTestId(`settings-home-page-${page}`);
+const DEFAULT_HOME_PAGES = ['overview', 'sharing', 'analytics', 'cameras', 'notifications'];
 
-beforeEach(() => { Object.assign(state, { mobile: false, community: false, relayCapable: false, cloud: true, enrollments: [] }); });
+beforeEach(() => {
+  Object.assign(state, {
+    mobile: false, community: false, relayCapable: false, cloud: true, enrollments: [], homePages: DEFAULT_HOME_PAGES,
+  });
+});
 afterEach(cleanup);
 
 describe('SettingsDialog on a desktop', () => {
-  it('opens on the first home, with no row for all of them', () => {
+  it("opens on the first home's Overview, with that home's pages under its name", () => {
     // The menu lists the homes; a page that listed them again was a second copy.
     open();
     expect(screen.getByTestId('page-home').textContent).toContain('County Hall');
+    expect(homePage()).toBe('overview');
     expect(within(rail()).queryByRole('button', { name: 'All homes' })).toBeNull();
-    expect(within(rail()).getByRole('button', { name: /County Hall/ }).getAttribute('aria-current')).toBe('page');
+    expect(homeRow(/County Hall/).getAttribute('aria-expanded')).toBe('true');
+    const pages = within(screen.getByTestId('settings-home-pages')).getAllByRole('button').map(b => b.textContent);
+    expect(pages).toEqual(['Overview', 'Sharing', 'Analytics', 'Cameras', 'Notifications']);
+    // The page that is showing is the one lit, not the home's name above it.
+    expect(pageRow('overview').getAttribute('aria-current')).toBe('page');
+    expect(homeRow(/County Hall/).getAttribute('aria-current')).toBeNull();
+  });
+
+  it("lists only the open home's pages: every home's at once is the long list this replaced", () => {
+    open();
+    expect(screen.getAllByTestId('settings-home-pages')).toHaveLength(1);
+    expect(homeRow(/Beach House/).getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it("opens one of a home's pages from under its name", () => {
+    open();
+    fireEvent.click(pageRow('analytics'));
+    expect(homePage()).toBe('analytics');
+    expect(pageRow('analytics').getAttribute('aria-current')).toBe('page');
+    expect(pageRow('overview').getAttribute('aria-current')).toBeNull();
+  });
+
+  it('opens another home on its Overview, and closes the one that was open', () => {
+    open();
+    fireEvent.click(pageRow('analytics'));
+    fireEvent.click(within(rail()).getByText('Beach House'));
+    expect(screen.getByTestId('page-home').textContent).toContain('Beach House');
+    expect(homePage()).toBe('overview');
+    expect(homeRow(/Beach House/).getAttribute('aria-expanded')).toBe('true');
+    expect(homeRow(/County Hall/).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getAllByTestId('settings-home-pages')).toHaveLength(1);
+  });
+
+  it("goes to a page from the page itself, as a home's own breadcrumb does", () => {
+    open();
+    fireEvent.click(screen.getByText('open analytics'));
+    expect(homePage()).toBe('analytics');
+    expect(pageRow('analytics').getAttribute('aria-current')).toBe('page');
+  });
+
+  it('shows the Overview for a page the home does not have', () => {
+    // A search result is about "a home"; this one has no Apple Home page.
+    open();
+    fireEvent.focus(screen.getByRole('combobox', { name: 'Search settings' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Search settings' }), { target: { value: 'apple home' } });
+    fireEvent.mouseDown(within(screen.getByTestId('settings-search-results')).getByText('Apple Home'));
+    expect(homePage()).toBe('overview');
+    expect(within(rail()).queryByTestId('settings-home-page-appleHome')).toBeNull();
   });
 
   it('adds a home from the menu, under the homes', () => {
     open();
     const add = within(rail()).getByRole('button', { name: 'Add a home' });
-    // Last in the Homes group: after every home, before the pages.
+    // Last in the Homes group: after every home and the open home's pages,
+    // before the other pages.
     const buttons = Array.from(rail().querySelectorAll('button')).map(b => b.textContent ?? '');
-    expect(buttons.indexOf('Add a home')).toBe(HOMES.length);
+    expect(buttons.indexOf('Add a home')).toBe(HOMES.length + DEFAULT_HOME_PAGES.length);
+    expect(buttons[buttons.indexOf('Add a home') + 1]).toBe('Appearance');
     fireEvent.click(add);
     expect(showing('homes')).toBe(true);
     // The page opens showing how, not waiting for a second tap.
     expect(screen.getByTestId('page-homes').getAttribute('data-adding')).toBe('yes');
     expect(add.getAttribute('aria-current')).toBe('page');
+    // No home is open, so no home's pages are listed.
+    expect(screen.queryByTestId('settings-home-pages')).toBeNull();
   });
 
-  it('lists every home in the rail, with its status and who it belongs to', () => {
+  it('lists every home in the menu, with its status and who it belongs to', () => {
     open();
     for (const home of HOMES) expect(within(rail()).getByText(home.name)).toBeTruthy();
     expect(within(rail()).getAllByTestId('home-status-dot')).toHaveLength(HOMES.length);
     expect(within(rail()).getAllByText('Shared')).toHaveLength(1);
   });
 
-  it('is the homes under their heading, then four pages under none', () => {
+  it('is the homes under their heading, then every other page by name', () => {
     open();
     const headings = Array.from(rail().querySelectorAll('p')).map(p => p.textContent);
     expect(headings).toEqual(['Homes']);
-    const pages = Array.from(rail().querySelectorAll('button'))
-      .map(b => b.textContent)
-      .filter(t => !HOMES.some(h => t?.startsWith(h.name)) && t !== 'Add a home');
-    expect(pages).toEqual(['Appearance', 'Notifications', 'Account', 'Advanced']);
-  });
-
-  it('opens a home from the rail', () => {
-    open();
-    fireEvent.click(within(rail()).getByText('Beach House'));
-    expect(screen.getByTestId('page-home').textContent).toContain('Beach House');
-    expect(within(rail()).getByRole('button', { name: /Beach House/ }).getAttribute('aria-current')).toBe('page');
+    const buttons = Array.from(rail().querySelectorAll('button')).map(b => b.textContent);
+    const pages = buttons.slice(buttons.indexOf('Add a home') + 1);
+    // Nothing is inside anything: Plan, Agent and Connected apps are rows of
+    // their own, and there is no Advanced to keep them in.
+    expect(pages).toEqual(['Appearance', 'Notifications', 'Agent', 'Plan', 'Account', 'Connected apps', 'Help & About']);
   });
 
   it('opens a home from the page behind Add a home', () => {
@@ -211,21 +274,24 @@ describe('SettingsDialog on a desktop', () => {
   });
 
   it('opens straight onto a home, whatever case its id arrives in', () => {
-    open({ initialTab: 'homes', initialHomeId: 'h1' });
-    expect(screen.getByTestId('page-home').textContent).toContain('County Hall');
+    open({ initialTab: 'homes', initialHomeId: 'h2'.toUpperCase() });
+    expect(screen.getByTestId('page-home').textContent).toContain('Beach House');
+    expect(homePage()).toBe('overview');
   });
 
-  it("opens one of a home's links as a page, and the rail goes back to the home", () => {
+  it("opens one of a home's links as a page, with Sharing still lit, which is the way back", () => {
     open();
     fireEvent.click(within(rail()).getByText('Beach House'));
     fireEvent.click(screen.getByText('open kitchen'));
     const link = screen.getByTestId('page-link');
     expect(link.getAttribute('data-key')).toBe('room-KITCHEN');
     expect(link.getAttribute('data-home')).toBe('Beach House');
-    // The home stays lit in the rail while one of its links is open.
-    expect(within(rail()).getByRole('button', { name: /Beach House/ }).getAttribute('aria-current')).toBe('page');
-    fireEvent.click(within(rail()).getByText('Beach House'));
+    // A link is opened from the home's Sharing page, and is still there.
+    expect(homeRow(/Beach House/).getAttribute('aria-expanded')).toBe('true');
+    expect(pageRow('sharing').getAttribute('aria-current')).toBe('page');
+    fireEvent.click(pageRow('sharing'));
     expect(screen.getByTestId('page-home').textContent).toContain('Beach House');
+    expect(homePage()).toBe('sharing');
   });
 
   it('opens a collection link from Account, where the links of no one home are', () => {
@@ -247,54 +313,61 @@ describe('SettingsDialog on a desktop', () => {
     expect(showing('link')).toBe(false);
   });
 
-  it('moves between pages from the rail', () => {
+  it('moves between pages from the menu, each lit when it is showing', () => {
     open();
-    fireEvent.click(within(rail()).getByRole('button', { name: 'Appearance' }));
-    expect(showing('appearance')).toBe(true);
-    fireEvent.click(within(rail()).getByRole('button', { name: 'Advanced' }));
-    expect(showing('advanced')).toBe(true);
+    for (const [name, id] of [
+      ['Appearance', 'appearance'], ['Agent', 'agent'], ['Plan', 'plan'], ['Connected apps', 'integrations'], ['Help & About', 'help'],
+    ] as const) {
+      const row = within(rail()).getByRole('button', { name: new RegExp(`^${name}`) });
+      fireEvent.click(row);
+      expect(showing(id)).toBe(true);
+      expect(row.getAttribute('aria-current')).toBe('page');
+    }
+    // Leaving the homes closes the open home's pages.
+    expect(screen.queryByTestId('settings-home-pages')).toBeNull();
   });
 
-  it('opens Integrations and Agent from Advanced, keeping Advanced lit, and a breadcrumb back', () => {
-    open();
-    fireEvent.click(within(rail()).getByRole('button', { name: 'Advanced' }));
-    fireEvent.click(screen.getByText('open Integrations'));
-    expect(showing('integrations')).toBe(true);
-    expect(within(rail()).getByRole('button', { name: 'Advanced' }).getAttribute('aria-current')).toBe('page');
-    fireEvent.click(within(rail()).getByRole('button', { name: 'Advanced' }));
-    fireEvent.click(screen.getByText('open Agent'));
-    expect(showing('agent')).toBe(true);
+  it('opens Plan as a page of its own, with no way "back" to Account on it', () => {
+    open({ initialTab: 'plan' });
+    expect(showing('plan')).toBe(true);
+    expect(within(rail()).getByRole('button', { name: /^Plan/ }).getAttribute('aria-current')).toBe('page');
+    expect(within(rail()).getByRole('button', { name: 'Account' }).getAttribute('aria-current')).toBeNull();
+    expect(within(screen.getByTestId('settings-page')).queryByRole('button', { name: 'Account' })).toBeNull();
   });
 
   it('names the relay page This Mac, and has one only on a relay-capable Mac', () => {
     open();
-    fireEvent.click(within(rail()).getByRole('button', { name: 'Advanced' }));
-    expect(screen.queryByText('open This Mac')).toBeNull();
+    expect(within(rail()).queryByRole('button', { name: 'This Mac' })).toBeNull();
     cleanup();
     state.relayCapable = true;
-    open({ isInMacApp: true, initialTab: 'advanced' });
-    fireEvent.click(screen.getByText('open This Mac'));
+    open({ isInMacApp: true });
+    fireEvent.click(within(rail()).getByRole('button', { name: 'This Mac' }));
     expect(showing('relay')).toBe(true);
   });
 
   it('hides Agent until the account has it', () => {
-    open({ agentAvailable: false, initialTab: 'advanced' });
-    expect(screen.queryByText('open Agent')).toBeNull();
+    open({ agentAvailable: false });
+    expect(within(rail()).queryByRole('button', { name: 'Agent' })).toBeNull();
   });
 
-  it('gives Account the plan, which opens as a page inside it', () => {
-    open({ initialTab: 'account' });
-    expect(screen.getByTestId('page-account').getAttribute('data-plan')).toBe('Standard');
-    cleanup();
-    open({ initialTab: 'plan' });
-    expect(showing('plan')).toBe(true);
-    expect(within(rail()).getByRole('button', { name: 'Account' }).getAttribute('aria-current')).toBe('page');
-  });
-
-  it('gives Account no plan without the cloud package', () => {
+  it('has no Plan without the cloud package, which is where the page is', () => {
     state.cloud = false;
-    open({ initialTab: 'account' });
-    expect(screen.getByTestId('page-account').getAttribute('data-plan')).toBe('none');
+    open();
+    expect(within(rail()).queryByRole('button', { name: /^Plan/ })).toBeNull();
+  });
+
+  it("puts Open at Login on the Mac's own page", () => {
+    state.relayCapable = true;
+    open({ isInMacApp: true, launchAtLoginSupported: true, initialTab: 'self-hosted-relay' });
+    expect(screen.getByTestId('startup-group')).toBeTruthy();
+    fireEvent.click(within(rail()).getByRole('button', { name: 'Help & About' }));
+    expect(screen.getByTestId('page-help').getAttribute('data-startup')).toBe('false');
+  });
+
+  it('puts Open at Login on Help & About for a Mac app with no page of its own', () => {
+    open({ isInMacApp: true, launchAtLoginSupported: true, initialTab: 'help' });
+    expect(screen.getByTestId('page-help').getAttribute('data-startup')).toBe('true');
+    expect(screen.queryByTestId('startup-group')).toBeNull();
   });
 
   it('lands an old Display link on Appearance', () => {
@@ -302,24 +375,27 @@ describe('SettingsDialog on a desktop', () => {
     expect(showing('appearance')).toBe(true);
   });
 
-  it('lands an old Sharing link on a home, whose page holds its people and links', () => {
+  it('lands an old Sharing link on a home, which holds its people and links', () => {
     open({ initialTab: 'sharing' });
     expect(screen.getByTestId('page-home').textContent).toContain('County Hall');
   });
 
-  it('lands an old App link on Advanced', () => {
+  it('lands the old App and Advanced links on Help & About, where what was left of them is', () => {
     open({ initialTab: 'app' });
-    expect(showing('advanced')).toBe(true);
+    expect(showing('help')).toBe(true);
+    cleanup();
+    open({ initialTab: 'advanced' });
+    expect(showing('help')).toBe(true);
   });
 
-  it('lands an old API Access link on Integrations', () => {
+  it('lands an old API Access link on Connected apps', () => {
     open({ initialTab: 'api-access' });
     expect(showing('integrations')).toBe(true);
   });
 
-  it('lands an old Local Mode link on Advanced', () => {
+  it('lands an old Local Mode link on Help & About', () => {
     open({ initialTab: 'local-mode' });
-    expect(showing('advanced')).toBe(true);
+    expect(showing('help')).toBe(true);
   });
 
   it('lands the relay link the status badge opens on the relay page', () => {
@@ -362,12 +438,22 @@ describe('SettingsDialog on a desktop', () => {
     expect(screen.queryByTestId('settings-search-results')).toBeNull();
   });
 
-  it('finds a setting that moved into Advanced', () => {
+  it('finds a setting that was in Advanced, on Help & About', () => {
     open();
     fireEvent.focus(screen.getByRole('combobox', { name: 'Search settings' }));
     fireEvent.change(screen.getByRole('combobox', { name: 'Search settings' }), { target: { value: 'developer' } });
     fireEvent.mouseDown(within(screen.getByTestId('settings-search-results')).getByText('Developer Mode'));
-    expect(showing('advanced')).toBe(true);
+    expect(showing('help')).toBe(true);
+  });
+
+  it("finds something a home has, and opens the first home on that page", () => {
+    open();
+    fireEvent.click(within(rail()).getByRole('button', { name: 'Appearance' }));
+    fireEvent.focus(screen.getByRole('combobox', { name: 'Search settings' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Search settings' }), { target: { value: 'analytics' } });
+    fireEvent.mouseDown(within(screen.getByTestId('settings-search-results')).getByText('Analytics'));
+    expect(screen.getByTestId('page-home').textContent).toContain('County Hall');
+    expect(homePage()).toBe('analytics');
   });
 
   it('says when nothing matches', () => {
@@ -384,81 +470,69 @@ describe('SettingsDialog on a desktop', () => {
     expect(screen.getByText('Upgrade to turn off')).toBeTruthy();
     expect((screen.getByRole('switch', { name: 'Smart Deals' }) as HTMLButtonElement).disabled).toBe(true);
   });
-
-  it("draws a breadcrumb back to Account above an older Plan pane's header", () => {
-    open({ initialTab: 'plan' });
-    fireEvent.click(within(screen.getByTestId('settings-page')).getByRole('button', { name: 'Account' }));
-    expect(showing('account')).toBe(true);
-  });
 });
 
 describe('SettingsDialog in Community', () => {
-  beforeEach(() => { state.community = true; state.cloud = false; });
+  // A Community home has no Notifications page of its own either: push is a cloud feature.
+  beforeEach(() => { state.community = true; state.cloud = false; state.homePages = ['overview', 'analytics']; });
 
-  it('has no Notifications, and Appearance, Account and Advanced', () => {
+  it('has no Notifications, Plan or Agent, and the rest', () => {
     open();
     for (const name of ['Notifications', 'Plan', 'Agent']) {
       expect(within(rail()).queryByRole('button', { name: new RegExp(`^${name}`) })).toBeNull();
     }
-    for (const name of ['Appearance', 'Account', 'Advanced']) {
+    for (const name of ['Appearance', 'Account', 'Connected apps', 'Help & About']) {
       expect(within(rail()).getByRole('button', { name })).toBeTruthy();
     }
   });
 
-  it('always has the relay page, under Advanced, called Relay off the relay Mac', () => {
-    open({ initialTab: 'advanced' });
-    fireEvent.click(screen.getByText('open Relay'));
+  it('always has the relay page, called Relay off the relay Mac', () => {
+    open();
+    fireEvent.click(within(rail()).getByRole('button', { name: 'Relay' }));
     expect(showing('community-relay')).toBe(true);
   });
 
   it('calls it This Mac on the relay Mac', () => {
     state.relayCapable = true;
-    open({ initialTab: 'advanced' });
-    fireEvent.click(screen.getByText('open This Mac'));
+    open();
+    fireEvent.click(within(rail()).getByRole('button', { name: 'This Mac' }));
     expect(showing('community-relay')).toBe(true);
   });
 
-  it("lands the old Community page's link on Advanced", () => {
+  it("lands the old Community page's link on Help & About", () => {
     open({ initialTab: 'plan' });
-    expect(showing('advanced')).toBe(true);
+    expect(showing('help')).toBe(true);
   });
 });
 
 describe('SettingsDialog on a phone', () => {
   beforeEach(() => { state.mobile = true; });
+  const index = () => within(screen.getByTestId('settings-index'));
+  const back = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 
   it('opens on the index, with a row per home carrying its status', () => {
     open();
-    const index = screen.getByTestId('settings-index');
-    expect(within(index).getByText('County Hall is online')).toBeTruthy();
-    expect(within(index).getByText("Mum's Flat")).toBeTruthy();
+    expect(index().getByText('County Hall is online')).toBeTruthy();
+    expect(index().getByText("Mum's Flat")).toBeTruthy();
     expect(showing('homes')).toBe(false);
   });
 
-  it('lists the four pages in a group of their own, with no heading', () => {
+  it('lists every page by name, with no heading over them and no card above', () => {
     open();
-    const index = screen.getByTestId('settings-index');
-    expect(within(index).queryByText('You')).toBeNull();
-    for (const name of ['Appearance', 'Notifications', 'Account', 'Advanced']) {
-      expect(within(index).getByText(name)).toBeTruthy();
+    expect(index().queryByText('You')).toBeNull();
+    for (const name of ['Appearance', 'Notifications', 'Agent', 'Plan', 'Account', 'Connected apps', 'Help & About']) {
+      expect(index().getByText(name)).toBeTruthy();
     }
-  });
-
-  it('shows who is signed in, and on which plan', () => {
-    open();
-    const card = screen.getByTestId('settings-profile-card');
-    expect(card.textContent).toContain('Alex Morgan');
-    expect(card.textContent).toContain('alex@example.com · Standard');
-    fireEvent.click(card);
-    expect(showing('account')).toBe(true);
+    // Account is a row like the rest: the card that stood in for it is gone.
+    expect(screen.queryByTestId('settings-profile-card')).toBeNull();
   });
 
   it('summarises a page on its row', () => {
     open();
-    const index = screen.getByTestId('settings-index');
-    expect(within(index).getByText('Medium text')).toBeTruthy();
-    expect(within(index).getByText('On · 1 silenced')).toBeTruthy();
-    expect(within(index).getByText('Standard')).toBeTruthy();
+    expect(index().getByText('Medium text')).toBeTruthy();
+    expect(index().getByText('On · 1 silenced')).toBeTruthy();
+    expect(index().getByText('Standard')).toBeTruthy();
+    expect(index().getByText('abc1234')).toBeTruthy();
   });
 
   it('lists a home that is still being set up, with the step it is waiting on', () => {
@@ -467,71 +541,77 @@ describe('SettingsDialog on a phone', () => {
       { id: 'e2', homeName: 'County Hall', status: 'active' },
     ];
     open();
-    const index = screen.getByTestId('settings-index');
-    expect(within(index).getByText('New cloud home')).toBeTruthy();
-    fireEvent.click(within(index).getByText('Step 2 of 3 · Relay accepts'));
+    expect(index().getByText('New cloud home')).toBeTruthy();
+    fireEvent.click(index().getByText('Step 2 of 3 · Relay accepts'));
     expect(showing('homes')).toBe(true);
   });
 
   it('asks for no enrolments on a plan that cannot have one', () => {
     state.enrollments = [{ id: 'e1', homeName: 'New home', status: 'invite_sent' }];
     open({ accountType: 'free' });
-    expect(within(screen.getByTestId('settings-index')).queryByText('New cloud home')).toBeNull();
+    expect(index().queryByText('New cloud home')).toBeNull();
   });
 
   it('pushes a page and pops back to the index', () => {
     open();
-    fireEvent.click(within(screen.getByTestId('settings-index')).getByText('Appearance'));
+    fireEvent.click(index().getByText('Appearance'));
     expect(showing('appearance')).toBe(true);
     expect(screen.queryByTestId('settings-index')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    back('Settings');
     expect(screen.getByTestId('settings-index')).toBeTruthy();
   });
 
-  it('steps back from a page inside Advanced to Advanced, then to the index', () => {
+  it('pops Plan and Connected apps straight back to the index: nothing is inside anything', () => {
     open();
-    fireEvent.click(within(screen.getByTestId('settings-index')).getByText('Advanced'));
-    fireEvent.click(screen.getByText('open Integrations'));
-    expect(showing('integrations')).toBe(true);
-    expect(screen.getByRole('heading', { name: 'Integrations' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
-    expect(showing('advanced')).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    for (const name of ['Plan', 'Connected apps']) {
+      fireEvent.click(index().getByText(name));
+      expect(screen.getByRole('heading', { name })).toBeTruthy();
+      back('Settings');
+      expect(screen.getByTestId('settings-index')).toBeTruthy();
+    }
+  });
+
+  it("opens a home on its menu, a row of it on that page, and steps back through both", () => {
+    open();
+    fireEvent.click(index().getByText('Beach House'));
+    // No side menu on a phone, so the home's pages are a page of their own.
+    expect(homePage()).toBe('menu');
+    expect(screen.getByRole('heading', { name: 'Beach House' })).toBeTruthy();
+    fireEvent.click(screen.getByText('open analytics'));
+    expect(homePage()).toBe('analytics');
+    // The bar names the page, and the way back is the home.
+    expect(screen.getByRole('heading', { name: 'Analytics' })).toBeTruthy();
+    back('Beach House');
+    expect(homePage()).toBe('menu');
+    back('Settings');
     expect(screen.getByTestId('settings-index')).toBeTruthy();
   });
 
-  it('steps back from Plan to Account', () => {
-    open({ initialTab: 'plan' });
-    expect(screen.getByRole('heading', { name: 'Plan' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Account' }));
-    expect(showing('account')).toBe(true);
-  });
-
-  it("names an open link in the bar and steps back to its home, then to the index", () => {
+  it("names an open link in the bar and steps back to the home's Sharing page, then its menu", () => {
     open();
-    fireEvent.click(within(screen.getByTestId('settings-index')).getByText('Beach House'));
+    fireEvent.click(index().getByText('Beach House'));
     fireEvent.click(screen.getByText('open kitchen'));
     expect(screen.getByTestId('page-link').getAttribute('data-key')).toBe('room-KITCHEN');
     expect(screen.getByRole('heading', { name: 'Kitchen' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Beach House' }));
+    back('Sharing');
     expect(screen.getByTestId('page-home').textContent).toContain('Beach House');
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-    expect(screen.getByTestId('settings-index')).toBeTruthy();
+    expect(homePage()).toBe('sharing');
+    back('Beach House');
+    expect(homePage()).toBe('menu');
   });
 
-  it('pops a home back to the index, which is where the homes are listed', () => {
-    open();
-    fireEvent.click(within(screen.getByTestId('settings-index')).getByText('Beach House'));
-    expect(screen.getByTestId('page-home')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-    expect(screen.getByTestId('settings-index')).toBeTruthy();
+  it("opens a home that was asked for by name on its Overview, one step from its menu", () => {
+    // The connection popover's "Details": the question is whether it is working.
+    open({ initialTab: 'homes', initialHomeId: 'h2' });
+    expect(homePage()).toBe('overview');
+    back('Beach House');
+    expect(homePage()).toBe('menu');
   });
 
   it('offers Add a home in the index, where All homes was', () => {
     open();
-    const index = within(screen.getByTestId('settings-index'));
-    expect(index.queryByText('All homes')).toBeNull();
-    fireEvent.click(index.getByText('Add a home'));
+    expect(index().queryByText('All homes')).toBeNull();
+    fireEvent.click(index().getByText('Add a home'));
     expect(screen.getByTestId('page-homes').getAttribute('data-adding')).toBe('yes');
   });
 
@@ -553,5 +633,13 @@ describe('SettingsDialog on a phone', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Search settings' }), { target: { value: 'text size' } });
     fireEvent.mouseDown(within(screen.getByTestId('settings-search-results')).getByText('Text size'));
     expect(showing('appearance')).toBe(true);
+  });
+
+  it("opens the first home on a page of it that was searched for", () => {
+    open();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Search settings' }), { target: { value: 'cameras' } });
+    fireEvent.mouseDown(within(screen.getByTestId('settings-search-results')).getByText('Cameras'));
+    expect(screen.getByTestId('page-home').textContent).toContain('County Hall');
+    expect(homePage()).toBe('cameras');
   });
 });

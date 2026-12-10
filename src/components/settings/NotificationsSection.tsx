@@ -3,22 +3,23 @@
  * is open on.
  *
  * One page, top to bottom in the order the server decides a delivery: this
- * device at all, then the home, then the automation — and under that, what was
- * actually sent. Muting writes a NotificationMute row keyed by this device's
+ * device at all (one switch, named in full), then the home, then the
+ * automation. Muting writes a NotificationMute row keyed by this device's
  * fingerprint; the server drops the device from the fan-out. There are no
  * account-wide preferences — other devices configure themselves.
  *
- * The home and automation switches lived on each home's own page for a while,
- * which left this page a single switch and a sentence pointing somewhere else.
- * They are back here as one tree. What sent them away was the cost — the list
- * ran an automations query for every home on open — and that is answered by
- * reading a home's automations only when its row is opened.
+ * The two things that are not settings are out of the way: sending a test is a
+ * link beside the page's title, and what was actually sent is behind one row,
+ * "Recent", which says the latest and opens the rest.
+ *
+ * A home's automations are read only when its row is opened: the list once
+ * ran an automations query for every home on open.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
-  Bell, BellOff, Loader2, Clock, ChevronDown, ChevronRight, Apple, AppWindow, Laptop, Smartphone, Tablet,
+  Bell, BellOff, Loader2, ChevronDown, ChevronRight, Apple, AppWindow, Laptop, Smartphone, Tablet,
 } from 'lucide-react';
 import { isCommunity } from '@/lib/config';
 import { cn } from '@/lib/utils';
@@ -133,6 +134,21 @@ export function NotificationsSection({ homes = [] }: { homes?: NotificationHome[
       <SettingsPageHeader
         title={SETTINGS_PAGE_META.notifications.label}
         description={SETTINGS_PAGE_META.notifications.description}
+        // A test is the once-in-a-while thing here, so it is a link beside the
+        // title rather than a row of its own under the switch.
+        actions={fingerprint ? (
+          <button
+            type="button"
+            onClick={handleTestNotification}
+            disabled={isSendingTest}
+            title="Always delivered, even while notifications are off."
+            data-testid="notifications-send-test"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline disabled:opacity-60"
+          >
+            {isSendingTest && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+            {isSendingTest ? 'Sending…' : 'Send a test'}
+          </button>
+        ) : undefined}
       />
 
       {/* A regular browser: push has nowhere to land, so the page says where it does. */}
@@ -163,28 +179,19 @@ export function NotificationsSection({ homes = [] }: { homes?: NotificationHome[
         </SettingsGroup>
       )}
 
+      {/* One switch, said in full: "Notifications on this Mac". It had a group
+          heading naming the device and a row under it for the test; the row
+          names the device now and the test is beside the page's title. */}
       {fingerprint && (
-        <SettingsGroup title={`This ${deviceLabel}`} id="this-device">
+        <SettingsGroup id="this-device">
           <SettingsSwitchRow
             leading={<IconTile><DeviceIcon className="h-4 w-4" /></IconTile>}
-            // The group is already headed "This iPhone": the row needs only the
-            // rest, which keeps it to one line (Rob, 2026-12-04).
-            title="Allow notifications"
+            title={`Notifications on this ${deviceLabel}`}
             info="Push from automations that have a Notify action."
             checked={!deviceMuted}
             onChange={(on) => { void setMute('device', null, !on); }}
             disabled={isSavingMute}
             testId="notifications-device-switch"
-          />
-          <SettingsRow
-            leading={<span className="w-8" aria-hidden="true" />}
-            title="Test notification"
-            info="Always delivered, even while notifications are off."
-            control={(
-              <Button variant="outline" size="sm" onClick={handleTestNotification} disabled={isSendingTest}>
-                {isSendingTest ? <><Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> Sending…</> : 'Send'}
-              </Button>
-            )}
           />
         </SettingsGroup>
       )}
@@ -194,7 +201,7 @@ export function NotificationsSection({ homes = [] }: { homes?: NotificationHome[
       {fingerprint && homes.length > 0 && (
         <div className="space-y-2">
           <SettingsGroup
-            title="Homes and automations"
+            title="Homes"
             id="homes"
             description={`Turning one off silences it on this ${deviceLabel}. The automation keeps running.`}
           >
@@ -349,7 +356,7 @@ function DeliveryBadges({ badges }: { badges: DeliveryBadge[] }) {
 function NotificationHistory({ refreshTrigger }: { refreshTrigger: number }) {
   const [limit, setLimit] = useState(10);
   const { phone } = useSettingsLayout();
-  const { data, loading, refetch } = useQuery<GetNotificationHistoryResponse>(GET_NOTIFICATION_HISTORY, {
+  const { data, previousData, loading, refetch } = useQuery<GetNotificationHistoryResponse>(GET_NOTIFICATION_HISTORY, {
     variables: { limit },
     fetchPolicy: 'cache-and-network',
   });
@@ -363,27 +370,40 @@ function NotificationHistory({ refreshTrigger }: { refreshTrigger: number }) {
     }
   }, [refreshTrigger, refetch]);
 
-  const logs = data?.notificationHistory ?? [];
+  // "Load more" asks again with a longer limit, and for that moment there is
+  // no answer for the new variables. What was showing stays until it arrives,
+  // rather than the open list vanishing and coming back.
+  const logs = (data ?? previousData)?.notificationHistory ?? [];
+  // Closed by default: what was sent matters when something did not arrive,
+  // and until then it was the longest thing on the page.
+  const [open, setOpen] = useState(false);
+  const latest = logs[0];
+  const Chevron = open ? ChevronDown : ChevronRight;
 
   const handleClear = async () => {
     await clearHistory();
+    setOpen(false);
     refetch();
   };
 
   return (
-    <SettingsGroup
-      title="Recent notifications"
-      id="recent"
-      description="Sent to any of your devices."
-      action={logs.length > 0 ? (
-        <button type="button" onClick={handleClear} className="font-medium text-primary hover:underline">Clear</button>
-      ) : undefined}
-    >
-      {loading && logs.length === 0 ? (
-        <SettingsRow description={<span className="flex items-center gap-2"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading history…</span>} />
-      ) : logs.length === 0 ? (
-        <SettingsRow description={<span className="flex items-center gap-2"><Clock className="h-4 w-4" /> No notifications sent yet.</span>} />
-      ) : phone ? (
+    <SettingsGroup id="recent">
+      <SettingsRow
+        testId="notifications-recent-row"
+        title="Recent"
+        onClick={logs.length > 0 ? () => setOpen(o => !o) : undefined}
+        control={(
+          <>
+            <span className={cn('truncate text-xs text-muted-foreground', phone ? 'max-w-[11rem]' : 'max-w-[22rem]')} data-testid="notifications-recent-latest">
+              {latest
+                ? `${latest.title || latest.message} · ${formatNotificationTime(latest.createdAt)}`
+                : loading ? 'Loading…' : 'None yet'}
+            </span>
+            {logs.length > 0 && <Chevron className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
+          </>
+        )}
+      />
+      {open && logs.length > 0 && (phone ? (
         logs.map(log => <NotificationLogRow key={log.id} log={log} />)
       ) : (
         <table className="w-full table-fixed text-left text-xs" data-testid="notification-history-table">
@@ -404,12 +424,18 @@ function NotificationHistory({ refreshTrigger }: { refreshTrigger: number }) {
             ))}
           </tbody>
         </table>
-      )}
-      {logs.length > 0 && logs.length >= limit && (
-        <div className="flex justify-center px-4 py-1.5">
-          <Button variant="ghost" size="sm" className="h-8 text-xs text-primary" onClick={() => setLimit((l) => l + 20)}>
-            Load more
-          </Button>
+      ))}
+      {open && logs.length > 0 && (
+        <div className="flex items-center justify-between gap-3 px-4 py-2 text-xs text-muted-foreground">
+          <span>Sent to any of your devices.</span>
+          <span className="flex items-center gap-4">
+            {logs.length >= limit && (
+              <button type="button" className="font-medium text-primary hover:underline" onClick={() => setLimit((l) => l + 20)}>
+                Load more
+              </button>
+            )}
+            <button type="button" className="font-medium text-primary hover:underline" onClick={handleClear}>Clear</button>
+          </span>
         </div>
       )}
     </SettingsGroup>

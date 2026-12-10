@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 //
-// Settings → Notifications is one page again: this device, then each home and
-// its automations, then what was sent. What is guarded here is that the tree
-// loses nothing the per-home page had — every home and every automation that
-// can notify has a switch that writes the same mute — that it only reads a
-// home's automations once that home is opened, and that the switches still
-// say what they silence and what they leave alone.
+// Settings → Notifications is one page: one switch for this device, then each
+// home and its automations, then what was sent — behind a row, since it is
+// only wanted when something did not arrive. What is guarded here is that the
+// tree loses nothing the per-home page had — every home and every automation
+// that can notify has a switch that writes the same mute — that it only reads
+// a home's automations once that home is opened, that the switches still say
+// what they silence and what they leave alone, and that the two things that
+// were rows of their own (the test, the history) are still one press away.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MockedProvider } from '@apollo/client/testing/react';
@@ -43,6 +45,8 @@ vi.mock('@/hooks/useNotificationMutes', () => ({
 }));
 
 import { GET_NOTIFICATION_HISTORY, HC_AUTOMATIONS } from '@/lib/graphql/queries';
+import { CLEAR_NOTIFICATION_HISTORY, SEND_TEST_NOTIFICATION } from '@/lib/graphql/mutations';
+import { formatNotificationTime } from '@/lib/notification-settings';
 import { NotificationsSection } from '../NotificationsSection';
 import { SettingsLayoutProvider } from '../kit';
 
@@ -60,7 +64,7 @@ const notify = (id: string, name: string) => ({ id, name, enabled: true, trigger
 
 const automationsFor = vi.fn();
 
-function mocks(history: unknown[] = []) {
+function mocks(history: unknown[] = [], extra: unknown[] = []) {
   const automations = (homeId: string, list: { id: string }[]) => ({
     request: { query: HC_AUTOMATIONS, variables: { homeId } },
     result: () => {
@@ -79,17 +83,24 @@ function mocks(history: unknown[] = []) {
       request: { query: GET_NOTIFICATION_HISTORY, variables: { limit: 10 } },
       result: { data: { notificationHistory: history } },
     },
+    ...extra,
   ];
 }
+
+const log = (id: string, over: Record<string, unknown> = {}) => ({
+  __typename: 'NotificationLogInfo', id, automationId: null, homeId: null,
+  title: `Notification ${id}`, message: 'Something happened', channelsSent: 'push',
+  channelsFailed: null, rateLimited: false, createdAt: '2026-11-30T07:15:00Z', ...over,
+});
 
 const HOMES = [
   { id: 'HOME-1', name: 'County Hall', role: 'owner' as const },
   { id: 'HOME-2', name: "Mum's Flat", role: 'view' as const },
 ];
 
-function renderPage({ homes = HOMES, history = [] as unknown[], phone = false } = {}) {
+function renderPage({ homes = HOMES, history = [] as unknown[], phone = false, extra = [] as unknown[] } = {}) {
   return render(
-    <MockedProvider mocks={mocks(history)}>
+    <MockedProvider mocks={mocks(history, extra) as never}>
       <SettingsLayoutProvider value={{ phone, navigate: () => {} }}>
         <NotificationsSection homes={homes as never} />
       </SettingsLayoutProvider>
@@ -99,6 +110,8 @@ function renderPage({ homes = HOMES, history = [] as unknown[], phone = false } 
 
 const group = (id: string) => document.querySelector(`[data-settings-group="${id}"]`) as HTMLElement | null;
 const visibleText = () => (document.body.textContent ?? '').replace(/\s+/g, ' ');
+/** What the Recent row says beside its name: the latest notification, or that there is none. */
+const latest = () => screen.getByTestId('notifications-recent-latest').textContent;
 
 beforeEach(() => {
   Object.assign(mutesState, { platform: 'macos', fingerprint: 'macos-test', deviceMuted: false, isSaving: false, muted: [] });
@@ -116,15 +129,74 @@ describe('Settings → Notifications', () => {
   it('names the page and lays it out as this device, homes, recent', () => {
     renderPage();
     expect(screen.getByRole('heading', { level: 2, name: 'Notifications' })).toBeTruthy();
-    expect(within(group('this-device')!).getByText('Allow notifications')).toBeTruthy();
+    expect(within(group('this-device')!).getByText('Notifications on this Mac')).toBeTruthy();
+    expect(within(group('homes')!).getByRole('heading', { name: 'Homes' })).toBeTruthy();
     expect(within(group('homes')!).getByText('County Hall')).toBeTruthy();
-    expect(group('recent')).toBeTruthy();
+    expect(within(group('recent')!).getByText('Recent')).toBeTruthy();
+    // In that order, down the page.
+    const order = Array.from(document.querySelectorAll('[data-settings-group]')).map(g => g.getAttribute('data-settings-group'));
+    expect(order).toEqual(['this-device', 'homes', 'recent']);
+  });
+
+  it('is one switch for the device, named in full, under no heading of its own', () => {
+    renderPage();
+    const device = within(group('this-device')!);
+    // The row says which device; a "This Mac" heading over it said it twice.
+    expect(device.queryByRole('heading')).toBeNull();
+    expect(screen.queryByText('This Mac')).toBeNull();
+    expect(screen.queryByText('Allow notifications')).toBeNull();
+    expect(device.getAllByRole('switch')).toHaveLength(1);
+    expect(within(screen.getByTestId('notifications-device-switch')).getByRole('switch', { name: 'Notifications on this Mac' })).toBeTruthy();
+  });
+
+  it('names the device the page is open on', () => {
+    mutesState.platform = 'ios';
+    renderPage();
+    expect(screen.getByRole('switch', { name: 'Notifications on this iPhone' })).toBeTruthy();
+    cleanup();
+    mutesState.platform = 'android';
+    renderPage();
+    expect(screen.getByRole('switch', { name: 'Notifications on this phone' })).toBeTruthy();
   });
 
   it('mutes and unmutes the device', () => {
     renderPage();
-    fireEvent.click(screen.getByRole('switch', { name: 'Allow notifications' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Notifications on this Mac' }));
     expect(setMute).toHaveBeenCalledWith('device', null, true);
+    cleanup();
+    setMute.mockClear();
+    mutesState.deviceMuted = true;
+    renderPage();
+    fireEvent.click(screen.getByRole('switch', { name: 'Notifications on this Mac' }));
+    expect(setMute).toHaveBeenCalledWith('device', null, false);
+  });
+
+  it('sends a test from a link beside the title, not from a row of its own', async () => {
+    const sent = vi.fn();
+    renderPage({
+      extra: [{
+        request: { query: SEND_TEST_NOTIFICATION, variables: { deviceFingerprint: 'macos-test' } },
+        result: () => { sent(); return { data: { sendTestNotification: true } }; },
+      }],
+    });
+    expect(screen.queryByText('Test notification')).toBeNull();
+    expect(within(group('this-device')!).queryByRole('button', { name: /send/i })).toBeNull();
+    const link = screen.getByTestId('notifications-send-test');
+    // Beside the page's title, in its header.
+    expect(screen.getByTestId('settings-page-header').contains(link)).toBe(true);
+    expect(link.textContent).toBe('Send a test');
+    fireEvent.click(link);
+    // For this device, by its fingerprint — and it says so while it is going.
+    expect(link.textContent).toBe('Sending…');
+    expect((link as HTMLButtonElement).disabled).toBe(true);
+    await waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(link.textContent).toBe('Send a test'));
+  });
+
+  it('keeps the test on a phone, where the page header carries no title', () => {
+    renderPage({ phone: true });
+    expect(screen.queryByRole('heading', { level: 2, name: 'Notifications' })).toBeNull();
+    expect(screen.getByTestId('notifications-send-test').textContent).toBe('Send a test');
   });
 
   it('gives every home a switch, and marks one that is shared with you', () => {
@@ -139,7 +211,7 @@ describe('Settings → Notifications', () => {
 
   it('reads a home’s automations only once that home is opened', async () => {
     renderPage();
-    await screen.findByText('No notifications sent yet.');
+    await waitFor(() => expect(latest()).toBe('None yet'));
     expect(automationsFor).not.toHaveBeenCalled();
     expect(screen.queryByText('Front door left open')).toBeNull();
 
@@ -201,7 +273,7 @@ describe('Settings → Notifications', () => {
   it('says the switch silences notifications, not the automation', () => {
     renderPage();
     // Behind the group's ⓘ rather than a sentence above the switches.
-    fireEvent.click(screen.getByRole('button', { name: 'About Homes and automations' }));
+    fireEvent.click(screen.getByRole('button', { name: 'About Homes' }));
     const text = visibleText();
     expect(text).toMatch(/silences it on this Mac/i);
     expect(text).toMatch(/the automation keeps running/i);
@@ -213,22 +285,48 @@ describe('Settings → Notifications', () => {
     expect(visibleText()).not.toMatch(/Settings\s*(→|->)\s*Homes/);
   });
 
+  const DOOR = log('n1', {
+    automationId: 'auto-door', homeId: 'HOME-1', title: 'Front door left open', message: 'Open for 5 minutes',
+    channelsFailed: 'delivery_failed',
+  });
+  const TEST = log('n2', {
+    title: null, message: 'Test notification', channelsSent: 'none',
+    channelsFailed: 'push_rate_limited', rateLimited: true, createdAt: '2026-11-29T07:15:00Z',
+  });
+
+  it('keeps what was sent behind one row, which says the latest', async () => {
+    renderPage({ history: [DOOR, TEST] });
+    await waitFor(() => expect(latest()).toBe(`Front door left open · ${formatNotificationTime(DOOR.createdAt)}`));
+    // Closed: the history was the longest thing on the page, and is wanted
+    // only when something did not arrive.
+    expect(screen.queryByTestId('notification-history-table')).toBeNull();
+    expect(screen.queryAllByTestId('notification-log')).toHaveLength(0);
+    expect(screen.queryByText('Sent to any of your devices.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
+    // No heading over a single row.
+    expect(within(group('recent')!).queryByRole('heading')).toBeNull();
+  });
+
+  it('names a notification that has no title by its message', async () => {
+    renderPage({ history: [TEST] });
+    await waitFor(() => expect(latest()).toBe(`Test notification · ${formatNotificationTime(TEST.createdAt)}`));
+  });
+
+  it('says there are none yet, and then has nothing to open', async () => {
+    renderPage();
+    expect(latest()).toBe('Loading…');
+    await waitFor(() => expect(latest()).toBe('None yet'));
+    const row = screen.getByTestId('notifications-recent-row');
+    expect(row.tagName).not.toBe('BUTTON');
+    fireEvent.click(row);
+    expect(screen.queryByTestId('notification-history-table')).toBeNull();
+  });
+
   it('shows what was sent, when, and how it was delivered', async () => {
-    renderPage({
-      history: [
-        {
-          __typename: 'NotificationLogInfo', id: 'n1', automationId: 'auto-door', homeId: 'HOME-1',
-          title: 'Front door left open', message: 'Open for 5 minutes', channelsSent: 'push',
-          channelsFailed: 'delivery_failed', rateLimited: false, createdAt: '2026-11-30T07:15:00Z',
-        },
-        {
-          __typename: 'NotificationLogInfo', id: 'n2', automationId: null, homeId: null,
-          title: null, message: 'Test notification', channelsSent: 'none',
-          channelsFailed: 'push_rate_limited', rateLimited: true, createdAt: '2026-11-29T07:15:00Z',
-        },
-      ],
-    });
-    const table = await screen.findByTestId('notification-history-table');
+    renderPage({ history: [DOOR, TEST] });
+    await waitFor(() => expect(latest()).toContain('Front door left open'));
+    fireEvent.click(screen.getByTestId('notifications-recent-row'));
+    const table = screen.getByTestId('notification-history-table');
     for (const heading of ['When', 'Notification', 'Delivery']) expect(within(table).getByText(heading)).toBeTruthy();
     const rows = screen.getAllByTestId('notification-log');
     expect(rows).toHaveLength(2);
@@ -238,21 +336,70 @@ describe('Settings → Notifications', () => {
     expect(within(rows[0]).getByText('push failed')).toBeTruthy();
     expect(within(rows[1]).getByText('Test notification')).toBeTruthy();
     expect(within(rows[1]).getByText('rate limited')).toBeTruthy();
+    // Whose notifications these are, and the way to clear them, at the foot.
+    expect(within(group('recent')!).getByText('Sent to any of your devices.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Clear' })).toBeTruthy();
+    // Fewer than a page of them, so there is no more to load.
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+
+    // And the row closes it again.
+    fireEvent.click(screen.getByTestId('notifications-recent-row'));
+    expect(screen.queryByTestId('notification-history-table')).toBeNull();
   });
 
   it('stacks the history on a phone instead of drawing a table', async () => {
+    const SMOKE = log('n1', { title: 'Smoke alarm', message: 'Hallway detector triggered' });
+    renderPage({ phone: true, history: [SMOKE] });
+    await waitFor(() => expect(latest()).toContain('Smoke alarm'));
+    expect(screen.queryAllByTestId('notification-log')).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('notifications-recent-row'));
+    expect(screen.queryByTestId('notification-history-table')).toBeNull();
+    const rows = screen.getAllByTestId('notification-log');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toContain('Hallway detector triggered');
+  });
+
+  it('loads more once a whole page has been shown', async () => {
+    const page = Array.from({ length: 10 }, (_, n) => log(`p${n}`));
+    const more = [...page, ...Array.from({ length: 3 }, (_, n) => log(`q${n}`))];
     renderPage({
-      phone: true,
-      history: [{
-        __typename: 'NotificationLogInfo', id: 'n1', automationId: null, homeId: null,
-        title: 'Smoke alarm', message: 'Hallway detector triggered', channelsSent: 'push',
-        channelsFailed: null, rateLimited: false, createdAt: '2026-11-30T07:15:00Z',
+      history: page,
+      extra: [{
+        request: { query: GET_NOTIFICATION_HISTORY, variables: { limit: 30 } },
+        result: { data: { notificationHistory: more } },
       }],
     });
-    await screen.findByText('Smoke alarm');
+    await waitFor(() => expect(latest()).toContain('Notification p0'));
+    fireEvent.click(screen.getByTestId('notifications-recent-row'));
+    expect(screen.getAllByTestId('notification-log')).toHaveLength(10);
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(screen.getAllByTestId('notification-log')).toHaveLength(13));
+    // Thirteen of a possible thirty: that is all of them.
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+  });
+
+  it('clears the history, and closes on nothing', async () => {
+    const cleared = vi.fn();
+    renderPage({
+      history: [DOOR],
+      extra: [
+        {
+          request: { query: CLEAR_NOTIFICATION_HISTORY },
+          result: () => { cleared(); return { data: { clearNotificationHistory: true } }; },
+        },
+        {
+          request: { query: GET_NOTIFICATION_HISTORY, variables: { limit: 10 } },
+          result: { data: { notificationHistory: [] } },
+        },
+      ],
+    });
+    await waitFor(() => expect(latest()).toContain('Front door left open'));
+    fireEvent.click(screen.getByTestId('notifications-recent-row'));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(cleared).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(latest()).toBe('None yet'));
     expect(screen.queryByTestId('notification-history-table')).toBeNull();
-    expect(screen.getAllByTestId('notification-log')).toHaveLength(1);
+    expect(screen.queryByText('Sent to any of your devices.')).toBeNull();
   });
 
   it('offers the apps in a browser, where push cannot arrive', async () => {
@@ -267,6 +414,8 @@ describe('Settings → Notifications', () => {
     // No device to mute for, so no switches that could not write anything.
     expect(screen.queryByRole('switch')).toBeNull();
     expect(group('homes')).toBeNull();
+    // Nor a test to send: there is no device here for it to arrive on.
+    expect(screen.queryByTestId('notifications-send-test')).toBeNull();
     await waitFor(() => expect(group('recent')).toBeTruthy());
   });
 

@@ -9,16 +9,16 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { PasswordRequirements, validatePassword } from '@/components/ui/password-requirements';
 import { useAuth } from '@/contexts/AuthContext';
 import { CHANGE_MY_PASSWORD, UPDATE_MY_NAME } from '@/lib/graphql/mutations';
-import { SettingsGroup, SettingsRow } from './kit';
+import { SettingsCard, SettingsRow } from './kit';
 
 /**
  * Who you are signed in as, and the two things about it you can change: your
  * name and your password (Cloud only — Community accounts live on the relay
  * and are managed from its Users list).
  *
- * Before this the name given at signup could never be changed, and changing a
- * password meant signing out to use the reset email. The server asks for the
- * current password again, as account deletion does.
+ * The name and address head the page, with Edit beside them; the password is
+ * the one row under them. The server asks for the current password again, as
+ * account deletion does.
  */
 
 export interface AccountChangeResult {
@@ -45,16 +45,30 @@ function failure(e: unknown): AccountChangeResult {
 }
 
 export function AccountDetailsView({ email, name, onSaveName, onChangePassword }: AccountDetailsViewProps) {
+  const [editing, setEditing] = useState(false);
   return (
-    <SettingsGroup title="Profile" id="profile">
-      <SettingsRow
-        leading={<AccountInitials name={name} email={email} />}
-        title={<span className="text-xs font-normal text-muted-foreground">Signed in as</span>}
-        description={<span className="text-sm font-medium text-foreground">{email}</span>}
-      />
-      <NameRow name={name} onSave={onSaveName} />
-      <PasswordRow onChange={onChangePassword} />
-    </SettingsGroup>
+    <section id="profile" data-settings-group="profile" className="scroll-mt-4 space-y-5">
+      {/* Who you are, at the top and not in a card: it is the page's subject,
+          not one of its settings. It was three rows under a "Profile" heading
+          — "Signed in as", Name, Password — to say a name and an address. */}
+      {editing ? (
+        <NameEditor name={name} onSave={onSaveName} onDone={() => setEditing(false)} />
+      ) : (
+        <div className="flex items-center gap-3.5 px-0.5" data-testid="account-identity">
+          <AccountInitials name={name} email={email} />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[1.0625rem] font-semibold leading-snug" data-testid="account-name">
+              {name || 'Add your name'}
+            </p>
+            <p className="truncate text-sm text-muted-foreground" data-testid="account-email">{email}</p>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => setEditing(true)}>Edit</Button>
+        </div>
+      )}
+      <SettingsCard>
+        <PasswordRow onChange={onChangePassword} />
+      </SettingsCard>
+    </section>
   );
 }
 
@@ -63,23 +77,21 @@ function AccountInitials({ name, email }: { name: string | null; email: string }
   const parts = (name?.trim() || email).split(/\s+/).filter(Boolean);
   const initials = (parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : parts[0]?.slice(0, 2) ?? '').toUpperCase();
   return (
-    <span aria-hidden="true" className="flex h-9 w-9 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground">
+    <span aria-hidden="true" className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-muted text-lg font-semibold text-muted-foreground">
       {initials}
     </span>
   );
 }
 
-function NameRow({ name, onSave }: { name: string | null; onSave: AccountDetailsViewProps['onSaveName'] }) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState('');
+/** The name, being changed: a field in place of the name and address it replaces. */
+function NameEditor({ name, onSave, onDone }: {
+  name: string | null;
+  onSave: AccountDetailsViewProps['onSaveName'];
+  onDone: () => void;
+}) {
+  const [draft, setDraft] = useState(name ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const startEditing = () => {
-    setDraft(name ?? '');
-    setError(null);
-    setEditing(true);
-  };
 
   const save = async () => {
     if (saving) return;
@@ -93,24 +105,14 @@ function NameRow({ name, onSave }: { name: string | null; onSave: AccountDetails
     }
     setSaving(false);
     if (result.success) {
-      setEditing(false);
+      onDone();
     } else {
       setError(result.error || 'Your name could not be saved. Please try again.');
     }
   };
 
-  if (!editing) {
-    return (
-      <SettingsRow
-        title="Name"
-        description={<span className="block truncate" data-testid="account-name">{name || 'Not set'}</span>}
-        control={<Button variant="outline" size="sm" onClick={startEditing}>Edit</Button>}
-      />
-    );
-  }
-
   return (
-    <div className="space-y-1.5 px-4 py-3">
+    <div className="space-y-1.5 px-0.5">
       <Label htmlFor="account-name-input" className="text-sm font-medium">Name</Label>
       <div className="flex gap-2">
         <Input
@@ -128,7 +130,7 @@ function NameRow({ name, onSave }: { name: string | null; onSave: AccountDetails
           {saving && <Loader2 className="h-4 w-4 animate-spin mr-1.5" />}
           Save
         </Button>
-        <Button variant="ghost" size="sm" onClick={() => setEditing(false)} disabled={saving}>Cancel</Button>
+        <Button variant="ghost" size="sm" onClick={onDone} disabled={saving}>Cancel</Button>
       </div>
       {error && <p className="text-xs text-destructive" role="alert">{error}</p>}
     </div>

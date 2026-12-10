@@ -35,7 +35,7 @@ export interface DeleteAccountResult {
  */
 const RELAY_INVITED = new Set(['invite_sent', 'needs_home_id', 'active']);
 
-export type DeleteAccountVariant = 'row' | 'group' | 'button';
+export type DeleteAccountVariant = 'row' | 'group' | 'button' | 'link';
 
 export interface DeleteAccountViewProps {
   subscriptionSource: string | null | undefined;
@@ -48,8 +48,10 @@ export interface DeleteAccountViewProps {
   onDeleted: () => void;
   onManageAppleSubscription: () => void;
   /** 'row' is one settings row; 'group' is that row under its own "Delete"
-   *  heading, as Settings → Account shows it; 'button' is a bare button, for
-   *  the waitlist screen, which has no Settings to put a row in. */
+   *  heading; 'link' is a quiet line of text, as Settings → Account shows it —
+   *  the thing nobody came to the page for, so it is last and smallest;
+   *  'button' is a bare button, for the waitlist screen, which has no Settings
+   *  to put a row in. */
   variant?: DeleteAccountVariant;
 }
 
@@ -107,6 +109,21 @@ export function DeleteAccountView({
 
   const dialog = renderDialog();
   if (variant === 'button') return <div className="contents">{trigger}{dialog}</div>;
+  if (variant === 'link') {
+    return (
+      <div id="delete" data-settings-group="delete" className="scroll-mt-4 px-0.5">
+        <button
+          type="button"
+          onClick={() => reset(true)}
+          data-testid="delete-account-link"
+          className="text-sm text-destructive hover:underline"
+        >
+          Delete account
+        </button>
+        {dialog}
+      </div>
+    );
+  }
   const row = (
     <SettingsRow
       title="Delete Account"

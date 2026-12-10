@@ -1,14 +1,21 @@
 /**
  * What a single home has in Settings.
  *
- * Settings → Homes → a home is one page of four groups: Connection, People,
- * Features for this home, and Remove. Connection is always there and Remove
- * depends on something only the server knows (whether the signed-in user holds
- * the home's cloud relay enrolment), so what is decided here is the rest: who
- * sees People, and which features the Features group lists.
+ * A home is a small menu of pages: Overview (is it working, and the way out),
+ * Sharing (its people, and the links handed out to it), then one page per
+ * feature. It used to be all of that on one page, ten groups long: about two
+ * and a half screens on a desktop and five on a phone, with nothing in the
+ * menu to say what a home had until you scrolled.
  *
- * The ids are the features and `members`, in the order the page shows them.
- * "Home Screen" used to be one of them — a single switch for Homecast scenes —
+ * Two layers, because two different things decide what is offered:
+ *
+ *  - `visibleHomeSettingsSections` — what the *build and the person's role*
+ *    allow: who sees People, and which features exist at all.
+ *  - `homeSettingsPages` — the pages, from that list plus two things only the
+ *    server knows about the particular home (whether Apple Home is offered for
+ *    it, and whether it has any share links).
+ *
+ * "Home Screen" used to be a section — a single switch for Homecast scenes —
  * and is not any more: Settings no longer carries that switch at all.
  *
  * It is a leaf on purpose — no React, no Apollo, no `window`. The one impure
@@ -119,4 +126,66 @@ export function homeSettingsGroups(sections: readonly string[]): HomeSettingsGro
     people: sections.includes('members'),
     features: sections.filter((id): id is HomeFeatureId => id !== 'members' && known.has(id)),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Pages
+// ---------------------------------------------------------------------------
+
+/** One of a home's pages: the two every home is about, then a page per feature. */
+export type HomePageId = 'overview' | 'sharing' | HomeFeatureId;
+
+/** Where a home opens, and where a page that is not offered falls back to. */
+export const DEFAULT_HOME_PAGE: HomePageId = 'overview';
+
+export const HOME_PAGE_LABEL: Record<HomePageId, string> = {
+  overview: 'Overview',
+  sharing: 'Sharing',
+  analytics: 'Analytics',
+  cameras: 'Cameras',
+  appleHome: 'Apple Home',
+  notifications: 'Notifications',
+  mqtt: 'MQTT',
+};
+
+/** What only the server knows about one home, and the menu needs. */
+export interface HomePageFacts {
+  /**
+   * Apple Home is offered for this home. The page draws nothing where it is
+   * not, so a row that led to it would lead to a blank page. Unknown is no.
+   */
+  appleHomeOffered: boolean;
+  /** The home has share links. With no People group either, Sharing would be empty. */
+  hasShareLinks: boolean;
+}
+
+/**
+ * The home's pages, in the order the menu lists them.
+ *
+ * Overview is always there. Sharing is there when it has something on it:
+ * the People group (owners and admins) or at least one link. Then the
+ * features, in their own order; Apple Home only where it is offered.
+ *
+ * Takes the section list rather than the flags, as `homeSettingsGroups` does,
+ * and tolerates an id it does not know.
+ */
+export function homeSettingsPages(sections: readonly string[], facts: HomePageFacts): HomePageId[] {
+  const groups = homeSettingsGroups(sections);
+  const pages: HomePageId[] = [DEFAULT_HOME_PAGE];
+  if (groups.people || facts.hasShareLinks) pages.push('sharing');
+  for (const feature of groups.features) {
+    if (feature === 'appleHome' && !facts.appleHomeOffered) continue;
+    pages.push(feature);
+  }
+  return pages;
+}
+
+/**
+ * The page to show for what was asked for: itself when the home has it,
+ * Overview otherwise. A link can ask for a page this home does not offer (a
+ * search result is about "a home", not this one), and a page can stop being
+ * offered while it is open.
+ */
+export function resolveHomePage(requested: string | null | undefined, pages: readonly HomePageId[]): HomePageId {
+  return pages.find(page => page === requested) ?? DEFAULT_HOME_PAGE;
 }
