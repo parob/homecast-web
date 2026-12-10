@@ -4,12 +4,14 @@ import { Button } from '@/components/ui/button';
 import { WidgetCard } from './WidgetCard';
 import { SliderControl, ValueReadout } from './shared';
 import { WidgetProps, getCharacteristic } from './types';
+import { coveringState } from './shared/coveringStatus';
+import { openingReading } from './shared/TileReading';
+import { useTransit } from '@/hooks/useTransit';
 
 interface DoorWindowWidgetProps extends WidgetProps {
   deviceType: 'door' | 'window';
 }
 
-const POSITION_STATES = ['Closing', 'Opening', 'Stopped'];
 
 export const DoorWindowWidget: React.FC<DoorWindowWidgetProps> = memo(({
   accessory,
@@ -44,9 +46,20 @@ export const DoorWindowWidget: React.FC<DoorWindowWidgetProps> = memo(({
 
   const currentPosition = currentPositionChar?.value ?? 0;
   const targetPosition = targetPositionChar ? getEffectiveValue(accessory.id, 'target_position', targetPositionChar.value) : currentPosition;
-  const positionState = positionStateChar?.value ?? 2;
-
-  const isMoving = positionState !== 2;
+  // Where it is, where it has been told to go and whether it is on its way —
+  // worked out as a blind's is, from the one shared account of the move in
+  // flight (lib/transit), so the tile and its open panel answer a press at
+  // once and say the same thing.
+  const transit = useTransit(accessory.id, 'target_position');
+  const motion = coveringState({
+    openness: Number(currentPosition) || 0,
+    target: Number(targetPosition) || 0,
+    positionState: positionStateChar?.value === null || positionStateChar?.value === undefined ? null : Number(positionStateChar.value),
+    usesStandardLogic: true,
+    transit,
+  });
+  const isMoving = motion.moving;
+  const movingWord = motion.opening ? 'Opening' : 'Closing';
   const isOpen = currentPosition > 0;
   const isFullyOpen = currentPosition >= 100;
 
@@ -60,13 +73,15 @@ export const DoorWindowWidget: React.FC<DoorWindowWidgetProps> = memo(({
         <ValueReadout
           value={isFullyOpen ? 'Open' : isOpen ? `${Math.round(currentPosition)}` : 'Closed'}
           unit={!isFullyOpen && isOpen ? '%' : undefined}
-          label={isMoving ? POSITION_STATES[positionState] : deviceType === 'window' ? 'Window' : 'Door'}
+          label={isMoving ? movingWord : deviceType === 'window' ? 'Window' : 'Door'}
           icon={<Icon />}
           tone={isOpen ? 'warning' : 'normal'}
         />
       ) : undefined}
       title={accessory.name}
-      reading={isMoving ? { value: POSITION_STATES[positionState] }
+      // The ring turns for as long as it is on its way, as a blind's does.
+      busy={isMoving}
+      reading={isMoving ? openingReading(motion)
         : isFullyOpen ? { value: 'Open' }
         : isOpen ? { value: `${Math.round(currentPosition)}%`, detail: 'open' }
         : { value: 'Closed' }}
@@ -76,7 +91,7 @@ export const DoorWindowWidget: React.FC<DoorWindowWidgetProps> = memo(({
           {isMoving && (
             <>
               <span className="mx-0.5">·</span>
-              <span className="text-primary">{POSITION_STATES[positionState]}</span>
+              <span className="text-primary">{movingWord}</span>
             </>
           )}
         </span>

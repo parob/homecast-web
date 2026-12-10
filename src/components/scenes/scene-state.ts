@@ -9,10 +9,20 @@
  * Apple Home never tells us a scene is "on". There is no such fact in HomeKit:
  * a scene is a list of writes. What it does show, and what this reproduces, is
  * a scene lit while every accessory it names is at the value it names.
+ *
+ * "At the value" means the accessory is there, not that it has been told to go.
+ * A blind's `target_position` changes the instant a scene is pressed and the
+ * blind takes half a minute to follow; matching the target lit the scene before
+ * anything had moved. Where an accessory has a separate reading of where it is
+ * (lib/transit's pairs), that reading is what is matched, and an accessory on
+ * its way there is `arriving` — the one thing here read from outside the
+ * arguments, from the shared account of moves in flight.
  */
 
 import type { HomeKitAccessory, HomeKitScene, AutomationAction } from '@/lib/graphql/types';
-import { getPrimaryServiceType, parseCharacteristicValue, getAccessoryDisplayName } from '@/components/widgets/types';
+import { getCharacteristic, getPrimaryServiceType, parseCharacteristicValue, getAccessoryDisplayName } from '@/components/widgets/types';
+import { standardLogicOf, toOpenness } from '@/components/widgets/shared/coveringStatus';
+import { TRANSIT_PAIRS, getTransit } from '@/lib/transit';
 import {
   describeValue, findAccessoryById, getWritableCharacteristics, type WritableChar,
 } from '@/components/automations/characteristics';
@@ -119,6 +129,48 @@ export interface SceneTarget {
   targetText: string;
   /** Already at the scene's value. `null` when it cannot be told. */
   matches: boolean | null;
+  /** Told to go to the scene's value and on its way: a blind closing, a door locking. */
+  arriving: boolean;
+}
+
+/**
+ * Where an accessory stands against one of the scene's writes.
+ *
+ * For most characteristics the value written is the value read back. For one
+ * with a separate reading of where the accessory is — a blind's position, a
+ * lock's bolt — that reading decides `matches`, and holding the scene's value
+ * as a target without being there yet is `arriving`.
+ */
+function standing(
+  accessory: HomeKitAccessory | undefined,
+  char: WritableChar | undefined,
+  targetValue: unknown,
+): { matches: boolean | null; arriving: boolean } {
+  const told = valuesMatch(targetValue, char?.currentValue, char);
+  const pair = char ? TRANSIT_PAIRS[canonicalCharacteristic(char.type)] ?? TRANSIT_PAIRS[char.type] : undefined;
+  const reading = accessory && pair ? getCharacteristic(accessory, pair.current)?.value : undefined;
+  if (!accessory || !pair || reading === null || reading === undefined) return { matches: told, arriving: false };
+
+  const matches = valuesMatch(targetValue, reading, char);
+  const activity = pair.activity ? getCharacteristic(accessory, pair.activity.type)?.value : undefined;
+  const moving = getTransit(accessory.id, char!.type) !== null
+    || (pair.activity !== undefined && activity !== null && activity !== undefined && pair.activity.isMoving(Number(activity)));
+  return { matches, arriving: matches === false && told === true && moving };
+}
+
+/**
+ * What a scene sets a blind to, in the blind's own words. HomeKit's 0–100
+ * means openness on some blinds and coverage on others, so "100" alone is
+ * "Open" for one and "Closed" for the next; the tile already undoes that, and
+ * the scene's line about the same blind has to agree with it.
+ */
+function coveringTargetText(accessory: HomeKitAccessory, targetValue: unknown): string | null {
+  const raw = Number(targetValue);
+  if (targetValue === null || targetValue === undefined || Number.isNaN(raw)) return null;
+  const openness = toOpenness(raw, standardLogicOf(accessory));
+  if (openness >= 100) return 'Open';
+  if (openness <= 0) return 'Closed';
+  return `${Math.round(100 - openness)}% closed`;
 }
 
 /** One row per write the scene makes, resolved against the home as it is now. */
@@ -129,6 +181,10 @@ export function sceneTargets(scene: HomeKitScene | null | undefined, accessories
     const accessory = findAccessoryById(accessories, action.accessoryId);
     const char = charFor(accessory, action.characteristicType);
     const reachable = accessory ? accessory.isReachable !== false : false;
+    const { matches, arriving } = standing(accessory, char, action.targetValue);
+    const coveringText = accessory && getPrimaryServiceType(accessory) === 'window_covering'
+      && canonicalCharacteristic(action.characteristicType) === 'target_position'
+      ? coveringTargetText(accessory, action.targetValue) : null;
     return {
       accessoryId: action.accessoryId,
       accessory,
@@ -137,10 +193,11 @@ export function sceneTargets(scene: HomeKitScene | null | undefined, accessories
       characteristicType: action.characteristicType,
       label: char?.label ?? charLabel(action.characteristicType),
       targetValue: action.targetValue,
-      targetText: describeValue(char, action.targetValue, action.characteristicType),
+      targetText: coveringText ?? describeValue(char, action.targetValue, action.characteristicType),
       // An accessory that cannot answer is not "already there", whatever value
       // the cache last held for it.
-      matches: reachable ? valuesMatch(action.targetValue, char?.currentValue, char) : null,
+      matches: reachable ? matches : null,
+      arriving: reachable && arriving,
     };
   });
 }
@@ -154,17 +211,24 @@ export interface SceneMatch {
   known: boolean;
   /** Every write already holds: the scene is "on". */
   active: boolean;
+  /**
+   * Every write holds or is on its way to holding, and at least one is still on
+   * its way: the scene has been asked for and the home is getting there.
+   */
+  arriving: boolean;
 }
 
 export function sceneMatch(scene: HomeKitScene | null | undefined, accessories: HomeKitAccessory[]): SceneMatch {
   const targets = sceneTargets(scene, accessories);
   const known = sceneActionsComplete(scene) && targets.every(t => !!t.accessory);
   const matching = targets.filter(t => t.matches === true).length;
+  const arriving = targets.filter(t => t.arriving).length;
   return {
     total: targets.length,
     matching,
     known,
     active: known && targets.length > 0 && matching === targets.length,
+    arriving: known && arriving > 0 && matching + arriving === targets.length,
   };
 }
 

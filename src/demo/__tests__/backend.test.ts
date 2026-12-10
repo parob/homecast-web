@@ -238,3 +238,94 @@ describe('Apple Home on the demo home', () => {
     expect(ask('GetAppleHome', { homeId: SHARED_HOME_ID }).appleHome.available).toBe(false);
   });
 });
+
+describe('accessories that take their time', () => {
+  /** What the app hears about one accessory, in order. */
+  const reports = (accessoryId: string) => {
+    const heard: Array<[string, unknown]> = [];
+    const stop = onDemoBroadcast((message) => {
+      if (message.type === 'characteristic_update' && message.accessoryId === accessoryId) {
+        heard.push([message.characteristicType as string, message.value]);
+      }
+    });
+    return { heard, stop };
+  };
+
+  it('moves a blind to its target a report at a time, as a real one goes', () => {
+    vi.useFakeTimers();
+    try {
+      // These blinds count how far down they are: 60 is 60% closed, 100 is shut.
+      const { heard, stop } = reports('acc-br-blinds');
+      demoRelay('characteristic.set', { accessoryId: 'acc-br-blinds', characteristicType: 'target_position', value: 100 });
+      // The order is in; the motor has not turned.
+      expect(heard).toEqual([['target_position', 100]]);
+      expect(value('acc-br-blinds', 'current_position')).toBe('60');
+
+      vi.advanceTimersByTime(700);
+      // Which way first, then where it has got to.
+      expect(heard.slice(1)).toEqual([['position_state', 1], ['current_position', 70]]);
+
+      vi.advanceTimersByTime(5000);
+      expect(value('acc-br-blinds', 'current_position')).toBe('100');
+      expect(value('acc-br-blinds', 'position_state')).toBe('2');
+      // Every position on the way was reported, and Stopped came last.
+      expect(heard.filter(([type]) => type === 'current_position').map(([, v]) => v)).toEqual([70, 80, 90, 100]);
+      expect(heard[heard.length - 1]).toEqual(['position_state', 2]);
+      stop();
+
+      // Back where the fixtures have it, for the cases after this one.
+      demoRelay('characteristic.set', { accessoryId: 'acc-br-blinds', characteristicType: 'target_position', value: 60 });
+      vi.advanceTimersByTime(10_000);
+      expect(value('acc-br-blinds', 'current_position')).toBe('60');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('runs a scene without telling the app what it set — only what the blind then does', () => {
+    vi.useFakeTimers();
+    try {
+      const { heard, stop } = reports('acc-br-blinds');
+      // Good Morning opens the blinds: 0 on a blind that counts how far down it is.
+      demoGraphQL('ExecuteScene', { sceneId: 'scene-morning' });
+      // HomeKit fires no observer for a write the relay itself made.
+      expect(heard).toEqual([]);
+      expect(value('acc-br-blinds', 'target_position')).toBe('0');
+
+      vi.advanceTimersByTime(10_000);
+      expect(heard.some(([type]) => type === 'target_position')).toBe(false);
+      expect(heard[0]).toEqual(['position_state', 0]);
+      expect(value('acc-br-blinds', 'current_position')).toBe('0');
+      stop();
+
+      demoRelay('characteristic.set', { accessoryId: 'acc-br-blinds', characteristicType: 'target_position', value: 60 });
+      vi.advanceTimersByTime(10_000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('throws a lock\'s bolt a moment after it is told to', () => {
+    vi.useFakeTimers();
+    try {
+      demoRelay('characteristic.set', { accessoryId: 'acc-fd-lock', characteristicType: 'lock_target_state', value: 0 });
+      expect(value('acc-fd-lock', 'lock_current_state')).toBe('1');
+      vi.advanceTimersByTime(1000);
+      expect(value('acc-fd-lock', 'lock_current_state')).toBe('0');
+
+      demoRelay('characteristic.set', { accessoryId: 'acc-fd-lock', characteristicType: 'lock_target_state', value: 1 });
+      vi.advanceTimersByTime(1000);
+      expect(value('acc-fd-lock', 'lock_current_state')).toBe('1');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('gives every scene a count its list of steps bears out', () => {
+    // A count the list falls short of reads as a relay too old to say what the
+    // scene sets, and the sheet then says exactly that.
+    const scenes = demoRelay('scenes.list', { homeId: HOME_ID }).scenes as Array<{ actionCount: number; actions: unknown[] }>;
+    expect(scenes.length).toBeGreaterThan(0);
+    for (const scene of scenes) expect(scene.actionCount).toBe(scene.actions.length);
+  });
+});

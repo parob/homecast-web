@@ -1,3 +1,4 @@
+import { useTransitsVersion } from '@/hooks/useTransit';
 import { useMemo, useState } from 'react';
 import { useQuery, useMutation } from '@apollo/client/react';
 import { toast } from 'sonner';
@@ -87,14 +88,17 @@ export function PinnedSceneCard({ sceneId, homeId, name }: {
   const scene: HomeKitScene =
     data?.scenes?.find(s => s.id === sceneId) ?? { id: sceneId, name, actionCount: 0 };
   const accessories = accessoryData?.accessories;
+  const transits = useTransitsVersion();
   const view = useMemo(() => {
     const list = accessories ?? [];
     return {
       style: resolveSceneStyle(layout?.sceneStyles, scene.id, defaultSceneStyle(scene, list)),
       summary: sceneSummary(scene, list),
-      active: sceneMatch(scene, list).active,
+      ...(({ active, arriving }) => ({ active, arriving }))(sceneMatch(scene, list)),
     };
-  }, [scene, accessories, layout?.sceneStyles]);
+    // transits: see useSceneCards — a move changes the answer, not the list.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scene, accessories, layout?.sceneStyles, transits]);
 
   const run = async () => {
     setRunState('running');
@@ -121,6 +125,7 @@ export function PinnedSceneCard({ sceneId, homeId, name }: {
       style={view.style}
       summary={view.summary}
       active={view.active}
+      arriving={view.arriving}
       runState={runState}
       onRun={run}
     />

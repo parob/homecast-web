@@ -46,7 +46,7 @@ export type SceneRunState = 'idle' | 'running' | 'failed';
  */
 export function SceneCard({
   scene, homeId, tile = false, pill = false, iconStyle, editMode, touchMode, style = NEUTRAL_SCENE_STYLE,
-  summary, active = false, runState = 'idle', elapsed = null, isHidden,
+  summary, active = false, arriving = false, runState = 'idle', elapsed = null, isHidden,
   onRun, onDetails, onEdit, onDelete, placement, onToggleHidden,
 }: {
   scene: HomeKitScene;
@@ -65,6 +65,12 @@ export function SceneCard({
   summary?: string;
   /** The home is where this scene puts it. */
   active?: boolean;
+  /**
+   * Asked for and getting there: every accessory it names is at its value or
+   * on its way to it (a blind still coming down). Not lit yet — nothing is "in
+   * effect" until the home is there — but not idle either.
+   */
+  arriving?: boolean;
   runState?: SceneRunState;
   /** Whole seconds since the press, while running. */
   elapsed?: number | null;
@@ -90,7 +96,7 @@ export function SceneCard({
     ? runningSubtitle('Running', elapsed)
     : runState === 'failed'
       ? 'Did not run'
-      : active ? 'In effect' : summary;
+      : active ? 'In effect' : arriving ? 'On its way' : summary;
 
   // A button in the Scenes row runs on a press (`SCENE_PRESS_RUNS`).
   const pressRuns = pill && SCENE_PRESS_RUNS;

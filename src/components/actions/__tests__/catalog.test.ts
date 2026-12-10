@@ -145,6 +145,41 @@ describe('deriveHomeActions — blinds', () => {
     expect(writes.find(w => w.accessoryId === 'aqara')!.value).toBe(100);
   });
 
+  it('goes by where the blinds are heading, once they have been told', () => {
+    // Half a minute after "Close all blinds" every blind is still open and on
+    // its way down. Reading where they were, the card went on counting them
+    // open and offered to close them again — the order they were already obeying.
+    const closing = (id: string, coverage: number) => acc(id, [
+      { serviceType: 'window_covering', characteristics: [
+        { characteristicType: 'current_position', value: coverage },
+        { characteristicType: 'target_position', value: 100 },
+        // Raw position rising on a blind that counts coverage: coming down.
+        { characteristicType: 'position_state', value: 1 },
+      ] },
+    ]);
+    const blinds = find(deriveHomeActions([closing('a', 20), closing('b', 55)]), 'blinds')!;
+
+    expect(blinds.subtitle).toBe('2 closing');
+    // The press worth having now is the one that turns them round.
+    expect(blinds.label).toBe('Open all blinds');
+    expect(blinds.turningOn).toBe(true);
+    expect(blinds.targetCount).toBe(2);
+  });
+
+  it('gives each blind\'s row the reading its own tile shows', () => {
+    const closing = acc('a', [
+      { serviceType: 'window_covering', characteristics: [
+        { characteristicType: 'current_position', value: 45 },
+        { characteristicType: 'target_position', value: 100 },
+        { characteristicType: 'position_state', value: 1 },
+      ] },
+    ]);
+    const [row] = homeActionMembers('blinds', [closing]);
+    expect(row.covering).toMatchObject({ openness: 55, target: 0, moving: true, opening: false, headingKnown: true });
+    // On its way down, the row's own button offers Open, as the tile's does.
+    expect(row.control).toMatchObject({ kind: 'set', label: 'Open', value: 0 });
+  });
+
   it('opens both in opposite raw directions when everything is shut', () => {
     const actions = deriveHomeActions([blind('lutron', 0, 'Lutron'), blind('aqara', 100, 'Aqara')]);
     const blinds = find(actions, 'blinds')!;

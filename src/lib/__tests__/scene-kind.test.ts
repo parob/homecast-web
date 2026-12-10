@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
+import { __resetTransits, noteCharacteristic } from '@/lib/transit';
 import {
   blindsOf, blindsWrites, climateOf, climateWrites, levelOf, levelWrites, lockWrites, locksOf, powerWrites, sceneKindOf,
 } from '../scene-kind';
@@ -77,6 +78,26 @@ describe('blinds together', () => {
     expect(r.coverage).toBe(47);
   });
 
+  it('know which are on their way, and read them all as one blind', () => {
+    // Raw 40 → told to close (raw 100) and reporting its way down.
+    const moving = acc('b', 'window_covering', [['current_position', 60], ['target_position', 100], ['position_state', 1]]);
+    const r = blindsOf([blind('a', 100), moving, blind('c', 0)], a => (a as { name: string }).name);
+    // On its way is neither closed nor part-way: it is not at rest anywhere.
+    expect(r).toMatchObject({ closed: 1, partial: [], moving: 1, opening: 0 });
+    expect(r.state).toMatchObject({ moving: true, opening: false });
+  });
+
+  it('do not tell a blind again that is already on its way there', () => {
+    const closing = acc('b', 'window_covering', [['current_position', 60], ['target_position', 100], ['position_state', 1]]);
+    expect(blindsWrites([closing, blind('c', 0)], 0)).toEqual([
+      { accessoryId: 'c', characteristicType: 'target_position', value: 100 },
+    ]);
+    // …but turning it round is a real order.
+    expect(blindsWrites([closing], 100)).toEqual([
+      { accessoryId: 'b', characteristicType: 'target_position', value: 0 },
+    ]);
+  });
+
   it('send each blind the position in its own direction, and skip the ones there', () => {
     const lutron = acc('l', 'window_covering', [['current_position', 100], ['target_position', 100], ['manufacturer', 'Lutron']]);
     // Closing: most hardware to 100 (all the way down); Lutron counts openness, so 0.
@@ -88,10 +109,27 @@ describe('blinds together', () => {
 });
 
 describe('locks together', () => {
+  beforeEach(() => { __resetTransits(); });
+
   it('count the unlocked and lock only those', () => {
     const doors = [lock('front', false), lock('back', true)];
-    expect(locksOf(doors)).toEqual({ unlocked: 1, total: 2 });
+    expect(locksOf(doors)).toMatchObject({ unlocked: 1, total: 2, locking: 0 });
     expect(lockWrites(doors)).toEqual([{ accessoryId: 'front', characteristicType: 'lock_target_state', value: 1 }]);
+  });
+
+  it('do not tell a lock to lock that is already on its way there', () => {
+    const doors = [lock('front', false), lock('side', false)];
+    // The front door has been told, by anything — its own tile, a scene.
+    noteCharacteristic('front', 'lock_target_state', true, type => (type === 'lock_current_state' ? 0 : 0));
+    expect(locksOf(doors)).toMatchObject({ unlocked: 2, locking: 1 });
+    expect(lockWrites(doors)).toEqual([{ accessoryId: 'side', characteristicType: 'lock_target_state', value: 1 }]);
+  });
+
+  it('read one lock in the words its own tile uses', () => {
+    const door = lock('front', false);
+    expect(locksOf([door]).state).toEqual({ locked: false, jammed: false, changing: null });
+    noteCharacteristic('front', 'lock_target_state', 1, () => 0);
+    expect(locksOf([door]).state).toEqual({ locked: false, jammed: false, changing: 'locking' });
   });
 });
 

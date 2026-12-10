@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
+import { __resetTransits, noteCharacteristic } from '@/lib/transit';
 import type { HomeKitAccessory, HomeKitScene } from '@/lib/graphql/types';
 import {
   defaultSceneStyle, parseSceneActions, sceneActionsComplete, sceneMatch, sceneSummary,
@@ -86,7 +87,7 @@ describe('sceneMatch', () => {
 
   it('is on when every accessory is at its value', () => {
     expect(sceneMatch(movie, [lamp('LAMP', true, 20), blind('BLIND', 0)]))
-      .toEqual({ total: 3, matching: 3, known: true, active: true });
+      .toEqual({ total: 3, matching: 3, known: true, active: true, arriving: false });
   });
 
   it('is not on while one is elsewhere, and says how many are there', () => {
@@ -217,5 +218,73 @@ describe('sceneWrites', () => {
 
   it('skips an action with nowhere to go', () => {
     expect(sceneWrites([{ accessoryId: 'GHOST', characteristicType: 'brightness', targetValue: 20 }], [])).toEqual([]);
+  });
+});
+
+describe('an accessory that takes time to get there', () => {
+  beforeEach(() => { __resetTransits(); });
+
+  /** A blind with a reading of where it is, apart from where it has been told to go. */
+  const travelling = (id: string, current: number, target: number, positionState = 2, extra: Record<string, unknown> = {}) =>
+    accessory(id, 'window_covering', [
+      char('current_position', current, { isWritable: false }),
+      char('target_position', target, { minValue: 0, maxValue: 100, stepValue: 1 }),
+      char('position_state', positionState, { isWritable: false }),
+    ], extra);
+  const bolt = (id: string, current: number, target: number) => accessory(id, 'lock', [
+    char('lock_current_state', current, { isWritable: false }),
+    char('lock_target_state', target, { validValues: [0, 1], minValue: 0, maxValue: 1, stepValue: 1 }),
+  ]);
+  const shut = scene([act('BLIND', 'target_position', 100)]);
+
+  it('is not on because a blind has been told to go — only once it is there', () => {
+    // The regression: target_position changes the instant the scene is pressed
+    // and the blind takes half a minute to follow. Matching the target lit the
+    // scene before anything had moved.
+    const told = sceneMatch(shut, [travelling('BLIND', 40, 100, 1)]);
+    expect(told.active).toBe(false);
+    expect(told.arriving).toBe(true);
+
+    expect(sceneMatch(shut, [travelling('BLIND', 100, 100)])).toMatchObject({ active: true, arriving: false });
+  });
+
+  it('is on once the blind is there, though nobody told us it was sent', () => {
+    // A scene run through the relay: HomeKit reports no new target, so the one
+    // we hold is an old one. The blind being where the scene puts it is enough.
+    expect(sceneMatch(shut, [travelling('BLIND', 100, 0)]).active).toBe(true);
+  });
+
+  it('is on its way from the press, before the motor turns', () => {
+    noteCharacteristic('BLIND', 'target_position', 100, type => (type === 'current_position' ? 40 : 2));
+    expect(sceneMatch(shut, [travelling('BLIND', 40, 100)]).arriving).toBe(true);
+  });
+
+  it('is neither on nor on its way for a blind left short with nothing moving', () => {
+    expect(sceneMatch(shut, [travelling('BLIND', 40, 100)])).toMatchObject({ active: false, arriving: false });
+  });
+
+  it('is not on its way while anything it names is simply elsewhere', () => {
+    const both = scene([act('BLIND', 'target_position', 100), act('LAMP', 'power_state', true)]);
+    expect(sceneMatch(both, [travelling('BLIND', 40, 100, 1), lamp('LAMP', false)]).arriving).toBe(false);
+    expect(sceneMatch(both, [travelling('BLIND', 40, 100, 1), lamp('LAMP', true)]).arriving).toBe(true);
+  });
+
+  it('holds a lock to its bolt, not to what it was told', () => {
+    const lockUp = scene([act('DOOR', 'lock_target_state', 1)]);
+    expect(sceneMatch(lockUp, [bolt('DOOR', 0, 1)]).active).toBe(false);
+    expect(sceneMatch(lockUp, [bolt('DOOR', 1, 1)]).active).toBe(true);
+  });
+
+  it('says what the scene sets a blind to in the blind\'s own direction', () => {
+    // Most blinds count how far down they are, so 100 is closed; a Lutron
+    // counts openness, so the same number is open. The tile already knows.
+    expect(sceneTargets(shut, [travelling('BLIND', 0, 0)])[0].targetText).toBe('Closed');
+    const lutron = accessory('BLIND', 'window_covering', [
+      char('manufacturer', 'Lutron', { isWritable: false }),
+      char('current_position', 0, { isWritable: false }),
+      char('target_position', 0, { minValue: 0, maxValue: 100, stepValue: 1 }),
+    ]);
+    expect(sceneTargets(shut, [lutron])[0].targetText).toBe('Open');
+    expect(sceneTargets(scene([act('BLIND', 'target_position', 30)]), [travelling('BLIND', 0, 0)])[0].targetText).toBe('30% closed');
   });
 });

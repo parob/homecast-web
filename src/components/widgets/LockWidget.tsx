@@ -1,10 +1,12 @@
-import React, { memo, useState, useEffect, useRef } from 'react';
+import React, { memo } from 'react';
 import { Lock, LockOpen, AlertTriangle } from 'lucide-react';
 import { WidgetCard } from './WidgetCard';
 import { TallSlide, withLowBattery, type TileReading } from './shared';
 import { WidgetProps, getCharacteristic, hasServiceType } from './types';
 import { getIconColor, type IconColor } from './iconColors';
 import { useTileTone } from './useTileTone';
+import { lockStateOf, lockText } from './shared/lockState';
+import { useTransit } from '@/hooks/useTransit';
 import { cn } from '@/lib/utils';
 
 /**
@@ -17,16 +19,6 @@ const LOCK_NEEDS_YOU: IconColor = {
   bgOff: 'bg-amber-300',
   textOff: 'text-amber-900',
 };
-
-// Normalize lock state from various formats to HomeKit numeric values
-// HomeKit: 0=Unlocked, 1=Locked, 2=Jammed, 3=Unknown
-// Some devices return boolean-like values (true/false or "true"/"false") where true=Locked
-function normalizeLockState(value: unknown): number {
-  if (typeof value === 'number') return value;
-  if (value === true || value === 'true' || value === 1 || value === '1') return 1; // Locked
-  if (value === false || value === 'false' || value === 0 || value === '0') return 0; // Unlocked
-  return 3; // Unknown
-}
 
 export const LockWidget: React.FC<WidgetProps> = memo(({
   accessory,
@@ -53,7 +45,6 @@ export const LockWidget: React.FC<WidgetProps> = memo(({
   onShare,
   locationSubtitle,
 }) => {
-  const currentStateChar = getCharacteristic(accessory, 'lock_current_state');
   const targetStateChar = getCharacteristic(accessory, 'lock_target_state');
 
   // Battery info
@@ -65,38 +56,21 @@ export const LockWidget: React.FC<WidgetProps> = memo(({
                        lowBatteryChar?.value === 1 || lowBatteryChar?.value === '1';
   const hasBattery = hasServiceType(accessory, 'battery') || batteryLevelChar !== null || lowBatteryChar !== null;
 
-  const rawCurrentState = currentStateChar?.value ?? 3;
-  const currentState = normalizeLockState(rawCurrentState);
-
-  const isLocked = currentState === 1;
-  const isJammed = currentState === 2;
+  // The change this lock is making, if any — one account shared by every
+  // surface that shows it (lib/transit). Subscribed here so the tile and its
+  // open panel, which are two of this component, turn together.
+  useTransit(accessory.id, 'lock_target_state');
+  const lock = lockStateOf(accessory);
+  const isLocked = lock.locked;
+  const isJammed = lock.jammed;
+  const isPending = lock.changing !== null;
   const hasControls = targetStateChar?.isWritable;
 
-  // Track pending state - when user clicks but lock hasn't updated yet
-  const [isPending, setIsPending] = useState(false);
   // The same tone the tile is painted with, so the amber words take the ink
   // that reads on it — see useTileTone for why widgets must not re-derive it.
   const { onDark } = useTileTone({ colors: getIconColor('lock'), iconStyle, isOn: false });
-  const lastStateRef = useRef(currentState);
-
-  // Clear pending when lock state actually changes
-  useEffect(() => {
-    if (currentState !== lastStateRef.current) {
-      setIsPending(false);
-      lastStateRef.current = currentState;
-    }
-  }, [currentState]);
-
-  // Also clear pending after a timeout (fallback - locks can be slow)
-  useEffect(() => {
-    if (isPending) {
-      const timeout = setTimeout(() => setIsPending(false), 15000);
-      return () => clearTimeout(timeout);
-    }
-  }, [isPending]);
 
   const handleToggle = () => {
-    setIsPending(true);
     onToggle(accessory.id, 'lock_target_state', isLocked);
   };
 
@@ -105,7 +79,7 @@ export const LockWidget: React.FC<WidgetProps> = memo(({
   const needsYou = !isLocked;
   const amber = onDark ? 'text-amber-300' : 'text-amber-700';
   const lowBattery = isLowBattery || (batteryLevel !== null && batteryLevel < 20);
-  const stateText = isPending ? (isLocked ? 'Unlocking…' : 'Locking…') : (isLocked ? 'Locked' : 'Unlocked');
+  const stateText = lockText({ ...lock, jammed: false });
   const subtitle = (
     <span className="flex items-center gap-1">
       {isJammed ? (

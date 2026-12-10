@@ -357,7 +357,8 @@ export const SCENES = [
     id: 'scene-morning', name: 'Good Morning', homeId: HOME_ID, actionSetType: 'HMActionSetTypeWakeUp',
     actions: [
       sets('acc-br-light', 'Bedside Lamp', 'power_state', true),
-      sets('acc-br-blinds', 'Bedroom Blinds', 'target_position', 100),
+      // These blinds count how far down they are, so open is 0.
+      sets('acc-br-blinds', 'Bedroom Blinds', 'target_position', 0),
       sets('acc-ki-outlet', 'Coffee Maker', 'power_state', true),
     ],
   },

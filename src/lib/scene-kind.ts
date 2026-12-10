@@ -14,9 +14,10 @@
  */
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import { getCharacteristic, getPrimaryServiceType } from '@/components/widgets/types';
-import { fromOpenness, toOpenness } from '@/components/widgets/shared/coveringStatus';
+import { combineCoveringStates, coveringStateOf, fromOpenness, standardLogicOf, type CoveringState } from '@/components/widgets/shared/coveringStatus';
 import { isOn } from '@/components/widgets/shared/powerState';
-import { isWritable, positionLogicFor, powerChar } from '@/components/actions/catalog';
+import { isWritable, powerChar } from '@/components/actions/catalog';
+import { lockStateOf, type LockState } from '@/components/widgets/shared/lockState';
 
 /** Either accessory type: the GraphQL one differs only in `category` being optional. */
 type Accessory = Omit<HomeKitAccessory, 'category'> & { category?: string };
@@ -139,56 +140,83 @@ export interface BlindsReading {
   total: number;
   /** How much of the windows they cover, on average, 0–100. */
   coverage: number;
-  /** The ones part-way, with how far closed — for "Bedroom is 40% closed". */
+  /** The ones part-way and at rest, with how far closed — for "Bedroom is 40% closed". */
   partial: Array<{ accessoryId: string; name: string; closed: number }>;
-}
-
-function opennessOf(a: Accessory): number | null {
-  const current = getCharacteristic(as(a), 'current_position');
-  const target = getCharacteristic(as(a), 'target_position');
-  const raw = num(current?.value ?? target?.value);
-  return raw === null ? null : toOpenness(raw, positionLogicFor(as(a)));
+  /**
+   * All of them as one blind — where they are, where they are heading, whether
+   * any is on its way — read exactly as each one's own tile reads it. Null when
+   * none reports a position.
+   */
+  state: CoveringState | null;
+  /** How many are on their way, and how many of those are opening. */
+  moving: number;
+  opening: number;
 }
 
 export function blindsOf(accessories: Accessory[], nameOf: (a: Accessory) => string): BlindsReading {
   let closed = 0;
-  const covers: number[] = [];
+  let moving = 0;
+  let opening = 0;
+  const states: CoveringState[] = [];
   const partial: BlindsReading['partial'] = [];
   for (const a of accessories) {
-    const openness = opennessOf(a);
-    if (openness === null) continue;
-    const cover = Math.round(100 - openness);
-    covers.push(cover);
-    if (openness <= 1) closed++;
-    else if (openness < 99) partial.push({ accessoryId: a.id, name: nameOf(a), closed: cover });
+    const state = coveringStateOf(as(a));
+    if (state === null) continue;
+    states.push(state);
+    if (state.moving) {
+      moving++;
+      if (state.opening) opening++;
+    } else if (state.openness <= 1) closed++;
+    else if (state.openness < 99) partial.push({ accessoryId: a.id, name: nameOf(a), closed: Math.round(100 - state.openness) });
   }
+  const state = combineCoveringStates(states);
   return {
     closed,
     total: accessories.length,
-    coverage: covers.length ? Math.round(covers.reduce((x, y) => x + y, 0) / covers.length) : 0,
+    coverage: state ? Math.round(100 - state.openness) : 0,
     partial,
+    state,
+    moving,
+    opening,
   };
 }
 
-/** Every blind to this openness, in each one's own direction. Not the ones already there. */
+/**
+ * Every blind to this openness, in each one's own direction. Not the ones
+ * already there — or already on their way there, which would only be told again.
+ */
 export function blindsWrites(accessories: Accessory[], openness: number): Write[] {
   const writes: Write[] = [];
   for (const a of accessories) {
     const target = getCharacteristic(as(a), 'target_position');
     if (!isWritable(target)) continue;
-    const now = opennessOf(a);
-    if (now !== null && Math.abs(now - openness) <= 1) continue;
-    writes.push({ accessoryId: a.id, characteristicType: target!.type, value: fromOpenness(openness, positionLogicFor(as(a))) });
+    const state = coveringStateOf(as(a));
+    const heading = state === null ? null : state.moving && state.headingKnown ? state.target : state.moving ? null : state.openness;
+    if (heading !== null && Math.abs(heading - openness) <= 1) continue;
+    writes.push({ accessoryId: a.id, characteristicType: target!.type, value: fromOpenness(openness, standardLogicOf(as(a))) });
   }
   return writes;
 }
 
 /* ---------- Locks ---------- */
 
-const isLocked = (a: Accessory) => Number(getCharacteristic(as(a), 'lock_current_state')?.value) === 1;
+export interface LocksReading {
+  unlocked: number;
+  total: number;
+  /** Of the unlocked ones, how many have been told to lock and are getting there. */
+  locking: number;
+  /** One lock's own state, for a scene of one: the words its tile uses. */
+  state: LockState | null;
+}
 
-export function locksOf(accessories: Accessory[]): { unlocked: number; total: number } {
-  return { unlocked: accessories.filter(a => !isLocked(a)).length, total: accessories.length };
+export function locksOf(accessories: Accessory[]): LocksReading {
+  const states = accessories.map(a => lockStateOf(as(a)));
+  return {
+    unlocked: states.filter(s => !s.locked).length,
+    total: accessories.length,
+    locking: states.filter(s => s.changing === 'locking').length,
+    state: states.length === 1 ? states[0] : null,
+  };
 }
 
 /** Lock everything that is not locked. */
@@ -196,7 +224,9 @@ export function lockWrites(accessories: Accessory[]): Write[] {
   const writes: Write[] = [];
   for (const a of accessories) {
     const target = getCharacteristic(as(a), 'lock_target_state');
-    if (!isWritable(target) || isLocked(a)) continue;
+    const state = lockStateOf(as(a));
+    // Not the locked ones, and not the ones already on their way to locked.
+    if (!isWritable(target) || state.locked || state.changing === 'locking') continue;
     writes.push({ accessoryId: a.id, characteristicType: target!.type, value: 1 });
   }
   return writes;
