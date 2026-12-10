@@ -40,7 +40,7 @@ import {
   type DeliveryBadge, type DeliveryTone,
 } from '@/lib/notification-settings';
 import {
-  SettingsGroup, SettingsNotice, SettingsPageHeader, SettingsRow, SettingsSwitchRow, useSettingsLayout,
+  SettingsCard, SettingsGroup, SettingsNotice, SettingsPageHeader, SettingsRow, SettingsSwitchRow, useSettingsLayout,
 } from './kit';
 
 type NotificationHome = Pick<HomeKitHome, 'id' | 'name' | 'role'>;
@@ -135,8 +135,10 @@ export function NotificationsSection({ homes = [] }: { homes?: NotificationHome[
         title={SETTINGS_PAGE_META.notifications.label}
         description={SETTINGS_PAGE_META.notifications.description}
         // A test is the once-in-a-while thing here, so it is a link beside the
-        // title rather than a row of its own under the switch.
-        actions={fingerprint ? (
+        // title rather than a row of its own under the switch. A phone's page
+        // has no title to sit beside (the bar carries it), so there it is the
+        // last row, in the accent colour, where iOS puts an action.
+        actions={fingerprint && !phone ? (
           <button
             type="button"
             onClick={handleTestNotification}
@@ -227,6 +229,21 @@ export function NotificationsSection({ homes = [] }: { homes?: NotificationHome[
       )}
 
       <NotificationHistory refreshTrigger={historyRefresh} />
+
+      {fingerprint && phone && (
+        <SettingsCard>
+          <button
+            type="button"
+            onClick={handleTestNotification}
+            disabled={isSendingTest}
+            data-testid="notifications-send-test"
+            className="flex min-h-[3.125rem] w-full items-center gap-2 px-4 py-2 text-left text-[0.9375rem] text-primary transition-colors active:bg-muted/60 disabled:opacity-60"
+          >
+            {isSendingTest && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+            {isSendingTest ? 'Sending…' : 'Send a test'}
+          </button>
+        </SettingsCard>
+      )}
     </div>
   );
 }

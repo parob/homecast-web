@@ -64,7 +64,7 @@ export function SettingsSearch({ flags, onPick, inline = false, className, onAct
       data-testid="settings-search-results"
       className={cn(
         inline
-          ? 'mt-3 divide-y divide-border/70 overflow-hidden rounded-xl border bg-card'
+          ? 'mt-3 divide-y divide-border overflow-hidden rounded-2xl bg-card'
           : 'absolute left-0 right-0 top-full z-20 mt-1.5 max-h-80 overflow-y-auto rounded-xl border bg-popover p-1 shadow-lg',
       )}
     >
@@ -99,7 +99,7 @@ export function SettingsSearch({ flags, onPick, inline = false, className, onAct
 
   return (
     <div className={cn('relative', className)}>
-      <Search className="pointer-events-none absolute left-2.5 top-[0.5625rem] h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+      <Search className={cn('pointer-events-none absolute text-muted-foreground', inline ? 'left-3 top-[0.6875rem] h-4 w-4' : 'left-2.5 top-[0.5625rem] h-3.5 w-3.5')} aria-hidden="true" />
       <input
         type="text"
         role="combobox"
@@ -114,14 +114,21 @@ export function SettingsSearch({ flags, onPick, inline = false, className, onAct
         onBlur={() => setFocused(false)}
         autoComplete="off"
         spellCheck={false}
-        className="h-8 w-full rounded-lg border bg-muted/40 pl-8 pr-8 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-ring focus:bg-background"
+        className={cn(
+          'w-full outline-none transition-colors placeholder:text-muted-foreground',
+          // On the phone's index the field is iOS's: a filled pill with no
+          // outline, a shade darker than the page it sits on.
+          inline
+            ? 'h-[2.375rem] rounded-xl bg-muted pl-9 pr-9 text-[0.9375rem]'
+            : 'h-8 rounded-lg border bg-muted/40 pl-8 pr-8 text-sm focus:border-ring focus:bg-background',
+        )}
       />
       {searching && (
         <button
           type="button"
           onMouseDown={e => { e.preventDefault(); update(''); }}
           aria-label="Clear search"
-          className="absolute right-1.5 top-1.5 rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+          className={cn('absolute rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground', inline ? 'right-2 top-[0.5625rem]' : 'right-1.5 top-1.5')}
         >
           <X className="h-3 w-3" />
         </button>

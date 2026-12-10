@@ -61,6 +61,11 @@ async function openSettings(page: Page) {
 /** A page by its name: the menu on a desktop, the index on a phone. */
 async function go(page: Page, mobile: boolean, name: string) {
   const dialog = page.locator('[role="dialog"]').first();
+  // On a phone Account is the card at the head of the index, not a row of it.
+  if (mobile && name === 'Account') {
+    await dialog.getByTestId('settings-index-account').click();
+    return;
+  }
   const row = mobile
     ? dialog.getByTestId('settings-index').getByRole('button', { name: new RegExp(`^${name}`) }).first()
     // Last of its name: the open home's own pages are listed first, and one
@@ -259,12 +264,62 @@ test.describe('Settings: the homes, then every page by name', () => {
     // This harness has no cloud package, so no Plan or Agent.
     // Last of its name: on a desktop the open home has a Notifications page
     // of its own, listed above under the home.
-    for (const name of ['Appearance', 'Notifications', 'Account', 'Connected apps', 'Help & About']) {
+    // A phone heads its index with who is signed in, which stands for Account.
+    const pages = ['Appearance', 'Notifications', ...(mobile ? [] : ['Account']), 'Connected apps', 'Help & About'];
+    for (const name of pages) {
       await expect(menu.getByRole('button', { name: new RegExp(`^${name}`) }).last()).toBeVisible();
+    }
+    if (mobile) {
+      await expect(menu.getByTestId('settings-index-account')).toContainText('alex@example.com');
+      await expect(menu.getByRole('button', { name: /^Account/ })).toHaveCount(0);
     }
     await expect(menu.getByRole('button', { name: /^Advanced/ })).toHaveCount(0);
     await expect(menu.getByRole('button', { name: /^Add a home/ })).toBeVisible();
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(OUT, `${label}-9-menu.png`) });
+  });
+
+  test('on a phone it is drawn as iOS draws its own Settings: a grey page, white cards, colour tiles', async ({ page }, testInfo) => {
+    test.skip(labelFor(testInfo.project.name) !== 'phone', 'the grouped look is the phone layout');
+    fs.mkdirSync(OUT, { recursive: true });
+    const dialog = await openSettings(page);
+    const bg = (el: Element) => getComputedStyle(el).backgroundColor;
+    const border = (el: Element) => getComputedStyle(el).borderTopWidth;
+
+    // The sheet is grey, as a plain background-color: iOS Safari colours its
+    // bars from exactly that.
+    expect(await dialog.evaluate(bg)).toBe('rgb(242, 242, 247)');
+    const index = dialog.getByTestId('settings-index');
+    const card = index.getByTestId('settings-index-appearance').locator('xpath=..');
+    expect(await card.evaluate(bg)).toBe('rgb(255, 255, 255)');
+    expect(await card.evaluate(border)).toBe('0px');
+
+    // Every page has a tile, and a home's is orange.
+    await expect(index.getByTestId('settings-index-home').first().locator('[data-tone="orange"]')).toBeVisible();
+    await expect(index.getByTestId('settings-index-notifications').locator('[data-tone="red"]')).toBeVisible();
+    await expect(index.getByTestId('settings-index-add-home').locator('[data-tone]')).toHaveCount(0);
+
+    // A line between two rows starts at the words, not at the card's edge:
+    // the row's own cover hides it as far as the name.
+    const second = index.getByTestId('settings-index-notifications');
+    const cover = await second.evaluate(row => {
+      const words = row.querySelector('span.flex-1') as HTMLElement;
+      const style = getComputedStyle(words, '::before');
+      return { colour: style.backgroundColor, height: style.height, left: words.getBoundingClientRect().left - row.getBoundingClientRect().left };
+    });
+    expect(cover.colour).toBe('rgb(255, 255, 255)');
+    expect(cover.height).toBe('1px');
+    expect(cover.left).toBeGreaterThan(40);
+    // Long enough for the menu Settings was opened from to finish fading.
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: path.join(OUT, 'phone-10-look.png') });
+
+    // A home is headed by itself, and the bar leaves its name to that card.
+    await index.getByTestId('settings-index-home').first().click();
+    await expect(dialog.getByTestId('home-menu-name')).toBeVisible();
+    await expect(dialog.getByTestId('home-menu-overview').locator('[data-tone="green"]')).toBeVisible();
+
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: path.join(OUT, 'phone-11-look-home.png') });
   });
 });

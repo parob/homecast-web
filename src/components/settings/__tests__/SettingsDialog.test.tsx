@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   mobile: false, community: false, relayCapable: false, cloud: true,
   enrollments: [] as { id: string; homeName: string; status: string; codeEntryAvailable?: boolean }[],
   homePages: ['overview', 'sharing', 'analytics', 'cameras', 'notifications'] as string[],
+  userName: 'Alex Morgan' as string | null,
 }));
 const page = vi.hoisted(() => (name: string) => () => <div data-testid={`page-${name}`} />);
 
@@ -20,7 +21,7 @@ vi.mock('@apollo/client/react', () => ({
     ({ data: options?.skip ? undefined : { myCloudManagedEnrollments: state.enrollments } }),
 }));
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => state.mobile }));
-vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { name: 'Alex Morgan', email: 'alex@example.com' } }) }));
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1', name: state.userName, email: 'alex@example.com' } }) }));
 vi.mock('@/hooks/useNotificationMutes', () => ({
   useNotificationMutes: () => ({ fingerprint: 'macos-1', deviceMuted: false, myMutes: [{ scope: 'home', scopeId: 'h2' }] }),
 }));
@@ -170,6 +171,7 @@ const DEFAULT_HOME_PAGES = ['overview', 'sharing', 'analytics', 'cameras', 'noti
 beforeEach(() => {
   Object.assign(state, {
     mobile: false, community: false, relayCapable: false, cloud: true, enrollments: [], homePages: DEFAULT_HOME_PAGES,
+    userName: 'Alex Morgan',
   });
 });
 afterEach(cleanup);
@@ -517,14 +519,67 @@ describe('SettingsDialog on a phone', () => {
     expect(showing('homes')).toBe(false);
   });
 
-  it('lists every page by name, with no heading over them and no card above', () => {
+  it('is headed by who is signed in, and that card is the way to Account', () => {
+    open();
+    const card = index().getByTestId('settings-index-account');
+    expect(within(card).getByTestId('settings-index-account-name').textContent).toBe('Alex Morgan');
+    expect(within(card).getByTestId('settings-index-account-detail').textContent).toBe('alex@example.com · Standard plan');
+    expect(card.textContent).toContain('AM');
+    // So Account is not also a row.
+    expect(index().queryByTestId('settings-index-account-row')).toBeNull();
+    expect(index().queryByText('Account')).toBeNull();
+    fireEvent.click(card);
+    expect(showing('account')).toBe(true);
+    back('Settings');
+    expect(screen.getByTestId('settings-index')).toBeTruthy();
+  });
+
+  it('names the account by its address until it has a name', () => {
+    state.userName = null;
+    open();
+    expect(index().getByTestId('settings-index-account-name').textContent).toBe('alex@example.com');
+    // The address is said once.
+    expect(index().getByTestId('settings-index-account-detail').textContent).toBe('Standard plan');
+  });
+
+  it('keeps Account as a row when there is nobody to name', () => {
+    state.userName = null;
+    open({ userEmail: undefined });
+    expect(index().queryByTestId('settings-index-account')).toBeNull();
+    expect(index().getByTestId('settings-index-account-row')).toBeTruthy();
+  });
+
+  it('lists every other page by name, each on a tile of its own colour', () => {
     open();
     expect(index().queryByText('You')).toBeNull();
-    for (const name of ['Appearance', 'Notifications', 'Agent', 'Plan', 'Account', 'Connected apps', 'Help & About']) {
-      expect(index().getByText(name)).toBeTruthy();
-    }
-    // Account is a row like the rest: the card that stood in for it is gone.
-    expect(screen.queryByTestId('settings-profile-card')).toBeNull();
+    const rows = ['appearance', 'notifications', 'agent', 'plan', 'integrations', 'help'];
+    expect(rows.map(id => index().getByTestId(`settings-index-${id}`).textContent?.replace(/(Medium text|On · 1 silenced|Standard|abc1234)$/, '')))
+      .toEqual(['Appearance', 'Notifications', 'Agent', 'Plan', 'Connected apps', 'Help & About']);
+    const tone = (id: string) => index().getByTestId(`settings-index-${id}`).querySelector('[data-tone]')?.getAttribute('data-tone');
+    expect(rows.map(tone)).toEqual(['blue', 'red', 'purple', 'green', 'mint', 'cyan']);
+    // With Account at the head, Plan and Connected apps share a card.
+    expect(index().getByTestId('settings-index-plan').parentElement)
+      .toBe(index().getByTestId('settings-index-integrations').parentElement);
+    expect(index().getByTestId('settings-index-help').parentElement)
+      .not.toBe(index().getByTestId('settings-index-plan').parentElement);
+  });
+
+  it('writes Add a home as an action: no tile, no arrow', () => {
+    open();
+    const add = index().getByTestId('settings-index-add-home');
+    expect(add.querySelector('[data-tone]')).toBeNull();
+    expect(index().getAllByTestId('settings-index-home')[0].querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('orange');
+    fireEvent.click(add);
+    expect(showing('homes')).toBe(true);
+  });
+
+  it('leaves the bar unnamed on a home\'s menu, which the home itself heads', () => {
+    open();
+    fireEvent.click(index().getByText('Beach House'));
+    // Still the dialog's title for a screen reader; not drawn in the bar.
+    expect(screen.getByRole('heading', { name: 'Beach House' }).className).toContain('sr-only');
+    fireEvent.click(screen.getByText('open analytics'));
+    expect(screen.getByRole('heading', { name: 'Analytics' }).className).not.toContain('sr-only');
   });
 
   it('summarises a page on its row', () => {

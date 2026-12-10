@@ -29,11 +29,14 @@ import {
 import { isMQTTAvailable } from '@/lib/mqtt-bridge';
 import { FREE_PLAN_NAME, PAID_PLAN_NAME, isPaidPlan } from '@/lib/plan';
 import {
-  DEFAULT_SETTINGS_TAB, SETTINGS_PAGE_META, resolveSettingsTab, settingsNav,
-  settingsPageLabel, startupOnRelayPage, visibleSettingsTabs,
+  DEFAULT_SETTINGS_TAB, SETTINGS_PAGE_META, SETTINGS_PAGE_TONE, resolveSettingsTab, settingsNav,
+  settingsPageLabel, settingsPhoneIndex, startupOnRelayPage, visibleSettingsTabs,
   type AnySettingsTab, type SettingsNavFlags, type SettingsSearchEntry, type SettingsTab as SettingsPage,
 } from '@/lib/settings-nav';
+import { accountInitials } from '@/lib/account-initials';
+import { ACCOUNT_AVATAR_GRADIENT } from '@/lib/settings-tones';
 import type { TabBarMode } from '@/lib/tab-bar-mode';
+import { useAccountName } from '@/hooks/useAccountName';
 import { invalidateHomeKitCache } from '@/hooks/useHomeKitData';
 import { isLocalCapable } from '@/native/homekit-bridge';
 
@@ -49,7 +52,8 @@ import { NotificationsSection } from './NotificationsSection';
 import { SettingsSearch } from './SettingsSearch';
 import { ShareLinkPage } from './ShareLinks';
 import {
-  SettingsGroup, SettingsLayoutProvider, SettingsPageHeader, SettingsSwitchRow, type SettingsLayout,
+  GROUPED_HEADING, SettingsCard, SettingsGroup, SettingsLayoutProvider, SettingsNavRow, SettingsPageHeader,
+  SettingsSwitchRow, type SettingsLayout,
 } from './kit';
 
 /**
@@ -234,6 +238,11 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const flagsRef = useRef(flags);
   flagsRef.current = flags;
   const groups = useMemo(() => settingsNav(flags), [flags]);
+  // On a phone, whoever is signed in heads the index and opens Account, so
+  // Account is not also a row. Nobody to name: the index is the menu as it is.
+  const accountName = useAccountName();
+  const accountCard = !!(accountName || props.userEmail);
+  const indexGroups = useMemo(() => settingsPhoneIndex(groups, accountCard), [groups, accountCard]);
 
   const isMobile = useIsMobile();
   const phone = !!isMobile;
@@ -786,20 +795,8 @@ export function SettingsDialog(props: SettingsDialogProps) {
       // The index lists the homes, so that is one step up from a home's menu.
       : { label: 'Settings', go: () => setPhoneIndex(true) };
 
-  const indexRow = (key: string, icon: ReactNode, label: ReactNode, value: ReactNode, onClick: () => void) => (
-    <button
-      key={key}
-      type="button"
-      onClick={onClick}
-      className="flex min-h-[3rem] w-full items-center gap-3 px-4 py-2.5 text-left text-sm transition-colors active:bg-muted/60"
-    >
-      <span className="flex h-5 w-5 shrink-0 items-center justify-center text-muted-foreground">{icon}</span>
-      {/* The name wins the width; the summary takes what is left and gives way first. */}
-      <span className="max-w-[65%] shrink-0 truncate">{label}</span>
-      <span className="flex min-w-0 flex-1 justify-end truncate text-xs text-muted-foreground">{value}</span>
-      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/60" />
-    </button>
-  );
+  // A home's own menu: the home, before any one of its pages.
+  const phoneHomeMenu = phone && !!selectedHome && !homePage && !sel.item;
 
   const indexValue = (tab: SettingsPage): ReactNode => {
     switch (tab) {
@@ -813,50 +810,103 @@ export function SettingsDialog(props: SettingsDialogProps) {
     }
   };
 
+  const addHomeMark = (
+    <span className="flex h-[1.875rem] w-[1.875rem] shrink-0 items-center justify-center text-primary" aria-hidden="true">
+      <Plus className="h-5 w-5" />
+    </span>
+  );
+
   const phoneIndexView = (
     <div className="px-4 pb-[calc(1.5rem+var(--safe-area-bottom,0px))]" data-testid="settings-index">
       <h1 className="pb-3 pt-1 text-3xl font-bold tracking-tight" aria-hidden="true">Settings</h1>
       <SettingsSearch flags={flags} onPick={pickSearchResult} inline onActiveChange={active => { searchActive.current = active; setIndexSearching(active); }} />
       {!indexSearching && (
-        <div className="mt-4 space-y-5">
-          {groups.map(group => (
+        <div className="mt-5 space-y-6">
+          {accountCard && (
+            <button
+              type="button"
+              onClick={() => navigate('account')}
+              data-testid="settings-index-account"
+              className="flex w-full items-center gap-3.5 rounded-2xl bg-card px-3.5 py-3 text-left transition-colors active:bg-muted/60"
+            >
+              <span
+                aria-hidden="true"
+                className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full text-xl font-semibold text-white"
+                style={{ backgroundImage: ACCOUNT_AVATAR_GRADIENT }}
+              >
+                {accountInitials(accountName, props.userEmail ?? '')}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-lg font-semibold leading-snug" data-testid="settings-index-account-name">
+                  {accountName || props.userEmail}
+                </span>
+                {/* The address gives way; the plan, which is the thing that changes, is never cut. */}
+                <span className="flex min-w-0 text-sm text-muted-foreground" data-testid="settings-index-account-detail">
+                  {accountName && props.userEmail && <span className="truncate">{props.userEmail}</span>}
+                  {plan && <span className="shrink-0 whitespace-pre">{accountName && props.userEmail ? ' · ' : ''}{plan} plan</span>}
+                </span>
+              </span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/50" aria-hidden="true" />
+            </button>
+          )}
+          {indexGroups.map(group => (
             <div key={group.id}>
-              {group.label && (
-                <p className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80">
-                  {group.label}
-                </p>
-              )}
-              <div className="divide-y divide-border/70 overflow-hidden rounded-xl border bg-card">
+              {group.label && <p className={cn(GROUPED_HEADING, 'px-4 pb-1.5')}>{group.label}</p>}
+              <SettingsCard>
                 {group.items.flatMap(item => {
                   const Icon = iconFor(item.id);
                   if (item.id !== 'homes') {
-                    return [indexRow(item.id, <Icon className="h-4 w-4" />, item.label, indexValue(item.id), () => navigate(item.id))];
+                    return [
+                      <SettingsNavRow
+                        key={item.id}
+                        // Account's card has the plain id; as a row it is the row.
+                        testId={item.id === 'account' ? 'settings-index-account-row' : `settings-index-${item.id}`}
+                        tone={SETTINGS_PAGE_TONE[item.id]}
+                        icon={<Icon />}
+                        label={item.label}
+                        value={indexValue(item.id)}
+                        onClick={() => navigate(item.id)}
+                      />,
+                    ];
                   }
                   return [
-                    ...props.homes.map(home => indexRow(
-                      home.id,
-                      <HomeIcon className="h-4 w-4" />,
-                      home.name,
-                      <HomeStatusDot home={home} withLabel />,
-                      () => navigate('homes', { homeId: home.id }),
+                    ...props.homes.map(home => (
+                      <SettingsNavRow
+                        key={home.id}
+                        testId="settings-index-home"
+                        tone={SETTINGS_PAGE_TONE.homes}
+                        icon={<HomeIcon />}
+                        label={home.name}
+                        value={<HomeStatusDot home={home} withLabel />}
+                        onClick={() => navigate('homes', { homeId: home.id })}
+                      />
                     )),
                     <SetupIndexRows
                       key="setup"
                       enabled={!isCommunity && isPaidPlan(props.accountType)}
-                      row={(key, label, value) => indexRow(
-                        key, <Cloud className="h-4 w-4" />, label, value, () => navigate('homes', { anchor: 'setup' }),
+                      row={(key, label, value) => (
+                        <SettingsNavRow
+                          key={key}
+                          tone="cyan"
+                          icon={<Cloud />}
+                          label={label}
+                          value={value}
+                          onClick={() => navigate('homes', { anchor: 'setup' })}
+                        />
                       )}
                     />,
-                    indexRow(
-                      'homes',
-                      <Plus className="h-4 w-4" />,
-                      'Add a home',
-                      null,
-                      () => navigate('homes', { add: true }),
-                    ),
+                    // An action, not a page: in the accent colour, with no arrow.
+                    <SettingsNavRow
+                      key="homes"
+                      testId="settings-index-add-home"
+                      action
+                      leading={addHomeMark}
+                      label="Add a home"
+                      onClick={() => navigate('homes', { add: true })}
+                    />,
                   ];
                 })}
-              </div>
+              </SettingsCard>
             </div>
           ))}
         </div>
@@ -883,7 +933,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
         <DialogTitle
           className={cn(
             'pointer-events-none absolute inset-x-24 bottom-1 flex h-9 items-center justify-center text-sm font-semibold',
-            phoneIndex && 'sr-only',
+            // The index has its own large title, and a home's menu is headed
+            // by the home itself; the bar names every other page.
+            (phoneIndex || phoneHomeMenu) && 'sr-only',
           )}
         >
           <span className="truncate">{phoneIndex ? 'Settings' : phoneTitle}</span>
@@ -915,7 +967,8 @@ export function SettingsDialog(props: SettingsDialogProps) {
         className={cn(
           'flex flex-col gap-0 overflow-hidden p-0',
           phone
-            ? '!h-[100dvh] !max-h-[100dvh] !w-[100vw] !max-w-[100vw] !rounded-none border-0'
+            // `settings-grouped`: the grey page and white cards of iOS's own Settings (index.css).
+            ? 'settings-grouped !h-[100dvh] !max-h-[100dvh] !w-[100vw] !max-w-[100vw] !rounded-none border-0'
             : 'h-[min(47.5rem,calc(100dvh-4rem))] w-[calc(100vw-2rem)] max-w-[65rem] sm:max-w-[65rem]',
           'focus:outline-none',
         )}
@@ -927,7 +980,8 @@ export function SettingsDialog(props: SettingsDialogProps) {
               no tint of its own: a translucent sheet lets the dashboard show
               through, and iOS Safari colours its bars from this surface's plain
               background-color — a tint layered inside would leave the bars a
-              different colour from the sheet between them. */}
+              different colour from the sheet between them. Its grey comes from
+              `settings-grouped` changing what that one background-color is. */}
           {phone ? phoneView : desktop}
         </SettingsLayoutProvider>
       </DialogContent>

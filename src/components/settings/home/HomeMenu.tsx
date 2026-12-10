@@ -1,7 +1,7 @@
-import type { ComponentType, ReactNode } from 'react';
+import type { ComponentType } from 'react';
 import { useQuery } from '@apollo/client/react';
 import {
-  Activity, Bell, Cctv, ChartLine, ChevronRight, House, Radio, Users,
+  Activity, Bell, Cctv, ChartLine, Home as HomeIcon, House, Radio, Users,
 } from 'lucide-react';
 import { useAppleHome, useAppleHomeThings } from '@/components/apple-home/useAppleHome';
 import { useHomeMembers } from '@/components/home-members/useHomeMembers';
@@ -15,12 +15,12 @@ import { isCommunity } from '@/lib/config';
 import { GET_HISTORY_STORAGE_STATS, GET_HOME_CAMERAS_ENABLED } from '@/lib/graphql/queries';
 import type { HistoryStorageStatsData, HomeKitHome } from '@/lib/graphql/types';
 import { buildMemberRows } from '@/lib/home-members';
-import { HOME_PAGE_LABEL, type HomePageId } from '@/lib/home-settings-sections';
+import { HOME_PAGE_LABEL, HOME_PAGE_TONE, type HomePageId } from '@/lib/home-settings-sections';
 import { homeMenuSharingValue } from '@/lib/home-menu-values';
 import { thisDeviceNoun } from '@/lib/platform';
 import { reliabilityPercent } from '@/lib/reliability';
 import { cn } from '@/lib/utils';
-import { SettingsCard, SettingsRow } from '../kit';
+import { SettingsCard, SettingsIconTile, SettingsNavRow } from '../kit';
 import { useShareLinks } from '../ShareLinks';
 import { useHomeUptime } from '../UptimeSection';
 
@@ -133,20 +133,27 @@ const VALUE: Partial<Record<HomePageId, ComponentType<RowProps>>> = {
   notifications: NotificationsValue,
 };
 
-/** The verdict on the home, at the head of its menu: "Working", and through what. */
+/**
+ * The home, at the head of its own menu: its mark, its name, and the verdict
+ * on it — "Online", through what, and how much it has. The dialog's bar leaves
+ * the name to this card.
+ */
 function HomeVerdict({ home }: { home: HomeKitHome }) {
-  const { words, answer } = useHomeConnectionWords(home);
-  const facts: ReactNode[] = [];
+  const { words } = useHomeConnectionWords(home);
+  // The status word, not the sentence: the name is the line above.
+  const facts: string[] = [words.status];
   if (words.through) facts.push(words.through);
   facts.push(`${home.accessoryCount ?? 0} ${home.accessoryCount === 1 ? 'accessory' : 'accessories'}`);
   return (
     <SettingsCard>
-      <SettingsRow
-        testId="home-menu-verdict"
-        leading={<span className="flex w-5 justify-center"><HomeStatusDot home={home} /></span>}
-        title={answer.verdict}
-        description={facts.map((fact, index) => <span key={index}>{index > 0 && ' · '}{fact}</span>)}
-      />
+      <div className="flex flex-col items-center px-4 pb-5 pt-6 text-center" data-testid="home-menu-verdict">
+        <SettingsIconTile tone="orange" size="hero"><HomeIcon /></SettingsIconTile>
+        <h2 className="mt-3 max-w-full break-words text-[1.375rem] font-bold leading-tight tracking-tight" data-testid="home-menu-name">{home.name}</h2>
+        <p className="mt-1.5 max-w-full text-balance text-sm text-muted-foreground" data-testid="home-menu-facts">
+          <span className="mr-1.5 inline-flex align-middle"><HomeStatusDot home={home} /></span>
+          {facts.join(' · ')}
+        </p>
+      </div>
     </SettingsCard>
   );
 }
@@ -162,28 +169,21 @@ export function HomeMenu({ home, pages, cloudManaged, onOpen }: {
     <>
       <HomeVerdict home={home} />
       <SettingsCard>
-        <nav aria-label={`${home.name} settings`} className="divide-y divide-border/70" data-testid="home-menu">
+        <nav aria-label={`${home.name} settings`} className="divide-y divide-border" data-testid="home-menu">
           {pages.map(page => {
             const Icon = HOME_PAGE_ICON[page];
             const Value = VALUE[page];
             return (
-              <button
+              <SettingsNavRow
                 key={page}
-                type="button"
+                testId={`home-menu-${page}`}
+                valueTestId={`home-menu-${page}-value`}
+                tone={HOME_PAGE_TONE[page]}
+                icon={<Icon />}
+                label={HOME_PAGE_LABEL[page]}
+                value={Value && <span className="truncate"><Value home={home} cloudManaged={cloudManaged} /></span>}
                 onClick={() => onOpen(page)}
-                data-testid={`home-menu-${page}`}
-                className="flex min-h-[3.25rem] w-full items-center gap-3 px-4 py-2.5 text-left text-sm transition-colors active:bg-muted/60"
-              >
-                <span className="flex h-5 w-5 shrink-0 items-center justify-center text-muted-foreground" aria-hidden="true">
-                  <Icon className="h-[1.125rem] w-[1.125rem]" />
-                </span>
-                {/* The name wins the width; the value takes what is left and gives way first. */}
-                <span className="shrink-0 font-medium">{HOME_PAGE_LABEL[page]}</span>
-                <span className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground" data-testid={`home-menu-${page}-value`}>
-                  {Value && <Value home={home} cloudManaged={cloudManaged} />}
-                </span>
-                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/60" aria-hidden="true" />
-              </button>
+              />
             );
           })}
         </nav>

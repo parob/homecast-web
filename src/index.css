@@ -389,6 +389,31 @@ All colors MUST be HSL.
     --sidebar-border: 217 32% 15%;
     --sidebar-ring: 217 91% 60%;
   }
+
+  /*
+   * Settings on a phone, drawn the way iOS draws its own: a grey page, white
+   * cards with no outline, and neutral greys in place of the app's blue-slate
+   * ones. Scoped to the sheet by overriding the tokens on it, so every page
+   * inside follows without knowing; a menu or dialog opened from Settings is
+   * portaled outside the sheet and keeps the app's own colours.
+   *
+   * Light only: nothing in the app applies `.dark`, so there is no dark sheet
+   * to draw or to check.
+   *
+   * The sheet's background stays a plain background-color (bg-background
+   * resolves to it): iOS Safari colours its bars from that, and
+   * useSurfaceThemeColor reads the same value.
+   */
+  .settings-grouped {
+    --background: 240 24% 96%;
+    --card: 0 0% 100%;
+    --border: 240 10% 90%;
+    --input: 240 10% 88%;
+    --muted: 240 10% 91%;
+    --muted-foreground: 240 3% 44%;
+    --secondary: 240 10% 91%;
+    --accent: 240 10% 91%;
+  }
 }
 
 @layer base {
@@ -1709,3 +1734,12 @@ html.ios-app .selectable {
 }
 /* The blinds card's window: slats in the scene's own colour. */
 .scene-window-blind { background: repeating-linear-gradient(180deg, currentColor 0 5px, color-mix(in srgb, currentColor 72%, black) 5px 6px); }
+
+/*
+ * A switch's thumb is the page's colour when off (`bg-background`), which on
+ * Settings' grey phone sheet is grey on a grey track. There it is white, as on
+ * iOS. Outside any layer so it outranks the utility.
+ */
+.settings-grouped [role='switch'][data-state='unchecked'] > span {
+  background-color: #fff;
+}
