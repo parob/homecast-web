@@ -3125,7 +3125,7 @@ const Dashboard = () => {
   // sized by their picture instead (lib/widget-sizes.ts). The row track and
   // the measuring that feeds it belong to the first kind only.
   const tileGridLayout = widgetGridLayout(compactMode);
-  const [deviceGridRef, deviceGridRowUnit] = useGridRowUnit(anyWidgetSized && tileGridLayout === 'cells');
+  const [registerDeviceGrid, deviceGridRowUnit] = useGridRowUnit(anyWidgetSized && tileGridLayout === 'cells');
 
   const reportWidgetCapability = useCallback((key: string, capability: WidgetSizeCapability) => {
     setWidgetCapabilities(prev => {
@@ -8868,7 +8868,9 @@ const Dashboard = () => {
                         enabled={layoutMode === 'masonry' && !compactMode && !isMobile && !isScenesRow}
                         compact={compactMode}
                         minColumnWidth={290}
-                        gridRef={deviceGridRef}
+                        // Every room's grid feeds the one measurement. The Scenes
+                        // row does not: its buttons are not the height of a tile.
+                        registerGrid={isScenesRow ? undefined : registerDeviceGrid}
                         // An explicit row track, and only when this grid holds a
                         // resized tile. Without it a spanning tile has nothing
                         // to stretch into; with it, two rows is exactly twice an
