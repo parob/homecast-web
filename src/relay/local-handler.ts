@@ -757,9 +757,9 @@ async function executeHomeKitActionInner(
     // Apple Home. The server says which bridges this relay hosts; the Mac
     // hosts them; `apple-home-host.ts` keeps them holding the right things.
     case 'appleHome.serveAll': {
-      const { bridges, ownSerials } = payload as { bridges?: unknown[]; ownSerials?: string[] };
+      const { bridges, ownSerials, forget } = payload as { bridges?: unknown[]; ownSerials?: string[]; forget?: string[] };
       const appleHome = await import('./apple-home-host');
-      return appleHome.serveAll((bridges ?? []) as Parameters<typeof appleHome.serveAll>[0], ownSerials ?? []);
+      return appleHome.serveAll((bridges ?? []) as Parameters<typeof appleHome.serveAll>[0], ownSerials ?? [], forget ?? []);
     }
 
     case 'appleHome.serve': {

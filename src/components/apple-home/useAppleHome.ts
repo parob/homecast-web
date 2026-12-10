@@ -2,11 +2,12 @@ import { APPLE_HOME_UPDATE_EVENT } from '@/server/websocket';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@apollo/client/react';
 import type { VirtualAccessoryDefinition } from '@/automation/types/automation';
-import { readAppleHome, readTile, shouldAnnounce, type AppleHomeWire } from '@/lib/apple-home/info';
+import { listChanged, listVersion, readAppleHome, readTile, shouldAnnounce, type AppleHomeWire } from '@/lib/apple-home/info';
 import { canShowInAppleHome } from '@/lib/apple-home/things';
 import type { AppleHomeInfo, TileDefinition } from '@/lib/apple-home/types';
+import type { TileDraft } from '@/lib/apple-home/tiles';
 import {
-  BEGIN_APPLE_HOME, REMOVE_APPLE_HOME, SAVE_TILE, SAVE_VIRTUAL_ACCESSORY,
+  BEGIN_APPLE_HOME, DELETE_TILE, REMOVE_APPLE_HOME, SAVE_TILE, SAVE_VIRTUAL_ACCESSORY,
 } from '@/lib/graphql/mutations';
 import { GET_APPLE_HOME, TILES, VIRTUAL_ACCESSORIES } from '@/lib/graphql/queries';
 import { HomeKit, isLocalCapable, isRelayCapable } from '@/native/homekit-bridge';
@@ -95,6 +96,7 @@ export function useAppleHomeThings(homeId: string | undefined, options: { skip?:
   });
   const [saveAccessory] = useMutation(SAVE_VIRTUAL_ACCESSORY);
   const [saveTile] = useMutation(SAVE_TILE);
+  const [deleteTileMutation] = useMutation(DELETE_TILE);
 
   const accessories = useMemo(() => {
     const list: VirtualAccessoryDefinition[] = [];
@@ -137,9 +139,35 @@ export function useAppleHomeThings(homeId: string | undefined, options: { skip?:
     await tilesQuery.refetch();
   }, [homeId, saveTile, tilesQuery]);
 
+  /** Make a tile, or change one. Resolves with why not, or null. */
+  const saveTileDraft = useCallback(async (tile: TileDraft): Promise<string | null> => {
+    if (!homeId) return 'No home.';
+    try {
+      await saveTile({ variables: { homeId, tileId: tile.id, data: JSON.stringify(tile) } });
+      await tilesQuery.refetch();
+      return null;
+    } catch (error) {
+      return error instanceof Error ? error.message : 'Could not save it.';
+    }
+  }, [homeId, saveTile, tilesQuery]);
+
+  const deleteTile = useCallback(async (tileId: string): Promise<string | null> => {
+    try {
+      await deleteTileMutation({ variables: { tileId } });
+      await tilesQuery.refetch();
+      return null;
+    } catch (error) {
+      return error instanceof Error ? error.message : 'Could not delete it.';
+    }
+  }, [deleteTileMutation, tilesQuery]);
+
   const shownCount = tiles.filter((tile) => tile.appleHome).length + showable.filter((accessory) => accessory.appleHome).length;
 
-  return { tiles, accessories: showable, shownCount, setAccessoryShown, setTileShown };
+  return {
+    tiles, accessories: showable, shownCount, setAccessoryShown, setTileShown, saveTile: saveTileDraft, deleteTile,
+    /** The tiles have been asked for and answered, so "no tiles" is known and not just not yet heard. */
+    loaded: !!tilesQuery.data,
+  };
 }
 
 /** Whether this device is the Homecast app on an iPhone or iPad: the only place a home can be added from. */
@@ -193,6 +221,20 @@ export function useAppleHomeAnnouncer(info: AppleHomeInfo): { announce: () => Pr
     if (Date.now() - last.current < ANNOUNCE_REST_MS) return;
     void announce();
   }, [wanted, announce]);
+
+  // What is shown changed while the hub is connected: say the new version,
+  // once, so the hub reads the list without losing its connection. Not held
+  // back by the rest above, which is for a hub that is away.
+  const version = listVersion(info);
+  const seen = useRef<{ serial: string | null; version: string | null }>({ serial: null, version: null });
+  useEffect(() => {
+    const serial = info.serial ?? null;
+    const was = seen.current.serial === serial ? seen.current.version : null;
+    seen.current = { serial, version };
+    if (listChanged(was, info) && canAnnounceFromThisDevice()) void announce();
+    // `info` is a new object on every poll; the version is what this follows.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version, info.serial, announce]);
 
   return { announce, announcing };
 }

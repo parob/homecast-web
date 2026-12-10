@@ -489,6 +489,7 @@ const BRIDGE_WRITE_METHODS = new Set([
   'appleHome.serve',
   'appleHome.stop',
   'appleHome.forgetHome',
+  'appleHome.rooms',
   'appleHome.setThings',
   'appleHome.setValue',
   'appleHome.setPicture',
@@ -972,10 +973,30 @@ export const HomeKit = {
    * `automation.sync_all` does: a Mac that is standing by must host none, or
    * two Macs claim to be the same accessory.
    */
-  async appleHomeServeAll(bridges: unknown[], ownSerials: string[]): Promise<{ hosting: string[] }> {
+  async appleHomeServeAll(bridges: unknown[], ownSerials: string[], forget: string[] = []): Promise<{ hosting: string[] }> {
     const bridge = getNativeBridge();
     if (!bridge) throw new Error('HomeKit bridge not available');
-    return bridge.call('appleHome.serveAll', { bridges, ownSerials });
+    // A bridge left out of the list is stopped and kept: only one named in
+    // `forget` (a home that has since been removed) has what it kept deleted.
+    return bridge.call('appleHome.serveAll', { bridges, ownSerials, forget });
+  },
+
+  /**
+   * The room Apple Home has each of a hosted bridge's things in, by thing id.
+   * Read from HomeKit on the Mac that hosts the bridge; nothing is written.
+   * Empty where this device hosts no bridge for the home, or is too old to know.
+   */
+  async appleHomeRooms(homeId: string): Promise<Array<{ id: string; room: string | null; roomId: string | null; default?: boolean }>> {
+    const bridge = getNativeBridge();
+    if (!bridge) return [];
+    try {
+      const answer = await bridge.call<{ rooms?: Array<{ id: string; room: string | null; roomId: string | null; default?: boolean }> }>(
+        'appleHome.rooms', { homeId },
+      );
+      return Array.isArray(answer?.rooms) ? answer.rooms : [];
+    } catch {
+      return [];
+    }
   },
 
   /** Host one home's bridge, or carry on hosting it with what is now given. */

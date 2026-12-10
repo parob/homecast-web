@@ -9,7 +9,7 @@ import {
   ContextMenuSeparator,
   ContextMenuItem,
 } from '@/components/ui/context-menu';
-import { Trash2, Eye, EyeOff, Share2, Bug, Pencil, Tag, LineChart, Check } from 'lucide-react';
+import { Trash2, Eye, EyeOff, Share2, Bug, Pencil, Tag, LineChart, Check, House } from 'lucide-react';
 import { useLayoutEdit } from '@/contexts/LayoutEditContext';
 import { useDeveloperMode } from '@/contexts/DeveloperModeContext';
 import { PinTabMenuItem } from '@/components/shared/PinTabMenuItem';
@@ -29,6 +29,7 @@ import { useDragHandle } from '@/components/shared/SortableItem';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useDeals } from '@/contexts/DealsContext';
 import { useHistory } from '@/contexts/HistoryContext';
+import { useAppleHomeShow } from '@/contexts/AppleHomeShowContext';
 import { usePinnedTabs } from '@/contexts/PinnedTabsContext';
 import { WidgetWrapper } from './WidgetWrapper';
 import { ExpandedActionMenu, type ExpandedAction } from './ExpandedActionMenu';
@@ -312,6 +313,7 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   // Read interaction context (provided by shared views for view-only mode)
   const interactionCtx = useContext(WidgetInteractionContext);
   const { historyAvailable, openHistory } = useHistory();
+  const appleHomeShow = useAppleHomeShow();
   const canShowHistory = !!accessory && historyAvailable(accessory);
   // Read from context rather than adding a prop: there are 28 widget
   // components forwarding WidgetProps, and threading one through all of them
@@ -775,6 +777,18 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   if (onShare) {
     expandedActions.push({ key: 'share', icon: 'share', label: 'Share', onClick: onShare });
   }
+  // The switch on each thing. Worked out only where it is offered at all, and
+  // the same for the open panel and the right-click menu below.
+  const appleHomeState = appleHomeShow.offered && accessory ? appleHomeShow.stateOf(accessory) : null;
+  if (appleHomeState && accessory) {
+    expandedActions.push({
+      key: 'apple-home',
+      icon: 'appleHome',
+      label: 'Show in Apple Home',
+      checked: appleHomeState.shown,
+      onClick: () => appleHomeShow.flip(accessory),
+    });
+  }
   // Ask Agent about this accessory. Only where there is an Agent: a Community
   // build has none, and a cloud account only has it once the server says so.
   //
@@ -1191,6 +1205,12 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
                 <ContextMenuItem onClick={() => openPriceHistory(accessory)}>
                   <Tag className="h-4 w-4 mr-2" />
                   Price &amp; Deals
+                </ContextMenuItem>
+              )}
+              {appleHomeState && accessory && (
+                <ContextMenuItem onClick={() => appleHomeShow.flip(accessory)}>
+                  <House className="h-4 w-4 mr-2" />
+                  {appleHomeState.shown ? 'Remove from Apple Home' : 'Show in Apple Home'}
                 </ContextMenuItem>
               )}
               {menuOnHide && (

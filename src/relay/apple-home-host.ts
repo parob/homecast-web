@@ -21,12 +21,24 @@ import { appleHomeValue, thingsToShow, valueFromAppleHome } from '../lib/apple-h
 import { drawTile, tileContent } from '../lib/apple-home/tile-render';
 import type { TileDefinition } from '../lib/apple-home/types';
 import { HomeKit } from '../native/homekit-bridge';
-import { applyVirtualWrite } from './virtual-accessories';
+import { applyVirtualWrite, listVirtualAccessories } from './virtual-accessories';
 
 /** How often tiles are drawn again. A tile is a glance, not a live feed. */
 const DRAW_EVERY_MS = 30_000;
 /** Several changes close together (a sync delivers them one after another) are told to the bridge once. */
 const SETTLE_MS = 250;
+
+/** How often the rooms Apple Home has things in are read. A person moves a thing rarely. */
+const ROOMS_EVERY_MS = 60_000;
+
+/** A thing and the room Apple Home has it in, as the Mac reads it from the home. */
+export interface ShownRoom {
+  id: string;
+  room: string | null;
+  roomId: string | null;
+  /** In the home's own default room: Apple Home's way of saying "no room". */
+  default?: boolean;
+}
 
 /** The homes this relay hosts a bridge for, by id as the server gave it, uppercase. */
 const hosted = new Map<string, string>();
@@ -35,6 +47,10 @@ const tiles = new Map<string, TileDefinition>();
 const drawn = new Map<string, string>();
 let settle: ReturnType<typeof setTimeout> | null = null;
 let drawTimer: ReturnType<typeof setInterval> | null = null;
+let roomsTimer: ReturnType<typeof setInterval> | null = null;
+/** What was last told to the server about each home's rooms, so the same answer is not sent again. */
+const roomsTold = new Map<string, string>();
+let tellRooms: ((homeId: string, rooms: ShownRoom[]) => void) | null = null;
 
 function key(homeId: string): string {
   return homeId.toUpperCase();
@@ -52,9 +68,45 @@ function keepDrawing(): void {
   if (hosted.size === 0) {
     if (drawTimer) clearInterval(drawTimer);
     drawTimer = null;
+    if (roomsTimer) clearInterval(roomsTimer);
+    roomsTimer = null;
+    roomsTold.clear();
     return;
   }
   if (!drawTimer) drawTimer = setInterval(() => void drawAll(), DRAW_EVERY_MS);
+  if (!roomsTimer) roomsTimer = setInterval(() => void readRooms(), ROOMS_EVERY_MS);
+}
+
+/**
+ * Where the server is told which room Apple Home has each shown thing in.
+ * The relay's socket to the server sets this; with none set, nothing is read.
+ */
+export function setRoomsReporter(report: ((homeId: string, rooms: ShownRoom[]) => void) | null): void {
+  tellRooms = report;
+  // A new socket has heard nothing yet.
+  roomsTold.clear();
+}
+
+/**
+ * Read which room Apple Home has each hosted home's things in, and tell the
+ * server when that is not what it was last told.
+ *
+ * Once a thing is shown in Apple Home, the room it is in is Apple Home's to
+ * decide, as it is for every real accessory: a person moves it in the Home
+ * app, and Homecast follows. Nothing is written to Apple Home from here.
+ */
+export async function readRooms(): Promise<void> {
+  if (!tellRooms) return;
+  for (const homeId of hosted.values()) {
+    const rooms = await HomeKit.appleHomeRooms(homeId);
+    // Nothing read yet (the home has not read the things' serials) is not "no rooms".
+    if (rooms.length === 0) continue;
+    const sorted = [...rooms].sort((a, b) => a.id.localeCompare(b.id));
+    const signature = JSON.stringify(sorted.map((entry) => [entry.id, entry.roomId, entry.default === true]));
+    if (roomsTold.get(key(homeId)) === signature) continue;
+    roomsTold.set(key(homeId), signature);
+    tellRooms(homeId, sorted);
+  }
 }
 
 /** Tell one home's bridge everything it should hold now. */
@@ -82,7 +134,12 @@ async function drawAll(): Promise<void> {
     if (shown.length === 0) continue;
     let accessories;
     try {
-      accessories = await HomeKit.listAccessories({ homeId, includeValues: true });
+      // The home's own accessories and Homecast's virtual ones, as one list:
+      // a tile can show a virtual number, a timer's time left or a message.
+      accessories = [
+        ...await HomeKit.listAccessories({ homeId, includeValues: true }),
+        ...listVirtualAccessories({ homeId }),
+      ];
     } catch {
       continue;   // the next round will have them
     }
@@ -108,11 +165,16 @@ async function drawAll(): Promise<void> {
 
 interface Serving { homeId?: string }
 
-/** Host exactly these bridges, and none that is not listed. */
-export async function serveAll(bridges: Serving[], ownSerials: string[]): Promise<{ hosting: string[] }> {
+/**
+ * Host exactly these bridges, and none that is not listed. One left out is
+ * stopped, and what the Mac keeps of it stays: a list that came up short once
+ * deleted a working bridge. Only a home named in `forget`, which the server
+ * names when the home has been removed from Apple Home, is forgotten.
+ */
+export async function serveAll(bridges: Serving[], ownSerials: string[], forget: string[] = []): Promise<{ hosting: string[] }> {
   let result: { hosting: string[] };
   try {
-    result = await HomeKit.appleHomeServeAll(bridges, ownSerials);
+    result = await HomeKit.appleHomeServeAll(bridges, ownSerials, forget);
   } catch (error) {
     // Every relay is told what to host each time it connects, and for nearly
     // all of them that is nothing. A Mac app from before this existed does not
@@ -219,6 +281,10 @@ export function resetAppleHomeHost(): void {
   settle = null;
   if (drawTimer) clearInterval(drawTimer);
   drawTimer = null;
+  if (roomsTimer) clearInterval(roomsTimer);
+  roomsTimer = null;
+  roomsTold.clear();
+  tellRooms = null;
 }
 
 export function hostedHomes(): string[] {

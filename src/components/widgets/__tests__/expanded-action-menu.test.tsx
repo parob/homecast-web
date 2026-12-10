@@ -90,4 +90,20 @@ describe('ExpandedActionMenu', () => {
     render(<ExpandedActionMenu actions={ALL} title="A" onDark />);
     expect(screen.getByRole('button').className).toContain('text-white');
   });
+  it('shows a switch as a ticked item that says the same words on and off', async () => {
+    // "Show in Apple Home" is a switch, not a thing that is done once.
+    const flip = vi.fn();
+    const shown = (checked: boolean): ExpandedAction[] => [
+      { key: 'apple-home', icon: 'appleHome', label: 'Show in Apple Home', checked, onClick: flip },
+    ];
+    const { unmount } = render(<ExpandedActionMenu actions={shown(false)} title="Wardrobe Sensor" onDark={false} />);
+    const off = within(await open('Wardrobe Sensor')).getByRole('menuitemcheckbox', { name: 'Show in Apple Home' });
+    expect(off.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(off);
+    expect(flip).toHaveBeenCalledTimes(1);
+    unmount();
+    render(<ExpandedActionMenu actions={shown(true)} title="Wardrobe Sensor" onDark={false} />);
+    const on = within(await open('Wardrobe Sensor')).getByRole('menuitemcheckbox', { name: 'Show in Apple Home' });
+    expect(on.getAttribute('aria-checked')).toBe('true');
+  });
 });

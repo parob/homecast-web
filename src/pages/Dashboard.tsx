@@ -88,7 +88,9 @@ import { mergeVisibleOrder } from '@/lib/scene-rooms';
 import { VirtualAccessoryEditorDialog } from '@/components/virtual-accessories/VirtualAccessoryEditorDialog';
 import { useVirtualAccessories, type VirtualTimerInfo } from '@/components/virtual-accessories/useVirtualAccessories';
 import { useAppleHome, useAppleHomeAnnouncer } from '@/components/apple-home/useAppleHome';
-import { AppleHomeNotice } from '@/components/apple-home/AppleHomeNotice';
+import { AppleHomeLine } from '@/components/apple-home/AppleHomeLine';
+import { TilesSection } from '@/components/apple-home/TilesSection';
+import { AppleHomeShowProvider } from '@/components/apple-home/AppleHomeShowProvider';
 import { VirtualAccessoryEditProvider } from '@/components/widgets/VirtualAccessoryEditContext';
 
 /**
@@ -7260,6 +7262,14 @@ const Dashboard = () => {
 
   return (
     <LayoutEditProvider value={layoutEditState}>
+    <AppleHomeShowProvider
+      homeId={isShare ? null : selectedHomeId}
+      homeName={homes.find(h => h.id === selectedHomeId)?.name || 'this home'}
+      info={appleHome.info}
+      begin={appleHome.begin}
+      accessories={actionAccessories}
+      canEdit={!isViewOnly}
+    >
     <DeveloperModeProvider value={developerMode}>
     <PinnedTabsProvider value={pinnedTabsActions}>
     <VirtualAccessoryEditProvider value={virtualAccessoryActions}>
@@ -8648,6 +8658,29 @@ const Dashboard = () => {
                   appearance="inline"
                   className="mb-[8px]"
                 />}
+                {/* Apple Home, on the whole home and not for a link holder, who
+                    has no say in it: one line when the home has not been
+                    showing there for five minutes, then the home's tiles. */}
+                {isWholeHomeView && !isShare && selectedHomeId && (
+                  <>
+                    <AppleHomeLine
+                      info={appleHome.info}
+                      onWhy={() => { setSettingsInitialHome({ homeId: selectedHomeId }); openSettingsTo('homes'); }}
+                    />
+                    <TilesSection
+                      homeId={selectedHomeId}
+                      homeName={homes.find(h => h.id === selectedHomeId)?.name || 'this home'}
+                      accessories={actionAccessories}
+                      info={appleHome.info}
+                      begin={appleHome.begin}
+                      layout={homeLayout}
+                      updateLayout={isViewOnly ? undefined : updateHomeLayout}
+                      canEdit={!isViewOnly}
+                      isDarkBackground={isDarkBackground}
+                      compact={compactMode}
+                    />
+                  </>
+                )}
                 <SceneGridSizing>
                 <DndContext
                   sensors={activeSensors}
@@ -9869,17 +9902,6 @@ const Dashboard = () => {
         />
       )}
 
-      {/* Said once when the home on screen drops out of Apple Home, and once
-          when it is back. Not for a link holder, who has no say in it. */}
-      {!isShare && (
-        <AppleHomeNotice
-          homeId={selectedHomeId}
-          info={appleHome.info}
-          announcing={appleHomeAnnouncer.announcing}
-          onOpen={selectedHomeId ? () => { setSettingsInitialHome({ homeId: selectedHomeId }); openSettingsTo('homes'); } : undefined}
-        />
-      )}
-
       {/* Helper accessory editor — hoisted here because four different menus
           and every tile open it, and each owning a copy would mean four
           different ideas of the same helper. */}
@@ -10197,6 +10219,7 @@ const Dashboard = () => {
     </VirtualAccessoryEditProvider>
     </PinnedTabsProvider>
     </DeveloperModeProvider>
+    </AppleHomeShowProvider>
     </LayoutEditProvider>
   );
 };

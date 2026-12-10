@@ -12,6 +12,7 @@ const native = vi.hoisted(() => ({
   appleHomeSetValue: vi.fn(async () => ({ ok: true })),
   appleHomeSetPicture: vi.fn(async () => ({ ok: true })),
   listAccessories: vi.fn(async () => []),
+  appleHomeRooms: vi.fn(async (_homeId: string) => [] as Array<{ id: string; room: string | null; roomId: string | null; default?: boolean }>),
 }));
 const engine = vi.hoisted(() => ({
   accessories: [] as unknown[],
@@ -50,6 +51,74 @@ beforeEach(() => {
   engine.operated = [];
 });
 
+describe('which room Apple Home has a shown thing in', () => {
+  const kitchen = { id: 'guest', room: 'Kitchen', roomId: 'ROOM-K' };
+  const hall = { id: 'guest', room: 'Hall', roomId: 'ROOM-H' };
+
+  it('is told to the server when read, and again only when it changes', async () => {
+    const told = vi.fn();
+    host.setRoomsReporter(told);
+    await host.serveAll([{ homeId: HOME }], []);
+    native.appleHomeRooms.mockResolvedValue([kitchen]);
+    await host.readRooms();
+    expect(told).toHaveBeenCalledWith(HOME, [kitchen]);
+    await host.readRooms();
+    expect(told).toHaveBeenCalledTimes(1);
+    // Moved in the Home app.
+    native.appleHomeRooms.mockResolvedValue([hall]);
+    await host.readRooms();
+    expect(told).toHaveBeenLastCalledWith(HOME, [hall]);
+    expect(told).toHaveBeenCalledTimes(2);
+  });
+
+  it('is read every minute while a bridge is hosted', async () => {
+    const told = vi.fn();
+    host.setRoomsReporter(told);
+    native.appleHomeRooms.mockResolvedValue([kitchen]);
+    await host.serveAll([{ homeId: HOME }], []);
+    expect(told).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(told).toHaveBeenCalledTimes(1);
+  });
+
+  it('says nothing while the home has read none of the things yet', async () => {
+    // An empty answer is "not read yet", not "in no room".
+    const told = vi.fn();
+    host.setRoomsReporter(told);
+    await host.serveAll([{ homeId: HOME }], []);
+    native.appleHomeRooms.mockResolvedValue([]);
+    await host.readRooms();
+    expect(told).not.toHaveBeenCalled();
+  });
+
+  it('is told again to a new connection to the server, which has heard nothing', async () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    host.setRoomsReporter(first);
+    await host.serveAll([{ homeId: HOME }], []);
+    native.appleHomeRooms.mockResolvedValue([kitchen]);
+    await host.readRooms();
+    host.setRoomsReporter(second);
+    await host.readRooms();
+    expect(second).toHaveBeenCalledWith(HOME, [kitchen]);
+  });
+
+  it('is not read at all where there is nobody to tell', async () => {
+    await host.serveAll([{ homeId: HOME }], []);
+    await host.readRooms();
+    expect(native.appleHomeRooms).not.toHaveBeenCalled();
+  });
+});
+
+describe('what the Mac is told to forget', () => {
+  it('is only what the server names: a home left out of the list is not forgotten', async () => {
+    await host.serveAll([{ homeId: HOME }], []);
+    expect(native.appleHomeServeAll).toHaveBeenLastCalledWith([{ homeId: HOME }], [], []);
+    await host.serveAll([], [], [OTHER]);
+    expect(native.appleHomeServeAll).toHaveBeenLastCalledWith([], [], [OTHER]);
+  });
+});
+
 describe('what a hosted home\'s bridge is told to hold', () => {
   it('holds the things switched on for that home, with their values, and nothing else', async () => {
     await host.serveAll([{ homeId: HOME }], ['E0990D03E488']);
@@ -59,7 +128,7 @@ describe('what a hosted home\'s bridge is told to hold', () => {
       { id: 'elsewhere', name: 'Elsewhere', homeId: OTHER, kind: 'reading', appleHome: true },
     ]);
     await settled();
-    expect(native.appleHomeServeAll).toHaveBeenCalledWith([{ homeId: HOME }], ['E0990D03E488']);
+    expect(native.appleHomeServeAll).toHaveBeenCalledWith([{ homeId: HOME }], ['E0990D03E488'], []);
     const [homeId, things] = native.appleHomeSetThings.mock.calls.at(-1) as unknown as [string, Array<{ id: string; kind: string; value?: unknown }>];
     expect(homeId).toBe(HOME);
     expect(things.map((thing) => [thing.id, thing.kind, thing.value])).toEqual([

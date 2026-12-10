@@ -3,8 +3,8 @@
  * few words each state is shown as. Pure.
  */
 
-import type { AppleHomeAnnouncement, AppleHomeEvent, AppleHomeInfo, AppleHomeReadiness, AppleHomeState, TileDefinition } from './types';
-import { APPLE_HOME_UNAVAILABLE } from './types';
+import type { AppleHomeAnnouncement, AppleHomeEvent, AppleHomeInfo, AppleHomeReadiness, AppleHomeState, TileDefinition, TileKind } from './types';
+import { APPLE_HOME_UNAVAILABLE, TILE_KIND_NAMES } from './types';
 
 const STATES: ReadonlySet<string> = new Set([
   'unavailable', 'not_added', 'adding', 'waiting_for_hub', 'connected', 'disconnected',
@@ -100,6 +100,33 @@ export function shouldAnnounce(info: AppleHomeInfo): boolean {
     && (info.state === 'disconnected' || info.state === 'waiting_for_hub');
 }
 
+/**
+ * Which version of its list a home's bridge holds, as its announcement says
+ * it (`c#`). Null where there is no announcement to read it from.
+ */
+export function listVersion(info: AppleHomeInfo): string | null {
+  return info.announcement?.txt['c#'] ?? null;
+}
+
+/**
+ * Whether what a home shows in Apple Home has just changed, while its hub is
+ * connected, so that a device at home should say so.
+ *
+ * A hub that is connected learns of a change only from an announcement. With
+ * none, the bridge has to drop the hub's connection to make it read the list
+ * again, and every change is a second of No Response. A phone at home that
+ * announces the new version spares that: the hub reads the list on the
+ * connection it has.
+ *
+ * `was` is the version this device last saw for the same bridge, or null when
+ * it has seen none: a version met for the first time is not a change.
+ */
+export function listChanged(was: string | null, info: AppleHomeInfo): boolean {
+  const now = listVersion(info);
+  return info.available && info.hosted === 'front_door' && info.state === 'connected'
+    && was !== null && now !== null && was !== now;
+}
+
 export interface ReadinessLine {
   /** `ok` is checked and fine, `stop` cannot go on, `ask` could not be confirmed, `plain` was not checked. */
   state: 'ok' | 'stop' | 'ask' | 'plain';
@@ -159,31 +186,27 @@ export function readinessVerdict(report: AppleHomeReadiness | null): ReadinessVe
   };
 }
 
-export type AppleHomeNotice = 'disconnected' | 'reconnecting' | 'reconnected';
+/**
+ * How long a home is out of Apple Home before Homecast says so. The server
+ * sends its notification at the same moment, so the two agree.
+ */
+export const AWAY_BEFORE_SAYING_MS = 5 * 60_000;
 
 /**
- * What to say on the dashboard about a home's Apple Home connection, if
- * anything. Nothing while all is well, nothing for a home that was never
- * connected (Settings says that), and nothing when a connection is simply
- * seen for the first time.
+ * Whether the home should say it is not showing in Apple Home.
  *
- * `was` is the state this screen last saw for the same home, or null.
+ * Nothing while all is well, and nothing for an absence that has only just
+ * begun: a hub drops its connection for a second whenever what is shown
+ * changes, and comes back by itself from most longer ones. Only an absence
+ * that has lasted is news, and it is said in one line on the home.
  */
-export function appleHomeNotice(
-  was: AppleHomeState | null, info: AppleHomeInfo, announcing: boolean,
-): AppleHomeNotice | null {
-  if (!info.available) return null;
-  if (info.state === 'disconnected') return announcing ? 'reconnecting' : 'disconnected';
-  if (info.state === 'connected' && was === 'disconnected') return 'reconnected';
-  return null;
-}
-
-export function noticeLabel(notice: AppleHomeNotice): string {
-  switch (notice) {
-    case 'disconnected': return 'Apple Home tiles are disconnected';
-    case 'reconnecting': return 'Reconnecting Apple Home';
-    case 'reconnected': return 'Apple Home reconnected';
-  }
+export function saysNotShowing(info: AppleHomeInfo, now: number): boolean {
+  if (!info.available || info.state !== 'disconnected') return false;
+  const since = info.since ? Date.parse(info.since) : Number.NaN;
+  if (!Number.isFinite(since)) return false;
+  if (now - since >= AWAY_BEFORE_SAYING_MS) return true;
+  // The server has already told the owner about this absence.
+  return info.events.some((event) => event.kind === 'told_owner' && Date.parse(event.at) >= since);
 }
 
 /** A stored tile row's definition, or null if it is not one. */
@@ -192,7 +215,7 @@ export function readTile(dataJson: string | null | undefined, entityId: string):
   try {
     const value = JSON.parse(dataJson) as Partial<TileDefinition>;
     if (typeof value.name !== 'string' || typeof value.homeId !== 'string') return null;
-    if (value.kind !== 'reading' && value.kind !== 'list') return null;
+    if (!TILE_KIND_NAMES.includes(value.kind as TileKind)) return null;
     return { ...(value as TileDefinition), id: value.id ?? entityId };
   } catch {
     return null;

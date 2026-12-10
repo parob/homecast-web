@@ -1030,6 +1030,11 @@ export interface HomeLayoutData {
    */
   automationCardOrder?: string[];
   /**
+   * Arrangement of the home's Tiles row, by tile id. A tile not listed comes
+   * after the listed ones, in the order it was made. See lib/apple-home/tiles.ts.
+   */
+  tileOrder?: string[];
+  /**
    * How big each widget is drawn, keyed by the same ids `itemOrder` uses
    * (accessory id, `group-<id>`). Absent means Regular, so this needed no
    * migration and a home that has never used it carries no map at all.
@@ -1057,6 +1062,8 @@ export interface HomeLayoutData {
     hiddenScenes?: string[];
     /** Individual automations turned off for this home, by prefixed key. */
     hiddenAutomations?: string[];
+    /** Tiles left off the home's Tiles row. A hidden tile can still be in Apple Home. */
+    hiddenTiles?: string[];
   };
   background?: BackgroundSettings;
 }
