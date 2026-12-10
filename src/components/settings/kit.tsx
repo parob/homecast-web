@@ -209,12 +209,12 @@ export function SettingsGroup({ title, description, action, badge, id, footer, c
   className?: string;
   cardClassName?: string;
 }) {
-  const { phone } = useSettingsLayout();
   return (
     <section id={id} data-settings-group={id} className={cn('scroll-mt-4 space-y-2', className)}>
       {(title || action) && (
-        <div className={cn('flex flex-wrap items-center gap-x-2 gap-y-0.5', phone ? 'px-4' : 'px-0.5')}>
-          {title && <h3 className={phone ? GROUPED_HEADING : 'text-sm font-semibold'}>{title}</h3>}
+        // In line with the rows' words, on a phone and a desktop alike.
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-4">
+          {title && <h3 className={GROUPED_HEADING}>{title}</h3>}
           {badge}
           {description && (
             <InfoButton label={typeof title === 'string' ? `About ${title}` : undefined}>{description}</InfoButton>
@@ -223,20 +223,20 @@ export function SettingsGroup({ title, description, action, badge, id, footer, c
         </div>
       )}
       <SettingsCard className={cardClassName}>{children}</SettingsCard>
-      {footer && <p className={cn('text-xs text-muted-foreground', phone ? 'px-4' : 'px-0.5')}>{footer}</p>}
+      {footer && <p className="px-4 text-xs text-muted-foreground">{footer}</p>}
     </section>
   );
 }
 
 /** The card on its own, for the few blocks that are not a list of rows. */
 export function SettingsCard({ children, className }: { children: ReactNode; className?: string }) {
-  const { phone } = useSettingsLayout();
   return (
     <div
       className={cn(
-        // On a phone the card has no outline: it is white on a grey page, and
-        // stands forward by that alone (see `.settings-grouped`).
-        phone ? 'divide-y divide-border overflow-hidden rounded-2xl bg-card' : 'divide-y divide-border/70 overflow-hidden rounded-xl border bg-card',
+        // The card has no outline: it is white on a grey page, and stands
+        // forward by that alone (see `.settings-grouped`). A desktop had an
+        // outlined card on a white page until it was given the phone's look.
+        'divide-y divide-border overflow-hidden rounded-2xl bg-card',
         className,
       )}
     >
@@ -245,11 +245,11 @@ export function SettingsCard({ children, className }: { children: ReactNode; cla
   );
 }
 
-/** A group's heading on a phone: small capitals in grey, in line with the rows' words. */
+/** A group's heading: small capitals in grey, in line with the rows' words. */
 export const GROUPED_HEADING = 'text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-foreground';
 
 /**
- * Starts a row's dividing line at its words, as iOS does, on a phone.
+ * Starts a row's dividing line at its words, as iOS does.
  *
  * The line itself is the card's (`divide-y` puts it across the whole row).
  * This goes on the element holding the row's words and paints the card's own
@@ -263,12 +263,13 @@ export const INSET_RULE = "before:pointer-events-none before:absolute before:-to
 export const INSET_RULE_ROW = 'relative overflow-x-clip';
 
 /**
- * The coloured tile at the head of a row on a phone, with a page's icon in
- * white on it. `hero` is the large one at the head of a home's menu.
+ * The coloured tile at the head of a row, with a page's icon in white on
+ * it. `hero` is the large one at the head of a home's menu, and `rail` the
+ * small one in a desktop's side menu.
  */
 export function SettingsIconTile({ tone, size = 'row', children }: {
   tone: SettingsTone;
-  size?: 'row' | 'hero';
+  size?: 'row' | 'hero' | 'rail';
   children: ReactNode;
 }) {
   return (
@@ -280,7 +281,9 @@ export function SettingsIconTile({ tone, size = 'row', children }: {
         'flex shrink-0 items-center justify-center text-white',
         size === 'hero'
           ? 'h-[3.75rem] w-[3.75rem] rounded-2xl [&>svg]:h-8 [&>svg]:w-8'
-          : 'h-[1.875rem] w-[1.875rem] rounded-lg [&>svg]:h-[1.0625rem] [&>svg]:w-[1.0625rem]',
+          : size === 'rail'
+            ? 'h-[1.375rem] w-[1.375rem] rounded-md [&>svg]:h-3 [&>svg]:w-3'
+            : 'h-[1.875rem] w-[1.875rem] rounded-lg [&>svg]:h-[1.0625rem] [&>svg]:w-[1.0625rem]',
       )}
     >
       {children}
@@ -355,7 +358,7 @@ export function SettingsRow({ title, description, info, control, leading, indent
     <>
       {leading && <div className="flex shrink-0 items-center">{leading}</div>}
       {/* An indented row is tinted, and the card-coloured cover would show on it: its line runs the full width. */}
-      <div className={cn('min-w-0 flex-1', phone && !indent && INSET_RULE)}>
+      <div className={cn('min-w-0 flex-1', !indent && INSET_RULE)}>
         {title && (
           <div className={cn('flex items-center gap-1.5 text-sm', indent ? 'font-normal' : 'font-medium')}>
             <span className="min-w-0">{title}</span>
@@ -372,7 +375,7 @@ export function SettingsRow({ title, description, info, control, leading, indent
   );
   const rowClass = cn(
     'flex min-h-[3.25rem] w-full items-center gap-3 px-4 py-2.5 text-left',
-    phone && INSET_RULE_ROW,
+    INSET_RULE_ROW,
     indent && 'min-h-[2.75rem] bg-muted/25 pl-11',
     // A touch has no hover, and a hover style there sticks to the row last
     // pressed until something else is: on a phone the row answers the press.

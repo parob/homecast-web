@@ -52,7 +52,7 @@ import { NotificationsSection } from './NotificationsSection';
 import { SettingsSearch } from './SettingsSearch';
 import { ShareLinkPage } from './ShareLinks';
 import {
-  GROUPED_HEADING, SettingsCard, SettingsGroup, SettingsLayoutProvider, SettingsNavRow, SettingsPageHeader,
+  GROUPED_HEADING, SettingsCard, SettingsGroup, SettingsIconTile, SettingsLayoutProvider, SettingsNavRow, SettingsPageHeader,
   SettingsSwitchRow, type SettingsLayout,
 } from './kit';
 
@@ -668,8 +668,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
   // ---- Desktop: rail + page -------------------------------------------------
 
   const railRow = (active: boolean) => cn(
-    'mx-2 flex w-[calc(100%-1rem)] items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors',
-    active ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
+    'mx-2 flex w-[calc(100%-1rem)] items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm text-foreground transition-colors',
+    // Darker than the menu's own grey, which `bg-muted` no longer is.
+    active ? 'bg-foreground/[0.08] font-medium' : 'hover:bg-foreground/[0.04]',
   );
 
   // A share link is opened from its home's Sharing page, and is still there.
@@ -677,7 +678,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
 
   const desktop = (
     <>
-      <div className="flex shrink-0 items-center gap-4 border-b py-3 pl-5 pr-3">
+      {/* The bar and the menu are a shade darker than the page, as a Mac's
+          own Settings draws its sidebar. */}
+      <div className="flex shrink-0 items-center gap-4 border-b bg-muted/50 py-3 pl-5 pr-3">
         <DialogTitle className="text-base font-semibold">Settings</DialogTitle>
         <SettingsSearch
           flags={flags}
@@ -698,7 +701,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
         {/* Narrower below a wide window: between the phone layout and a
             full-size dialog the rail took a third of the width, and every
             page beside it was cramped. */}
-        <nav aria-label="Settings" className="w-[12.5rem] shrink-0 overflow-y-auto border-r bg-muted/20 pb-3 lg:w-[15.25rem]" data-testid="settings-rail">
+        <nav aria-label="Settings" className="w-[12.5rem] shrink-0 overflow-y-auto border-r bg-muted/50 pb-3 lg:w-[15.25rem]" data-testid="settings-rail">
           {groups.map(group => (
             <div key={group.id}>
               {group.label ? (
@@ -706,8 +709,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   {group.label}
                 </p>
               ) : (
-                // A group without a heading is set apart by a rule.
-                <div aria-hidden="true" className="mx-[1.125rem] mb-2 mt-3 border-t border-border/70" />
+                // A group without a heading is set apart by space alone:
+                // the tiles' colours already tell the rows apart.
+                <div aria-hidden="true" className="h-4" />
               )}
               {group.items.map(item => {
                 const Icon = iconFor(item.id);
@@ -731,10 +735,12 @@ export function SettingsDialog(props: SettingsDialogProps) {
                               data-testid="settings-home-row"
                               className={cn(railRow(false), open && 'font-medium text-foreground')}
                             >
-                              <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+                              <SettingsIconTile tone={SETTINGS_PAGE_TONE.homes} size="rail"><HomeIcon /></SettingsIconTile>
+                              <span className="min-w-0 flex-1 truncate">{home.name}</span>
+                              {/* The dashboard's own status for the home, after its name. */}
+                              <span className="flex h-4 w-2 shrink-0 items-center justify-center">
                                 <HomeStatusDot home={home} />
                               </span>
-                              <span className="min-w-0 flex-1 truncate">{home.name}</span>
                               {home.role && home.role !== 'owner' && (
                                 <span className="shrink-0 text-[11px] font-normal text-muted-foreground">Shared</span>
                               )}
@@ -754,7 +760,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                                       onClick={() => navigate('homes', { homeId: home.id, homePage: page })}
                                       aria-current={active ? 'page' : undefined}
                                       data-testid={`settings-home-page-${page}`}
-                                      className={cn(railRow(active), 'py-1 pl-9')}
+                                      className={cn(railRow(active), 'py-1 pl-[2.875rem]', !active && 'text-muted-foreground')}
                                     >
                                       <span className="min-w-0 flex-1 truncate">{HOME_PAGE_LABEL[page]}</span>
                                     </button>
@@ -769,7 +775,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                         enabled={!isCommunity && isPaidPlan(props.accountType)}
                         row={(key, label, value) => (
                           <button key={key} type="button" title={value} onClick={() => navigate('homes', { anchor: 'setup' })} className={railRow(false)}>
-                            <Cloud className="h-4 w-4 shrink-0" />
+                            <SettingsIconTile tone={SETTINGS_PAGE_TONE.homes} size="rail"><Cloud /></SettingsIconTile>
                             <span className="min-w-0 flex-1 truncate">{label}</span>
                             <span className="shrink-0 text-[11px] font-normal text-muted-foreground">Setting up</span>
                           </button>
@@ -781,7 +787,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
                         onClick={() => navigate('homes', { add: true })}
                         className={railRow(false)}
                       >
-                        <Plus className="h-4 w-4 shrink-0" />
+                        <span className="flex h-[1.375rem] w-[1.375rem] shrink-0 items-center justify-center text-primary" aria-hidden="true">
+                          <Plus className="h-4 w-4" />
+                        </span>
                         <span className="min-w-0 flex-1 truncate">Add a home</span>
                       </button>
                     </div>
@@ -796,8 +804,12 @@ export function SettingsDialog(props: SettingsDialogProps) {
                     aria-current={active ? 'page' : undefined}
                     className={railRow(active)}
                   >
-                    <Icon className="h-4 w-4 shrink-0" />
+                    <SettingsIconTile tone={SETTINGS_PAGE_TONE[item.id]} size="rail"><Icon /></SettingsIconTile>
                     <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                    {/* The plan's name beside Plan, as the phone's card says it. */}
+                    {item.id === 'plan' && plan && (
+                      <span className="shrink-0 text-[11px] font-normal text-muted-foreground" data-testid="settings-rail-plan">{plan}</span>
+                    )}
                   </button>
                 );
               })}
@@ -805,7 +817,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
           ))}
         </nav>
         <div ref={contentRef} className="min-w-0 flex-1 overflow-y-auto" data-testid="settings-page">
-          <div className="p-5 lg:p-6">{page}</div>
+          {/* A column, not the window's width: a row's name and its control
+              are one thing, and a wide card pulls them apart. */}
+          <div className="max-w-[40rem] p-5 lg:p-6">{page}</div>
         </div>
       </div>
     </>
@@ -1002,10 +1016,11 @@ export function SettingsDialog(props: SettingsDialogProps) {
         // a phone and draws a ring nobody asked for on a desktop.
         onOpenAutoFocus={e => { e.preventDefault(); (e.currentTarget as HTMLElement | null)?.focus(); }}
         className={cn(
-          'flex flex-col gap-0 overflow-hidden p-0',
+          // `settings-grouped`: the grey page and white cards of iOS's own
+          // Settings (index.css), on a phone and a desktop alike.
+          'settings-grouped flex flex-col gap-0 overflow-hidden p-0',
           phone
-            // `settings-grouped`: the grey page and white cards of iOS's own Settings (index.css).
-            ? 'settings-grouped !h-[100dvh] !max-h-[100dvh] !w-[100vw] !max-w-[100vw] !rounded-none border-0'
+            ? '!h-[100dvh] !max-h-[100dvh] !w-[100vw] !max-w-[100vw] !rounded-none border-0'
             : 'h-[min(47.5rem,calc(100dvh-4rem))] w-[calc(100vw-2rem)] max-w-[65rem] sm:max-w-[65rem]',
           'focus:outline-none',
         )}
