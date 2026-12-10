@@ -480,7 +480,9 @@ export function SettingsSegmented<T extends string>({ value, options, onChange, 
             onClick={() => onChange(option.value)}
             className={cn(
               'rounded-md px-3 py-1 text-xs transition-colors disabled:opacity-50',
-              selected ? 'bg-background font-semibold text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+              // The card's colour, not the page's: on a phone the page is grey, and a
+              // grey choice on a grey track is hard to tell from the others.
+              selected ? 'bg-card font-semibold text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
             )}
           >
             {option.label}

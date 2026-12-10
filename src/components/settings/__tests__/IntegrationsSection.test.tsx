@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const state = vi.hoisted(() => ({
   data: new Map<unknown, unknown>(),
@@ -92,30 +92,62 @@ describe('IntegrationsSection', () => {
     }
   });
 
-  it('shows connected apps to everyone, with what each may reach and when it was used', () => {
+  it('shows connected apps to everyone: the app, what it may reach in two words, and when it was last used', () => {
     show(false);
     const apps = within(group('connected-apps') as HTMLElement);
     const row = apps.getByTestId('connected-app');
     expect(row.textContent).toContain('Claude');
-    expect(row.textContent).toContain('mcp');
-    expect(row.textContent).toContain('County Hall (control), Beach House (view)');
-    expect(row.textContent).toContain('Authorized');
-    expect(row.textContent).toContain('Last used');
+    // Both homes, one of them to look at only.
+    expect(within(row).getByTestId('connected-app-summary').textContent).toMatch(/^All homes · used /);
+    // The scope tags every app is granted alike are gone from the row.
+    expect(row.textContent).not.toContain('mcp');
+    expect(row.textContent).not.toContain('Authorized');
   });
 
-  it('keeps permission editing and revoking on the app', () => {
+  it("opens an app on its own page: what it can do, each home's choice, and the way out", async () => {
+    show(true);
+    fireEvent.click(screen.getByTestId('connected-app'));
+    const page = within(screen.getByTestId('connected-app-page'));
+    // A page about that app: the list and the developer groups step aside.
+    expect(group('connected-apps')).toBeNull();
+    expect(group('endpoints')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(page.getByRole('heading', { level: 2, name: 'Claude' })).toBeTruthy();
+    expect(page.getByTestId('connected-app-facts').textContent).toMatch(/^Connected .* · last used /);
+    expect(within(page.getByTestId('app-can-see')).getByLabelText('Yes')).toBeTruthy();
+    expect(within(page.getByTestId('app-can-control')).getByLabelText('Yes')).toBeTruthy();
+
+    const homes = page.getAllByTestId('app-home');
+    expect(homes.map(row => row.textContent?.replace(/OffViewControl$/, ''))).toEqual(['County Hall', 'Beach House']);
+    const chosen = (row: HTMLElement) => within(row).getByRole('radio', { checked: true }).textContent;
+    expect(homes.map(chosen)).toEqual(['Control', 'View']);
+
+    // A choice saves as it is made: no Save button.
+    expect(page.queryByRole('button', { name: 'Save' })).toBeNull();
+    state.mutate.mockResolvedValue({ data: { updateAuthorizedApp: { success: true } } });
+    fireEvent.click(within(homes[1]).getByRole('radio', { name: 'Off' }));
+    expect(state.mutate).toHaveBeenCalledWith({ variables: {
+      clientId: 'c1', homePermissions: JSON.stringify({ HALL: 'control' }),
+    } });
+    await waitFor(() => expect(chosen(page.getAllByTestId('app-home')[1])).toBe('Off'));
+
+    // The way back, and the way out.
+    fireEvent.click(page.getByTestId('app-remove'));
+    expect(screen.getByText("Remove Claude's access?")).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(page.getByRole('button', { name: 'Connected apps' }));
+    expect(group('connected-apps')).toBeTruthy();
+    expect(group('endpoints')).toBeTruthy();
+  });
+
+  it('puts a choice back, and says so, when it could not be saved', async () => {
     show(false);
     fireEvent.click(screen.getByTestId('connected-app'));
-    const dialog = within(screen.getByRole('dialog'));
-    expect(dialog.getByText('Edit App Permissions')).toBeTruthy();
-    expect(dialog.getByLabelText('County Hall')).toBeTruthy();
-    expect(dialog.getAllByRole('button', { name: /Full control/ })).toHaveLength(2);
-    expect(dialog.getByRole('button', { name: 'Revoke App' })).toBeTruthy();
-
-    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
-    expect(state.mutate).toHaveBeenCalledWith({ variables: {
-      clientId: 'c1', homePermissions: JSON.stringify({ HALL: 'control', BEACH: 'view' }),
-    } });
+    state.mutate.mockRejectedValue(new Error('offline'));
+    const beach = () => screen.getAllByTestId('app-home')[1];
+    fireEvent.click(within(beach()).getByRole('radio', { name: 'Control' }));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('could not be saved'));
+    expect(within(beach()).getByRole('radio', { checked: true }).textContent).toBe('View');
   });
 
   it('holds the developer groups back until Developer Mode, and says where that is', () => {
@@ -128,14 +160,20 @@ describe('IntegrationsSection', () => {
     expect(state.navigate).toHaveBeenCalledWith('help', { anchor: 'developer' });
   });
 
-  it('lists every endpoint with its address and a way to copy it', () => {
+  it('lists every endpoint: its name, its address on one line, and a button that copies the whole of it', () => {
     show(true);
     const rows = within(group('endpoints') as HTMLElement).getAllByTestId('api-endpoint');
-    expect(rows.map(r => r.firstChild?.textContent)).toEqual(['MCP', 'GraphQL', 'REST', 'MQTT', 'Home Assistant']);
-    expect(rows[0].textContent).toContain('https://api.test/mcp');
-    expect(rows[3].textContent).toContain('mqtt.homecast.cloud:8883');
-    expect(rows[3].textContent).toContain('Open MQTT Browser');
-    expect(rows[4].textContent).toContain('Setup guide');
+    const address = (row: HTMLElement) => within(row).getByTestId('api-endpoint-address').textContent;
+    expect(rows.map(r => r.textContent?.replace(address(r) ?? '', ''))).toEqual(['MCP', 'GraphQL', 'REST', 'MQTT', 'Home Assistant']);
+    // Shown without the scheme, which they all share.
+    expect(rows.map(address)).toEqual([
+      'api.test/mcp', 'api.test/graphql', 'api.test/rest', 'mqtt.homecast.cloud:8883', 'github.com/parob/homecast-hass',
+    ]);
+    // How to use one is behind ⓘ, with its links, not a sentence under the address.
+    expect(rows[3].textContent).not.toContain('Open MQTT Browser');
+    fireEvent.click(within(rows[3]).getByRole('button', { name: 'About MQTT' }));
+    expect(screen.getByText('Open MQTT Browser')).toBeTruthy();
+    expect(within(rows[1]).queryByRole('button', { name: 'About GraphQL' })).toBeNull();
 
     fireEvent.click(within(rows[1]).getByRole('button', { name: 'Copy GraphQL URL' }));
     expect(copy).toHaveBeenCalledWith('https://api.test/graphql');
@@ -144,15 +182,17 @@ describe('IntegrationsSection', () => {
   it('tells a Basic account what the MQTT broker needs instead of offering the browser', () => {
     show(true, 'free');
     const mqtt = within(group('endpoints') as HTMLElement).getAllByTestId('api-endpoint')[3];
-    expect(mqtt.textContent).toContain('Available on the Standard plan');
-    expect(mqtt.textContent).not.toContain('Open MQTT Browser');
+    fireEvent.click(within(mqtt).getByRole('button', { name: 'About MQTT' }));
+    expect(screen.getByText(/Available on the Standard plan/)).toBeTruthy();
+    expect(screen.queryByText('Open MQTT Browser')).toBeNull();
   });
 
   it('has no Homecast MQTT broker to point at in Community', () => {
     state.isCommunity = true;
     show(true);
-    const labels = within(group('endpoints') as HTMLElement).getAllByTestId('api-endpoint').map(r => r.firstChild?.textContent);
-    expect(labels).toEqual(['MCP', 'GraphQL', 'REST', 'Home Assistant']);
+    const rows = within(group('endpoints') as HTMLElement).getAllByTestId('api-endpoint');
+    expect(rows.map(r => r.textContent?.replace(within(r).getByTestId('api-endpoint-address').textContent ?? '', '')))
+      .toEqual(['MCP', 'GraphQL', 'REST', 'Home Assistant']);
   });
 
   it('lists tokens with what they reach, and can make and revoke them', () => {
@@ -161,9 +201,8 @@ describe('IntegrationsSection', () => {
     const row = tokens.getByTestId('access-token');
     expect(row.textContent).toContain('Shortcuts');
     expect(row.textContent).toContain('hc_8f2k…');
-    expect(row.textContent).toContain('County Hall (control)');
-    expect(row.textContent).toContain('Expires: Never');
-    expect(row.textContent).toContain('Last used:');
+    // What it reaches in two words, when it was last used, and when it lapses.
+    expect(within(row).getByTestId('access-token-summary').textContent).toMatch(/^1 of 2 homes · used .* · never expires$/);
     expect(tokens.getByRole('button', { name: 'Revoke' })).toBeTruthy();
 
     fireEvent.click(tokens.getByRole('button', { name: 'Create Token' }));

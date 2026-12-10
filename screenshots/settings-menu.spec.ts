@@ -244,6 +244,21 @@ test.describe('Settings: the homes, then every page by name', () => {
     await expect(dialog.locator('[data-settings-group="connected-apps"]')).toBeVisible();
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(OUT, `${label}-7-connected-apps.png`) });
+
+    // An app is the app, what it may reach in two words and when it was used;
+    // its own page says the rest, and steps back to the list.
+    const app = dialog.getByTestId('connected-app').first();
+    await expect(app.getByTestId('connected-app-summary')).toContainText(/homes|access|only/i);
+    await app.click();
+    const appPage = dialog.getByTestId('connected-app-page');
+    await expect(appPage.getByTestId('app-can-see')).toBeVisible();
+    await expect(appPage.getByTestId('app-home').first().getByRole('radio', { name: 'Control' })).toBeVisible();
+    await expect(dialog.locator('[data-settings-group="endpoints"]')).toHaveCount(0);
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(OUT, `${label}-14-connected-app.png`) });
+    await dialog.getByRole('button', { name: 'Connected apps' }).first().click();
+    await expect(dialog.locator('[data-settings-group="connected-apps"]')).toBeVisible();
+
     if (mobile) await dialog.getByRole('button', { name: 'Settings' }).first().click();
 
     await go(page, mobile, 'Help & About');
