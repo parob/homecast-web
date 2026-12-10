@@ -365,9 +365,12 @@ describe('a home: Apple Home', () => {
     expect(screen.queryAllByTestId('apple-home-event')).toHaveLength(0);
     expect(screen.queryByText('Recently')).toBeNull();
     fireEvent.click(history);
-    expect(screen.getAllByTestId('apple-home-event').map(row => row.textContent?.replace(/\d.*$/, ''))).toEqual([
-      'Connected', 'Asked your devices at home to reconnect it', 'Disconnected', 'Connected',
-    ]);
+    // Each row's title is its own element: the time beside it is written the
+    // way the reader's locale writes it, so it is not part of what is compared.
+    const titles = ['Connected', 'Asked your devices at home to reconnect it', 'Disconnected', 'Connected'];
+    const rows = screen.getAllByTestId('apple-home-event');
+    expect(rows).toHaveLength(titles.length);
+    titles.forEach((title, index) => expect(within(rows[index]).getByText(title)).toBeTruthy());
     fireEvent.click(history);
     expect(screen.queryAllByTestId('apple-home-event')).toHaveLength(0);
   });
