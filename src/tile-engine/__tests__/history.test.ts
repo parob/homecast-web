@@ -265,7 +265,7 @@ describe('the ready-made tiles that draw history', () => {
     expect(chosen.html).toContain('<span>61.0%</span>');
     const none = await everywhere('reading-with-its-day', { settings: { accessory: 'a3' }, history: {} });
     expect(none.wrong).toEqual([]);
-    expect(none.html).toContain('<span>21.0</span>');
+    expect(none.html).toContain('<span>21.0°</span>');
     expect(none.html).toContain('No history yet');
     // An accessory with nothing to read says so instead of drawing a figure.
     const light = await everywhere('reading-with-its-day', { settings: { accessory: 'a2' }, history: {} });
