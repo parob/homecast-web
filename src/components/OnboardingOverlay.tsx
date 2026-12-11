@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { CLOUD_PLAN_HOMES } from '@/lib/cloud-relay-copy';
 import { Cloud, Users, ArrowLeft, Copy, Check, ChevronDown, ChevronUp, ChevronRight, LaptopMinimal, Tv, Sparkle } from 'lucide-react';
 import { usePricing } from '@/lib/pricing';
-import { isPaidPlan } from '@/lib/plan';
+import { FREE_PLAN_NAME, PAID_PLAN_NAME, isPaidPlan } from '@/lib/plan';
 import { purchasePlan } from '@/lib/purchase';
 import { ACCEPT_HOME_INVITATION, REJECT_HOME_INVITATION } from '@/lib/graphql/mutations';
 import { GET_PENDING_INVITATIONS } from '@/lib/graphql/queries';
@@ -216,7 +216,7 @@ function MacSetupStep({ isInMacApp, isInMobileApp, onComplete, onUpgradeStandard
       {isPaidPlan(accountType) ? (
         <div className="rounded-lg border border-primary/50 p-3 space-y-2">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-medium">Standard</h3>
+            <h3 className="text-sm font-medium">{PAID_PLAN_NAME}</h3>
             <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-green-500/10 text-green-600">Current plan</span>
           </div>
           <p className="text-xs text-muted-foreground">Unlimited accessories · {pricing.standard.formatted}/mo</p>
@@ -229,7 +229,7 @@ function MacSetupStep({ isInMacApp, isInMobileApp, onComplete, onUpgradeStandard
           <p className="text-xs font-medium text-muted-foreground">Choose your plan:</p>
           <div className="grid grid-cols-2 gap-3">
             <div className="rounded-lg border p-3 space-y-2 flex flex-col">
-              <h3 className="text-sm font-medium">Basic</h3>
+              <h3 className="text-sm font-medium">{FREE_PLAN_NAME}</h3>
               <p className="text-xs text-muted-foreground flex-1">10 accessories</p>
               <p className="text-sm font-medium">Free</p>
               <Button variant="outline" size="sm" className="w-full text-xs" onClick={onComplete}>
@@ -237,7 +237,7 @@ function MacSetupStep({ isInMacApp, isInMobileApp, onComplete, onUpgradeStandard
               </Button>
             </div>
             <div className="rounded-lg border border-primary/50 p-3 space-y-2 flex flex-col">
-              <h3 className="text-sm font-medium">Standard</h3>
+              <h3 className="text-sm font-medium">{PAID_PLAN_NAME}</h3>
               <p className="text-xs text-muted-foreground flex-1">Unlimited accessories</p>
               <p className="text-sm font-medium">{pricing.standard.formatted}/mo</p>
               <Button size="sm" className="w-full text-xs" onClick={() => { onComplete(); onUpgradeStandard(); }}>
@@ -266,14 +266,14 @@ function CloudSetupStep({ onComplete, onBack, pricing, cloudSignupsAvailable = t
   onBack: () => void;
   pricing: NonNullable<ReturnType<typeof usePricing>>;
   cloudSignupsAvailable?: boolean;
-  /** Already on Standard (or a relay account): the cloud relay is included, nothing to buy. */
+  /** Already on the paid plan (or a relay account): the cloud relay is included, nothing to buy. */
   hasPaidPlan?: boolean;
   hasHomes?: boolean;
   onAddHomeInSettings?: () => void;
 }) {
   const [loading, setLoading] = useState(false);
 
-  // The cloud relay is part of Standard, so this step sells Standard.
+  // The cloud relay is part of the paid plan, so this step sells that plan.
   // Paying doesn't register a home. The home is added straight afterwards, in
   // Settings → Homes, where the customer gives the Apple ID they'll invite
   // from and can change the relay. Stripe returns there on its own (the
@@ -284,7 +284,7 @@ function CloudSetupStep({ onComplete, onBack, pricing, cloudSignupsAvailable = t
     try {
       const result = await purchasePlan();
       if (result.upgraded) {
-        toast.success("You're on Standard");
+        toast.success(`You're on ${PAID_PLAN_NAME}`);
         if (onAddHomeInSettings) onAddHomeInSettings();
         else onComplete();
       } else if (result.redirectUrl) {
@@ -306,7 +306,7 @@ function CloudSetupStep({ onComplete, onBack, pricing, cloudSignupsAvailable = t
         {hasPaidPlan && (
           <p className="text-xs font-medium text-green-600 flex items-center gap-1">
             <Check className="h-3 w-3" />
-            Standard plan active · cloud relay included
+            {PAID_PLAN_NAME} plan active · cloud relay included
           </p>
         )}
         <p className="text-sm text-muted-foreground">
@@ -355,7 +355,7 @@ function CloudSetupStep({ onComplete, onBack, pricing, cloudSignupsAvailable = t
       </div>
 
       <div className="rounded-lg border border-primary/50 p-3 space-y-2 flex flex-col">
-        <h3 className="text-sm font-medium">Standard</h3>
+        <h3 className="text-sm font-medium">{PAID_PLAN_NAME}</h3>
         <p className="text-xs text-muted-foreground flex-1">Unlimited accessories · cloud relay included</p>
         <p className="text-xs text-muted-foreground">{CLOUD_PLAN_HOMES} Email us if you need more.</p>
         <p className="text-sm font-medium">{pricing.standard.formatted}/mo</p>
@@ -608,7 +608,7 @@ function CommunitySetupStep({ onComplete, onOpenSettings }: {
 export function OnboardingOverlay({ isInMacApp, isInMobileApp, onComplete, onUpgradeStandard, userEmail, onInvalidateHomes, cloudSignupsAvailable = true, accountType, initialStep = 'intent', hasHomes, onAddHomeInSettings }: OnboardingOverlayProps) {
   const [step, setStep] = useState<WizardStep>(initialStep);
   const pricing = usePricing();
-  // The cloud relay comes with Standard; a relay account needs no plan at all.
+  // The cloud relay comes with the paid plan; a relay account needs no plan at all.
   const hasPaidPlan = isPaidPlan(accountType) || accountType === 'managed';
   /** Nothing to sell and nothing to name — Settings → Homes takes it from here. */
   const cloudHandsOffToSettings = Boolean(onAddHomeInSettings) && (hasPaidPlan || Boolean(hasHomes));

@@ -57,7 +57,7 @@ Homecast connects through a **relay**: a Mac with access to your Apple Home. Use
 |---|---|
 | **Community Edition** | Your own Mac. Free, open source, with unlimited accessories on your local network. |
 | **Cloud with your own relay** | Your own Mac and a Homecast account, with remote access through Homecast. |
-| **Cloud Relay** | The Standard plan and an Apple TV or HomePod at home. Homecast runs the relay; you don't need a Mac. |
+| **Cloud Relay** | The Cloud plan and an Apple TV or HomePod at home. Homecast runs the relay; you don't need a Mac. |
 
 Your own relay needs to stay awake. New Cloud accounts may still need waiting-list approval. See [plans](/plans) for the limits.
 
@@ -77,7 +77,7 @@ The [source](https://github.com/parob/homecast) is available under the MIT licen
 
 [Create an account](/signup), then connect a [relay on your Mac](https://docs.homecast.cloud/guides/self-hosted) or follow the [Cloud Managed setup](https://docs.homecast.cloud/guides/cloud-managed).
 
-Basic is free and ad-supported, with up to ten accessories on your own relay. Standard removes the limit and includes a relay we run for you.
+Standard is free and ad-supported, with up to ten accessories on your own relay. Cloud removes the limit and includes a relay we run for you.
 
 Managed setup needs an Apple Home invitation, so allow time for it to connect.
 

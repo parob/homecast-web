@@ -20,7 +20,7 @@
  * rendering the dialog.
  */
 
-import { isPaidPlan } from './plan';
+import { PAID_PLAN_NAME, isPaidPlan } from './plan';
 
 export type SetupOptionId = 'mac' | 'hub' | 'invitation' | 'demo';
 
@@ -80,10 +80,10 @@ export function setupOptions({
   cloudSignupsAvailable = true,
   offerDemo = false,
 }: SetupOptionFlags): SetupOption[] {
-  // Standard covers a relay on your own Mac and the cloud relay alike, so a
+  // The paid plan covers a relay on your own Mac and the cloud relay alike, so a
   // paying account has nothing left to buy on either answer.
   const paid = isPaidPlan(accountType);
-  const planNote = paid ? 'Included in your Standard plan' : undefined;
+  const planNote = paid ? `Included in your ${PAID_PLAN_NAME} plan` : undefined;
   // A relay account is Homecast's own: no plan, and nothing to sell it.
   const covered = paid || accountType === 'managed';
   // Nothing left to sell and nothing to decide: adding a further home is a

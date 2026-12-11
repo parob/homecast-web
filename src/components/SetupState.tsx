@@ -6,7 +6,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Monitor, Cloud, Loader2, Copy, Check, ChevronDown, ChevronUp, AlertCircle, Users, ArrowRight, LaptopMinimal, Tv, Sparkle } from 'lucide-react';
 import { config } from '@/lib/config';
 import { usePricing } from '@/lib/pricing';
-import { isPaidPlan } from '@/lib/plan';
+import { PAID_PLAN_NAME, isPaidPlan } from '@/lib/plan';
 import { GET_MY_ENROLLMENTS } from '@/lib/graphql/queries';
 import { CONFIRM_INVITE_SENT, RESET_INVITE_STATUS } from '@/lib/graphql/mutations';
 import type { MyCloudManagedEnrollmentsResponse, CustomerEnrollmentInfo, HomeKitHome } from '@/lib/graphql/types';
@@ -117,7 +117,7 @@ function WaitingForMac({ isDarkBackground, onSetupCloud, onSwitchToCloud, onLook
 }) {
   const pricing = usePricing();
   const switchAction = onSwitchToCloud ?? onSetupCloud;
-  // The cloud relay comes with Standard, so for a paying account moving to it
+  // The cloud relay comes with the paid plan, so for a paying account moving to it
   // is a switch, and for anyone else it is the reason to subscribe.
   const paid = isPaidPlan(accountType);
 
@@ -136,7 +136,7 @@ function WaitingForMac({ isDarkBackground, onSetupCloud, onSwitchToCloud, onLook
         {paid && (
           <div className={`flex items-center gap-2 mb-6 text-xs ${isDarkBackground ? 'text-green-400' : 'text-green-600'}`}>
             <Check className="h-3.5 w-3.5" />
-            <span>Standard plan active · Unlimited accessories</span>
+            <span>{PAID_PLAN_NAME} plan active · Unlimited accessories</span>
           </div>
         )}
 
@@ -174,7 +174,7 @@ function WaitingForMac({ isDarkBackground, onSetupCloud, onSwitchToCloud, onLook
                   {paid ? 'Switch to Cloud relay instead' : 'Set up a Cloud relay instead'}
                 </Button>
                 <p className={`text-xs text-center ${isDarkBackground ? 'text-white/60' : 'text-muted-foreground'}`}>
-                  Always on · no Mac needed{paid ? ' · included in your plan' : pricing ? ` · with Standard, ${pricing.standard.formatted}/mo` : ''}
+                  Always on · no Mac needed{paid ? ' · included in your plan' : pricing ? ` · with ${PAID_PLAN_NAME}, ${pricing.standard.formatted}/mo` : ''}
                 </p>
               </div>
             ) : (
@@ -544,7 +544,7 @@ export function SetupState({
   cloudSignupsAvailable = true,
 }: SetupStateProps) {
   // A home on its way onto the cloud relay: show how far it has got. The plan
-  // cannot answer this — Standard covers a relay on your own Mac as well — so
+  // cannot answer this — the paid plan covers a relay on your own Mac as well — so
   // it is asked of the enrolments themselves.
   // Once enrollment is active, HomeMember is created → homes.length > 0 → normal view takes over
   if (hasPendingEnrollment && !homes.length) {

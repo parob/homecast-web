@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { CopyButton } from '@/components/SetupState';
 import { usePricing, getPricing } from '@/lib/pricing';
-import { isPaidPlan } from '@/lib/plan';
+import { PAID_PLAN_NAME, isPaidPlan } from '@/lib/plan';
 import { isNativePurchaseAvailable } from '@/lib/platform';
 import { isCommunity } from '@/lib/config';
 import { regionLabel, guessRegion, REGION_OPTIONS } from '@/lib/regions';
@@ -53,7 +53,7 @@ interface HomesSectionProps {
   prefilledHomeName?: string;
   autoOpenEnroll?: boolean;
   accountType: string;
-  /** Subscribe to Standard in order to put a home on the cloud relay. */
+  /** Subscribe to the paid plan in order to put a home on the cloud relay. */
   handleUpgradeForCloudRelay: () => Promise<void>;
   isInMacApp: boolean;
   isInMobileApp: boolean;
@@ -299,7 +299,7 @@ export function HomesSection({ homes: homesProp, autoOpenEnroll, accountType, ha
   // `useHomes` is typed against the native bridge's HomeKitHome, which is the
   // same object with a looser `role`; the list only reads it.
   const homes = (liveHomes ?? homesProp) as HomeKitHome[];
-  // The cloud relay comes with the paid plan; Basic runs on your own Mac only.
+  // The cloud relay comes with the paid plan; the free plan runs on your own Mac only.
   const isCloudPlan = isPaidPlan(accountType) && !isCommunity;
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   // "Add a home" says how each way in works; only the cloud relay's goes on to
@@ -554,7 +554,7 @@ export function HomesSection({ homes: homesProp, autoOpenEnroll, accountType, ha
             asks for them here gets them. */}
         {onOpenShare && <CrossHomeShareLinks onOpen={onOpenShare} />}
 
-        {/* Basic runs on your own Mac. The cloud relay is the reason to move up,
+        {/* The free plan runs on your own Mac. The cloud relay is the reason to move up,
             so it is offered here, under the homes it would serve. */}
         {!isCloudPlan && !isCommunity && (
           <SettingsGroup title="Homecast Cloud" id="cloud-relay">
@@ -566,10 +566,10 @@ export function HomesSection({ homes: homesProp, autoOpenEnroll, accountType, ha
               )}
               title="Run your homes without a Mac"
               description={!cloudSignupsAvailable ? CLOUD_SIGNUPS_PAUSED : undefined}
-              info={`Homecast keeps your homes connected for you, always on. Included in the Standard plan (${pricing.standard.formatted}/mo). The number of homes on Homecast Cloud is limited and subject to fair use.`}
+              info={`Homecast keeps your homes connected for you, always on. Included in the ${PAID_PLAN_NAME} plan (${pricing.standard.formatted}/mo). The number of homes on Homecast Cloud is limited and subject to fair use.`}
               control={cloudSignupsAvailable ? (
                 <Button size="sm" className="text-xs" onClick={handleUpgradeForCloudRelay}>
-                  Upgrade to Standard for {pricing.standard.formatted}/mo
+                  Upgrade to {PAID_PLAN_NAME} for {pricing.standard.formatted}/mo
                 </Button>
               ) : undefined}
             />

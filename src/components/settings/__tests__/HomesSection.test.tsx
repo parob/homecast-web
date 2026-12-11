@@ -206,7 +206,7 @@ describe('Settings → Homes', () => {
     expect(screen.getByText('No homes connected yet.')).toBeTruthy();
   });
 
-  it('offers the cloud relay to a Basic account under its homes, and nothing that needs it', () => {
+  it('offers the cloud relay to an account on the free plan under its homes, and nothing that needs it', () => {
     renderHomes([home()], { accountType: 'free' });
     expect(screen.queryByRole('button', { name: 'Move to cloud' })).toBeNull();
     const offer = group('cloud-relay')!;
@@ -215,7 +215,7 @@ describe('Settings → Homes', () => {
     expect(document.body.textContent).toMatch(/limited and subject to fair use/);
     // How many homes a plan may hold is never put as a number.
     expect(document.body.textContent).not.toMatch(/\d+ homes?/);
-    fireEvent.click(within(offer).getByRole('button', { name: 'Upgrade to Standard for £7.99/mo' }));
+    fireEvent.click(within(offer).getByRole('button', { name: 'Upgrade to Cloud for £7.99/mo' }));
     expect(upgrade).toHaveBeenCalled();
   });
 
@@ -240,7 +240,7 @@ describe('Settings → Homes', () => {
     expect(screen.getByText('Which Apple ID will you invite the relay from?')).toBeTruthy();
   });
 
-  it('offers the upgrade for the cloud relay on Basic, from the same chooser', () => {
+  it('offers the upgrade for the cloud relay on the free plan, from the same chooser', () => {
     renderHomes([home()], { accountType: 'free' });
     fireEvent.click(screen.getByRole('button', { name: 'Add a home' }));
     const cloud = within(screen.getByTestId('add-home-cloud'));
@@ -251,7 +251,7 @@ describe('Settings → Homes', () => {
 
   it('says signups are paused instead of offering an upgrade that cannot be taken', () => {
     renderHomes([home()], { accountType: 'free', cloudSignupsAvailable: false });
-    expect(screen.queryByRole('button', { name: /Upgrade to Standard/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Upgrade to Cloud/ })).toBeNull();
     expect(screen.getByText('Signups paused while we are at capacity')).toBeTruthy();
   });
 

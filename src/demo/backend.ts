@@ -28,6 +28,7 @@ import {
 import { canonicalHistoryType } from '../history/keys';
 import { getProfile } from '../history/policy';
 import { mockHistoryData } from '../history/mock';
+import { readyMadeTile } from '@/tile-engine';
 import { toVirtualAccessory } from '../relay/virtual-accessories';
 import type { VirtualAccessoryDefinition } from '../automation/types/automation';
 import { demoCameraFrame, keepDemoLive, startDemoLive, stopDemoLive } from './cameras';
@@ -122,7 +123,8 @@ const homekitAutomations = rows(MOCK_HOMEKIT_AUTOMATIONS).map((row) => homekitAu
 const virtualAccessories: Json[] = [];
 // Tiles: pictures Homecast draws. The demo home starts with two, both shown
 // in Apple Home, drawn from accessories it really has so that what a visitor
-// sees on a tile is something they can find on the dashboard beside it.
+// sees on a tile is something they can find on the dashboard beside it: a
+// graph of the home's temperature, and a room's reading with its lights.
 const tiles: Json[] = [];
 const accessTokens = rows(MOCK_ACCESS_TOKENS);
 const webhooks = rows(MOCK_WEBHOOKS).map((row) => webhookRow({}, row));
@@ -697,6 +699,9 @@ function storedRow(entityType: string, entityId: string, homeId: unknown, data: 
   };
 }
 
+/** The tile the demo home has for the whole home: a graph. Agent's "change that tile" is about this one. */
+export const DEMO_GRAPH_TILE = 'tile-home';
+
 /** The demo home's tiles, made the first time they are asked for. */
 function demoTiles(): Json[] {
   if (tiles.length > 0 || tilesSeeded) return tiles;
@@ -718,9 +723,12 @@ function demoTiles(): Json[] {
       appleHome: true,
     }));
   }
-  tiles.push(storedRow('hc_tile', 'tile-home', HOME_ID, {
-    id: 'tile-home', name: 'Home', homeId: HOME_ID, kind: 'parts',
-    parts: [{ type: 'summary', of: 'lights_on' }, { type: 'summary', of: 'unlocked' }],
+  // The home's own tile is a graph: the ready-made Home temperature, drawn by
+  // the engine from the demo home's recorded day. It is the first thing on the
+  // dashboard, and a graph says "a tile can show anything" where two counts did not.
+  tiles.push(storedRow('hc_tile', DEMO_GRAPH_TILE, HOME_ID, {
+    id: DEMO_GRAPH_TILE, name: 'Home temperature', homeId: HOME_ID, kind: 'program',
+    program: { source: readyMadeTile('home-temperature')?.source ?? '', readyMade: 'home-temperature' },
     appleHome: true,
   }));
   return tiles;

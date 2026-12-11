@@ -356,7 +356,7 @@ import { SetupState, EnrollmentTrackerCard } from '@/components/SetupState';
 import { usePricing, getPricing } from '@/lib/pricing';
 import { purchasePlan, openManageSubscriptions } from '@/lib/purchase';
 import { isNativePurchaseAvailable } from '@/lib/platform';
-import { isPaidPlan } from '@/lib/plan';
+import { PAID_PLAN_NAME, isPaidPlan } from '@/lib/plan';
 import { isDemo } from '@/demo/mode';
 import { DemoHomeBar } from '@/components/layout/DemoHomeBar';
 import { isShare } from '@/share/mode';
@@ -2624,7 +2624,7 @@ const Dashboard = () => {
         if (isPaidPlan(result?.data?.account?.accountType)) {
           clearInterval(poll);
           if (addCloudHome) {
-            toast.success("You're on Standard. Add your home to the cloud relay.");
+            toast.success(`You're on ${PAID_PLAN_NAME}. Add your home to the cloud relay.`);
             setCloudCheckoutJustCompleted(true);
             setSettingsInitialTab('homes');
             setSettingsOpen(true);
@@ -6239,7 +6239,7 @@ const Dashboard = () => {
       // Nothing is leaving for checkout, so there is no return to prepare for.
       clearCheckoutIntent();
       if (result.upgraded) {
-        toast.success('Upgraded to Standard');
+        toast.success(`Upgraded to ${PAID_PLAN_NAME}`);
         await apolloClient.refetchQueries({ include: ['GetAccount', 'GetMe'] });
       } else if (result.error) {
         toast.error(result.error);
@@ -6314,7 +6314,7 @@ const Dashboard = () => {
 
   /**
    * Hand the wizard over to Settings → Homes, which owns the real add-a-home
-   * flow. Reached by someone who is already on Standard (nothing to buy) or
+   * flow. Reached by someone who is already on the paid plan (nothing to buy) or
    * already has homes (adding another is a Settings task, not a first run).
    *
    * Onboarding is marked complete on the way out, or the first-run effect

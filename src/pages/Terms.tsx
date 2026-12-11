@@ -73,7 +73,7 @@ const Terms = () => {
                   auto-renewing monthly subscription plan:
                 </p>
                 <ul className="list-disc list-inside text-muted-foreground space-y-1 ml-4 mb-3">
-                  <li><strong>Standard</strong> — unlimited HomeKit accessories, push notifications, MQTT broker, and the option of a cloud relay we host for you on dedicated Apple hardware (no Mac required at home; the number of homes on our cloud relays is limited and subject to fair use). Billed monthly. Web (Stripe): £7.99/month in the United Kingdom, $9.99/month elsewhere. App Store: the price shown at purchase, in your local currency.</li>
+                  <li><strong>Cloud</strong> — unlimited HomeKit accessories, push notifications, MQTT broker, and the option of a cloud relay we host for you on dedicated Apple hardware (no Mac required at home; the number of homes on our cloud relays is limited and subject to fair use). Billed monthly. Web (Stripe): £7.99/month in the United Kingdom, $9.99/month elsewhere. App Store: the price shown at purchase, in your local currency.</li>
                 </ul>
 
                 <h3 className="text-base font-semibold mt-4 mb-2">6.1 Auto-renewal</h3>
@@ -118,7 +118,7 @@ const Terms = () => {
                 <h3 className="text-base font-semibold mt-4 mb-2">6.5 No trials currently</h3>
                 <p className="text-muted-foreground leading-relaxed">
                   We do not currently offer free trials or introductory prices. The free tier
-                  (Basic) is genuinely free and ad-supported as described in section 7.
+                  (Standard) is genuinely free and ad-supported as described in section 7.
                 </p>
               </div>
 

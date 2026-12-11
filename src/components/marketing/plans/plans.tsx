@@ -6,19 +6,24 @@
  * its own (Android, Windows, a browser) go through a Mac that is on. So the
  * one difference a visitor has to grasp is who hosts that:
  *
- *   Basic      nobody. It works while the app is open, on iPhone and iPad.
- *   Standard   we do. It works all the time.
+ *   Standard   nobody. It works while the app is open, on iPhone and iPad.
+ *   Cloud      we do. It works all the time.
  *
  * Those are the two cards. Everything else is true and is one step away,
- * behind "More details": a Mac of your own can do the hosting on Basic for
+ * behind "More details": a Mac of your own can do the hosting on Standard for
  * free, and Community is the whole of Homecast on that Mac with no account.
  *
  * It has been three cards of four sentences each, a comparison chart, and two
  * relay cards under a "Homecast Cloud" box. Each asked the visitor to
- * understand the whole system before choosing, and Basic had to mean two
+ * understand the whole system before choosing, and the free plan had to mean two
  * things at once (with a Mac and without). Seventeen arrangements of the
  * three-plan version were drawn before this one; the fault was in showing
  * three, not in how they were laid out.
+ *
+ * The plans are called `free` and `paid` here, never by the words a visitor
+ * reads: those were swapped on 2026-12-11 (the free plan was "Basic" and is
+ * now "Standard"; the paid plan was "Standard" and is now "Cloud"), and the
+ * stored value `standard` still means the paid one. See lib/plan.ts.
  *
  * "Apple Home", "accessory". Plain words: no dashes in anything a visitor
  * reads. The word "relay" is not used: the lines say what it does.
@@ -29,9 +34,10 @@ import { Button } from '@/components/ui/button';
 import type { Pricing as PricingShape } from '@/lib/pricing';
 import { subscribePath } from '@/lib/signup-plan';
 import { APP_STORE_URL } from '@/components/marketing/landing/features';
+import { FREE_PLAN_NAME, PAID_PLAN_NAME } from '@/lib/plan';
 
 export interface Tier {
-  id: 'community' | 'basic' | 'standard';
+  id: 'community' | 'free' | 'paid';
   name: string;
   price: string;
   per?: string;
@@ -46,11 +52,11 @@ export interface Tier {
 /** The two plans the cards show. */
 export function tiers(p: PricingShape): Tier[] {
   return [
-    { id: 'basic', name: 'Basic', price: 'Free',
+    { id: 'free', name: FREE_PLAN_NAME, price: 'Free',
       headline: 'Works while the app is open.',
       body: 'Control your home from your iPhone or iPad.',
       small: 'Up to 10 accessories. Shows ads.' },
-    { id: 'standard', name: 'Standard', price: p.standard.formatted, per: '/month',
+    { id: 'paid', name: PAID_PLAN_NAME, price: p.standard.formatted, per: '/month',
       headline: 'Works all the time. We host it.',
       body: 'Automations, Agent and sharing keep running when the app is closed. On every device.',
       small: 'Unlimited accessories. No ads.' },
@@ -82,22 +88,22 @@ export interface Fit {
 
 export const WHICH: { want: string; fits: Record<AtHome, Fit> }[] = [
   { want: 'Control your home from your iPhone or iPad',
-    fits: { none: { plan: 'basic', why: 'While the app is open' }, mac: { plan: 'basic', why: 'While the app is open' } } },
+    fits: { none: { plan: 'free', why: 'While the app is open' }, mac: { plan: 'free', why: 'While the app is open' } } },
   { want: 'Automations, Agent or sharing',
-    fits: { none: { plan: 'standard', why: 'We host it' }, mac: { plan: 'basic', why: 'Your Mac hosts it' } } },
+    fits: { none: { plan: 'paid', why: 'We host it' }, mac: { plan: 'free', why: 'Your Mac hosts it' } } },
   { want: 'Android, Windows or the web',
-    fits: { none: { plan: 'standard', why: 'We host it' }, mac: { plan: 'basic', why: 'Your Mac hosts it' } } },
+    fits: { none: { plan: 'paid', why: 'We host it' }, mac: { plan: 'free', why: 'Your Mac hosts it' } } },
   { want: 'More than 10 accessories, or no ads',
-    fits: { none: { plan: 'standard', why: 'We host it' }, mac: { plan: 'standard', why: 'On your Mac, or we host it' } } },
+    fits: { none: { plan: 'paid', why: 'We host it' }, mac: { plan: 'paid', why: 'On your Mac, or we host it' } } },
   { want: 'No account, and nothing in the cloud',
     fits: { none: { plan: null, why: 'Needs a Mac' }, mac: { plan: 'community', why: 'On your Mac, at home' } } },
 ];
 
 /** The three ways it can be hosted, as the columns of the comparison. */
 export const HOSTING = [
-  { id: 'app', head: 'Just the app', plan: 'Basic' },
-  { id: 'mac', head: 'Your own Mac', plan: 'Basic' },
-  { id: 'hosted', head: 'We host it', plan: 'Standard' },
+  { id: 'app', head: 'Just the app', plan: FREE_PLAN_NAME },
+  { id: 'mac', head: 'Your own Mac', plan: FREE_PLAN_NAME },
+  { id: 'hosted', head: 'We host it', plan: PAID_PLAN_NAME },
 ] as const;
 export type Hosting = (typeof HOSTING)[number]['id'];
 
@@ -141,15 +147,15 @@ export const COMMUNITY = {
 export function tierAction(id: Tier['id'], signedIn: boolean): { label: string; to?: string; href?: string } {
   switch (id) {
     case 'community': return { label: 'Download for Mac', href: APP_STORE_URL };
-    case 'basic': return signedIn ? { label: 'Open Homecast', to: '/portal' } : { label: 'Sign up free', to: '/signup' };
-    case 'standard': return { label: 'Get Standard', to: signedIn ? subscribePath('standard') : '/signup?plan=standard' };
+    case 'free': return signedIn ? { label: 'Open Homecast', to: '/portal' } : { label: 'Sign up free', to: '/signup' };
+    case 'paid': return { label: `Get ${PAID_PLAN_NAME}`, to: signedIn ? subscribePath('standard') : '/signup?plan=cloud' };
   }
 }
 
 function Action({ id, signedIn, className }: { id: Tier['id']; signedIn: boolean; className: string }) {
   const action = tierAction(id, signedIn);
   return (
-    <Button asChild variant={id === 'basic' ? 'outline' : 'default'} className={className}>
+    <Button asChild variant={id === 'free' ? 'outline' : 'default'} className={className}>
       {action.href
         ? <a href={action.href} target="_blank" rel="noopener noreferrer">{action.label}</a>
         : <Link to={action.to!}>{action.label}</Link>}
@@ -157,9 +163,9 @@ function Action({ id, signedIn, className }: { id: Tier['id']; signedIn: boolean
   );
 }
 
-/** One plan. Standard is the one in the brand's colour: it is the offer. */
+/** One plan. The paid one is in the brand's colour: it is the offer. */
 export function Tile({ tier, signedIn = false }: { tier: Tier; signedIn?: boolean }) {
-  const paid = tier.id === 'standard';
+  const paid = tier.id === 'paid';
   const soft = paid ? 'opacity-85' : 'text-muted-foreground';
   return (
     <div data-testid={`plan-${tier.id}`}
@@ -186,10 +192,10 @@ function Cell({ value }: { value: boolean | string }) {
   return <span className="font-semibold">{value}</span>;
 }
 
-const PLAN_NAME: Record<Tier['id'], string> = { basic: 'Basic', standard: 'Standard', community: 'Community' };
+const PLAN_NAME: Record<Tier['id'], string> = { free: FREE_PLAN_NAME, paid: PAID_PLAN_NAME, community: 'Community' };
 const PLAN_PILL: Record<Tier['id'], string> = {
-  basic: 'bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-100',
-  standard: 'bg-primary text-primary-foreground',
+  free: 'bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-100',
+  paid: 'bg-primary text-primary-foreground',
   community: 'bg-zinc-900 text-zinc-100',
 };
 
@@ -231,12 +237,12 @@ function Which() {
  * hosting it, side by side; then Community, which is not an account.
  */
 export function Details({ pricing, signedIn = false }: { pricing: PricingShape; signedIn?: boolean }) {
-  const paid = tiers(pricing).find((tier) => tier.id === 'standard')!;
+  const paid = tiers(pricing).find((tier) => tier.id === 'paid')!;
   return (
     <div data-testid="plan-details">
       <h4 className="mb-3 px-1 text-base font-semibold">Which plan is for you</h4>
       <Which />
-      <p className="mt-3 px-1 text-xs leading-relaxed text-muted-foreground">More than one row fits? Standard covers them all.</p>
+      <p className="mt-3 px-1 text-xs leading-relaxed text-muted-foreground">More than one row fits? {PAID_PLAN_NAME} covers them all.</p>
       <h4 className="mb-3 mt-8 px-1 text-base font-semibold">What works on each</h4>
       <div className="overflow-hidden rounded-2xl border border-border/60" data-testid="plan-compare">
         <table className="w-full text-sm">
@@ -271,7 +277,7 @@ export function Details({ pricing, signedIn = false }: { pricing: PricingShape; 
         </table>
       </div>
       <p className="mt-3 px-1 text-xs leading-relaxed text-muted-foreground">
-        Your own Mac has to stay switched on at home. It is free on Basic, and Standard lets you use it too.
+        Your own Mac has to stay switched on at home. It is free on {FREE_PLAN_NAME}, and {PAID_PLAN_NAME} lets you use it too.
       </p>
       <div className="mt-5 flex flex-col gap-4 rounded-2xl bg-zinc-900 p-5 text-zinc-100 sm:flex-row sm:items-center sm:gap-6" data-testid="plan-community">
         <p className="flex-1 text-sm leading-relaxed"><span className="font-semibold">{COMMUNITY.name}.</span> {COMMUNITY.line}</p>

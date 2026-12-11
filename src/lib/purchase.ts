@@ -53,7 +53,7 @@ export interface PurchaseResult {
  * The App Store product that is sold. A second product,
  * `cloud.homecast.app.cloud.monthly`, was the old Cloud plan: it is no longer
  * offered, but people who bought it still own it and the server reads either
- * product as Standard — so restore and renewals need nothing from this map.
+ * product as the paid plan — so restore and renewals need nothing from this map.
  */
 const NATIVE_PRODUCT_IDS: Record<PlanId, string> = {
   standard: 'cloud.homecast.app.standard.monthly',
@@ -160,7 +160,7 @@ export async function getNativeProducts(): Promise<Record<PlanId, NativeProduct>
 }
 
 /**
- * Buy Standard, the one paid plan. On App Store builds this opens StoreKit;
+ * Buy the one paid plan (shown as "Cloud"). On App Store builds this opens StoreKit;
  * on web this returns a Stripe checkout URL the caller must navigate to.
  */
 export async function purchasePlan(

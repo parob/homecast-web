@@ -36,9 +36,9 @@ describe('signup plan', () => {
     expect(signupPlanDestination(8 * 24 * 60 * 60 * 1000)).toBeNull();
   });
 
-  it('continues a Cloud choice remembered before the plans merged to Standard checkout', () => {
+  it('continues a choice remembered under either word to the one paid plan\'s checkout', () => {
     localStorage.setItem('homecast-signup-plan', '{"plan":"cloud","at":1000}');
-    expect(signupPlanDestination(2_000)).toBe('/subscribe?plan=standard');
+    expect(signupPlanDestination(2_000)).toBe('/subscribe?plan=cloud');
   });
 
   it('ignores anything it did not write', () => {
