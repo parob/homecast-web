@@ -251,7 +251,7 @@ describe('the ready-made tiles that draw history', () => {
     expect(wrong).toEqual([]);
     // No accessory is chosen yet, so it is the one the stretch of history is of.
     expect(html).toContain('<span class="hc-title">Living Sensor</span>');
-    expect(html).toContain('<span>22.4</span>');
+    expect(html).toContain('<span>22.4°</span>');
     expect(html).toContain('Low 20.6° · High 23.6°');
     expect(html).toContain('hc-behind-back"><svg ');
   });
@@ -262,7 +262,7 @@ describe('the ready-made tiles that draw history', () => {
     const chosen = await everywhere('reading-with-its-day', { home, settings: { accessory: 'a11' }, history: { humidity: stretch(24, { name: 'Bathroom Sensor', id: 'a11', points: line(24, 60, 6), unit: '%' }) } });
     expect(chosen.wrong).toEqual([]);
     expect(chosen.html).toContain('<span class="hc-title">Bathroom Sensor</span>');
-    expect(chosen.html).toContain('<span>61.0</span><span class="hc-unit">%</span>');
+    expect(chosen.html).toContain('<span>61.0%</span>');
     const none = await everywhere('reading-with-its-day', { settings: { accessory: 'a3' }, history: {} });
     expect(none.wrong).toEqual([]);
     expect(none.html).toContain('<span>21.0</span>');
