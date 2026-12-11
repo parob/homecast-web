@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { memo, useEffect, useRef } from 'react';
 import { LayoutDashboard } from 'lucide-react';
 import { WidgetCard } from './WidgetCard';
 import type { WidgetProps } from './types';
@@ -13,7 +13,7 @@ import { useCameraTileExpansion } from '@/hooks/useCameraTileExpansion';
 import { useOverlayViewport } from '@/hooks/useOverlayViewport';
 import { changeTileWithAgent } from '@/lib/apple-home/tile-agent';
 import { tileOf } from '@/lib/apple-home/tile-rooms';
-import { TILE_HEIGHT, TILE_WIDTH, type CardInset } from '@/lib/apple-home/tile-render';
+import { TILE_HEIGHT, TILE_WIDTH } from '@/lib/apple-home/tile-render';
 import type { TileDefinition } from '@/lib/apple-home/types';
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import { prefersImmersiveCamera } from '@/lib/camera-viewer';
@@ -26,43 +26,8 @@ const ASPECT = TILE_WIDTH / TILE_HEIGHT;
 const OPEN_WIDTH = 960;
 /** The name and ⋯ and ✕ sit above the drawing on the open panel, on its own dark. */
 const OPEN_BAND = 64;
-/** Until the card has been measured: a Regular card's own edges and words. */
-const UNMEASURED: CardInset = { top: 16, right: 16, bottom: 64, left: 16 };
-
-/**
- * What the drawing keeps clear of on a card: the card's own edges, and at the
- * foot the name and the line under it, which the card writes over the picture
- * as it does over a camera's.
- *
- * Measured, not assumed: where the words sit differs between a compact card, a
- * full-size one, a Large and a Tall, and all of it grows with the reader's
- * text size. Guessed, the figure ran under the name.
- */
-function useCardInset(picture: React.RefObject<HTMLDivElement>): CardInset {
-  const [inset, setInset] = useState<CardInset>(UNMEASURED);
-  useLayoutEffect(() => {
-    // The picture fills the card's header, which is what positions it.
-    const header = picture.current?.offsetParent as HTMLElement | null;
-    if (!header) return;
-    const measure = () => {
-      const box = header.getBoundingClientRect();
-      if (box.width < 1 || box.height < 1) return;
-      const style = getComputedStyle(header);
-      const side = Math.round(parseFloat(style.paddingLeft) || UNMEASURED.left!);
-      const top = Math.round(parseFloat(style.paddingTop) || UNMEASURED.top!);
-      const name = header.querySelector('h3');
-      // A little air between the drawing and the name.
-      const bottom = name ? Math.round(box.bottom - name.getBoundingClientRect().top + 6) : top;
-      setInset((was) => (was.top === top && was.left === side && was.bottom === bottom ? was : { top, right: side, bottom, left: side }));
-    };
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(header);
-    return () => observer.disconnect();
-  }, [picture]);
-  return inset;
-}
+/** For a program that draws its card apart: the card's own edge, kept clear. */
+const CARD_EDGE = { top: 10, right: 10, bottom: 10, left: 10 };
 
 /** What a drawing is made from: the tile as it is now and the home's accessories. */
 interface Drawn {
@@ -70,13 +35,15 @@ interface Drawn {
   accessories: HomeKitAccessory[];
 }
 
-/** The drawing as the whole card: what a camera's still is to a camera's card. */
+/**
+ * The tile's picture as the whole card: the same picture Apple Home shows in
+ * a room, and the same one the card opens to. The card writes nothing over
+ * it (`previewBare`), so the picture is not laid out around a name.
+ */
 function TileCardPicture({ tile, accessories }: Drawn) {
-  const picture = useRef<HTMLDivElement>(null);
-  const inset = useCardInset(picture);
   return (
-    <div ref={picture} data-tile-card-picture className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl bg-[#0f1217]">
-      <TilePicture tile={tile} accessories={accessories} view="card" inset={inset} />
+    <div data-tile-card-picture className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl bg-[#0f1217]">
+      <TilePicture tile={tile} accessories={accessories} view="card" inset={CARD_EDGE} />
     </div>
   );
 }
@@ -99,7 +66,7 @@ function TileOpened({ tile, accessories, expanded }: Drawn & { expanded: boolean
           aspectRatio: ASPECT,
         }}
       >
-        <TilePicture tile={tile} accessories={accessories} view="card" middle inset={{ top: 12, right: 28, bottom: 28, left: 28 }} />
+        <TilePicture tile={tile} accessories={accessories} view="opened" />
       </div>
     </div>
   );
@@ -164,6 +131,8 @@ export const TileWidget: React.FC<WidgetProps> = memo(({
         isReachable
         accessory={accessory}
         collapsedPreview={tile ? <TileCardPicture tile={tile} accessories={home.accessories} /> : undefined}
+        // The picture carries the tile's name, as it does in Apple Home.
+        previewBare={!!tile}
         size={size}
         sizeOptions={sizeOptions}
         onSizeChange={onSizeChange}

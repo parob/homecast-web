@@ -6,8 +6,8 @@ vi.mock('@/tile-engine', async (real) => ({ ...(await real<typeof import('@/tile
 const history = vi.hoisted(() => ({ tileHistory: vi.fn() }));
 vi.mock('../history', () => history);
 
-import { KIT_VERSION } from '@/tile-engine';
-import { NEEDS_NEWER, base64Of, chosenSettings, drawProgramTile, isProgramTile, needsNewerHomecast, programInput, storedSetting, wordsOf } from '../program';
+import { KIT_VERSION, type TileManifest } from '@/tile-engine';
+import { NEEDS_NEWER, base64Of, chosenSettings, drawProgramTile, isProgramTile, needsNewerHomecast, placeOnePicture, programInput, sizeToDraw, storedSetting, wordsOf } from '../program';
 
 const lamp: HomeKitAccessory = {
   id: 'a1', name: 'Lamp', category: 'Lightbulb', isReachable: true, roomId: 'r1', roomName: 'Kitchen',
@@ -57,9 +57,52 @@ describe('a program tile, handed to the engine', () => {
 
   it('draws through the engine, and says so when a tile has no program', async () => {
     await drawProgramTile(tile, { accessories: [lamp] }, { width: 640, height: 360 }, 'jpeg');
-    expect(engine.draw).toHaveBeenCalledWith({ source: tile.program.source }, expect.objectContaining({ settings: { rooms: 2, title: 'Hi' } }), { width: 640, height: 360 }, 'jpeg');
+    // Whatever is asked for, the tile's one picture is what is drawn.
+    expect(engine.draw).toHaveBeenCalledWith({ source: tile.program.source }, expect.objectContaining({ settings: { rooms: 2, title: 'Hi' } }), { width: 640, height: 360, view: 'glance' }, 'jpeg');
     const none = await drawProgramTile({ kind: 'parts' }, { accessories: [] }, { width: 1, height: 1 });
     expect(none.problems[0].kind).toBe('error');
+  });
+});
+
+describe('a tile is one picture', () => {
+  const plain = { settings: {}, sources: {}, history: {}, views: [] } as TileManifest;
+  const apart = { ...plain, views: ['opened', 'card'] } as TileManifest;
+
+  it('is drawn as the picture a room shows, whichever view asked', () => {
+    // The relay's whole picture keeps its size; it is the room's picture all the same.
+    expect(sizeToDraw(plain, { width: 1280, height: 720, view: 'picture' })).toEqual({ size: { width: 1280, height: 720, view: 'glance' }, oneView: true });
+    expect(sizeToDraw(plain, { width: 1280, height: 720, view: 'glance' })).toEqual({ size: { width: 1280, height: 720, view: 'glance' }, oneView: true });
+    // A card is any shape, and the picture is not: it is drawn as a picture and placed.
+    expect(sizeToDraw(plain, { width: 172, height: 105, view: 'card', inset: { bottom: 40 } })).toEqual({ size: { width: 640, height: 360, view: 'glance' }, oneView: true });
+    expect(sizeToDraw(null, { width: 640, height: 360 })).toEqual({ size: { width: 640, height: 360, view: 'glance' }, oneView: true });
+  });
+
+  it('is drawn apart only where the program says it draws that view apart', () => {
+    const card = { width: 172, height: 105, view: 'card' as const, inset: { bottom: 40 } };
+    expect(sizeToDraw(apart, card)).toEqual({ size: card, oneView: false });
+    expect(sizeToDraw(apart, { width: 1280, height: 720, view: 'picture' })).toEqual({ size: { width: 1280, height: 720, view: 'picture' }, oneView: false });
+    // The room's picture is never anything else.
+    expect(sizeToDraw(apart, { width: 1280, height: 720, view: 'glance' }).oneView).toBe(true);
+    // Opened apart leaves the card as the one picture.
+    expect(sizeToDraw({ ...plain, views: ['opened'] }, card).oneView).toBe(true);
+  });
+
+  it('says so, and says when what it asked for was still on its way', async () => {
+    engine.draw.mockResolvedValue({ picture: { format: 'svg', data: '<svg></svg>', width: 640, height: 360 }, html: '<p>x</p>', problems: [] });
+    const drawn = await drawProgramTile(tile, { accessories: [lamp] }, { width: 300, height: 200, view: 'card' });
+    expect(drawn.oneView).toBe(true);
+    expect(drawn.waiting).toBe(false);
+  });
+
+  it('is placed in a box of any shape with the middle that survives every crop kept whole', () => {
+    // 16:9: fills the width, a little of the top and foot outside.
+    expect(placeOnePicture({ width: 480, height: 270 })).toEqual({ width: 640, height: 360, left: -80, top: -45 });
+    // Squarer than 4:3: the middle's width is the box's, with the tile's ground above and below.
+    const tall = placeOnePicture({ width: 240, height: 400 });
+    expect(tall.width).toBeCloseTo(320); expect(tall.left).toBeCloseTo(-40); expect(tall.top).toBeCloseTo(110);
+    // Very wide: the middle's height is the box's.
+    const wide = placeOnePicture({ width: 900, height: 120 });
+    expect(wide.height).toBeCloseTo(180); expect(wide.top).toBeCloseTo(-30); expect(wide.left).toBeCloseTo(290);
   });
 });
 

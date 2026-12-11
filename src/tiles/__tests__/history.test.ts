@@ -42,7 +42,7 @@ const home: HistoryHome = {
   rooms: [{ id: 'R1', name: 'Living' }, { id: 'R2', name: 'Kitchen' }, { id: 'R3', name: 'Hall' }],
 };
 
-const manifest = (history: Record<string, TileHistoryAsk>, settings: TileManifest['settings'] = {}): TileManifest => ({ settings, sources: {}, history });
+const manifest = (history: Record<string, TileHistoryAsk>, settings: TileManifest['settings'] = {}): TileManifest => ({ settings, sources: {}, history, views: [] });
 const ask = (over: Partial<TileHistoryAsk> = {}): TileHistoryAsk => ({ reading: 'temperature', of: 'home', hours: 24, as: 'average', ...over });
 const NONE = manifest({});
 

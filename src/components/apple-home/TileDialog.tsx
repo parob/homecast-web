@@ -255,6 +255,7 @@ export function TileDialog({
     return asPartsTile({ ...kept, program: undefined, settings: undefined }, parts);
   }, [tile, homeId, name, nameFromAppleHome, typedName, roomId, appleHomeOffered, shown, parts, program, settings]);
   const preview = useMemo(() => ({ ...draft, id: draft.id ?? 'draft' }) as TileDefinition, [draft]);
+  const opensApart = !!program && !!manifest?.views?.includes('opened');
   const content = useMemo(() => tileContent({ ...draft, id: draft.id ?? 'draft' }, accessories), [draft, accessories]);
   const notSaveable = whyNotSaveable(draft);
 
@@ -381,19 +382,19 @@ export function TileDialog({
             <DialogDescription className="sr-only">What the tile shows, its name, its room, and whether it is in Apple Home.</DialogDescription>
 
             {held.length > 0 || program ? (
+              // A tile is one picture: the one a room in Apple Home shows, and the one it opens to.
+              // Two are shown only for a program that draws its opened view apart.
               <div className="flex items-end justify-center gap-3" data-testid="tile-previews">
-                <figure className="flex w-[46%] flex-col gap-1.5">
-                  {/* As a room's card shows it: the picture, with its name across the foot. */}
-                  <div className="relative overflow-hidden rounded-2xl" style={{ aspectRatio: '180 / 118' }}>
-                    {program ? <TilePicture tile={preview} accessories={accessories} view="card" inset={{ bottom: 34 }} /> : <TilePicture content={content} view="card" inset={{ bottom: 34 }} />}
-                    <span className="absolute inset-x-2.5 bottom-2 truncate text-[13px] font-semibold leading-tight text-white">{name}</span>
-                  </div>
-                  <figcaption className="text-xs font-medium text-muted-foreground">In a room</figcaption>
+                <figure className={`flex flex-col gap-1.5 ${opensApart ? 'w-[46%]' : 'w-[62%]'}`}>
+                  {program ? <TilePicture tile={preview} accessories={accessories} view="room" /> : <TilePicture content={content} view="room" />}
+                  {opensApart && <figcaption className="text-xs font-medium text-muted-foreground">In a room</figcaption>}
                 </figure>
-                <figure className="flex w-[50%] flex-col gap-1.5">
-                  {program ? <TilePicture tile={preview} accessories={accessories} /> : <TilePicture content={content} />}
-                  <figcaption className="text-xs font-medium text-muted-foreground">Opened</figcaption>
-                </figure>
+                {opensApart && (
+                  <figure className="flex w-[50%] flex-col gap-1.5">
+                    <TilePicture tile={preview} accessories={accessories} />
+                    <figcaption className="text-xs font-medium text-muted-foreground">Opened</figcaption>
+                  </figure>
+                )}
               </div>
             ) : (
               <>

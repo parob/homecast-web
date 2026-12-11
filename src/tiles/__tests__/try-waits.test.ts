@@ -36,7 +36,7 @@ describe('a trial waits for what the program asked for', () => {
     expect(tried.ok).toBe(true);
     expect(seam.programInput).toHaveBeenCalledTimes(3);
     // Nothing was drawn while it was waiting.
-    expect(seam.drawProgramTile).toHaveBeenCalledTimes(3);
+    expect(seam.drawProgramTile).toHaveBeenCalledTimes(1);
   });
 
   it('waits for an address still being fetched, too', async () => {
@@ -54,7 +54,7 @@ describe('a trial waits for what the program asked for', () => {
     const trying = tryProgram(program(), {}, HOME);
     await vi.advanceTimersByTimeAsync(SETTLE_MS + 1000);
     expect((await trying).ok).toBe(true);
-    expect(seam.drawProgramTile).toHaveBeenCalledTimes(3);
+    expect(seam.drawProgramTile).toHaveBeenCalledTimes(1);
   });
 
   it('does not wait at all for history that is off, missing or could not be read, or when nothing was asked for', async () => {

@@ -1,26 +1,25 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  GLANCE_SAFE, TILE_HEIGHT, TILE_WIDTH, describeContent, paintTile, paintTileCard, ticksEvery, tileContent,
+  GLANCE_SAFE, TILE_HEIGHT, TILE_WIDTH, describeContent, paintTile, ticksEvery, tileContent,
   type CardInset, type TileContent,
 } from '@/lib/apple-home/tile-render';
 import type { TileDefinition } from '@/lib/apple-home/types';
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import { cn } from '@/lib/utils';
 import { ProgramTilePicture } from '@/tiles/ProgramTilePicture';
-import { isProgramTile } from '@/tiles/program';
+import { isProgramTile, placeOnePicture } from '@/tiles/program';
 
 interface Shared {
   /**
-   * `picture` is the whole tile as Apple Home shows it opened. `room` is what
-   * is left of it in a room in Apple Home, where the tile is cropped to its
-   * middle. `card` is the tile as Homecast shows it: no name on it, filling
-   * whatever it is put in, at any size.
+   * A tile is one picture, and these are the places it is shown. `picture` is
+   * all of it, as Apple Home shows it opened. `room` is what a room in Apple
+   * Home keeps of it, cropped to its middle. `card` and `opened` put it in a
+   * box of any shape (a dashboard card, the panel a card opens to), as large
+   * as it goes with that middle still whole.
    */
-  view?: 'picture' | 'room' | 'card';
-  /** `card` only: what to keep clear, in CSS pixels, where the card writes over the picture. */
+  view?: 'picture' | 'room' | 'card' | 'opened';
+  /** `card` only, and only for a program that draws its card apart: what to keep clear, in CSS pixels. */
   inset?: CardInset;
-  /** `card` only: nothing is written beneath the drawing, so it sits in the middle of its space. */
-  middle?: boolean;
   className?: string;
 }
 
@@ -60,18 +59,20 @@ export function TilePicture(props: Props) {
   return <PartsTilePicture {...props} />;
 }
 
-function PartsTilePicture({ content: given, tile, accessories, view = 'picture', inset, middle, className }: Props) {
+function PartsTilePicture({ content: given, tile, accessories, view = 'picture', className }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const live = useTileContent(tile, accessories);
   const content = given ?? live ?? { title: '', parts: [] };
   const signature = JSON.stringify(content);
-  const card = view === 'card';
+  // In a box of any shape: measured, and the one picture placed in it.
+  const card = view === 'card' || view === 'opened';
   const room = view === 'room';
+  const frame = useRef<HTMLDivElement>(null);
 
   // A card fills what it is put in, so it is measured and drawn to that size.
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   useLayoutEffect(() => {
-    const element = canvas.current;
+    const element = frame.current;
     if (!card || !element) return;
     const measure = () => {
       // Its laid-out size, not its size on screen: a panel that is opening is
@@ -88,20 +89,24 @@ function PartsTilePicture({ content: given, tile, accessories, view = 'picture',
     return () => observer.disconnect();
   }, [card]);
 
-  const insetKey = inset ? `${inset.top ?? 0},${inset.right ?? 0},${inset.bottom ?? 0},${inset.left ?? 0}` : '';
+  const placed = card && size && size.width >= 1 && size.height >= 1 ? placeOnePicture(size) : null;
   useEffect(() => {
     const element = canvas.current;
     const context = element?.getContext('2d');
     if (!element || !context) return;
     if (card) {
-      if (!size || size.width < 1 || size.height < 1) return;
+      if (!placed) return;
+      // The same drawing Apple Home is handed for a room, at the size it is shown here.
       const scale = Math.min(3, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
-      const width = Math.round(size.width * scale);
-      const height = Math.round(size.height * scale);
+      const width = Math.min(TILE_WIDTH * 2, Math.round(placed.width * scale));
+      const height = Math.round(width * TILE_HEIGHT / TILE_WIDTH);
       // Setting a canvas's size clears it, so only when it has changed.
       if (element.width !== width) element.width = width;
       if (element.height !== height) element.height = height;
-      paintTileCard(context, content, { width: size.width, height: size.height, scale, inset, middle });
+      context.save();
+      context.scale(width / TILE_WIDTH, width / TILE_WIDTH);
+      paintTile(context, content, 'glance');
+      context.restore();
       return;
     }
     const now = new Date();
@@ -113,20 +118,21 @@ function PartsTilePicture({ content: given, tile, accessories, view = 'picture',
     context.restore();
     // `content` is a new object on every render; what it says is what this follows.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature, room, card, size?.width, size?.height, insetKey, middle]);
+  }, [signature, room, card, placed?.width]);
 
   if (card) {
     return (
-      <canvas
-        ref={canvas}
-        role="img"
-        aria-label={describeContent(content)}
-        data-tile-picture="card"
-        // Its place is set here and not by a class: a canvas left to its own
-        // size takes the size it was last drawn at, and is then measured larger.
-        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
-        className={cn('pointer-events-none bg-[#0f1217]', className)}
-      />
+      <div ref={frame} data-tile-picture={view} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} className={cn('pointer-events-none overflow-hidden bg-[#0f1217]', className)}>
+        <canvas
+          ref={canvas}
+          role="img"
+          aria-label={describeContent(content)}
+          data-one-picture=""
+          // Its place is set here and not by a class: a canvas left to its own
+          // size takes the size it was last drawn at.
+          style={placed ? { position: 'absolute', ...placed } : { position: 'absolute', visibility: 'hidden' }}
+        />
+      </div>
     );
   }
 
