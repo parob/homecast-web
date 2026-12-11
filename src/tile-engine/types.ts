@@ -34,7 +34,6 @@ export interface TileSource {
 /** What a program declares about itself, read without drawing anything. */
 export interface TileManifest {
   settings: Record<string, TileSetting>;
-  buttons: string[];
   sources: Record<string, TileSource>;
 }
 
@@ -49,6 +48,12 @@ export interface AccessorySnapshot {
   reachable: boolean;
   /** Its readings by name: `on`, `temperature`, `brightness`, `locked`, `open`. */
   readings: Record<string, string | number | boolean | null>;
+  /**
+   * When a reading last changed, in milliseconds since 1970, for the readings
+   * that are states (on, open, locked, a mode) and not amounts. Absent where
+   * nobody was watching when it changed.
+   */
+  changed?: Record<string, number>;
 }
 
 export interface RoomSnapshot {
@@ -71,11 +76,17 @@ export interface TileMoment {
   offsetMinutes: number;
 }
 
-/** Everything a program is handed. Plain data only. */
+/**
+ * Everything a program is handed. Plain data only.
+ *
+ * There is nothing here for a tile to keep between pictures, and nothing for
+ * it to be pressed with. Where a tile needs either, it reads a virtual
+ * accessory (a switch, a counter, a mode, a timer) that is in the home in its
+ * own right, as it reads any other accessory.
+ */
 export interface TileInput {
   home: HomeSnapshot;
   settings: Record<string, unknown>;
-  memory: Record<string, unknown>;
   /** What its host fetched for it, by the name the program gave each source. */
   sources: Record<string, unknown>;
   now: TileMoment;

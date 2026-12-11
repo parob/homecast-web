@@ -11,7 +11,7 @@ export type {
   TileManifest, TileMoment, TilePicture, TileProblem, TileProgram, TileSetting, TileSize, TileSource, TileTone, TileView,
 } from './types';
 export { DEFAULT_LIMITS } from './types';
-export { BUTTON_LIMIT, settingsFor } from './manifest';
+export { settingsFor } from './manifest';
 export { READY_MADE_TILES, readyMadeTile, type ReadyMadeTile } from './presets';
 export { TONES } from './kit/style';
 export { tileEngine } from './browser';

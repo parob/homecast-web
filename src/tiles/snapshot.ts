@@ -52,6 +52,12 @@ function plain(raw: Record<string, Value>): Record<string, Value> {
   if (lock !== undefined) out.locked = lock === 1 || lock === true;
   const motion = first('motion_detected', 'occupancy_detected');
   if (motion !== undefined) out.motion = truthy(motion);
+  const leak = first('leak_detected');
+  if (leak !== undefined) out.leak = truthy(leak);
+  const smoke = first('smoke_detected', 'carbon_monoxide_detected');
+  if (smoke !== undefined) out.smoke = truthy(smoke);
+  const says = first('status_low_battery');
+  if (says !== undefined || typeof battery === 'number') out.low_battery = truthy(says) || (typeof battery === 'number' && battery < 20);
   const value = first('virtual_number', 'virtual_count', 'virtual_mode', 'virtual_text', 'virtual_value');
   if (value !== undefined) out.value = value;
   return out;

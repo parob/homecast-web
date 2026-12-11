@@ -20,7 +20,7 @@ import { TILE_PART_LIMIT, type TileDefinition, type TilePart } from '@/lib/apple
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import { TilePicture } from './TilePicture';
 import { READY_MADE_TILES, readyMadeTile, type TileManifest } from '@/tile-engine';
-import { isProgramTile, manifestOf } from '@/tiles/program';
+import { chosenSettings, isProgramTile, manifestOf, storedSetting } from '@/tiles/program';
 
 interface Props {
   open: boolean;
@@ -410,8 +410,9 @@ export function TileDialog({
                 {manifest && Object.keys(manifest.settings).length > 0 && (
                   <div className={CARD}>
                     {Object.entries(manifest.settings).map(([key, setting]) => {
-                      const value = settings[key] ?? setting.default ?? '';
-                      const set = (next: unknown) => setSettings((was) => ({ ...was, [key]: next }));
+                      const value = chosenSettings(settings)[key] ?? setting.default ?? '';
+                      // A room or an accessory is stored under a key the server knows to rewrite for the relay.
+                      const set = (next: unknown) => setSettings((was) => ({ ...was, [key]: typeof next === 'string' ? storedSetting(setting.kind, next) ?? next : next }));
                       const title = setting.label ?? key;
                       const picker = 'ml-auto h-8 max-w-[11rem] rounded-md border-0 bg-transparent text-right text-sm focus:outline-none';
                       return (

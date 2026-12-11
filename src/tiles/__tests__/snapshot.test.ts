@@ -33,6 +33,15 @@ describe('an accessory, as a tile program is handed it', () => {
     expect(accessorySnapshot(accessory({ service: 'motion_sensor', chars: [['motion_detected', true]] })).readings.motion).toBe(true);
   });
 
+  it('says a leak, smoke and a low battery in plain words', () => {
+    expect(accessorySnapshot(accessory({ service: 'leak_sensor', chars: [['leak_detected', 1]] })).readings.leak).toBe(true);
+    expect(accessorySnapshot(accessory({ service: 'smoke_sensor', chars: [['smoke_detected', 0]] })).readings.smoke).toBe(false);
+    expect(accessorySnapshot(accessory({ chars: [['battery_level', 14]] })).readings).toMatchObject({ battery: 14, low_battery: true });
+    expect(accessorySnapshot(accessory({ chars: [['battery_level', 80], ['status_low_battery', 1]] })).readings.low_battery).toBe(true);
+    expect(accessorySnapshot(accessory({ chars: [['battery_level', 80]] })).readings.low_battery).toBe(false);
+    expect('low_battery' in accessorySnapshot(accessory({ chars: [['power_state', true]] })).readings).toBe(false);
+  });
+
   it('gives no plain name to what an accessory does not have', () => {
     const lamp = accessorySnapshot(accessory({ service: 'lightbulb', chars: [['power_state', false]] }));
     expect(Object.keys(lamp.readings).sort()).toEqual(['on', 'power_state']);

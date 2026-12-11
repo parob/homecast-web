@@ -22,8 +22,19 @@
   // ── the house style's pieces
   const TONES = ['calm', 'active', 'notice', 'alert', 'done', 'night'];
   const tile = ({ title = '', right = '', tone = 'calm', body = '' } = {}) => html`<div class="hc-tile hc-${TONES.includes(tone) ? tone : 'calm'}"><div class="hc-head"><span>${title}</span><span class="hc-right">${right}</span></div><div class="hc-body">${body}</div></div>`;
-  const figure = (value, unit = '') => html`<div class="hc-figure"><span>${value}</span><span class="hc-unit">${unit}</span></div>`;
-  const words = (text) => html`<div class="hc-words">${text}</div>`;
+  // A figure and a few words are the largest things on a tile, so they are sized to what they
+  // say: a long reading or a long name is drawn smaller, never off the edge.
+  const length = (v) => (v == null ? 0 : String(v instanceof Safe ? v.s.replace(/<[^>]+>/g, '') : v).length);
+  const figure = (value, unit = '') => {
+    const long = length(value) + length(unit) * 0.45;
+    const size = long > 11 ? ' hc-figure-s' : long > 7 ? ' hc-figure-m' : '';
+    return html`<div class="hc-figure${size}"><span>${value}</span><span class="hc-unit">${unit}</span></div>`;
+  };
+  const words = (text) => {
+    const long = length(text);
+    const size = long > 44 ? ' hc-words-s' : long > 24 ? ' hc-words-m' : '';
+    return html`<div class="hc-words${size}">${text}</div>`;
+  };
   const line = (text, options = {}) => html`<div class="hc-line${options.quiet ? ' hc-quiet' : ''}">${text}</div>`;
   const MARKS = {
     ok: safe('<svg viewBox="0 0 24 24" style="width: 5em; height: 5em; flex: none"><circle cx="12" cy="12" r="12" fill="#5fe0a0"></circle><path d="M6.5 12.5l3.6 3.6 7.4-8" fill="none" stroke="#0c2a1c" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>'),
@@ -46,6 +57,24 @@
   };
   const cells = (items = []) => html`<div class="hc-cells">${items.map((item) => html`<div class="hc-cell"><span class="hc-cell-value">${item.value ?? ''}</span><span class="hc-cell-label">${item.label ?? ''}</span></div>`)}</div>`;
   const dots = (on, of) => html`<div class="hc-dots">${Array.from({ length: clamp(Math.round(num(of) ?? 0), 0, 12) }, (_, i) => html`<span class="hc-dot${i < on ? ' hc-dot-on' : ''}"></span>`)}</div>`;
+  // Several faces and an order between them: the first whose `when` holds is the tile. A face
+  // with no `when` always holds, so it goes last, as what shows when nothing else does.
+  const faces = (list = []) => {
+    const face = list.find((entry) => entry && (!('when' in entry) || entry.when)) ?? {};
+    return tile(face);
+  };
+  // A value for each of a few things, as coloured cells: rooms by how warm they are.
+  const COOL = [39, 69, 107], WARM = [168, 96, 31];
+  const blocks = (items = [], options = {}) => {
+    const values = items.map((item) => num(item.value)).filter((v) => v != null);
+    const low = options.low ?? Math.min(...values), high = options.high ?? Math.max(...values);
+    const shade = (v) => {
+      if (num(v) == null) return 'rgba(255, 255, 255, 0.08)';
+      const at = high > low ? clamp((v - low) / (high - low), 0, 1) : 0.5;
+      return 'rgb(' + COOL.map((c, i) => Math.round(c + (WARM[i] - c) * at)).join(', ') + ')';
+    };
+    return html`<div class="hc-blocks">${items.slice(0, 8).map((item) => html`<div class="hc-block" style="background: ${shade(item.value)}"><span class="hc-block-name">${item.label ?? ''}</span><span class="hc-block-value">${item.text ?? item.value ?? ''}</span></div>`)}</div>`;
+  };
   const side = (...children) => html`<div class="hc-side">${children}</div>`;
   const stack = (...children) => html`<div class="hc-stack">${children}</div>`;
 
@@ -89,7 +118,10 @@
     };
     for (const accessory of home.accessories) {
       accessory.readings ??= {};
+      accessory.changed ??= {};
       accessory.reading = (name) => accessory.readings[name] ?? null;
+      // When a state last changed, or null where nobody was watching when it did.
+      accessory.since = (name) => num(accessory.changed[name]);
     }
     withAsks(home.accessories);
     for (const room of home.rooms) {
@@ -104,10 +136,10 @@
     offset = num(input.now?.offsetMinutes) ?? 0;
     input.home = home;
     input.now = at(num(input.now?.ms) ?? Date.now());
-    input.settings ??= {}; input.memory ??= {}; input.sources ??= {};
+    input.settings ??= {}; input.sources ??= {};
     return input;
   };
 
-  Object.assign(globalThis, { html, esc, tile, figure, words, line, rows, bars, columns, ring, cells, dots, side, stack, clock, span, round });
+  Object.assign(globalThis, { html, esc, tile, faces, figure, words, line, rows, bars, columns, ring, cells, blocks, dots, side, stack, clock, span, round });
   globalThis.__tile = { prepare, text: (v) => (v instanceof Safe ? v.s : v == null ? '' : esc(v)) };
 })();

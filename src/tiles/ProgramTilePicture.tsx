@@ -8,7 +8,7 @@ import { drawProgramTile, wordsOf } from './program';
 import { homeSnapshot } from './snapshot';
 
 interface Props {
-  tile: Pick<TileDefinition, 'kind' | 'program' | 'settings' | 'name'>;
+  tile: Pick<TileDefinition, 'kind' | 'program' | 'settings' | 'name'> & { homeId?: string };
   accessories: HomeKitAccessory[];
   /** As `TilePicture`: the whole tile, what a room in Apple Home keeps of it, or a card of any shape. */
   view?: 'picture' | 'room' | 'card';
@@ -68,7 +68,7 @@ export function ProgramTilePicture({ tile, accessories, view = 'picture', inset,
     if (!source || width < 1 || height < 1) return;
     let stale = false;
     const wanted: TileSize = card ? { width, height, view: 'card', inset } : { ...PICTURE, view: view === 'room' ? 'glance' : 'picture' };
-    void drawProgramTile(tile, { name: homeName, accessories, rooms }, wanted, 'svg').then((drawing) => {
+    void drawProgramTile(tile, { id: tile.homeId, name: homeName, accessories, rooms }, wanted, 'svg').then((drawing) => {
       if (stale) return;
       if (!drawing.picture) {
         setFailed(true);

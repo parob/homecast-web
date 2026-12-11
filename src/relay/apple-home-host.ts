@@ -152,7 +152,7 @@ async function drawAll(): Promise<void> {
     for (const tile of shown) {
       // A tile drawn by its own program is drawn by the tile engine.
       if (isProgramTile(tile)) {
-        await handOverProgramTile(homeId, tile, { name: await nameOf(homeId), accessories });
+        await handOverProgramTile(homeId, tile, { id: homeId, name: await nameOf(homeId), accessories });
         continue;
       }
       const content = tileContent(tile, accessories);
