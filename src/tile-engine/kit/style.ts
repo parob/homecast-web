@@ -32,6 +32,8 @@ export const TONES: Record<TileTone, Colours> = {
 const BASE = `
 .hc-tile { display: flex; flex-direction: column; gap: 1.5em; width: 100%; height: 100%; box-sizing: border-box; padding: ${PADDING.y}em ${PADDING.x}em; font-family: Inter; overflow: hidden; }
 .hc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 2em; font-size: 4.6em; font-weight: 600; white-space: nowrap; }
+.hc-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.hc-right { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
 .hc-body { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 1.8em; }
 .hc-figure { display: flex; align-items: baseline; font-size: 19em; line-height: 1; font-weight: 700; letter-spacing: -0.03em; white-space: nowrap; }
 .hc-figure-m { font-size: 14em; }
@@ -68,6 +70,28 @@ const BASE = `
 .hc-block-value { font-size: 5.6em; font-weight: 700; color: #ffffff; white-space: nowrap; }
 .hc-dots { display: flex; gap: 2.4em; }
 .hc-dot { width: 5em; height: 5em; border-radius: 50%; background: rgba(255, 255, 255, 0.15); }
+.hc-behind { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 1.8em; }
+.hc-behind-back { position: absolute; left: 0; right: 0; top: 0; bottom: 0; display: flex; }
+.hc-graph { display: flex; flex-direction: column; gap: 1.4em; }
+.hc-graph-row { display: flex; align-items: flex-start; gap: 2em; }
+.hc-graph-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.8em; }
+.hc-graph-plot { display: block; flex: none; }
+.hc-graph-ends { flex: none; display: flex; flex-direction: column; }
+.hc-graph-end { flex: none; display: flex; align-items: center; gap: 1em; height: 4.4em; }
+.hc-graph-end-text { font-size: 3.8em; line-height: 1.15; font-weight: 700; white-space: nowrap; }
+.hc-swatch { flex: none; width: 2em; height: 2em; border-radius: 50%; }
+.hc-legend { display: flex; gap: 3.5em; }
+.hc-legend-item { display: flex; align-items: center; gap: 1.1em; min-width: 0; }
+.hc-legend-name { min-width: 0; font-size: 3.8em; line-height: 1.15; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hc-axis { display: flex; justify-content: space-between; font-size: 3.8em; line-height: 1.15; font-weight: 600; white-space: nowrap; }
+.hc-axis-cell { min-width: 0; text-align: center; overflow: hidden; }
+.hc-daybars { display: flex; align-items: flex-end; gap: 1.6em; }
+.hc-daybar { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 0.8em; }
+.hc-daybar-value { height: 1.15em; font-size: 3.8em; line-height: 1.15; font-weight: 700; white-space: nowrap; }
+.hc-daybar-track { display: flex; align-items: flex-end; width: 100%; }
+.hc-daybar-fill { flex: 1; border-radius: 0.8em 0.8em 0 0; opacity: 0.55; }
+.hc-daybar-now .hc-daybar-fill { opacity: 1; }
+.hc-daybar-label { font-size: 3.8em; line-height: 1.15; font-weight: 600; white-space: nowrap; }
 .hc-row-state.hc-warn { color: #ffc24a; }
 .hc-row-state.hc-ok { color: #5fe0a0; }
 `;
@@ -76,11 +100,11 @@ function toneRules(tone: TileTone, c: Colours): string {
   const t = `.hc-${tone}`;
   return `
 ${t} { background: ${c.ground}; color: ${c.ink}; }
-${t} .hc-head, ${t} .hc-unit, ${t} .hc-row-state, ${t} .hc-cell-label, ${t} .hc-quiet { color: ${c.muted}; }
+${t} .hc-head, ${t} .hc-unit, ${t} .hc-row-state, ${t} .hc-cell-label, ${t} .hc-quiet, ${t} .hc-axis, ${t} .hc-legend-name, ${t} .hc-daybar-label { color: ${c.muted}; }
 ${t} .hc-right, ${t} .hc-line, ${t} .hc-row-lead { color: ${c.accent}; }
 ${t} .hc-line.hc-quiet { color: ${c.muted}; }
-${t} .hc-bar-fill, ${t} .hc-column, ${t} .hc-dot-on { background: ${c.accent}; }
-${t} .hc-column-now { background: ${c.ink}; }
+${t} .hc-bar-fill, ${t} .hc-column, ${t} .hc-dot-on, ${t} .hc-daybar-fill { background: ${c.accent}; }
+${t} .hc-column-now, ${t} .hc-daybar-now .hc-daybar-fill { background: ${c.ink}; }
 ${t} .hc-row-dot { background: ${c.muted}; }
 `;
 }

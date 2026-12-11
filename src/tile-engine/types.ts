@@ -39,10 +39,31 @@ export type TileSourceData =
   | { ok: true; data: unknown; /** When it was fetched, in milliseconds since 1970. */ at: number }
   | { ok: false; reason: string };
 
+/** What a stretch of history is of: the whole home, one room or one accessory. */
+export type TileHistoryOf = 'home' | { room: string } | { accessory: string };
+
+/** How the things a stretch of history covers are made into lines. */
+export type TileHistoryAs = 'average' | 'low' | 'high' | 'total' | 'each';
+
+/**
+ * A stretch of a home's recorded history a program wants to draw. The engine
+ * never fetches; its host does. A program writes `span: '24 h'` or `'7 days'`;
+ * here it is hours, so no host reads the words again.
+ */
+export interface TileHistoryAsk {
+  /** A reading by its plain name: `temperature`, `humidity`, `on`. */
+  reading: string;
+  /** A room or an accessory is named by its id, or by the name of a setting that holds one. */
+  of: TileHistoryOf;
+  hours: number;
+  as: TileHistoryAs;
+}
+
 /** What a program declares about itself, read without drawing anything. */
 export interface TileManifest {
   settings: Record<string, TileSetting>;
   sources: Record<string, TileSource>;
+  history: Record<string, TileHistoryAsk>;
 }
 
 /** One accessory, as a program sees it. */
@@ -76,6 +97,58 @@ export interface HomeSnapshot {
   accessories: AccessorySnapshot[];
 }
 
+/** A reading at one moment. */
+export interface TileHistoryPoint {
+  /** Milliseconds since 1970. */
+  t: number;
+  v: number;
+}
+
+export interface TileHistoryLine {
+  /** The room or accessory the line is of. */
+  name: string;
+  id?: string;
+  points: TileHistoryPoint[];
+}
+
+/**
+ * Why a stretch of history is not there: recording is off, nothing was
+ * recorded, it is still being read (and will be there the next time the tile
+ * is drawn), or it could not be read.
+ */
+export type TileHistoryReason = 'off' | 'none' | 'waiting' | 'unavailable';
+
+/**
+ * A stretch of recorded history, as plain data, or why there is none. A
+ * stretch with nothing to draw always says so: `missing: true` with a
+ * `reason`, and no points, so a program never mistakes a fault for a flat line.
+ *
+ * A home's history is made of its rooms, a room's of its accessories:
+ * `count` says how many, and an average of several carries the lowest and
+ * the highest of them beside it.
+ */
+export interface TileHistory {
+  /** The stretch asked for, in milliseconds since 1970. */
+  from: number;
+  to: number;
+  /** What it is of: the home's, the room's or the accessory's name. */
+  name: string;
+  id?: string;
+  /** The line asked for. Empty when `each` was, and when the stretch is missing. */
+  points: TileHistoryPoint[];
+  /** An average of several things: the lowest and the highest of them at each moment. */
+  low?: TileHistoryPoint[];
+  high?: TileHistoryPoint[];
+  /** `each`: a line for every room or accessory, at most four. */
+  each?: TileHistoryLine[];
+  /** How many rooms, or accessories, it is made of. */
+  count: number;
+  unit?: string;
+  /** Present, and true, only where there is nothing to draw. Always with a `reason`. */
+  missing?: true;
+  reason?: TileHistoryReason;
+}
+
 /** The moment a tile is drawn for, in the time of the place it is shown. */
 export interface TileMoment {
   /** Milliseconds since 1970. */
@@ -97,6 +170,8 @@ export interface TileInput {
   settings: Record<string, unknown>;
   /** What its host fetched for it, by the name the program gave each source. */
   sources: Record<string, TileSourceData>;
+  /** The recorded history it asked for, by the name the program gave each stretch. */
+  history: Record<string, TileHistory>;
   now: TileMoment;
 }
 

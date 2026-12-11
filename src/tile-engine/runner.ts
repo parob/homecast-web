@@ -11,13 +11,15 @@
 import { newQuickJSWASMModuleFromVariant, newVariant, shouldInterruptAfterDeadline, type QuickJSContext, type QuickJSWASMModule } from 'quickjs-emscripten-core';
 import RELEASE_SYNC from '@jitl/quickjs-wasmfile-release-sync';
 import PRELUDE from './kit/prelude.js?raw';
-import { DEFAULT_LIMITS, type EngineLimits, type TileInput, type TileManifest, type TileProblem, type TileSetting, type TileSource } from './types';
+import { HISTORY_LIMITS } from './manifest';
+import { DEFAULT_LIMITS, type EngineLimits, type TileHistoryAs, type TileHistoryAsk, type TileHistoryOf, type TileInput, type TileManifest, type TileProblem, type TileSetting, type TileSource } from './types';
 
 export type Ran<T> = { ok: true; value: T } | { ok: false; problem: TileProblem };
 
 const SETTING_KINDS = ['text', 'number', 'choice', 'switch', 'room', 'accessory'];
 /** The most addresses one tile may have fetched for it. */
 const SOURCE_LIMIT = 4;
+const HISTORY_AS: readonly string[] = ['average', 'low', 'high', 'total', 'each'] satisfies TileHistoryAs[];
 
 export class ProgramRunner {
   private constructor(private readonly quickjs: QuickJSWASMModule, private readonly limits: EngineLimits) {}
@@ -31,9 +33,9 @@ export class ProgramRunner {
   check(source: string): Ran<TileManifest> {
     return this.run(source, (vm) => {
       const text = vm.unwrapResult(vm.evalCode(
-        `JSON.stringify({ settings: __mod.settings ?? {}, sources: __mod.sources ?? {}, draws: typeof __mod.draw === 'function' })`, 'check.js',
+        `JSON.stringify({ settings: __mod.settings ?? {}, sources: __mod.sources ?? {}, history: __mod.history ?? {}, draws: typeof __mod.draw === 'function' })`, 'check.js',
       )).consume((handle) => vm.getString(handle));
-      const said = JSON.parse(text) as { settings: unknown; sources: unknown; draws: boolean };
+      const said = JSON.parse(text) as { settings: unknown; sources: unknown; history: unknown; draws: boolean };
       if (!said.draws) throw new ProgramError('The program does not export a draw function.');
       return manifestOf(said);
     });
@@ -45,7 +47,7 @@ export class ProgramRunner {
       const given = vm.newString(JSON.stringify(input));
       vm.setProp(vm.global, '__in', given);
       given.dispose();
-      const result = vm.unwrapResult(vm.evalCode(`__tile.text(__mod.draw(__tile.prepare(JSON.parse(__in))))`, 'draw.js'));
+      const result = vm.unwrapResult(vm.evalCode(`__tile.text(__mod.draw(__tile.prepare(JSON.parse(__in), __mod.history)))`, 'draw.js'));
       const html = vm.getString(result);
       result.dispose();
       if (typeof html !== 'string' || !html.trim()) throw new ProgramError('The program drew nothing.');
@@ -90,7 +92,27 @@ function problemOf(error: unknown, outOfTime: boolean): TileProblem {
   return { kind: 'error', message: `${name}${message}`.slice(0, 300), ...(where ? { line: Number(where[1]) } : {}) };
 }
 
-function manifestOf(said: { settings: unknown; sources: unknown }): TileManifest {
+/** How far back, in hours, from the way a program writes it: "24 h", "36 hours", "7 days". Never further than the limit. */
+function hoursOf(span: unknown): number | null {
+  if (span === undefined) return 24;
+  const said = typeof span === 'string' ? /^\s*(\d+(?:\.\d+)?)\s*(h|hours?|d|days?)\s*$/i.exec(span) : null;
+  if (!said) return null;
+  const hours = Number(said[1]) * (said[2].toLowerCase().startsWith('d') ? 24 : 1);
+  return hours > 0 ? Math.min(HISTORY_LIMITS.hours, Math.max(1, hours)) : null;
+}
+
+/** What a stretch of history is of: the home, or one room or one accessory, named by its id or by a setting. */
+function historyOf(of: unknown): TileHistoryOf | null {
+  if (of === undefined || of === 'home') return 'home';
+  if (!of || typeof of !== 'object') return null;
+  const { room, accessory } = of as { room?: unknown; accessory?: unknown };
+  const named = (name: unknown): name is string => typeof name === 'string' && !!name.trim() && name.length <= 80;
+  if (named(room) && accessory === undefined) return { room: room.trim() };
+  if (named(accessory) && room === undefined) return { accessory: accessory.trim() };
+  return null;
+}
+
+function manifestOf(said: { settings: unknown; sources: unknown; history?: unknown }): TileManifest {
   const settings: Record<string, TileSetting> = {};
   if (said.settings && typeof said.settings === 'object') {
     for (const [name, raw] of Object.entries(said.settings as Record<string, Record<string, unknown>>)) {
@@ -111,5 +133,17 @@ function manifestOf(said: { settings: unknown; sources: unknown }): TileManifest
       sources[name] = { address: raw.address, ...(typeof raw.every === 'string' ? { every: raw.every } : {}) };
     }
   }
-  return { settings, sources };
+  const history: Record<string, TileHistoryAsk> = {};
+  if (said.history && typeof said.history === 'object') {
+    for (const [name, raw] of Object.entries(said.history as Record<string, Record<string, unknown>>)) {
+      if (Object.keys(history).length >= HISTORY_LIMITS.asks) break;
+      if (!raw || typeof raw !== 'object' || typeof raw.reading !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/i.test(raw.reading)) continue;
+      const of = historyOf(raw.of);
+      const hours = hoursOf(raw.span);
+      const as = raw.as === undefined ? 'average' : raw.as;
+      if (!of || hours === null || typeof as !== 'string' || !HISTORY_AS.includes(as)) continue;
+      history[name] = { reading: raw.reading, of, hours, as: as as TileHistoryAs };
+    }
+  }
+  return { settings, sources, history };
 }

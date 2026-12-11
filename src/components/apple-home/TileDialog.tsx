@@ -19,7 +19,7 @@ import {
 import { TILE_PART_LIMIT, type TileDefinition, type TilePart } from '@/lib/apple-home/types';
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import { TilePicture } from './TilePicture';
-import { READY_MADE_TILES, readyMadeTile, type TileManifest } from '@/tile-engine';
+import { KIT_VERSION, READY_MADE_TILES, readyMadeTile, type TileManifest } from '@/tile-engine';
 import { chosenSettings, isProgramTile, manifestOf, storedSetting } from '@/tiles/program';
 import { ProgramCodeDialog } from '@/tiles/ProgramCodeDialog';
 import { launchAgent, useAgentAvailable, type AgentLaunch } from '@/lib/agent-launch';
@@ -184,8 +184,7 @@ export function TileDialog({
   const [manifest, setManifest] = useState<TileManifest | null>(null);
   const [codeOpen, setCodeOpen] = useState(false);
   const agentAvailable = useAgentAvailable();
-  // Agent's pane sits under this sheet, so the sheet goes first. What was
-  // being made here is left: Agent makes the tile from what it is told.
+  // Agent's pane sits under this sheet, so the sheet goes first.
   const handToAgent = (launch: AgentLaunch) => {
     onOpenChange(false);
     launchAgent(launch);
@@ -300,7 +299,7 @@ export function TileDialog({
     if (!ready) return;
     setHeld([]);
     setSettings({});
-    setProgram({ source: ready.source, readyMade: ready.id });
+    setProgram({ source: ready.source, readyMade: ready.id, kit: KIT_VERSION });
   };
 
   const startFrom = (suggested: TileDraft) => {
@@ -318,6 +317,33 @@ export function TileDialog({
     setSaving(false);
     if (whyNot) setProblem(whyNot);
     else onOpenChange(false);
+  };
+
+  // What the person has changed here since the tile was opened, as one comparison.
+  const edited = !!tile && JSON.stringify({
+    name: typedName.trim(), roomId: roomId || null, shown, parts, program: program ?? null, settings,
+  }) !== JSON.stringify({
+    name: tile.nameIsAutomatic ? '' : tile.name.trim(), roomId: tile.roomId || null, shown: tile.appleHome === true,
+    parts: partsOf(tile), program: isProgramTile(tile) ? tile.program ?? null : null, settings: tile.settings ?? {},
+  });
+  /**
+   * Hand an existing tile to Agent. What was changed here is kept first: Agent
+   * reads the tile as it is stored, and a change left in this sheet would be
+   * lost without a word. If it cannot be kept, the sheet stays and says why.
+   */
+  const changeWithAgent = async () => {
+    if (!tile) return;
+    if (edited && !notSaveable) {
+      setSaving(true);
+      setProblem(null);
+      const whyNot = await onSave(draft);
+      setSaving(false);
+      if (whyNot) {
+        setProblem(whyNot);
+        return;
+      }
+    }
+    handToAgent(changeTileWithAgent({ ...tile, name: draft.name }));
   };
 
   const wanted = search.trim().toLowerCase();
@@ -441,6 +467,12 @@ export function TileDialog({
                     )}
                   </span>
                 </div>
+                {!readyMadeTile(program.readyMade ?? '') && (
+                  // A tile nobody picked from the gallery: Agent wrote it, or changed a ready-made one.
+                  <p className="px-0.5 text-xs text-muted-foreground" data-testid="tile-program-origin">
+                    {readyMadeTile(program.basedOn ?? '') ? `Started as ${readyMadeTile(program.basedOn ?? '')!.name}` : 'Drawn by a program'}
+                  </p>
+                )}
                 {manifest && Object.keys(manifest.settings).length > 0 && (
                   <div className={CARD}>
                     {Object.entries(manifest.settings).map(([key, setting]) => {
@@ -573,9 +605,10 @@ export function TileDialog({
                   type="button"
                   data-testid="tile-change-with-agent"
                   className={`${ROW} w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-                  onClick={() => handToAgent(tile
-                    ? changeTileWithAgent(tile)
-                    : changeReadyMadeWithAgent(readyMadeTile(program?.readyMade ?? '')!, roomName(roomId)))}
+                  disabled={saving}
+                  onClick={() => (tile
+                    ? void changeWithAgent()
+                    : handToAgent(changeReadyMadeWithAgent(readyMadeTile(program?.readyMade ?? '')!, roomName(roomId))))}
                 >
                   <span className="font-medium">Change with Agent</span>
                   <ChevronRight className="ml-auto h-4 w-4 flex-none text-muted-foreground" aria-hidden="true" />
@@ -597,7 +630,7 @@ export function TileDialog({
             tile={preview}
             accessories={accessories}
             // A program changed by hand is no longer the ready-made one it began as.
-            onKeep={(source) => setProgram({ source })}
+            onKeep={(source) => setProgram({ source, ...(program.basedOn ?? program.readyMade ? { basedOn: program.basedOn ?? program.readyMade } : {}), kit: KIT_VERSION })}
           />
         )}
 

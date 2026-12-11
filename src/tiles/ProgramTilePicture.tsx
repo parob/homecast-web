@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { TileSize } from '@/tile-engine';
+import { useHistory } from '@/contexts/HistoryContext';
 import { useHomeTiles } from '@/contexts/HomeTilesContext';
 import type { TileDefinition } from '@/lib/apple-home/types';
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import { cn } from '@/lib/utils';
-import { drawProgramTile, wordsOf } from './program';
+import { drawProgramTile, needsNewerHomecast, wordsOf } from './program';
 import { homeSnapshot } from './snapshot';
 
 interface Props {
@@ -28,6 +29,13 @@ const GROUND = '#10151c';
 export function ProgramTilePicture({ tile, accessories, view = 'picture', inset, className }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const home = useHomeTiles();
+  // The Analytics gate decides whether a tile may draw the home's history.
+  // Its yes is taken as it is. Its no is also what it says before it has
+  // heard from the server, so a no is asked of the server (the gate's own
+  // question) before a tile says recording is off. A share link reads history
+  // through its own documents, which a tile does not: there it is a plain no.
+  const { analyticsAvailableFor, transport } = useHistory();
+  const recording = transport ? false : analyticsAvailableFor(tile.homeId) ? true : undefined;
   const card = view === 'card';
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const [drawn, setDrawn] = useState<{ url: string; words: string } | null>(null);
@@ -68,7 +76,7 @@ export function ProgramTilePicture({ tile, accessories, view = 'picture', inset,
     if (!source || width < 1 || height < 1) return;
     let stale = false;
     const wanted: TileSize = card ? { width, height, view: 'card', inset } : { ...PICTURE, view: view === 'room' ? 'glance' : 'picture' };
-    void drawProgramTile(tile, { id: tile.homeId, name: homeName, accessories, rooms }, wanted, 'svg').then((drawing) => {
+    void drawProgramTile(tile, { id: tile.homeId, name: homeName, accessories, rooms, recording }, wanted, 'svg').then((drawing) => {
       if (stale) return;
       if (!drawing.picture) {
         setFailed(true);
@@ -80,11 +88,15 @@ export function ProgramTilePicture({ tile, accessories, view = 'picture', inset,
     return () => { stale = true; };
     // `seen` and `settings` stand for the lists they were made from.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [source, settings, seen, minute, view, width, height, insetKey]);
+  }, [source, settings, seen, minute, view, width, height, insetKey, tile.homeId, recording]);
 
+  const behind = needsNewerHomecast(tile);
   const label = drawn?.words || tile.name || 'Tile';
   const picture = drawn
     ? <img src={drawn.url} alt={label} draggable={false} className={card ? 'absolute inset-0 h-full w-full' : view === 'room' ? 'absolute left-1/2 top-0 h-full max-w-none -translate-x-1/2' : 'block h-auto w-full'} />
+    : behind
+      // Not a fault in the tile: this device has an older engine than the one it was made with.
+      ? <span role="img" aria-label={`${tile.name || 'Tile'} needs a newer Homecast than this device has`} data-testid="tile-needs-newer" className="absolute inset-0 flex items-center justify-center px-3 text-center text-xs font-medium text-white/70">Reload Homecast to see this</span>
     : failed
       ? <span role="img" aria-label={`${tile.name || 'Tile'} could not be drawn`} className="absolute inset-0 flex items-center justify-center px-3 text-center text-xs font-medium text-white/70">Could not be drawn</span>
       : null;

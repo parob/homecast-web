@@ -129,6 +129,7 @@ describe('what a program declares', () => {
     expect(checked.manifest).toEqual({
       settings: { room: { kind: 'room', label: 'Room' }, count: { kind: 'number', default: 4 } },
       sources: { forecast: { address: 'https://example.com/f.json', every: '15 min' } },
+      history: {},
     });
     expect(settingsFor(checked.manifest!, { count: 2, other: 1 })).toEqual({ room: null, count: 2 });
   });
@@ -216,6 +217,24 @@ describe('the ready pieces look after themselves', () => {
       return html\`<p>\${span(now.ms - door.since('open'))}|\${String(lamp.since('on'))}|\${String(door.since('nothing'))}</p>\`;
     }`), input({ home }), PICTURE);
     expect(drawn.html).toBe('<p>12 min|null|null</p>');
+  });
+});
+
+describe('a tile keeps its heading and its signs in order', () => {
+  it('cuts a long heading short, so what is at its right stays on the tile', async () => {
+    for (const size of [PICTURE, { ...PICTURE, view: 'glance' as const }]) {
+      const drawn = await engine.draw(program(`export function draw() { return tile({ title: 'Living Room Thermostat and Humidity Sensor', right: 'Living Room', body: figure(20.5, '°') }); }`), input(), size);
+      expect({ size, problems: drawn.problems }).toEqual({ size, problems: [] });
+    }
+  });
+
+  it('draws a degree or percent sign with its number, at the number\'s size', async () => {
+    const html = async (call: string) => (await engine.draw(program(`export function draw() { return tile({ title: 'T', body: ${call} }); }`), input(), PICTURE)).html!;
+    expect(await html(`figure(20.5, '°')`)).toContain('<span>20.5°</span><span class="hc-unit"></span>');
+    expect(await html(`figure(48, '%')`)).toContain('<span>48%</span>');
+    // A unit that is a word stays a small unit beside the number.
+    expect(await html(`figure(1.8, 'kW')`)).toContain('<span>1.8</span><span class="hc-unit">kW</span>');
+    expect(await html(`figure('', '°')`)).toContain('<span>°</span>');
   });
 });
 

@@ -5,10 +5,11 @@
  * Here a stored tile and the home it is in become what the engine takes (a
  * program and plain data), and what it hands back is passed on untouched.
  */
-import { settingsFor, tileEngine, type TileDrawing, type TileFormat, type TileInput, type TileManifest, type TileSize } from '@/tile-engine';
+import { kitIsNewer, settingsFor, tileEngine, type TileDrawing, type TileFormat, type TileInput, type TileManifest, type TileSize } from '@/tile-engine';
 import type { TileDefinition } from '@/lib/apple-home/types';
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import { withChanges } from './changes';
+import { tileHistory } from './history';
 import { homeSnapshot, type SnapshotRoom } from './snapshot';
 import { sourcesFor } from './sources';
 
@@ -18,13 +19,23 @@ export function isProgramTile(tile: Pick<TileDefinition, 'kind' | 'program'> | n
   return tile?.kind === 'program' && typeof tile.program?.source === 'string' && tile.program.source.length > 0;
 }
 
+/** What a device says of a tile written for a newer kit than it has. */
+export const NEEDS_NEWER = 'This tile needs a newer Homecast than this device has.';
+
+/** A tile whose program was written for a newer kit than this device's engine has. Reloading the app brings the new one. */
+export function needsNewerHomecast(tile: ProgramTile | null | undefined): boolean {
+  return kitIsNewer(tile?.program?.kit);
+}
+
 /** The home a tile is drawn from. Rooms not given are the ones its accessories say they are in. */
 export interface TileHome {
-  /** What names the home on this device. With it, states carry when they last changed. */
+  /** What names the home on this device. With it, states carry when they last changed, and its recorded history can be asked for. */
   id?: string;
   name?: string;
   accessories: readonly HomeKitAccessory[];
   rooms?: readonly SnapshotRoom[];
+  /** Whether the home records history, where that is already known. Left out, the server is asked what the Analytics gate asks it. */
+  recording?: boolean;
 }
 
 function roomsOf(home: TileHome): SnapshotRoom[] {
@@ -76,10 +87,18 @@ export function storedSetting(kind: string, id: string | undefined): unknown {
 export async function programInput(tile: ProgramTile, home: TileHome, at: Date = new Date()): Promise<TileInput> {
   const manifest = await manifestOf(tile.program?.source ?? '');
   const chosen = chosenSettings(tile.settings);
+  const rooms = roomsOf(home);
+  const settings = manifest ? settingsFor(manifest, chosen) : chosen;
+  // Neither is fetched by the engine, and neither holds a picture up: only a program that asks costs anything.
+  const [sources, history] = await Promise.all([
+    sourcesFor(home.id, manifest),
+    manifest ? tileHistory(manifest, settings, { ...home, rooms }, at) : {},
+  ]);
   return {
-    home: withChanges(home.id ?? '', homeSnapshot(home.name ?? '', home.accessories, roomsOf(home)), at.getTime()),
-    settings: manifest ? settingsFor(manifest, chosen) : chosen,
-    sources: await sourcesFor(home.id, manifest),
+    home: withChanges(home.id ?? '', homeSnapshot(home.name ?? '', home.accessories, rooms), at.getTime()),
+    settings,
+    sources,
+    history,
     now: { ms: at.getTime(), offsetMinutes: -at.getTimezoneOffset() },
   };
 }
@@ -87,6 +106,8 @@ export async function programInput(tile: ProgramTile, home: TileHome, at: Date =
 /** Draw a program tile. Never throws: what went wrong is in the drawing's `problems`. */
 export async function drawProgramTile(tile: ProgramTile, home: TileHome, size: TileSize, format: TileFormat = 'svg', at: Date = new Date()): Promise<TileDrawing> {
   if (!isProgramTile(tile)) return { problems: [{ kind: 'error', message: 'This tile has no program.' }] };
+  // Written with pieces this device does not have yet: running it would only fail somewhere inside.
+  if (needsNewerHomecast(tile)) return { problems: [{ kind: 'error', message: NEEDS_NEWER }] };
   return tileEngine().draw({ source: tile.program!.source }, await programInput(tile, home, at), size, format);
 }
 

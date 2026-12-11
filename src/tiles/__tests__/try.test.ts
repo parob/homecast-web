@@ -1,3 +1,4 @@
+import { KIT_VERSION } from '@/tile-engine';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const engine = { draw: vi.fn(), check: vi.fn(), close: vi.fn() };
@@ -20,7 +21,7 @@ beforeEach(() => {
 describe('a program is tried before it is kept', () => {
   it('is drawn as the whole picture, as the glance and as a small card, and says what the tile says', async () => {
     const tried = await tryProgram(program(), { rooms: 2 }, HOME);
-    expect(tried).toEqual({ ok: true, manifest: MANIFEST, problems: [], words: 'Warmest rooms Living' });
+    expect(tried).toEqual({ ok: true, manifest: MANIFEST, problems: [], words: 'Warmest rooms Living', kit: KIT_VERSION });
     expect(engine.draw.mock.calls.map((call) => [call[2], call[3]])).toEqual([
       [{ width: 640, height: 360, view: 'picture' }, 'svg'],
       [{ width: 640, height: 360, view: 'glance' }, 'svg'],
@@ -33,7 +34,7 @@ describe('a program is tried before it is kept', () => {
   it('is not drawn when it cannot be read, and says why', async () => {
     engine.check.mockResolvedValue({ problems: [{ kind: 'error', message: 'SyntaxError: unexpected token', line: 3 }] });
     const tried = await tryProgram(program(), undefined, HOME);
-    expect(tried).toEqual({ ok: false, problems: [{ kind: 'error', message: 'SyntaxError: unexpected token', line: 3 }], words: '' });
+    expect(tried).toEqual({ ok: false, problems: [{ kind: 'error', message: 'SyntaxError: unexpected token', line: 3 }], words: '', kit: KIT_VERSION });
     expect(engine.draw).not.toHaveBeenCalled();
   });
 
@@ -78,7 +79,7 @@ describe('a program is tried before it is kept', () => {
 
   it('refuses nothing, and a program too long to be a tile\'s', async () => {
     for (const nothing of [undefined, '', '   ', 42]) {
-      expect(await tryProgram(nothing, {}, HOME)).toEqual({ ok: false, problems: [{ kind: 'error', message: 'There is no program to try.' }], words: '' });
+      expect(await tryProgram(nothing, {}, HOME)).toEqual({ ok: false, problems: [{ kind: 'error', message: 'There is no program to try.' }], words: '', kit: KIT_VERSION });
     }
     const long = await tryProgram('x'.repeat(PROGRAM_LIMIT + 1), {}, HOME);
     expect(long.ok).toBe(false);
