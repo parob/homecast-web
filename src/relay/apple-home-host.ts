@@ -180,7 +180,8 @@ async function drawAll(): Promise<void> {
       const pictures = drawTile(content, now);
       if (!pictures) continue;
       try {
-        await HomeKit.appleHomeSetPicture(homeId, tile.id, pictures.picture, pictures.glance);
+        // One picture: Apple Home's live view shows what its room shows.
+        await HomeKit.appleHomeSetPicture(homeId, tile.id, pictures.glance, pictures.glance);
         drawn.set(tile.id, signature);
       } catch (error) {
         console.warn('[AppleHome] a tile was not handed over:', error);
@@ -203,23 +204,25 @@ async function nameOf(homeId: string): Promise<string> {
 }
 
 /**
- * Draw a program tile as Apple Home takes it, whole and as a glance, and hand
- * both over when what it says has changed. A program that fails hands over
- * nothing, so Apple Home keeps the last picture that could be drawn.
+ * Draw a program tile as Apple Home takes it and hand it over when what it
+ * says has changed. Apple Home takes two pictures, one for a room and one for
+ * the live view, and a tile is one picture: both are the same, unless the
+ * program draws the opened view apart (the seam decides, `sizeToDraw`). A
+ * program that fails hands over nothing, so Apple Home keeps the last picture
+ * that could be drawn.
  */
 async function handOverProgramTile(homeId: string, tile: TileDefinition, home: TileHome): Promise<void> {
   const size = { width: TILE_WIDTH, height: TILE_HEIGHT };
-  const [picture, glance] = await Promise.all([
-    drawProgramTile(tile, home, { ...size, view: 'picture' }, 'jpeg'),
-    drawProgramTile(tile, home, { ...size, view: 'glance' }, 'jpeg'),
-  ]);
+  const picture = await drawProgramTile(tile, home, { ...size, view: 'picture' }, 'jpeg');
+  // One picture is drawn once. Only a program that draws its opened view apart has a second.
+  const glance = picture.oneView ? picture : await drawProgramTile(tile, home, { ...size, view: 'glance' }, 'jpeg');
   const whole = picture.picture?.data;
   const middle = glance.picture?.data;
   if (!(whole instanceof Uint8Array) || !(middle instanceof Uint8Array)) {
     console.warn('[AppleHome] a tile could not be drawn:', (picture.problems[0] ?? glance.problems[0])?.message);
     return;
   }
-  const signature = picture.html ?? '';
+  const signature = picture.oneView ? picture.html ?? '' : `${picture.html ?? ''}\n${glance.html ?? ''}`;
   if (drawn.get(tile.id) === signature) return;
   try {
     await HomeKit.appleHomeSetPicture(homeId, tile.id, base64Of(whole), base64Of(middle));

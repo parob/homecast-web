@@ -12,7 +12,7 @@ import { newQuickJSWASMModuleFromVariant, newVariant, shouldInterruptAfterDeadli
 import RELEASE_SYNC from '@jitl/quickjs-wasmfile-release-sync';
 import PRELUDE from './kit/prelude.js?raw';
 import { HISTORY_LIMITS } from './manifest';
-import { DEFAULT_LIMITS, type EngineLimits, type TileHistoryAs, type TileHistoryAsk, type TileHistoryOf, type TileInput, type TileManifest, type TileProblem, type TileSetting, type TileSource } from './types';
+import { DEFAULT_LIMITS, type EngineLimits, type OtherView, type TileHistoryAs, type TileHistoryAsk, type TileHistoryOf, type TileInput, type TileManifest, type TileProblem, type TileSetting, type TileSource } from './types';
 
 export type Ran<T> = { ok: true; value: T } | { ok: false; problem: TileProblem };
 
@@ -33,9 +33,9 @@ export class ProgramRunner {
   check(source: string): Ran<TileManifest> {
     return this.run(source, (vm) => {
       const text = vm.unwrapResult(vm.evalCode(
-        `JSON.stringify({ settings: __mod.settings ?? {}, sources: __mod.sources ?? {}, history: __mod.history ?? {}, draws: typeof __mod.draw === 'function' })`, 'check.js',
+        `JSON.stringify({ settings: __mod.settings ?? {}, sources: __mod.sources ?? {}, history: __mod.history ?? {}, views: __mod.views ?? [], draws: typeof __mod.draw === 'function' })`, 'check.js',
       )).consume((handle) => vm.getString(handle));
-      const said = JSON.parse(text) as { settings: unknown; sources: unknown; history: unknown; draws: boolean };
+      const said = JSON.parse(text) as { settings: unknown; sources: unknown; history: unknown; views: unknown; draws: boolean };
       if (!said.draws) throw new ProgramError('The program does not export a draw function.');
       return manifestOf(said);
     });
@@ -112,7 +112,7 @@ function historyOf(of: unknown): TileHistoryOf | null {
   return null;
 }
 
-function manifestOf(said: { settings: unknown; sources: unknown; history?: unknown }): TileManifest {
+function manifestOf(said: { settings: unknown; sources: unknown; history?: unknown; views?: unknown }): TileManifest {
   const settings: Record<string, TileSetting> = {};
   if (said.settings && typeof said.settings === 'object') {
     for (const [name, raw] of Object.entries(said.settings as Record<string, Record<string, unknown>>)) {
@@ -145,5 +145,7 @@ function manifestOf(said: { settings: unknown; sources: unknown; history?: unkno
       history[name] = { reading: raw.reading, of, hours, as: as as TileHistoryAs };
     }
   }
-  return { settings, sources, history };
+  // The other views a program draws apart from its one picture: named, each once, and nothing else.
+  const views = (Array.isArray(said.views) ? said.views : []).filter((view, at, all): view is OtherView => (view === 'opened' || view === 'card') && all.indexOf(view) === at);
+  return { settings, sources, history, views };
 }

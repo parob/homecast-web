@@ -138,9 +138,10 @@
     const item = one && typeof one === 'object' ? one : { label: one };
     return options.between ? html`<span class="hc-axis-cell" style="flex: ${Math.max(0.01, num(item.share) ?? 1).toFixed(3)} 1 0">${item.label ?? ''}</span>` : html`<span>${item.label ?? ''}</span>`;
   })}</div>`;
-  const timeAxis = (from, to) => {
+  const timeAxis = (from, to, now = true) => {
     const hours = (to - from) / 3600000;
-    const ends = Math.abs(nowMs - to) <= Math.max(20 * 60000, (to - from) / 40) ? 'Now' : null;
+    // A graph that runs up to this moment ends on "Now", or on the time itself where that is asked for (`now: false`).
+    const ends = now !== false && Math.abs(nowMs - to) <= Math.max(20 * 60000, (to - from) / 40) ? 'Now' : null;
     const spread = (say) => axis([0, 1, 2, 3].map((i) => (i === 3 && ends) || say(from + (to - from) * i / 3)));
     if (hours <= 48) return spread(clock);
     if (hours > 10 * 24) return spread((ms) => at(ms).day + ' ' + MONTHS[at(ms).month - 1].slice(0, 3));
@@ -207,7 +208,7 @@
     const legend = options.legend !== false && lines.length > 1 && lines.some((one) => one.name)
       ? html`<div class="hc-legend">${lines.map((one, i) => html`<span class="hc-legend-item"><span class="hc-swatch" style="background: ${colour(i)}"></span><span class="hc-legend-name">${one.name}</span></span>`)}</div>`
       : '';
-    const under = options.axis === false ? '' : Array.isArray(options.axis) ? axis(options.axis) : timeAxis(from, to);
+    const under = options.axis === false ? '' : Array.isArray(options.axis) ? axis(options.axis) : timeAxis(from, to, options.now);
     return html`<div class="hc-graph">${legend}<div class="hc-graph-row"><div class="hc-graph-main">${safe(svg)}${under}</div>${ends}</div></div>`;
   };
   // A value for each day, as a bar with its day under it. `now` is the bar that is today.
@@ -296,6 +297,8 @@
     input.now = at(num(input.now?.ms) ?? Date.now());
     nowMs = input.now.ms;
     input.settings ??= {}; input.sources ??= {};
+    // Which picture is being drawn. Only a program that exports `views` is ever asked for another.
+    input.view = input.view === 'opened' || input.view === 'card' ? input.view : 'tile';
     // Every stretch the program asked for is there to read, whether or not its host had any history for it.
     const history = input.history && typeof input.history === 'object' ? input.history : {};
     for (const name of Object.keys(declared && typeof declared === 'object' ? declared : {})) history[name] ??= null;
