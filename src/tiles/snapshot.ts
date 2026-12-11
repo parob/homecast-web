@@ -4,7 +4,8 @@
  * A tile's program is handed the home as the engine's `HomeSnapshot`. This is
  * where everything the dashboard knows about a home is turned into one:
  * every accessory, in plain words, with its readings under plain names
- * (`on`, `temperature`, `open`, `locked`) and under the names HomeKit gives
+ * (`on`, `temperature`, `open`, `locked`; a virtual accessory's `value`, a
+ * timer's `timer` and `ends`, a date's `at`) and under the names HomeKit gives
  * them as well, so a program can ask for anything an accessory reports.
  *
  * Pure: the accessories and rooms are handed in.
@@ -58,8 +59,30 @@ function plain(raw: Record<string, Value>): Record<string, Value> {
   if (smoke !== undefined) out.smoke = truthy(smoke);
   const says = first('status_low_battery');
   if (says !== undefined || typeof battery === 'number') out.low_battery = truthy(says) || (typeof battery === 'number' && battery < 20);
-  const value = first('virtual_number', 'virtual_count', 'virtual_mode', 'virtual_text', 'virtual_value');
+  const value = first('virtual_number', 'virtual_count', 'virtual_mode', 'virtual_text', 'virtual_value', 'virtual_datetime');
   if (value !== undefined) out.value = value;
+  // A date is also the moment it names, where it names one: "2026-12-25" or "2026-12-25T07:30",
+  // read in this device's own time as the home wrote it. A time alone ("07:30") is no moment.
+  const date = first('virtual_datetime');
+  if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}/.test(date)) {
+    const at = new Date(date.length === 10 ? date + 'T00:00' : date).getTime();
+    if (Number.isFinite(at)) out.at = at;
+  }
+  const timer = first('virtual_timer');
+  if (typeof timer === 'string') out.timer = timer;
+  return out;
+}
+
+/**
+ * What a virtual timer carries beside its state: when a running one ends, when it last ran
+ * out, and how long it runs for. All in milliseconds, each present only where the home says.
+ */
+function timing(accessory: HomeKitAccessory): Record<string, Value> {
+  const held = accessory as HomeKitAccessory & { virtualEndsAt?: unknown; virtualFinishedAt?: unknown; virtualDurationMs?: unknown };
+  const out: Record<string, Value> = {};
+  if (typeof held.virtualEndsAt === 'number') out.ends = held.virtualEndsAt;
+  if (typeof held.virtualFinishedAt === 'number') out.finished = held.virtualFinishedAt;
+  if (typeof held.virtualDurationMs === 'number') out.duration = held.virtualDurationMs;
   return out;
 }
 
@@ -89,7 +112,7 @@ export function accessorySnapshot(accessory: HomeKitAccessory, roomName?: string
     ...(accessory.roomId ? { roomId: accessory.roomId } : {}),
     ...(room ? { room } : {}),
     reachable: accessory.isReachable !== false,
-    readings: { ...raw, ...plain(raw) },
+    readings: { ...raw, ...plain(raw), ...(raw.virtual_timer !== undefined ? timing(accessory) : {}) },
   };
 }
 

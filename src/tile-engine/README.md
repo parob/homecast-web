@@ -110,6 +110,11 @@ either, it reads a virtual accessory (a switch, a counter, a mode, a timer)
 that is in the home in its own right, as it reads any other accessory. The
 test for making one is whether it is worth having without the tile.
 
+The host hands a virtual accessory's state over under plain names: `value`
+(a number, a count, a mode, words, or a date as it was written), and for a
+timer `timer` (`idle`, `active` or `paused`), `ends` and `finished` (moments,
+in milliseconds) and `duration`; for a date that names a moment, `at`.
+
 ## Not built yet
 
 Only Latin text has a font. `sources` are fetched by the server, which says
