@@ -18,5 +18,5 @@ export function draw({ home, settings }) {
     return tile({ title: room.name, tone: 'notice', right: temp != null ? round(temp, 1) + '°' : '', body: [words(open[0].name + ' open'), line(facts)] });
   }
   if (temp == null) return tile({ title: room.name, tone: lightsOn ? 'active' : 'calm', body: [words(lightsOn ? 'Lights on' : 'All off'), line(facts, { quiet: true })] });
-  return tile({ title: room.name, tone: 'calm', body: [figure(round(temp, 1), '°'), line(facts, { quiet: true })] });
+  return tile({ title: room.name, tone: 'calm', body: [figure(round(temp, 1) + '°'), line(facts, { quiet: true })] });
 }

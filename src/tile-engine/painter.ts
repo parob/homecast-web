@@ -13,6 +13,8 @@ import type { EngineAssets, TileFormat, TilePicture, TileProblem, TileSize } fro
 
 /** The smallest text, in em, a tile should carry: under it, words stop being readable at a glance. */
 export const SMALLEST_TEXT_EM = 3.4;
+/** How many layouts are tried to find the largest a card's tile can be drawn. Each is a millisecond or two. */
+const CARD_FIT_STEPS = 6;
 
 export class Painter {
   private constructor(private readonly renderer: Renderer) {}
@@ -36,13 +38,30 @@ export class Painter {
     let prepared = await ready(em);
     let measured = await this.renderer.measure(prepared);
     if (size.view === 'card') {
-      // Laid out as large as a card allows; made smaller only if what it shows is too tall for it.
-      const tall = heightOfWhatIsShown(measured);
-      const room = cardSpace(size, em).height;
-      if (tall > room + 0.5 && room > 0) {
-        em = Math.max(smallestCardEm(size), em * (room / tall));
-        prepared = await ready(em);
-        measured = await this.renderer.measure(prepared);
+      // A card is drawn as large as what it shows allows. Whether it fits is not a sum:
+      // made smaller, words that ran to two lines fit on one, and there is room again. So
+      // the largest size that fits is looked for, a few layouts between the largest a card
+      // may have and the smallest anyone can read.
+      const fits = (m: MeasuredNode, at: number) => heightOfWhatIsShown(m) <= cardSpace(size, at).height + 0.5;
+      if (!fits(measured, em)) {
+        let small = smallestCardEm(size), large = em;
+        let best: { em: number; prepared: typeof prepared; measured: MeasuredNode } | null = null;
+        for (let step = 0; step < CARD_FIT_STEPS && large - small > 0.02; step++) {
+          const middle = step === 0 ? small : (small + large) / 2;
+          const tried = await ready(middle);
+          const laid = await this.renderer.measure(tried);
+          if (fits(laid, middle)) {
+            best = { em: middle, prepared: tried, measured: laid };
+            small = middle;
+          } else if (step === 0) {
+            // Too tall even at the smallest: drawn at that, and reported as not fitting.
+            best = { em: middle, prepared: tried, measured: laid };
+            break;
+          } else {
+            large = middle;
+          }
+        }
+        if (best) ({ em, prepared, measured } = best);
       }
     }
     const data = format === 'svg'
