@@ -14,8 +14,9 @@
  *
  *   1  the first kit
  *   2  faces, blocks, accessory.since, sources handed over as { ok, ... }
+ *   3  history, and graph, axis, daybars, days, behind, noHistory
  */
-export const KIT_VERSION = 2;
+export const KIT_VERSION = 3;
 
 /** Whether a program written for `kit` can be run by this engine. A program that does not say is from the first kit. */
 export function kitIsNewer(kit: unknown): boolean {

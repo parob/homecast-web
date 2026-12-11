@@ -4,10 +4,10 @@
 // The Analytics gate (HistoryContext) is what every affordance reads; a tile
 // is one more.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 
 const seam = vi.hoisted(() => ({ drawProgramTile: vi.fn() }));
-vi.mock('../program', () => ({ drawProgramTile: seam.drawProgramTile, wordsOf: () => 'A tile' }));
+vi.mock('../program', () => ({ drawProgramTile: seam.drawProgramTile, wordsOf: () => 'A tile', needsNewerHomecast: (tile: { program?: { kit?: number } }) => (tile.program?.kit ?? 1) > 3 }));
 const gate = vi.hoisted(() => ({ on: false, transport: null as { kind: 'share'; shareHash: string } | null }));
 vi.mock('@/contexts/HistoryContext', () => ({ useHistory: () => ({ analyticsAvailableFor: () => gate.on, transport: gate.transport }) }));
 
@@ -43,5 +43,13 @@ describe('a program tile\'s picture and the Analytics gate', () => {
     gate.on = true;
     gate.transport = { kind: 'share', shareHash: 'abc' };
     expect((await drawnFor()).recording).toBe(false);
+  });
+});
+
+describe('a program tile written for a newer kit than this device has', () => {
+  it('says to reload, and is not drawn', async () => {
+    seam.drawProgramTile.mockClear();
+    render(<ProgramTilePicture tile={{ ...tile, program: { source: tile.program.source, kit: 99 } }} accessories={[]} />);
+    expect(screen.getByTestId('tile-needs-newer').textContent).toBe('Reload Homecast to see this');
   });
 });

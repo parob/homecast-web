@@ -111,5 +111,5 @@ test for making one is whether it is worth having without the tile.
 
 ## Not built yet
 
-`sources` is in the contract and always empty: fetching for a program is the
-host's to do. Only Latin text has a font.
+Only Latin text has a font. `sources` are fetched by the server, which says
+"Not available here" where it does not do that yet.

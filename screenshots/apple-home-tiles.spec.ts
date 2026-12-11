@@ -171,9 +171,9 @@ test.describe('a tile drawn by its own program', () => {
     // The gallery's pictures are the engine's own drawings: a sealed program run and painted in a worker.
     const choices = dialog.getByTestId('tile-ready-made-choice');
     await expect(choices.first().locator('[data-tile-program="drawn"]')).toBeVisible({ timeout: 40_000 });
-    // Every ready-made tile draws from the demo home, with nothing left waiting and nothing failed.
-    await expect(choices).toHaveCount(9);
-    await expect(dialog.locator('[data-tile-program="drawn"]')).toHaveCount(9);
+    // Every ready-made tile draws from the demo home, the three that graph its history among them, with nothing left waiting and nothing failed.
+    await expect(choices).toHaveCount(12);
+    await expect(dialog.locator('[data-tile-program="drawn"]')).toHaveCount(12, { timeout: 40_000 });
     await expect(dialog.locator('[data-tile-program="failed"]')).toHaveCount(0);
 
     await choices.filter({ hasText: 'Doors and locks' }).click();
