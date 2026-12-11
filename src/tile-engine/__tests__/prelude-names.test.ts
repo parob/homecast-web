@@ -11,7 +11,7 @@ import PRELUDE from '../kit/prelude.js?raw';
  * there, or never mentions one that is.
  */
 const NAMES = [
-  'html', 'esc', 'tile', 'figure', 'words', 'line', 'rows', 'bars', 'columns', 'ring', 'cells', 'dots', 'side', 'stack', 'clock', 'span', 'round',
+  'html', 'esc', 'tile', 'faces', 'figure', 'words', 'line', 'rows', 'bars', 'columns', 'ring', 'cells', 'blocks', 'dots', 'side', 'stack', 'clock', 'span', 'round',
 ];
 
 describe('what a program can call', () => {

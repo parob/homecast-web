@@ -18,12 +18,13 @@ beforeEach(() => {
 });
 
 describe('a program is tried before it is kept', () => {
-  it('is drawn as the whole picture and as the glance, and says what the tile says', async () => {
+  it('is drawn as the whole picture, as the glance and as a small card, and says what the tile says', async () => {
     const tried = await tryProgram(program(), { rooms: 2 }, HOME);
     expect(tried).toEqual({ ok: true, manifest: MANIFEST, problems: [], words: 'Warmest rooms Living' });
     expect(engine.draw.mock.calls.map((call) => [call[2], call[3]])).toEqual([
       [{ width: 640, height: 360, view: 'picture' }, 'svg'],
       [{ width: 640, height: 360, view: 'glance' }, 'svg'],
+      [{ width: 172, height: 105, view: 'card', inset: { bottom: 46 } }, 'svg'],
     ]);
     // What was chosen reaches the program, with its own defaults for the rest.
     expect(engine.draw.mock.calls[0][1]).toMatchObject({ settings: { rooms: 2 }, home: { name: 'County Hall' } });
@@ -40,7 +41,8 @@ describe('a program is tried before it is kept', () => {
     engine.draw.mockResolvedValue({ problems: [{ kind: 'error', message: 'TypeError: cannot read property name of null', line: 4 }] });
     const tried = await tryProgram(program(), {}, HOME);
     expect(tried.ok).toBe(false);
-    expect(tried.problems).toEqual([{ kind: 'error', message: 'TypeError: cannot read property name of null', line: 4, view: 'both' }]);
+    // Wrong everywhere, so no one view is named.
+    expect(tried.problems).toEqual([{ kind: 'error', message: 'TypeError: cannot read property name of null', line: 4 }]);
     expect(tried.words).toBe('');
   });
 
@@ -87,5 +89,25 @@ describe('a program is tried before it is kept', () => {
   it('takes settings that are not an object as none', async () => {
     await tryProgram(program(), ['a'], HOME);
     expect(engine.draw.mock.calls[0][1].settings).toEqual({ rooms: 4 });
+  });
+});
+
+describe('where a tile does not fit', () => {
+  it('is said for the small card alone when only the card is too small for it', async () => {
+    engine.draw.mockImplementation(async (_program: unknown, _input: unknown, size: { view?: string }) => ({
+      picture: { format: 'svg', data: '<svg></svg>', width: 1, height: 1 }, html: '<p>x</p>',
+      problems: size.view === 'card' ? [{ kind: 'does_not_fit', message: 'Does not fit in the tile: "Hall".' }] : [],
+    }));
+    const tried = await tryProgram(program(), {}, HOME);
+    expect(tried.ok).toBe(true);
+    expect(tried.problems).toEqual([{ kind: 'does_not_fit', message: 'Does not fit in the tile: "Hall".', view: 'card' }]);
+  });
+
+  it('is said once, as both, when the whole picture and the glance share it', async () => {
+    engine.draw.mockImplementation(async (_program: unknown, _input: unknown, size: { view?: string }) => ({
+      picture: { format: 'svg', data: '<svg></svg>', width: 1, height: 1 }, html: '<p>x</p>',
+      problems: size.view === 'card' ? [] : [{ kind: 'too_small', message: 'Too small to read at a glance: "x".' }],
+    }));
+    expect((await tryProgram(program(), {}, HOME)).problems).toEqual([{ kind: 'too_small', message: 'Too small to read at a glance: "x".', view: 'both' }]);
   });
 });
