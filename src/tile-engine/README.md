@@ -7,7 +7,7 @@ program and draws what it returns. It knows nothing about Homecast.
 draw(program, input, size)  ->  { picture, problems }
 check(program)              ->  { manifest, problems }
 
-input = { home, sources, settings, now }   // plain data only
+input = { home, history, sources, settings, now }   // plain data only
 ```
 
 ## How a tile is drawn
@@ -62,6 +62,45 @@ first whose `when` holds), `blocks([...])` is a value for each of a few things
 as coloured cells, and `accessory.since(name)` is when a state last changed,
 or null where nobody was watching when it did. `presets/` are the
 ready-made tiles, each a program like any other.
+
+## History
+
+A program says which stretches of a home's recorded history it wants, and is
+handed them as plain data: points of `{ t, v }`, never more than 96 to a line.
+
+```js
+export const history = {
+  temps: { reading: 'temperature', of: 'home', span: '24 h', as: 'average' },
+};
+
+export function draw({ history }) {
+  return tile({ title: 'Temperature', body: history.temps.missing ? noHistory(history.temps) : graph(history.temps, { unit: '°' }) });
+}
+```
+
+- `reading` is a reading by the name a home's accessories give it: `temperature`, `humidity`, `on`.
+- `of` is `'home'`, `{ room }` or `{ accessory }`: an id, or the name of one of the program's settings.
+- `span` is hours or days, thirty days at most: `'36 h'`, `'7 days'`.
+- `as` is `average`, `low`, `high`, `total`, or `each` for a line apiece (at most four).
+
+A home is made of its rooms and a room of its accessories, so an average of
+several carries the lowest and the highest of them (`low`, `high`) and how
+many there were (`count`). At most four stretches are read from a program
+(`check` returns them in `manifest.history`, with the span in hours).
+
+The engine fetches nothing. Its host fills `input.history`, and a program is
+always handed one of two things for each stretch it named: the lines, or
+`missing: true` with a `reason` and no points (`off`: the home records
+nothing; `none`: nothing was recorded; `waiting`: still being read, and there
+the next time the tile is drawn; `unavailable`: it could not be read).
+
+`graph` draws one line or up to four, the band between a `low` and a `high`,
+a `zone` a reading should stay in, what each line ends on, and the time under
+it. `daybars` draws a value for each day (`days` makes a line into those),
+`axis` is the row of words under either, `behind` sets a `faint` graph behind
+the rest of a tile, and `noHistory` says quietly why there is nothing to
+draw. Lines are told apart by four fixed colours that hold on every ground;
+the words about them stay in the tile's own ink.
 
 ## Pressing and remembering
 

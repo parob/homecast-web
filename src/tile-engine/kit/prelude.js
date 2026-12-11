@@ -5,8 +5,8 @@
  *
  * Three things: `html`, which escapes whatever is put into it, so words that
  * came from a home or from outside can never become markup; the house style's
- * ready pieces, each of which hands back HTML; and helpers for the home and
- * for time.
+ * ready pieces, each of which hands back HTML; and helpers for the home, for
+ * what it recorded and for time.
  */
 'use strict';
 (() => {
@@ -83,6 +83,8 @@
   };
   const side = (...children) => html`<div class="hc-side">${children}</div>`;
   const stack = (...children) => html`<div class="hc-stack">${children}</div>`;
+  // Something drawn faintly, with the rest of the tile in front of it.
+  const behind = (back, ...front) => html`<div class="hc-behind"><div class="hc-behind-back">${back}</div>${front}</div>`;
 
   // ── time, in the time of the place the tile is shown
   let offset = 0;
@@ -108,9 +110,148 @@
   };
   const round = (v, places = 0) => (num(v) == null ? '' : v.toFixed(places));
 
+  // ── graphs of what a home recorded
+  // Lines are told apart by colour, in this order and never another. Words about them stay in the tile's own ink.
+  const LINES = ['#338ced', '#e76624', '#00a888', '#d28e05'];
+  const INK = '#ffffff';
+  /** The height of a line of the small words a graph carries, in em. */
+  const SMALL = 4.4;
+  let nowMs = 0;
+  const pointsOf = (list) => (Array.isArray(list) ? list.filter((p) => p && num(p.t) != null && num(p.v) != null) : []);
+  // What is to be drawn, as lines: a list of points, a list of lines, or a stretch of history as it was handed over.
+  const linesOf = (what) => {
+    if (Array.isArray(what)) {
+      const first = what[0];
+      return first && (Array.isArray(first) || Array.isArray(first.points)) ? what.map((one) => (Array.isArray(one) ? { points: one } : one)) : [{ points: what }];
+    }
+    if (what && typeof what === 'object') return Array.isArray(what.each) && what.each.length ? what.each : [{ points: what.points, name: what.name }];
+    return [];
+  };
+  // Words under a graph. Spread from end to end, or with `between`, each in the middle of its share of the width.
+  const axis = (labels = [], options = {}) => html`<div class="hc-axis">${labels.map((one) => {
+    const item = one && typeof one === 'object' ? one : { label: one };
+    return options.between ? html`<span class="hc-axis-cell" style="flex: ${Math.max(0.01, num(item.share) ?? 1).toFixed(3)} 1 0">${item.label ?? ''}</span>` : html`<span>${item.label ?? ''}</span>`;
+  })}</div>`;
+  const timeAxis = (from, to) => {
+    const hours = (to - from) / 3600000;
+    const ends = Math.abs(nowMs - to) <= Math.max(20 * 60000, (to - from) / 40) ? 'Now' : null;
+    const spread = (say) => axis([0, 1, 2, 3].map((i) => (i === 3 && ends) || say(from + (to - from) * i / 3)));
+    if (hours <= 48) return spread(clock);
+    if (hours > 10 * 24) return spread((ms) => at(ms).day + ' ' + MONTHS[at(ms).month - 1].slice(0, 3));
+    // A day at a time: each day is as wide as the part of it that is in the stretch.
+    const cells = [];
+    for (let start = from; start < to;) {
+      const into = (((start + offset * 60000) % 86400000) + 86400000) % 86400000;
+      const end = Math.min(to, start + 86400000 - into);
+      const share = (end - start) / 86400000;
+      cells.push({ share, label: share >= 0.6 ? DAYS[at(start).weekday].slice(0, hours <= 5 * 24 ? 3 : 1) : '' });
+      start = end;
+    }
+    return axis(cells, { between: true });
+  };
+  const graph = (what, options = {}) => {
+    const lines = linesOf(what).map((one) => ({ name: one?.name ?? '', points: pointsOf(one?.points) })).filter((one) => one.points.length).slice(0, LINES.length);
+    if (!lines.length) return safe('');
+    const history = !Array.isArray(what) && what && typeof what === 'object' ? what : {};
+    const band = options.band ?? (history.low && history.high ? history : null);
+    const low = pointsOf(band?.low), high = pointsOf(band?.high);
+    const banded = low.length > 1 && high.length > 1;
+    const zone = num(options.zone?.from) != null && num(options.zone?.to) != null ? { from: Math.min(options.zone.from, options.zone.to), to: Math.max(options.zone.from, options.zone.to) } : null;
+    const every = lines.flatMap((one) => one.points);
+    const from = num(options.from) ?? num(history.from) ?? Math.min(...every.map((p) => p.t));
+    const to = num(options.to) ?? num(history.to) ?? Math.max(...every.map((p) => p.t));
+    const values = [...every, ...(banded ? [...low, ...high] : [])].map((p) => p.v).concat(zone ? [zone.from, zone.to] : []);
+    const room = (Math.max(...values) - Math.min(...values)) * 0.12 || 1;
+    const bottom = num(options.min) ?? Math.min(...values) - room;
+    const top = Math.max(bottom + 0.001, num(options.max) ?? Math.max(...values) + room);
+    const faint = !!options.faint;
+    // The drawing is 100 wide and as many em tall as it is shown, so a line is as thick at any width.
+    const tall = faint ? 30 : clamp(num(options.height) ?? 14, 6, 40);
+    const x = (t) => (to > from ? clamp((t - from) / (to - from), 0, 1) * 100 : 100).toFixed(2);
+    const y = (v) => 0.6 + (1 - clamp((v - bottom) / (top - bottom), 0, 1)) * (tall - 1.2);
+    const path = (points) => points.map((p, i) => (i ? 'L' : 'M') + x(p.t) + ' ' + y(p.v).toFixed(2)).join(' ') + (points.length === 1 ? ' l0.01 0' : '');
+    const colour = (i) => (lines.length === 1 ? INK : LINES[i]);
+    const svg = [
+      `<svg class="hc-graph-plot" viewBox="0 0 100 ${tall}" preserveAspectRatio="none" style="${faint ? 'width: 100%; height: 100%' : `width: 100%; height: ${tall}em`}">`,
+      zone ? `<rect x="0" y="${y(zone.to).toFixed(2)}" width="100" height="${(y(zone.from) - y(zone.to)).toFixed(2)}" fill="${INK}" fill-opacity="0.07"></rect><path d="M0 ${y(zone.to).toFixed(2)} H100 M0 ${y(zone.from).toFixed(2)} H100" fill="none" stroke="${INK}" stroke-opacity="0.32" stroke-width="0.25" stroke-dasharray="1.4 1.4"></path>` : '',
+      banded ? `<path d="${path(low)} ${path([...high].reverse()).replace('M', 'L')} Z" fill="${INK}" fill-opacity="${faint ? 0.06 : 0.16}"></path>` : '',
+      faint ? `<path d="${path(lines[0].points)} L${x(lines[0].points[lines[0].points.length - 1].t)} ${tall} L${x(lines[0].points[0].t)} ${tall} Z" fill="${INK}" fill-opacity="0.05"></path>` : '',
+      ...lines.map((one, i) => `<path d="${path(one.points)}" fill="none" stroke="${colour(i)}" stroke-opacity="${faint ? 0.3 : 1}" stroke-width="${faint ? 0.9 : 0.6}" stroke-linejoin="round" stroke-linecap="round"></path>`),
+      '</svg>',
+    ].join('');
+    if (faint) return safe(svg);
+
+    const say = (v) => round(v, num(options.places) ?? 0) + (options.unit ?? history.unit ?? '');
+    // What each line ends on, written beside its end, and moved apart where two would touch.
+    // A line inside a band is read off the band: the highest and the lowest it ends between.
+    const last = (points) => points[points.length - 1].v;
+    const ended = banded && lines.length === 1 ? [{ i: 0, v: last(high) }, { i: 0, v: last(low) }] : lines.map((one, i) => ({ i, v: last(one.points) }));
+    let ends = '';
+    if (options.ends !== false && ended.length * SMALL <= tall) {
+      const marks = ended.map((end) => ({ i: end.i, text: say(end.v), at: y(end.v) - SMALL / 2 })).sort((a, b) => a.at - b.at);
+      marks.forEach((mark, k) => { mark.at = Math.max(k ? marks[k - 1].at + SMALL : 0, mark.at); });
+      for (let k = marks.length - 1; k >= 0; k--) marks[k].at = Math.min(k === marks.length - 1 ? tall - SMALL : marks[k + 1].at - SMALL, marks[k].at);
+      ends = html`<div class="hc-graph-ends" style="height: ${tall}em">${marks.map((mark, k) => html`<div class="hc-graph-end" style="margin-top: ${(mark.at - (k ? marks[k - 1].at + SMALL : 0)).toFixed(2)}em">${lines.length > 1 ? html`<span class="hc-swatch" style="background: ${colour(mark.i)}"></span>` : ''}<span class="hc-graph-end-text">${mark.text}</span></div>`)}</div>`;
+    }
+    const legend = options.legend !== false && lines.length > 1 && lines.some((one) => one.name)
+      ? html`<div class="hc-legend">${lines.map((one, i) => html`<span class="hc-legend-item"><span class="hc-swatch" style="background: ${colour(i)}"></span><span class="hc-legend-name">${one.name}</span></span>`)}</div>`
+      : '';
+    const under = options.axis === false ? '' : Array.isArray(options.axis) ? axis(options.axis) : timeAxis(from, to);
+    return html`<div class="hc-graph">${legend}<div class="hc-graph-row"><div class="hc-graph-main">${safe(svg)}${under}</div>${ends}</div></div>`;
+  };
+  // A value for each day, as a bar with its day under it. `now` is the bar that is today.
+  const daybars = (values = [], labels = [], options = {}) => {
+    const list = (Array.isArray(values) ? values : []).slice(0, 31).map(num);
+    const known = list.filter((v) => v != null);
+    if (!known.length) return safe('');
+    const floor = num(options.min) ?? Math.min(0, ...known);
+    const reach = Math.max(num(options.max) ?? -Infinity, ...known) - floor || 1;
+    const say = (v) => round(v, num(options.places) ?? 0) + (options.unit ?? '');
+    return html`<div class="hc-daybars">${list.map((v, i) => html`<div class="hc-daybar${i === options.now ? ' hc-daybar-now' : ''}"><span class="hc-daybar-value">${i === options.now && v != null ? say(v) : ''}</span><span class="hc-daybar-track" style="height: ${clamp(num(options.height) ?? 14, 6, 30)}em"><span class="hc-daybar-fill" style="height: ${v == null ? 0 : Math.max(4, Math.round(clamp((v - floor) / reach, 0, 1) * 100))}%"></span></span><span class="hc-daybar-label">${labels?.[i] ?? ''}</span></div>`)}</div>`;
+  };
+  // A line as a value for each day it crosses: its average, or its `high`, `low`, `total` or `last`.
+  const HOW = {
+    average: (v) => v.reduce((sum, n) => sum + n, 0) / v.length,
+    total: (v) => v.reduce((sum, n) => sum + n, 0),
+    high: (v) => Math.max(...v),
+    low: (v) => Math.min(...v),
+    last: (v) => v[v.length - 1],
+  };
+  const days = (points, how = 'average') => {
+    const found = new Map();
+    for (const p of pointsOf(points)) {
+      const day = at(p.t);
+      const key = day.year * 10000 + day.month * 100 + day.day;
+      if (!found.has(key)) found.set(key, { key, weekday: day.weekday, values: [] });
+      found.get(key).values.push(p.v);
+    }
+    const list = [...found.values()].sort((a, b) => a.key - b.key);
+    const today = at(nowMs);
+    return {
+      values: list.map((day) => (HOW[how] ?? HOW.average)(day.values)),
+      labels: list.map((day) => DAYS[day.weekday].slice(0, 1)),
+      now: list.findIndex((day) => day.key === today.year * 10000 + today.month * 100 + today.day),
+    };
+  };
+  // What to say where a graph would be, when there is no history to draw.
+  const noHistory = (history) => line(history?.reason === 'off' ? 'History is off' : history?.reason === 'waiting' ? 'Reading history' : 'No history yet', { quiet: true });
+  // A stretch of history as a program is handed it: always there, with what it ends on.
+  const stretch = (given) => {
+    const history = given && typeof given === 'object' ? given : { missing: true };
+    // Missing or not is always said, and a missing stretch always says why and has nothing to draw.
+    history.missing = history.missing === true;
+    if (history.missing) { history.reason ??= 'unavailable'; history.points = []; history.each = []; } else delete history.reason;
+    history.points = pointsOf(history.points);
+    history.each = (Array.isArray(history.each) ? history.each : []).filter((one) => one && typeof one === 'object').map((one) => ({ ...one, name: one.name ?? '', points: pointsOf(one.points) }));
+    history.name ??= '';
+    history.count = num(history.count) ?? 0;
+    history.last = history.points.length ? history.points[history.points.length - 1].v : null;
+    return history;
+  };
+
   // ── the home, with a few ways to ask it things
   const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
-  const prepare = (input) => {
+  const prepare = (input, declared) => {
     const home = input.home ?? { name: '', rooms: [], accessories: [] };
     home.rooms ??= []; home.accessories ??= [];
     const withAsks = (list) => {
@@ -142,10 +283,16 @@
     offset = num(input.now?.offsetMinutes) ?? 0;
     input.home = home;
     input.now = at(num(input.now?.ms) ?? Date.now());
+    nowMs = input.now.ms;
     input.settings ??= {}; input.sources ??= {};
+    // Every stretch the program asked for is there to read, whether or not its host had any history for it.
+    const history = input.history && typeof input.history === 'object' ? input.history : {};
+    for (const name of Object.keys(declared && typeof declared === 'object' ? declared : {})) history[name] ??= null;
+    for (const name of Object.keys(history)) history[name] = stretch(history[name]);
+    input.history = history;
     return input;
   };
 
-  Object.assign(globalThis, { html, esc, tile, faces, figure, words, line, rows, bars, columns, ring, cells, blocks, dots, side, stack, clock, span, round });
+  Object.assign(globalThis, { html, esc, tile, faces, figure, words, line, rows, bars, columns, ring, cells, blocks, dots, side, stack, behind, graph, axis, daybars, days, noHistory, clock, span, round });
   globalThis.__tile = { prepare, text: (v) => (v instanceof Safe ? v.s : v == null ? '' : esc(v)) };
 })();

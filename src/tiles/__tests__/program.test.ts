@@ -3,6 +3,8 @@ import type { HomeKitAccessory } from '@/native/homekit-bridge';
 
 const engine = { draw: vi.fn(), check: vi.fn(), close: vi.fn() };
 vi.mock('@/tile-engine', async (real) => ({ ...(await real<typeof import('@/tile-engine')>()), tileEngine: () => engine }));
+const history = vi.hoisted(() => ({ tileHistory: vi.fn() }));
+vi.mock('../history', () => history);
 
 import { base64Of, chosenSettings, drawProgramTile, isProgramTile, programInput, storedSetting, wordsOf } from '../program';
 
@@ -13,6 +15,7 @@ const lamp: HomeKitAccessory = {
 const tile = { kind: 'program' as const, program: { source: 'export function draw() {}' }, settings: { rooms: 2 } };
 
 beforeEach(() => {
+  history.tileHistory.mockReset().mockResolvedValue({});
   engine.draw.mockReset().mockResolvedValue({ problems: [] });
   engine.check.mockReset().mockResolvedValue({ manifest: { settings: { rooms: { kind: 'number', default: 4 }, title: { kind: 'text', default: 'Hi' } }, sources: {} }, problems: [] });
 });
@@ -36,6 +39,19 @@ describe('a program tile, handed to the engine', () => {
   it('uses the rooms it is given in place of the ones accessories name', async () => {
     const input = await programInput(tile, { accessories: [lamp], rooms: [{ id: 'r1', name: 'Kitchen' }, { id: 'r2', name: 'Hall' }] });
     expect(input.home.rooms.map((room) => room.name)).toEqual(['Kitchen', 'Hall']);
+  });
+
+  it('is handed the history its program asked for, read for this home at this moment', async () => {
+    const day = { from: 0, to: 1, name: 'County Hall', points: [{ t: 1, v: 20 }], count: 1 };
+    history.tileHistory.mockResolvedValue({ day });
+    const at = new Date(2026, 11, 10, 7, 10);
+    const input = await programInput(tile, { id: 'home-1', name: 'County Hall', accessories: [lamp], recording: true }, at);
+    expect(input.history).toEqual({ day });
+    const [manifest, settings, home, when] = history.tileHistory.mock.calls[0];
+    expect(manifest).toMatchObject({ settings: { rooms: { kind: 'number', default: 4 } } });
+    expect(settings).toEqual({ rooms: 2, title: 'Hi' });
+    expect(home).toMatchObject({ id: 'home-1', name: 'County Hall', recording: true, rooms: [{ id: 'r1', name: 'Kitchen' }], accessories: [lamp] });
+    expect(when).toBe(at);
   });
 
   it('draws through the engine, and says so when a tile has no program', async () => {

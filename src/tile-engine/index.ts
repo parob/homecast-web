@@ -8,10 +8,11 @@
  */
 export type {
   AccessorySnapshot, EngineAssets, EngineLimits, HomeSnapshot, RoomSnapshot, TileChecked, TileDrawing, TileEngine, TileFormat, TileInput,
+  TileHistory, TileHistoryAs, TileHistoryAsk, TileHistoryLine, TileHistoryOf, TileHistoryPoint, TileHistoryReason,
   TileManifest, TileMoment, TilePicture, TileProblem, TileProgram, TileSetting, TileSize, TileSource, TileSourceData, TileTone, TileView,
 } from './types';
 export { DEFAULT_LIMITS } from './types';
-export { settingsFor } from './manifest';
+export { HISTORY_LIMITS, settingsFor } from './manifest';
 export { READY_MADE_TILES, readyMadeTile, type ReadyMadeTile } from './presets';
 export { TONES } from './kit/style';
 export { tileEngine } from './browser';

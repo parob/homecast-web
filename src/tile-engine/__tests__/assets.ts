@@ -1,7 +1,7 @@
 /** The engine's files, read from disk for tests. */
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import type { EngineAssets, HomeSnapshot, TileInput } from '../types';
+import type { EngineAssets, HomeSnapshot, TileHistory, TileHistoryPoint, TileInput } from '../types';
 
 const require = createRequire(import.meta.url);
 const bytes = (path: string): ArrayBuffer => {
@@ -36,5 +36,20 @@ export const HOME: HomeSnapshot = {
 export const AT = { ms: Date.UTC(2026, 11, 10, 7, 10), offsetMinutes: 0 };
 
 export function input(over: Partial<TileInput> = {}): TileInput {
-  return { home: structuredClone(HOME), settings: {}, sources: {}, now: AT, ...over };
+  return { home: structuredClone(HOME), settings: {}, sources: {}, history: {}, now: AT, ...over };
+}
+
+/** A line that rises and falls once a day around `middle`, ending at `AT`. */
+export function line(hours: number, middle: number, swing = 1.5, shift = 0): TileHistoryPoint[] {
+  const points = 96;
+  const from = AT.ms - hours * 3_600_000;
+  return Array.from({ length: points }, (_, i) => {
+    const t = from + (hours * 3_600_000 * i) / (points - 1);
+    return { t, v: Math.round((middle + swing * Math.sin((t / 86_400_000 + shift) * 2 * Math.PI)) * 100) / 100 };
+  });
+}
+
+/** A stretch of recorded history ending at `AT`, as a host hands it over. */
+export function stretch(hours: number, over: Partial<TileHistory> = {}): TileHistory {
+  return { from: AT.ms - hours * 3_600_000, to: AT.ms, name: 'County Hall', points: line(hours, 20.3), count: 1, unit: '°', ...over };
 }

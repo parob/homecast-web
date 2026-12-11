@@ -12,6 +12,7 @@ import PRELUDE from '../kit/prelude.js?raw';
  */
 const NAMES = [
   'html', 'esc', 'tile', 'faces', 'figure', 'words', 'line', 'rows', 'bars', 'columns', 'ring', 'cells', 'blocks', 'dots', 'side', 'stack', 'clock', 'span', 'round',
+  'behind', 'graph', 'axis', 'daybars', 'days', 'noHistory',
 ];
 
 describe('what a program can call', () => {

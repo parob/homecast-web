@@ -9,6 +9,7 @@ import { settingsFor, tileEngine, type TileDrawing, type TileFormat, type TileIn
 import type { TileDefinition } from '@/lib/apple-home/types';
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import { withChanges } from './changes';
+import { tileHistory } from './history';
 import { homeSnapshot, type SnapshotRoom } from './snapshot';
 import { sourcesFor } from './sources';
 
@@ -20,11 +21,13 @@ export function isProgramTile(tile: Pick<TileDefinition, 'kind' | 'program'> | n
 
 /** The home a tile is drawn from. Rooms not given are the ones its accessories say they are in. */
 export interface TileHome {
-  /** What names the home on this device. With it, states carry when they last changed. */
+  /** What names the home on this device. With it, states carry when they last changed, and its recorded history can be asked for. */
   id?: string;
   name?: string;
   accessories: readonly HomeKitAccessory[];
   rooms?: readonly SnapshotRoom[];
+  /** Whether the home records history, where that is already known. Left out, the server is asked what the Analytics gate asks it. */
+  recording?: boolean;
 }
 
 function roomsOf(home: TileHome): SnapshotRoom[] {
@@ -76,10 +79,18 @@ export function storedSetting(kind: string, id: string | undefined): unknown {
 export async function programInput(tile: ProgramTile, home: TileHome, at: Date = new Date()): Promise<TileInput> {
   const manifest = await manifestOf(tile.program?.source ?? '');
   const chosen = chosenSettings(tile.settings);
+  const rooms = roomsOf(home);
+  const settings = manifest ? settingsFor(manifest, chosen) : chosen;
+  // Neither is fetched by the engine, and neither holds a picture up: only a program that asks costs anything.
+  const [sources, history] = await Promise.all([
+    sourcesFor(home.id, manifest),
+    manifest ? tileHistory(manifest, settings, { ...home, rooms }, at) : {},
+  ]);
   return {
-    home: withChanges(home.id ?? '', homeSnapshot(home.name ?? '', home.accessories, roomsOf(home)), at.getTime()),
-    settings: manifest ? settingsFor(manifest, chosen) : chosen,
-    sources: await sourcesFor(home.id, manifest),
+    home: withChanges(home.id ?? '', homeSnapshot(home.name ?? '', home.accessories, rooms), at.getTime()),
+    settings,
+    sources,
+    history,
     now: { ms: at.getTime(), offsetMinutes: -at.getTimezoneOffset() },
   };
 }

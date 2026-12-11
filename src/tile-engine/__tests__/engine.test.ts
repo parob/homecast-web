@@ -129,6 +129,7 @@ describe('what a program declares', () => {
     expect(checked.manifest).toEqual({
       settings: { room: { kind: 'room', label: 'Room' }, count: { kind: 'number', default: 4 } },
       sources: { forecast: { address: 'https://example.com/f.json', every: '15 min' } },
+      history: {},
     });
     expect(settingsFor(checked.manifest!, { count: 2, other: 1 })).toEqual({ room: null, count: 2 });
   });
