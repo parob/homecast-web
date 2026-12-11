@@ -608,7 +608,7 @@ export function TileDialog({
                   disabled={saving}
                   onClick={() => (tile
                     ? void changeWithAgent()
-                    : handToAgent(changeReadyMadeWithAgent(readyMadeTile(program?.readyMade ?? '')!, roomName(roomId))))}
+                    : handToAgent(changeReadyMadeWithAgent(readyMadeTile(program?.readyMade ?? '')!, roomName(roomId), settings)))}
                 >
                   <span className="font-medium">Change with Agent</span>
                   <ChevronRight className="ml-auto h-4 w-4 flex-none text-muted-foreground" aria-hidden="true" />

@@ -24,6 +24,8 @@ export interface AgentAbout {
   name?: string;
   /** The room a new tile is being made for. */
   room?: string;
+  /** What was already filled in for a ready-made tile, as a tile stores it. */
+  settings?: Record<string, unknown>;
 }
 
 export interface AgentLaunch {

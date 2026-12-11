@@ -25,6 +25,13 @@ describe('opening Agent about a tile', () => {
     expect(askAgentForTile()).toEqual({ text: 'Make a tile that shows ', about: { kind: 'new_tile' } });
   });
 
+  it('takes what was already filled in for a ready-made tile with it, and nothing where nothing was', () => {
+    const launch = changeReadyMadeWithAgent({ id: 'room-now', name: 'Room now' }, 'Kitchen', { room: { roomId: 'r1' }, limit: 25, note: '', unset: undefined, none: null });
+    expect(launch.about).toEqual({ kind: 'ready_made', id: 'room-now', name: 'Room now', room: 'Kitchen', settings: { room: { roomId: 'r1' }, limit: 25 } });
+    expect(changeReadyMadeWithAgent({ id: 'clock', name: 'Clock' }, undefined, {}).about).toEqual({ kind: 'ready_made', id: 'clock', name: 'Clock' });
+    expect(changeReadyMadeWithAgent({ id: 'clock', name: 'Clock' }, undefined, { note: '' }).about).toEqual({ kind: 'ready_made', id: 'clock', name: 'Clock' });
+  });
+
   it('never sends by itself: the person says what they want', () => {
     for (const launch of [changeTileWithAgent({ id: 't', name: 'T' }), changeReadyMadeWithAgent({ id: 'r', name: 'R' }), askAgentForTile()]) {
       expect(launch.send).toBeUndefined();
