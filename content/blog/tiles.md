@@ -49,14 +49,18 @@ This one counts the lights that are on in each room:
 export function draw({ home }) {
   const rooms = home.rooms
     .map((room) => {
-      const on = room.accessories.where('on').filter((a) => a.kind === 'light').length;
+      const on = room.accessories
+        .where('on')
+        .filter((a) => a.kind === 'light').length;
       return { label: room.name, value: on, text: String(on) };
     })
     .filter((room) => room.value > 0)
     .sort((a, b) => b.value - a.value)
     .slice(0, 4);
 
-  if (!rooms.length) return tile({ title: 'Lights', tone: 'night', body: words('All off') });
+  if (!rooms.length) {
+    return tile({ title: 'Lights', tone: 'night', body: words('All off') });
+  }
   return tile({ title: 'Lights on', tone: 'active', body: bars(rooms) });
 }
 ```
