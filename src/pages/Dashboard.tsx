@@ -7300,6 +7300,7 @@ const Dashboard = () => {
       accessories={actionAccessories}
       rooms={rooms}
       canEdit={!isViewOnly}
+      developer={developerMode}
       handle={homeTilesHandle}
     >
     <DeveloperModeProvider value={developerMode}>

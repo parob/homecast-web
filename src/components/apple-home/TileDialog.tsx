@@ -21,6 +21,7 @@ import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import { TilePicture } from './TilePicture';
 import { READY_MADE_TILES, readyMadeTile, type TileManifest } from '@/tile-engine';
 import { chosenSettings, isProgramTile, manifestOf, storedSetting } from '@/tiles/program';
+import { ProgramCodeDialog } from '@/tiles/ProgramCodeDialog';
 
 interface Props {
   open: boolean;
@@ -36,6 +37,8 @@ interface Props {
   tile: TileDefinition | null;
   /** Whether the "Show in Apple Home" switch is offered for this home, to this person. */
   appleHomeOffered: boolean;
+  /** Developer Mode: a tile's program can be looked at and changed by hand. */
+  developer?: boolean;
   /** Save it. Resolves with why not, or null. */
   onSave: (tile: TileDraft) => Promise<string | null>;
   onDelete?: (tile: TileDefinition) => void;
@@ -164,7 +167,7 @@ function PartRow({ held, accessories, open, first, last, onOpen, onChange, onMov
  * starts from one the home suggests for itself, or from nothing.
  */
 export function TileDialog({
-  open, onOpenChange, homeId, accessories, rooms = [], defaultRoomId, tile, appleHomeOffered, onSave, onDelete,
+  open, onOpenChange, homeId, accessories, rooms = [], defaultRoomId, tile, appleHomeOffered, developer, onSave, onDelete,
 }: Props) {
   const [step, setStep] = useState<'edit' | 'add'>('edit');
   const [held, setHeld] = useState<Held[]>([]);
@@ -177,6 +180,7 @@ export function TileDialog({
   const [program, setProgram] = useState<TileDefinition['program'] | null>(null);
   const [settings, setSettings] = useState<Record<string, unknown>>({});
   const [manifest, setManifest] = useState<TileManifest | null>(null);
+  const [codeOpen, setCodeOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -401,11 +405,18 @@ export function TileDialog({
               <section className="space-y-2" data-testid="tile-settings">
                 <div className="flex items-baseline px-0.5">
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{readyMadeTile(program.readyMade ?? '')?.name ?? 'This tile'}</h3>
-                  {!tile && (
-                    <button type="button" className="ml-auto text-xs font-medium text-primary" onClick={() => { setProgram(null); setSettings({}); }} data-testid="tile-choose-another">
-                      Choose another
-                    </button>
-                  )}
+                  <span className="ml-auto flex gap-3">
+                    {developer && (
+                      <button type="button" className="text-xs font-medium text-primary" onClick={() => setCodeOpen(true)} data-testid="tile-view-code">
+                        View code
+                      </button>
+                    )}
+                    {!tile && (
+                      <button type="button" className="text-xs font-medium text-primary" onClick={() => { setProgram(null); setSettings({}); }} data-testid="tile-choose-another">
+                        Choose another
+                      </button>
+                    )}
+                  </span>
                 </div>
                 {manifest && Object.keys(manifest.settings).length > 0 && (
                   <div className={CARD}>
@@ -541,6 +552,17 @@ export function TileDialog({
               {saving ? 'Saving…' : notSaveable ?? 'Save'}
             </Button>
           </>
+        )}
+
+        {program && (
+          <ProgramCodeDialog
+            open={codeOpen}
+            onOpenChange={setCodeOpen}
+            tile={preview}
+            accessories={accessories}
+            // A program changed by hand is no longer the ready-made one it began as.
+            onKeep={(source) => setProgram({ source })}
+          />
         )}
 
         {step === 'add' && (
