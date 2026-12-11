@@ -156,10 +156,15 @@
     const lines = linesOf(what).map((one) => ({ name: one?.name ?? '', points: pointsOf(one?.points) })).filter((one) => one.points.length).slice(0, LINES.length);
     if (!lines.length) return safe('');
     const history = !Array.isArray(what) && what && typeof what === 'object' ? what : {};
-    const band = options.band ?? (history.low && history.high ? history : null);
+    // The band is the stretch's own lowest and highest unless told otherwise: `band: false` leaves it out,
+    // `band: true` says what is already so, and `band: { low, high }` gives two lines of one's own.
+    const own = history.low && history.high ? history : null;
+    const band = options.band === false ? null : options.band && typeof options.band === 'object' ? options.band : own;
     const low = pointsOf(band?.low), high = pointsOf(band?.high);
     const banded = low.length > 1 && high.length > 1;
-    const zone = num(options.zone?.from) != null && num(options.zone?.to) != null ? { from: Math.min(options.zone.from, options.zone.to), to: Math.max(options.zone.from, options.zone.to) } : null;
+    // A range a reading should stay in, as `{ from, to }` or as the pair `[from, to]`.
+    const asked = Array.isArray(options.zone) ? { from: options.zone[0], to: options.zone[1] } : options.zone;
+    const zone = num(asked?.from) != null && num(asked?.to) != null ? { from: Math.min(asked.from, asked.to), to: Math.max(asked.from, asked.to) } : null;
     const every = lines.flatMap((one) => one.points);
     const from = num(options.from) ?? num(history.from) ?? Math.min(...every.map((p) => p.t));
     const to = num(options.to) ?? num(history.to) ?? Math.max(...every.map((p) => p.t));

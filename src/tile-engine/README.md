@@ -94,9 +94,10 @@ always handed one of two things for each stretch it named: the lines, or
 nothing; `none`: nothing was recorded; `waiting`: still being read, and there
 the next time the tile is drawn; `unavailable`: it could not be read).
 
-`graph` draws one line or up to four, the band between a `low` and a `high`,
-a `zone` a reading should stay in, what each line ends on, and the time under
-it. `daybars` draws a value for each day (`days` makes a line into those),
+`graph` draws one line or up to four, the band between a `low` and a `high`
+(a stretch's own unless `band: false`), a `zone` a reading should stay in
+(`{ from, to }`, or the pair `[from, to]`), what each line ends on, and the
+time under it. A line of one's own is `{ name, points }`. `daybars` draws a value for each day (`days` makes a line into those),
 `axis` is the row of words under either, `behind` sets a `faint` graph behind
 the rest of a tile, and `noHistory` says quietly why there is nothing to
 draw. Lines are told apart by four fixed colours that hold on every ground;
