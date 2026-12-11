@@ -43,7 +43,8 @@ const Plans = () => {
           <div className="relative mx-auto max-w-6xl">
             <h1 className="text-center text-4xl font-bold mb-12">Plans</h1>
 
-            <PlanSection pricing={pricing} />
+            {/* Someone on this page came for the detail, so it starts open. */}
+            <PlanSection pricing={pricing} detailsOpen />
           </div>
         </section>
 
