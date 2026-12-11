@@ -75,8 +75,8 @@ export const OWN_MAC = 'Have a Mac you can leave on? It can do the hosting, free
  * only what differs: whether anything is left running, and whose it is.
  */
 export const HOSTING = [
-  { id: 'app', plan: 'free', head: 'Just the app', note: 'Nothing left running' },
-  { id: 'mac', plan: 'free', head: 'Plus your own Mac', note: 'Left on at home' },
+  { id: 'app', plan: 'free', head: 'App only', note: 'Nothing left on' },
+  { id: 'mac', plan: 'free', head: 'With your Mac', note: 'Left on at home' },
   { id: 'hosted', plan: 'paid', head: 'We host it', note: 'No Mac needed' },
 ] as const;
 export type Hosting = (typeof HOSTING)[number]['id'];

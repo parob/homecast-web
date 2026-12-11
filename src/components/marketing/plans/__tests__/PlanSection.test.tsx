@@ -78,7 +78,7 @@ describe('more details', () => {
     // Each plan is named once, over the columns it covers: Standard over two, Cloud over one.
     expect([...table.querySelectorAll('thead th[data-plan]')].map((head) => [head.textContent, head.getAttribute('colspan')])).toEqual([['StandardFree', '2'], ['Cloud£7.99/month', '1']]);
     // Under them, only what differs: whether anything is left running, and whose it is.
-    expect([...table.querySelectorAll('thead th[data-way]')].map((head) => head.textContent)).toEqual(['Just the appNothing left running', 'Plus your own MacLeft on at home', 'We host itNo Mac needed']);
+    expect([...table.querySelectorAll('thead th[data-way]')].map((head) => head.textContent)).toEqual(['App onlyNothing left on', 'With your MacLeft on at home', 'We host itNo Mac needed']);
     // Three groups, in the order a visitor needs them: what the app does alone, what needs hosting, the limits.
     expect([...table.querySelectorAll('tbody th[scope="colgroup"]')].map((head) => head.textContent)).toEqual(['With the app open', 'When the app is closed', 'Limits']);
     // With the app alone: everything above the line and nothing under it. With either Mac: all of it.
