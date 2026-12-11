@@ -153,9 +153,9 @@ describe('OnboardingOverlay copy', () => {
     expect(mac).toContain(price);
     expect(mac).toContain('Your Mac must stay on');
     cleanup();
-    // The cloud relay is part of Standard, so the hub step sells Standard.
+    // The cloud relay is part of the paid plan, shown as Cloud, so the hub step sells Cloud.
     const cloud = renderStep('cloud-setup');
-    expect(cloud).toContain('Standard');
+    expect(cloud).toContain('Cloud');
     expect(cloud).toContain(price);
     expect(cloud).toContain('cloud relay included');
     expect(cloud).toContain('Requires an Apple Home Hub');

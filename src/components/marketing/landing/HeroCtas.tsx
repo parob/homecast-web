@@ -5,6 +5,7 @@ import { Home } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { EdgeSampleSlivers } from '@/components/shared/EdgeSampleSlivers';
 import { APP_STORE_URL, PLAY_STORE_URL } from './features';
+import { PAID_PLAN_NAME } from '@/lib/plan';
 
 export function AndroidModal({ onClose }: { onClose: () => void }) {
   return (
@@ -29,7 +30,7 @@ export function AndroidModal({ onClose }: { onClose: () => void }) {
         </p>
         <ul className="text-sm text-muted-foreground mb-6 space-y-1.5 list-disc pl-5">
           <li>The <strong className="text-foreground">Homecast Mac app</strong> running on a Mac at home, acting as your relay, or</li>
-          <li>The <strong className="text-foreground">Standard plan</strong>, which includes an always-on cloud relay so you don't need a Mac.</li>
+          <li>The <strong className="text-foreground">{PAID_PLAN_NAME} plan</strong>, which includes an always-on cloud relay so you don't need a Mac.</li>
         </ul>
         <a href={PLAY_STORE_URL} target="_blank" rel="noopener noreferrer" onClick={onClose} className="block transition-transform hover:scale-[1.03]">
           <img src="/download_google_play.svg" alt="Get it on Google Play" className="h-14 w-auto mx-auto" />

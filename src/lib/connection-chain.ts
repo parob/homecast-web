@@ -41,7 +41,7 @@
  *     where the user is least able to go and look at a Mac. The account's
  *     cloud-relay enrolments come from the Apollo cache and survive the
  *     window. (It used to be `accountType === 'cloud'`; the plan stopped
- *     saying whose relay it is when Standard came to cover both — see
+ *     saying whose relay it is when one paid plan came to cover both — see
  *     lib/cloud-relay-homes.ts.)
  *
  *  2. **The two relay words are the product's, not ours to reinvent.**

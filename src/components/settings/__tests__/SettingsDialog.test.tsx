@@ -207,7 +207,7 @@ describe('SettingsDialog on a desktop', () => {
 
   it("names the plan beside Plan, as the phone's card does", () => {
     open();
-    expect(within(rail()).getByTestId('settings-rail-plan').textContent).toBe('Standard');
+    expect(within(rail()).getByTestId('settings-rail-plan').textContent).toBe('Cloud');
   });
 
   it("opens on the first home's Overview, with that home's pages under its name", () => {
@@ -544,7 +544,7 @@ describe('SettingsDialog on a phone', () => {
     open();
     const card = index().getByTestId('settings-index-account');
     expect(within(card).getByTestId('settings-index-account-name').textContent).toBe('Alex Morgan');
-    expect(within(card).getByTestId('settings-index-account-detail').textContent).toBe('alex@example.com · Standard plan');
+    expect(within(card).getByTestId('settings-index-account-detail').textContent).toBe('alex@example.com · Cloud plan');
     expect(card.textContent).toContain('AM');
     // So Account is not also a row.
     expect(index().queryByTestId('settings-index-account-row')).toBeNull();
@@ -560,7 +560,7 @@ describe('SettingsDialog on a phone', () => {
     open();
     expect(index().getByTestId('settings-index-account-name').textContent).toBe('alex@example.com');
     // The address is said once.
-    expect(index().getByTestId('settings-index-account-detail').textContent).toBe('Standard plan');
+    expect(index().getByTestId('settings-index-account-detail').textContent).toBe('Cloud plan');
   });
 
   it('keeps Account as a row when there is nobody to name', () => {
@@ -585,7 +585,7 @@ describe('SettingsDialog on a phone', () => {
     expect(index().queryByTestId('settings-index-plan')).toBeNull();
     fireEvent.click(index().getByTestId('settings-index-account'));
     // The Account page is given the plan to list.
-    expect(screen.getByTestId('page-account').getAttribute('data-plan')).toBe('Standard');
+    expect(screen.getByTestId('page-account').getAttribute('data-plan')).toBe('Cloud');
     fireEvent.click(screen.getByText('open plan'));
     expect(screen.getByRole('heading', { name: 'Plan' })).toBeTruthy();
     // And Plan steps back to Account, where it was opened from.

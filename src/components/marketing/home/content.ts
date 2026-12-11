@@ -30,7 +30,7 @@ export interface Question {
 export const QUESTIONS: Question[] = [
   {
     q: 'Do I need a Mac?',
-    a: 'Not if you choose Standard. We connect to your Apple Home for you, and you need an Apple TV or HomePod at home. On Basic and Community, Homecast runs on your own Mac, which has to stay switched on.',
+    a: 'Not if you choose Cloud. We connect to your Apple Home for you, and you need an Apple TV or HomePod at home. On Standard and Community, Homecast runs on your own Mac, which has to stay switched on.',
   },
   {
     q: 'Will this change my Apple Home?',

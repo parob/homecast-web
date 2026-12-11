@@ -17,7 +17,7 @@
 
 import { mockHistoryData } from '../history/mock';
 import { readyMadeTile } from '@/tile-engine';
-import { DEMO_HOME_NAME, demoAddHcAutomation, demoDeleteTile, demoSandbox, demoSaveTile, demoTile } from './backend';
+import { DEMO_GRAPH_TILE, DEMO_HOME_NAME, demoAddHcAutomation, demoDeleteTile, demoSandbox, demoSaveTile, demoTile } from './backend';
 import { HOME_ID } from './fixtures';
 
 type Json = Record<string, unknown>;
@@ -122,7 +122,9 @@ function setLocked(next: boolean): void {
 // visitor is shown being made is drawn by the real engine from the demo home.
 
 const NEEDS_TILE = 'demo-tile-needs';
-const GRAPH_TILE = 'demo-tile-temperature';
+// The graph the demo home starts with. "Change that tile" changes this one.
+const GRAPH_TILE = DEMO_GRAPH_TILE;
+const READING_TILE = 'demo-tile-reading';
 
 function programTile(id: string, name: string, readyMade: string, source?: string): { id: string; name: string } & Json {
   const ready = readyMadeTile(readyMade);
@@ -258,22 +260,22 @@ const REQUESTS: Request[] = [
     },
   },
   {
-    id: 'tile-graph',
-    label: "Make a tile with the home's temperature over the last day",
+    id: 'tile-reading',
+    label: "Make a tile of the living room's temperature with its day behind it",
     then: 'tile-week',
     run: () => {
-      if (demoTile(GRAPH_TILE)) return [{ show: 'say', text: 'You already have that tile. It is on your home.' }];
+      if (demoTile(READING_TILE)) return [{ show: 'say', text: 'You already have that tile. It is in the living room.' }];
       return [
         looked(),
         { show: 'activity', body: { tool: 'get_history', ok: true } },
-        tileStep(programTile(GRAPH_TILE, 'Home temperature', 'home-temperature'), 'made'),
-        { show: 'say', text: 'Done. It graphs the last 24 hours and keeps itself up to date.' },
+        tileStep(programTile(READING_TILE, 'Living Room temperature', 'reading-with-its-day'), 'made'),
+        { show: 'say', text: 'Done. The number is what it reads now, and the line behind it is the last 24 hours.' },
       ];
     },
   },
   {
     id: 'tile-week',
-    label: 'Change that tile to show the last week',
+    label: 'Change the Home temperature tile to show the last week',
     run: () => {
       const week = programTile(GRAPH_TILE, 'Home temperature', 'home-temperature', weekOfTemperature());
       const existing = demoTile(GRAPH_TILE);

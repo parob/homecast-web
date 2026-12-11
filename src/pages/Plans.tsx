@@ -43,7 +43,8 @@ const Plans = () => {
           <div className="relative mx-auto max-w-6xl">
             <h1 className="text-center text-4xl font-bold mb-12">Plans</h1>
 
-            <PlanSection pricing={pricing} />
+            {/* Someone on this page came for the detail, so it starts open. */}
+            <PlanSection pricing={pricing} detailsOpen />
           </div>
         </section>
 
@@ -53,8 +54,8 @@ const Plans = () => {
           <div className="mx-auto max-w-3xl">
             <FAQ title="Questions">
               <FAQItem question="Do I need a Mac?">
-                Not if you choose Standard. We connect to your Apple Home for you, and you need an
-                Apple TV or HomePod at home. On Basic and Community, Homecast runs on your own Mac,
+                Not if you choose Cloud. We connect to your Apple Home for you, and you need an
+                Apple TV or HomePod at home. On Standard and Community, Homecast runs on your own Mac,
                 which has to stay switched on.
               </FAQItem>
               <FAQItem question="What counts as an accessory?">
@@ -65,7 +66,7 @@ const Plans = () => {
               <FAQItem question="Will this change my Apple Home?">
                 No. The Apple Home app, Siri and your automations keep working exactly as they do now.
               </FAQItem>
-              <FAQItem question="What do I pay for on Standard if Homecast runs on my own Mac?">
+              <FAQItem question="What do I pay for on Cloud if Homecast runs on my own Mac?">
                 Unlimited accessories and no ads. You can also move a home to our cloud relay
                 at any time, at no extra cost.
               </FAQItem>
@@ -93,9 +94,9 @@ const Plans = () => {
               <FAQItem question="Do people I share with need to pay?">
                 No. Only the person whose home it is needs a plan.
               </FAQItem>
-              <FAQItem question="Does Basic have ads?">
-                Yes. Basic shows ads and Smart Deals, which are price alerts for your accessories.
-                Standard has no ads and lets you turn Smart Deals off.
+              <FAQItem question="Does Standard have ads?">
+                Yes. Standard shows ads and Smart Deals, which are price alerts for your accessories.
+                Cloud has no ads and lets you turn Smart Deals off.
               </FAQItem>
               <FAQItem question="Can I change plan later?">
                 Yes. You can upgrade or cancel at any time, and the change takes effect at your next billing date.

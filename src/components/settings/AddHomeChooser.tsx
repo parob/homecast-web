@@ -29,7 +29,7 @@ export function AddHomeChooser({
   /** `cloud`: can set up a cloud relay home. `basic`: needs the paid plan first. `community`: no cloud at all. */
   plan: 'cloud' | 'basic' | 'community';
   cloudSignupsAvailable: boolean;
-  /** The paid plan's monthly price, for the Basic upgrade line. */
+  /** The paid plan's monthly price, for the free plan's upgrade line. */
   price: string;
   onCloudRelay: () => void;
   onUpgrade: () => void;

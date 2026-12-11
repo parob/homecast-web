@@ -15,17 +15,20 @@ const KEY = 'homecast-signup-plan';
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
- * `cloud` was a second paid plan until it was merged into Standard. Links to
- * it are still out there, and a choice remembered before the merge may still
- * be in this browser, so it reads as the plan that replaced it.
+ * The paid plan, by either word. It is shown to people as "Cloud" and stored
+ * as `standard` (see lib/plan.ts), and links written before the names were
+ * swapped say `plan=standard`, so both are read as the one paid plan. The free
+ * plan, now shown as "Standard", has never needed a parameter: an old link
+ * that says `standard` always meant paid.
  */
 export function parsePlan(value: string | null | undefined): PaidPlan | null {
   return value === 'standard' || value === 'cloud' ? 'standard' : null;
 }
 
 /** Where a signed-in account goes to buy a plan. */
-export function subscribePath(plan: PaidPlan): string {
-  return `/subscribe?plan=${plan}`;
+export function subscribePath(_plan: PaidPlan): string {
+  // The address says the name a person knows the plan by.
+  return '/subscribe?plan=cloud';
 }
 
 export function rememberSignupPlan(plan: PaidPlan, now = Date.now()): void {

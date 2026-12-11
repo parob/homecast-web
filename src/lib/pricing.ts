@@ -9,7 +9,7 @@ interface PlanPricing {
   formatted: string;
 }
 
-/** The one paid plan. Basic and Community are free and need no entry. */
+/** The one paid plan, stored as `standard` and shown as "Cloud" (lib/plan.ts). The free plan and Community need no entry. */
 export interface Pricing {
   standard: PlanPricing;
 }

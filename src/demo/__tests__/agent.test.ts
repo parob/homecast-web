@@ -175,43 +175,52 @@ describe("the demo home's Agent makes and changes tiles", () => {
     expect(tilesOf()).toHaveLength(before);
   });
 
-  it('makes a graph of a day, then changes that same tile to a week, and Undo puts the day back', async () => {
-    const { id, ask } = await start();
-    await ask('tile-graph');
-    const day = tile('demo-tile-temperature')!;
-    expect(day).toMatchObject({ kind: 'program', program: { readyMade: 'home-temperature' } });
-    expect(String((day.program as Json).source)).toContain("span: '24 h'");
-    expect(labels(id)[0]).toBe('Change that tile to show the last week');
+  it('starts with a graph on the home, drawn by a program', () => {
+    const graph = tile('tile-home')!;
+    expect(graph).toMatchObject({ name: 'Home temperature', kind: 'program', appleHome: true, program: { readyMade: 'home-temperature' } });
+    expect(String((graph.program as Json).source)).toContain("span: '24 h'");
+  });
 
+  it('changes the home\'s graph from a day to a week, as the same tile, and Undo puts the day back', async () => {
+    const before = tilesOf().length;
+    const { id, ask } = await start();
     const messages = await ask('tile-week');
+    // The tile was there already, so it is changed and nothing is made.
+    expect(messages.find((m) => m.tool === 'create_tile')).toBeUndefined();
     const step = messages.find((m) => m.tool === 'update_tile')!;
-    expect(step).toMatchObject({ ok: true, undoCall: { tool: 'update_tile' }, thing: { id: 'demo-tile-temperature', did: 'changed' } });
-    const week = tile('demo-tile-temperature')!;
+    expect(step).toMatchObject({ ok: true, undoCall: { tool: 'update_tile' }, thing: { id: 'tile-home', name: 'Home temperature', did: 'changed' } });
+    const week = tile('tile-home')!;
     // The same tile, altered: it says what it started from and is no longer that ready-made tile.
     expect(week.program).toMatchObject({ basedOn: 'home-temperature' });
     expect((week.program as Json).readyMade).toBeUndefined();
     expect(String((week.program as Json).source)).toContain("span: '7 days'");
     expect(String((week.program as Json).source)).toContain("right: '7 days'");
     expect(String((week.program as Json).source)).not.toContain('24 h');
+    expect(tilesOf()).toHaveLength(before);
 
-    await demoAgent.undo(id, step.id, () => undefined);
-    expect(String((tile('demo-tile-temperature')!.program as Json).source)).toContain("span: '24 h'");
-    demoGraphQL('DeleteTile', { tileId: 'demo-tile-temperature' });
-  });
-
-  it('asked for the week first, makes the tile; asked twice, says so and makes nothing', async () => {
-    const before = tilesOf().length;
-    const first = await start();
-    const messages = await first.ask('tile-week');
-    expect(messages.find((m) => m.tool === 'create_tile')).toMatchObject({ thing: { did: 'made' } });
-    expect(tilesOf()).toHaveLength(before + 1);
+    // Asked again, it says so and changes nothing.
     const again = await start();
     const repeat = await again.ask('tile-week');
     expect(repeat.some((m) => m.kind === 'activity')).toBe(false);
     expect(said(repeat)).toBe('It already shows the last 7 days.');
-    const twice = await start();
-    expect(said(await twice.ask('tile-graph'))).toContain('already have that tile');
-    expect(tilesOf()).toHaveLength(before + 1);
-    demoGraphQL('DeleteTile', { tileId: 'demo-tile-temperature' });
+
+    await demoAgent.undo(id, step.id, () => undefined);
+    expect(String((tile('tile-home')!.program as Json).source)).toContain("span: '24 h'");
+    expect(tile('tile-home')!.program).toMatchObject({ readyMade: 'home-temperature' });
   });
+
+  it('makes a second graph tile, of one reading with its day behind it, and leads on to changing the first', async () => {
+    const before = tilesOf().length;
+    const { id, ask } = await start();
+    const messages = await ask('tile-reading');
+    expect(messages.find((m) => m.tool === 'create_tile')).toMatchObject({ thing: { id: 'demo-tile-reading', name: 'Living Room temperature', did: 'made' } });
+    expect(tile('demo-tile-reading')).toMatchObject({ kind: 'program', program: { readyMade: 'reading-with-its-day' } });
+    expect(tilesOf()).toHaveLength(before + 1);
+    expect(labels(id)[0]).toBe('Change the Home temperature tile to show the last week');
+    const twice = await start();
+    expect(said(await twice.ask('tile-reading'))).toContain('already have that tile');
+    expect(tilesOf()).toHaveLength(before + 1);
+    demoGraphQL('DeleteTile', { tileId: 'demo-tile-reading' });
+  });
+
 });

@@ -72,12 +72,12 @@ describe('setupOptions', () => {
   });
 
   it('tells a paying account that either relay is included', () => {
-    // Standard covers both, and an account that bought the old Cloud plan is
-    // on Standard now — the two must read identically.
+    // The one paid plan covers both, whichever of its two stored values an
+    // account has — the two must read identically, as the name people see: Cloud.
     for (const accountType of ['standard', 'cloud']) {
       const options = setupOptions({ onMac: false, isInMacApp: false, accountType });
-      expect(options.find(o => o.id === 'mac')!.planNote, accountType).toBe('Included in your Standard plan');
-      expect(options.find(o => o.id === 'hub')!.planNote, accountType).toBe('Included in your Standard plan');
+      expect(options.find(o => o.id === 'mac')!.planNote, accountType).toBe('Included in your Cloud plan');
+      expect(options.find(o => o.id === 'hub')!.planNote, accountType).toBe('Included in your Cloud plan');
       expect(options.find(o => o.id === 'invitation')!.planNote, accountType).toBeUndefined();
     }
     for (const option of setupOptions({ onMac: false, isInMacApp: false, accountType: 'free' })) {

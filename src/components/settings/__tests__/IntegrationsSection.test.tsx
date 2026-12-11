@@ -279,11 +279,11 @@ describe('IntegrationsSection', () => {
     expect(copy).toHaveBeenCalledWith('https://api.test/graphql');
   });
 
-  it('tells a Basic account what the MQTT broker needs instead of offering the browser', () => {
+  it('tells an account on the free plan what the MQTT broker needs instead of offering the browser', () => {
     show(true, 'free');
     const mqtt = within(group('endpoints') as HTMLElement).getAllByTestId('api-endpoint')[3];
     fireEvent.click(within(mqtt).getByRole('button', { name: 'About MQTT' }));
-    expect(screen.getByText(/Available on the Standard plan/)).toBeTruthy();
+    expect(screen.getByText(/Available on the Cloud plan/)).toBeTruthy();
     expect(screen.queryByText('Open MQTT Browser')).toBeNull();
   });
 

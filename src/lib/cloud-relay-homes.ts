@@ -1,8 +1,9 @@
 /**
  * Whether an account has a home on the cloud relay — the relay Homecast runs.
  *
- * The plan used to answer this: "Cloud" meant the relay was ours. Standard now
- * covers a relay on your own Mac as well, so the plan says nothing about it and
+ * The plan used to answer this: an older "Cloud" plan meant the relay was ours.
+ * The paid plan now covers a relay on your own Mac as well (and is, since
+ * 2026-12-11, again shown as "Cloud"), so the plan says nothing about it and
  * the only honest source is the account's cloud-relay enrolments.
  *
  * This is the account-level answer, and it is deliberately the fallback rather
