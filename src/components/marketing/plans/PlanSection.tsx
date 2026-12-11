@@ -29,7 +29,7 @@ export function PlanSection({ pricing, detailsOpen = false }: { pricing: Pricing
         </button>
       </div>
       <div id={details} hidden={!open} className="mt-6">
-        {open && <Details signedIn={isAuthenticated} />}
+        {open && <Details pricing={pricing} signedIn={isAuthenticated} />}
       </div>
     </div>
   );
