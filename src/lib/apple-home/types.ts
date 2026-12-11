@@ -127,7 +127,7 @@ export interface TileDefinition {
    * tile's name. `basedOn` says it started as one and has been changed since
    * (Agent does this): it is its own tile now, and only remembers where from.
    */
-  program?: { source: string; readyMade?: string; basedOn?: string };
+  program?: { source: string; readyMade?: string; basedOn?: string; /** The kit it was written for (tile-engine/kit/version.ts). Absent means the first. */ kit?: number };
   /** `program`: what was chosen for the things the program asks to be told. */
   settings?: Record<string, unknown>;
   /** The room a person put it in, in Homecast. Absent means wherever what it shows is. */

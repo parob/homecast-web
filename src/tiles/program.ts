@@ -5,7 +5,7 @@
  * Here a stored tile and the home it is in become what the engine takes (a
  * program and plain data), and what it hands back is passed on untouched.
  */
-import { settingsFor, tileEngine, type TileDrawing, type TileFormat, type TileInput, type TileManifest, type TileSize } from '@/tile-engine';
+import { kitIsNewer, settingsFor, tileEngine, type TileDrawing, type TileFormat, type TileInput, type TileManifest, type TileSize } from '@/tile-engine';
 import type { TileDefinition } from '@/lib/apple-home/types';
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import { withChanges } from './changes';
@@ -16,6 +16,14 @@ export type ProgramTile = Pick<TileDefinition, 'kind' | 'program' | 'settings'>;
 
 export function isProgramTile(tile: Pick<TileDefinition, 'kind' | 'program'> | null | undefined): boolean {
   return tile?.kind === 'program' && typeof tile.program?.source === 'string' && tile.program.source.length > 0;
+}
+
+/** What a device says of a tile written for a newer kit than it has. */
+export const NEEDS_NEWER = 'This tile needs a newer Homecast than this device has.';
+
+/** A tile whose program was written for a newer kit than this device's engine has. Reloading the app brings the new one. */
+export function needsNewerHomecast(tile: ProgramTile | null | undefined): boolean {
+  return kitIsNewer(tile?.program?.kit);
 }
 
 /** The home a tile is drawn from. Rooms not given are the ones its accessories say they are in. */
@@ -87,6 +95,8 @@ export async function programInput(tile: ProgramTile, home: TileHome, at: Date =
 /** Draw a program tile. Never throws: what went wrong is in the drawing's `problems`. */
 export async function drawProgramTile(tile: ProgramTile, home: TileHome, size: TileSize, format: TileFormat = 'svg', at: Date = new Date()): Promise<TileDrawing> {
   if (!isProgramTile(tile)) return { problems: [{ kind: 'error', message: 'This tile has no program.' }] };
+  // Written with pieces this device does not have yet: running it would only fail somewhere inside.
+  if (needsNewerHomecast(tile)) return { problems: [{ kind: 'error', message: NEEDS_NEWER }] };
   return tileEngine().draw({ source: tile.program!.source }, await programInput(tile, home, at), size, format);
 }
 
