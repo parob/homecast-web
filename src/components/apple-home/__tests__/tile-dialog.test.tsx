@@ -305,3 +305,16 @@ describe('a ready-made tile', () => {
     expect(screen.getAllByTestId('tile-ready-made-choice').length).toBeGreaterThan(1);
   });
 });
+
+describe('a tile\'s program, in Developer Mode', () => {
+  it('is offered only in Developer Mode, and only for a tile that has one', () => {
+    const { unmount } = render(<TileDialog open onOpenChange={() => undefined} homeId="H1" accessories={[]} tile={null} appleHomeOffered={false} onSave={vi.fn()} />);
+    fireEvent.click(screen.getAllByTestId('tile-ready-made-choice')[0]);
+    expect(screen.queryByTestId('tile-view-code')).toBeNull();
+    unmount();
+    render(<TileDialog open onOpenChange={() => undefined} homeId="H1" accessories={[]} tile={null} appleHomeOffered={false} developer onSave={vi.fn()} />);
+    expect(screen.queryByTestId('tile-view-code')).toBeNull();
+    fireEvent.click(screen.getAllByTestId('tile-ready-made-choice')[0]);
+    expect(screen.getByTestId('tile-view-code')).toBeTruthy();
+  });
+});

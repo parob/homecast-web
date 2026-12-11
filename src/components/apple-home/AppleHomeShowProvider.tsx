@@ -35,6 +35,8 @@ interface Props {
   rooms: TileRoom[];
   /** False for someone who may look and not change, and on a share link. */
   canEdit: boolean;
+  /** Developer Mode is on: the tile editor offers a tile's program. */
+  developer?: boolean;
   /** Filled in while tiles can be made here, and emptied when they cannot. */
   handle?: MutableRefObject<HomeTilesHandle | null>;
   children: ReactNode;
@@ -53,7 +55,7 @@ const sameId = (a: string, b: string) => a.toUpperCase() === b.toUpperCase();
  * Switched on for a home that is not in Apple Home yet, it offers to add the
  * home there and then: that is where people meet the feature, not in Settings.
  */
-export function AppleHomeShowProvider({ homeId, homeName, info, begin, accessories, rooms, canEdit, handle, children }: Props) {
+export function AppleHomeShowProvider({ homeId, homeName, info, begin, accessories, rooms, canEdit, developer, handle, children }: Props) {
   const offered = !!homeId && canEdit && info.available && info.canManage;
   // Tiles are read wherever the home has them, and changed only where offered.
   const things = useAppleHomeThings(homeId ?? undefined, { skip: !homeId || !info.available });
@@ -174,6 +176,7 @@ export function AppleHomeShowProvider({ homeId, homeName, info, begin, accessori
           tile={editor?.tile ?? null}
           defaultRoomId={editor?.roomId}
           appleHomeOffered={offered}
+          developer={developer}
           onSave={save}
           onDelete={setDeleting}
         />
