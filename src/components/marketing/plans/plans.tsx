@@ -67,43 +67,17 @@ export function tiers(p: PricingShape): Tier[] {
 export const OWN_MAC = 'Have a Mac you can leave on? It can do the hosting, free.';
 
 /**
- * Which plan, from where the visitor stands. Someone choosing knows two
- * things: what they have at home, and what they want Homecast for. Neither is
- * a feature of a plan, so a list of features per plan makes them work the
- * answer out. This gives it: the one thing at home that changes the answer (a
- * Mac that can be left on) across the top, what they want down the side, and
- * the plan where the two meet, with the reason in three or four words.
+ * The three ways it can be hosted, as the columns of the comparison.
+ *
+ * Two of them are the same plan, and saying its name and price over each made
+ * a visitor look for a difference between two columns headed alike. So the
+ * plan is said once, across the columns it covers, and what is under it is
+ * only what differs: whether anything is left running, and whose it is.
  */
-export const AT_HOME = [
-  { id: 'none', head: 'No Mac at home' },
-  { id: 'mac', head: 'A Mac you can leave on' },
-] as const;
-export type AtHome = (typeof AT_HOME)[number]['id'];
-
-export interface Fit {
-  /** The plan for this, or none where it cannot be had. */
-  plan: Tier['id'] | null;
-  why: string;
-}
-
-export const WHICH: { want: string; fits: Record<AtHome, Fit> }[] = [
-  { want: 'Control your home from your iPhone or iPad',
-    fits: { none: { plan: 'free', why: 'While the app is open' }, mac: { plan: 'free', why: 'While the app is open' } } },
-  { want: 'Automations, Agent or sharing',
-    fits: { none: { plan: 'paid', why: 'We host it' }, mac: { plan: 'free', why: 'Your Mac hosts it' } } },
-  { want: 'Android, Windows or the web',
-    fits: { none: { plan: 'paid', why: 'We host it' }, mac: { plan: 'free', why: 'Your Mac hosts it' } } },
-  { want: 'More than 10 accessories, or no ads',
-    fits: { none: { plan: 'paid', why: 'We host it' }, mac: { plan: 'paid', why: 'On your Mac, or we host it' } } },
-  { want: 'No account, and nothing in the cloud',
-    fits: { none: { plan: null, why: 'Needs a Mac' }, mac: { plan: 'community', why: 'On your Mac, at home' } } },
-];
-
-/** The three ways it can be hosted, as the columns of the comparison. */
 export const HOSTING = [
-  { id: 'app', head: 'Just the app', plan: FREE_PLAN_NAME },
-  { id: 'mac', head: 'Your own Mac', plan: FREE_PLAN_NAME },
-  { id: 'hosted', head: 'We host it', plan: PAID_PLAN_NAME },
+  { id: 'app', plan: 'free', head: 'Just the app', note: 'Nothing left running' },
+  { id: 'mac', plan: 'free', head: 'Plus your own Mac', note: 'Left on at home' },
+  { id: 'hosted', plan: 'paid', head: 'We host it', note: 'No Mac needed' },
 ] as const;
 export type Hosting = (typeof HOSTING)[number]['id'];
 
@@ -193,68 +167,43 @@ function Cell({ value }: { value: boolean | string }) {
 }
 
 const PLAN_NAME: Record<Tier['id'], string> = { free: FREE_PLAN_NAME, paid: PAID_PLAN_NAME, community: 'Community' };
-const PLAN_PILL: Record<Tier['id'], string> = {
-  free: 'bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-100',
-  paid: 'bg-primary text-primary-foreground',
-  community: 'bg-zinc-900 text-zinc-100',
-};
-
-/** Which plan fits: what you have at home across the top, what you want down the side. */
-function Which() {
-  return (
-    <div className="overflow-hidden rounded-2xl border border-border/60" data-testid="plan-which">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="bg-slate-50 dark:bg-slate-800/30">
-            <th scope="col" className="w-[40%] px-3 py-3 text-left text-[11px] font-bold uppercase tracking-wide text-muted-foreground sm:px-4">You want</th>
-            {AT_HOME.map((have) => <th key={have.id} scope="col" className="px-2 py-3 text-left text-[13px] font-bold leading-tight sm:px-4 sm:text-[15px]">{have.head}</th>)}
-          </tr>
-        </thead>
-        <tbody>
-          {WHICH.map((row) => (
-            <tr key={row.want} className="border-t border-border/50">
-              <th scope="row" className="px-3 py-3 text-left font-normal sm:px-4">{row.want}</th>
-              {AT_HOME.map((have) => {
-                const fit = row.fits[have.id];
-                return (
-                  <td key={have.id} className="px-2 py-3 align-top sm:px-4">
-                    {fit.plan && <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-bold ${PLAN_PILL[fit.plan]}`}>{PLAN_NAME[fit.plan]}</span>}
-                    <span className={`block text-xs text-muted-foreground ${fit.plan ? 'mt-1' : ''}`}>{fit.why}</span>
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
+/** The plans across the top of the comparison: each once, over the columns it covers. */
+function plansAcross(): { plan: 'free' | 'paid'; span: number }[] {
+  const across: { plan: 'free' | 'paid'; span: number }[] = [];
+  for (const way of HOSTING) {
+    const last = across[across.length - 1];
+    if (last?.plan === way.plan) last.span += 1;
+    else across.push({ plan: way.plan, span: 1 });
+  }
+  return across;
 }
 
 /**
- * Everything the two cards leave out. First which plan fits, from what the
- * visitor has at home and what they want; then what works on each way of
- * hosting it, side by side; then Community, which is not an account.
+ * Everything the two cards leave out: what works on each way of hosting it,
+ * side by side, then Community, which is not an account.
  */
 export function Details({ pricing, signedIn = false }: { pricing: PricingShape; signedIn?: boolean }) {
   const paid = tiers(pricing).find((tier) => tier.id === 'paid')!;
   return (
     <div data-testid="plan-details">
-      <h4 className="mb-3 px-1 text-base font-semibold">Which plan is for you</h4>
-      <Which />
-      <p className="mt-3 px-1 text-xs leading-relaxed text-muted-foreground">More than one row fits? {PAID_PLAN_NAME} covers them all.</p>
-      <h4 className="mb-3 mt-8 px-1 text-base font-semibold">What works on each</h4>
       <div className="overflow-hidden rounded-2xl border border-border/60" data-testid="plan-compare">
         <table className="w-full text-sm">
           <thead>
             <tr>
-              <th className="w-[37%] px-3 py-3 sm:px-4" />
+              <td rowSpan={2} className="w-[34%] px-3 py-3 sm:px-4" />
+              {plansAcross().map(({ plan, span }) => (
+                <th key={plan} scope={span > 1 ? 'colgroup' : 'col'} colSpan={span} data-plan={plan}
+                  className={`px-1.5 pb-1.5 pt-4 text-center sm:px-3 ${plan === 'paid' ? 'bg-primary/5' : ''}`}>
+                  <span className={`inline-block rounded-full px-3 py-1 text-[13px] font-bold leading-none sm:text-sm ${plan === 'paid' ? 'bg-primary text-primary-foreground' : 'bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-100'}`}>{PLAN_NAME[plan]}</span>
+                  <span className="mt-1.5 block text-xs font-semibold">{plan === 'paid' ? `${paid.price}${paid.per}` : 'Free'}</span>
+                </th>
+              ))}
+            </tr>
+            <tr>
               {HOSTING.map((way) => (
-                <th key={way.id} scope="col" className={`px-1.5 py-3 text-center align-top sm:px-3 ${way.id === 'hosted' ? 'bg-primary/5' : ''}`}>
+                <th key={way.id} scope="col" data-way={way.id} className={`px-1.5 pb-3 pt-2 text-center align-top sm:px-3 ${way.id === 'hosted' ? 'bg-primary/5' : 'border-t border-border/50'}`}>
                   <div className="text-[13px] font-bold leading-tight sm:text-[15px]">{way.head}</div>
-                  <div className="mt-0.5 text-[11px] font-normal text-muted-foreground sm:text-xs">
-                    {way.plan}{way.id === 'hosted' ? `, ${paid.price}${paid.per}` : ', free'}
-                  </div>
+                  <div className="mt-0.5 text-[11px] font-normal leading-tight text-muted-foreground sm:text-xs">{way.note}</div>
                 </th>
               ))}
             </tr>
