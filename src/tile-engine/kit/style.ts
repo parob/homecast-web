@@ -32,6 +32,8 @@ export const TONES: Record<TileTone, Colours> = {
 const BASE = `
 .hc-tile { display: flex; flex-direction: column; gap: 1.5em; width: 100%; height: 100%; box-sizing: border-box; padding: ${PADDING.y}em ${PADDING.x}em; font-family: Inter; overflow: hidden; }
 .hc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 2em; font-size: 4.6em; font-weight: 600; white-space: nowrap; }
+.hc-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.hc-right { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
 .hc-body { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 1.8em; }
 .hc-figure { display: flex; align-items: baseline; font-size: 19em; line-height: 1; font-weight: 700; letter-spacing: -0.03em; white-space: nowrap; }
 .hc-figure-m { font-size: 14em; }

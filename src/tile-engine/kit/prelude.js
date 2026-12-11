@@ -21,11 +21,14 @@
 
   // ── the house style's pieces
   const TONES = ['calm', 'active', 'notice', 'alert', 'done', 'night'];
-  const tile = ({ title = '', right = '', tone = 'calm', body = '' } = {}) => html`<div class="hc-tile hc-${TONES.includes(tone) ? tone : 'calm'}"><div class="hc-head"><span>${title}</span><span class="hc-right">${right}</span></div><div class="hc-body">${body}</div></div>`;
+  const tile = ({ title = '', right = '', tone = 'calm', body = '' } = {}) => html`<div class="hc-tile hc-${TONES.includes(tone) ? tone : 'calm'}"><div class="hc-head"><span class="hc-title">${title}</span><span class="hc-right">${right}</span></div><div class="hc-body">${body}</div></div>`;
   // A figure and a few words are the largest things on a tile, so they are sized to what they
   // say: a long reading or a long name is drawn smaller, never off the edge.
   const length = (v) => (v == null ? 0 : String(v instanceof Safe ? v.s.replace(/<[^>]+>/g, '') : v).length);
   const figure = (value, unit = '') => {
+    // A sign that belongs to the number (21.4°, 48%) is drawn with it, at its size: as a small
+    // unit beside it, a degree sign is a speck.
+    if (length(unit) === 1 && /[°%′″]/.test(String(unit))) return figure(String(value ?? '') + unit);
     const long = length(value) + length(unit) * 0.45;
     const size = long > 11 ? ' hc-figure-s' : long > 7 ? ' hc-figure-m' : '';
     return html`<div class="hc-figure${size}"><span>${value}</span><span class="hc-unit">${unit}</span></div>`;

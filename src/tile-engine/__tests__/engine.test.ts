@@ -220,6 +220,24 @@ describe('the ready pieces look after themselves', () => {
   });
 });
 
+describe('a tile keeps its heading and its signs in order', () => {
+  it('cuts a long heading short, so what is at its right stays on the tile', async () => {
+    for (const size of [PICTURE, { ...PICTURE, view: 'glance' as const }]) {
+      const drawn = await engine.draw(program(`export function draw() { return tile({ title: 'Living Room Thermostat and Humidity Sensor', right: 'Living Room', body: figure(20.5, '°') }); }`), input(), size);
+      expect({ size, problems: drawn.problems }).toEqual({ size, problems: [] });
+    }
+  });
+
+  it('draws a degree or percent sign with its number, at the number\'s size', async () => {
+    const html = async (call: string) => (await engine.draw(program(`export function draw() { return tile({ title: 'T', body: ${call} }); }`), input(), PICTURE)).html!;
+    expect(await html(`figure(20.5, '°')`)).toContain('<span>20.5°</span><span class="hc-unit"></span>');
+    expect(await html(`figure(48, '%')`)).toContain('<span>48%</span>');
+    // A unit that is a word stays a small unit beside the number.
+    expect(await html(`figure(1.8, 'kW')`)).toContain('<span>1.8</span><span class="hc-unit">kW</span>');
+    expect(await html(`figure('', '°')`)).toContain('<span>°</span>');
+  });
+});
+
 describe('What needs me', () => {
   const ready = READY_MADE_TILES.find((tile) => tile.id === 'what-needs-me')!;
   const says = async (change: (home: typeof HOME) => void, at = AT) => {
