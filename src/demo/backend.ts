@@ -269,6 +269,37 @@ export function demoAddHcAutomation(automation: { id: string; name: string } & J
   });
 }
 
+/**
+ * A tile on the demo home, as it stands: made, changed or taken away by the
+ * demo's Agent, the way the server's does. The dashboard is told its tiles
+ * changed, as it is told when a real home's do.
+ */
+export function demoTile(id: string): Json | null {
+  const row = demoTiles().find((entry) => sameId(entry.entityId, id));
+  return row ? parsed<Json | null>(row.dataJson, null) : null;
+}
+
+export function demoSaveTile(tile: { id: string; name: string } & Json): void {
+  saveStored(demoTiles(), 'hc_tile', { homeId: HOME_ID, data: JSON.stringify({ ...tile, homeId: HOME_ID }) }, tile.id);
+  tilesChanged();
+}
+
+export function demoDeleteTile(id: string): void {
+  remove(demoTiles(), (row) => sameId(row.entityId, id));
+  tilesChanged();
+}
+
+/**
+ * The name the app hears "your tiles changed" under (`APPLE_HOME_UPDATE_EVENT`
+ * in server/websocket.ts). Written out here, not imported, so the sandbox
+ * does not pull the app's connection in with it; a test holds the two equal.
+ */
+export const DEMO_TILES_CHANGED = 'homecast:apple-home-update';
+
+function tilesChanged(): void {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(DEMO_TILES_CHANGED));
+}
+
 // ── Broadcasts ───────────────────────────────────────────────────────────────
 
 type Listener = (message: Json) => void;
