@@ -10,7 +10,8 @@
  * handed in.
  */
 import { KIT_VERSION, tileEngine, type TileManifest, type TileProblem, type TileSize } from '@/tile-engine';
-import { drawProgramTile, wordsOf, type TileHome } from './program';
+import { drawProgramTile, programInput, wordsOf, type TileHome } from './program';
+import { STILL_FETCHING } from './sources';
 
 /** The longest program that will be tried. A tile's program is a screenful, not a library. */
 export const PROGRAM_LIMIT = 20_000;
@@ -52,6 +53,27 @@ export interface TileTry {
 
 const stops = (problem: TileProblem) => problem.kind === 'error' || problem.kind === 'too_slow';
 
+/**
+ * How long a trial waits for what the program asked for. A picture never
+ * waits: history still being read is drawn as "Reading history" and is there
+ * the next time. A trial is read once, by someone judging what the tile says,
+ * so it waits for the history and the addresses to arrive, up to this long.
+ */
+export const SETTLE_MS = 12_000;
+const SETTLE_STEP_MS = 400;
+
+/** Wait until nothing the program asked for is still on its way, or for as long as a trial may. */
+async function settled(tile: Parameters<typeof programInput>[0], home: TileHome, at: Date): Promise<void> {
+  const until = Date.now() + SETTLE_MS;
+  for (;;) {
+    const input = await programInput(tile, home, at);
+    const waiting = Object.values(input.history ?? {}).some((one) => one.missing && one.reason === 'waiting')
+      || Object.values(input.sources ?? {}).some((one) => one.ok === false && one.reason === STILL_FETCHING);
+    if (!waiting || Date.now() >= until) return;
+    await new Promise((resolve) => setTimeout(resolve, SETTLE_STEP_MS));
+  }
+}
+
 export async function tryProgram(source: unknown, settings: unknown, home: TileHome, at: Date = new Date()): Promise<TileTry> {
   if (typeof source !== 'string' || !source.trim()) {
     return { ok: false, problems: [{ kind: 'error', message: 'There is no program to try.' }], words: '', kit: KIT_VERSION };
@@ -64,6 +86,10 @@ export async function tryProgram(source: unknown, settings: unknown, home: TileH
 
   const chosen = settings && typeof settings === 'object' && !Array.isArray(settings) ? settings as Record<string, unknown> : {};
   const tile = { kind: 'program' as const, program: { source }, settings: chosen };
+  // Only a program that asks for history or an address has anything to wait for.
+  if (Object.keys(checked.manifest.history ?? {}).length || Object.keys(checked.manifest.sources ?? {}).length) {
+    try { await settled(tile, home, at); } catch { /* the drawing says what went wrong */ }
+  }
   const drawn = await Promise.all(VIEWS.map((view) => drawProgramTile(tile, home, SIZES[view], 'svg', at)));
 
   // The same thing wrong in more than one picture is said once.

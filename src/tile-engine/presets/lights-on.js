@@ -6,5 +6,5 @@ export function draw({ home }) {
   if (!on.length) return tile({ title: 'Lights', tone: 'night', body: [words('All off'), line(lights.length + ' lights', { quiet: true })] });
 
   const names = on.slice(0, 3).map((a) => a.name).join(', ') + (on.length > 3 ? ' and ' + (on.length - 3) + ' more' : '');
-  return tile({ title: 'Lights', tone: 'active', body: [figure(on.length, on.length === 1 ? 'light on' : 'lights on'), line(names)] });
+  return tile({ title: 'Lights', tone: 'active', body: [figure(on.length, on.length === 1 ? 'light on' : 'lights on'), line(names, { spare: true })] });
 }

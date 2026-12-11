@@ -16,7 +16,7 @@ export function draw({ home, now }) {
   const next = wants[1];
   const more = wants.length > 2 ? ' and ' + (wants.length - 2) + ' more' : '';
   return faces([
-    first && { when: true, title: first.title, tone: first.tone, right: now.time, body: [words(first.words), first.line ? line(first.line) : '', next ? line('Next: ' + next.brief + more, { quiet: true }) : ''] },
+    first && { when: true, title: first.title, tone: first.tone, right: now.time, body: [words(first.words), first.line ? line(first.line) : '', next ? line('Next: ' + next.brief + more, { quiet: true, spare: true }) : ''] },
     { title: home.name, tone: now.hour >= 22 || now.hour < 6 ? 'night' : 'calm', body: [figure(now.time), line('Nothing needs you', { quiet: true })] },
   ]);
 }

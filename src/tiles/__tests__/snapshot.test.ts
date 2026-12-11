@@ -47,6 +47,30 @@ describe('an accessory, as a tile program is handed it', () => {
     expect(Object.keys(lamp.readings).sort()).toEqual(['on', 'power_state']);
   });
 
+  it('reads a virtual timer as its state, when it ends and how long it runs', () => {
+    const running = accessorySnapshot({ ...accessory({ chars: [['virtual_timer', 'active']] }), virtualType: 'timer', virtualEndsAt: 1_800_000_000_000, virtualDurationMs: 600_000 } as HomeKitAccessory);
+    expect(running.readings).toMatchObject({ timer: 'active', ends: 1_800_000_000_000, duration: 600_000 });
+    expect(running.readings.finished).toBeUndefined();
+    const idle = accessorySnapshot({ ...accessory({ chars: [['virtual_timer', 'idle']] }), virtualType: 'timer', virtualFinishedAt: 1_799_999_000_000 } as HomeKitAccessory);
+    expect(idle.readings).toMatchObject({ timer: 'idle', finished: 1_799_999_000_000 });
+    expect(idle.readings.ends).toBeUndefined();
+    // Only a timer has them: the same fields on anything else are not readings.
+    expect(accessorySnapshot({ ...accessory({ chars: [['power_state', true]] }), virtualEndsAt: 5 } as HomeKitAccessory).readings.ends).toBeUndefined();
+  });
+
+  it('reads a virtual date as what was written and as the moment it names', () => {
+    const day = accessorySnapshot({ ...accessory({ chars: [['virtual_datetime', '2026-12-25']] }), virtualType: 'datetime' } as HomeKitAccessory);
+    expect(day.readings.value).toBe('2026-12-25');
+    expect(day.readings.at).toBe(new Date('2026-12-25T00:00').getTime());
+    const moment = accessorySnapshot({ ...accessory({ chars: [['virtual_datetime', '2026-12-25T07:30']] }), virtualType: 'datetime' } as HomeKitAccessory);
+    expect(moment.readings.at).toBe(new Date('2026-12-25T07:30').getTime());
+    // A time alone names no moment, and nonsense names none either.
+    const time = accessorySnapshot({ ...accessory({ chars: [['virtual_datetime', '07:30']] }), virtualType: 'datetime' } as HomeKitAccessory);
+    expect(time.readings).toMatchObject({ value: '07:30' });
+    expect(time.readings.at).toBeUndefined();
+    expect(accessorySnapshot({ ...accessory({ chars: [['virtual_datetime', '2026-99-99']] }), virtualType: 'datetime' } as HomeKitAccessory).readings.at).toBeUndefined();
+  });
+
   it('reads a virtual accessory\'s value', () => {
     const counter = accessorySnapshot({ ...accessory({ chars: [['virtual_count', 5]] }), virtualType: 'counter' } as HomeKitAccessory);
     expect(counter).toMatchObject({ kind: 'virtual', readings: { value: 5 } });

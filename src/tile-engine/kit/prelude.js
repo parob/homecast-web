@@ -38,7 +38,8 @@
     const size = long > 44 ? ' hc-words-s' : long > 24 ? ' hc-words-m' : '';
     return html`<div class="hc-words${size}">${text}</div>`;
   };
-  const line = (text, options = {}) => html`<div class="hc-line${options.quiet ? ' hc-quiet' : ''}">${text}</div>`;
+  // `spare` marks a line a small card may leave out, so the rest can be read.
+  const line = (text, options = {}) => html`<div class="hc-line${options.quiet ? ' hc-quiet' : ''}${options.spare ? ' hc-spare' : ''}">${text}</div>`;
   const MARKS = {
     ok: safe('<svg viewBox="0 0 24 24" style="width: 5em; height: 5em; flex: none"><circle cx="12" cy="12" r="12" fill="#5fe0a0"></circle><path d="M6.5 12.5l3.6 3.6 7.4-8" fill="none" stroke="#0c2a1c" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>'),
     warn: safe('<svg viewBox="0 0 24 24" style="width: 5em; height: 5em; flex: none"><circle cx="12" cy="12" r="12" fill="#ffc24a"></circle><path d="M12 6v7.5" fill="none" stroke="#2e2103" stroke-width="2.8" stroke-linecap="round"></path><circle cx="12" cy="17.6" r="1.6" fill="#2e2103"></circle></svg>'),
@@ -47,8 +48,10 @@
   const rows = (items = []) => html`<div class="hc-rows">${items.map((item) => html`<div class="hc-row">${MARKS[item.mark] ?? (item.mark != null && item.mark !== '' ? html`<span class="hc-row-lead">${item.mark}</span>` : '')}<span class="hc-row-name">${item.name ?? ''}</span><span class="hc-row-state${item.tone === 'warn' ? ' hc-warn' : item.tone === 'ok' ? ' hc-ok' : ''}">${item.state ?? ''}</span></div>`)}</div>`;
   const bars = (items = [], options = {}) => {
     const top = Math.max(options.max ?? 0, ...items.map((item) => num(item.value) ?? 0)) || 1;
-    // The names share one width, as wide as the longest needs, so the bars start in a line.
-    const wide = clamp(Math.max(0, ...items.map((item) => length(item.label))) * 0.56 + 0.4, 3, 8.4).toFixed(1);
+    // The names share one width, as wide as the longest needs, so the bars start in a line. A real
+    // home's names are long ("Bedroom 2 Ensuite Heating"): they get up to half the tile, and give
+    // way to the bar only where the tile is narrow.
+    const wide = clamp(Math.max(0, ...items.map((item) => length(item.label))) * 0.56 + 0.4, 3, 12).toFixed(1);
     return html`<div class="hc-bars">${items.map((item) => html`<div class="hc-bar"><span class="hc-bar-label" style="width: ${wide}em">${item.label ?? ''}</span><span class="hc-bar-track"><span class="hc-bar-fill" style="width: ${Math.round(clamp((num(item.value) ?? 0) / top, 0, 1) * 100)}%"></span></span><span class="hc-bar-text">${item.text ?? (num(item.value) == null ? '' : item.value)}</span></div>`)}</div>`;
   };
   const columns = (values = [], options = {}) => {

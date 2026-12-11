@@ -237,6 +237,11 @@ export interface EngineAssets {
   quickjs(): Promise<ArrayBuffer>;
   takumi(): Promise<ArrayBuffer>;
   fonts(): Promise<{ name: string; weight: number; data: ArrayBuffer }[]>;
+  /**
+   * One more part of the font (`kit/fonts.ts` names them), fetched the first time a tile has a
+   * character from it. Left out, only the letters the engine loaded with are drawn.
+   */
+  moreFonts?(part: string): Promise<{ weight: number; data: ArrayBuffer }[]>;
 }
 
 /** How long a program may run, and how much it may hold. */

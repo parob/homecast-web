@@ -110,7 +110,15 @@ either, it reads a virtual accessory (a switch, a counter, a mode, a timer)
 that is in the home in its own right, as it reads any other accessory. The
 test for making one is whether it is worth having without the tile.
 
+The host hands a virtual accessory's state over under plain names: `value`
+(a number, a count, a mode, words, or a date as it was written), and for a
+timer `timer` (`idle`, `active` or `paused`), `ends` and `finished` (moments,
+in milliseconds) and `duration`; for a date that names a moment, `at`.
+
 ## Not built yet
 
-Only Latin text has a font. `sources` are fetched by the server, which says
-"Not available here" where it does not do that yet.
+Words are drawn in Inter. The letters English uses load with the engine; the
+rest of Inter (accented Latin, Vietnamese, Cyrillic, Greek) is in parts that
+load the first time a tile has a character from one (`kit/fonts.ts`). What
+Inter does not draw (Chinese, Japanese, Korean, Arabic, Hebrew, Thai, emoji)
+has no font here, and a tile with it says `cannot_draw`.

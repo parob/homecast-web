@@ -13,11 +13,21 @@ export function changeTileWithAgent(tile: { id: string; name: string }): AgentLa
   return { text: `About the tile "${tile.name}": `, about: { kind: 'tile', id: tile.id, name: tile.name } };
 }
 
-/** Make a tile like a ready-made one, with something changed. */
-export function changeReadyMadeWithAgent(readyMade: { id: string; name: string }, roomName?: string): AgentLaunch {
+/**
+ * Make a tile like a ready-made one, with something changed. What was already
+ * filled in on the sheet (the room it is about, a limit, a few words) goes
+ * with it, as a tile stores it, so the tile Agent makes starts from what the
+ * person chose and not from the ready-made tile's own defaults.
+ */
+export function changeReadyMadeWithAgent(readyMade: { id: string; name: string }, roomName?: string, settings?: Record<string, unknown>): AgentLaunch {
+  const chosen = Object.fromEntries(Object.entries(settings ?? {}).filter(([, value]) => value !== undefined && value !== null && value !== ''));
   return {
     text: `Make a tile like the ready-made "${readyMade.name}"${roomName ? ` for ${roomName}` : ''}, but `,
-    about: { kind: 'ready_made', id: readyMade.id, name: readyMade.name, ...(roomName ? { room: roomName } : {}) },
+    about: {
+      kind: 'ready_made', id: readyMade.id, name: readyMade.name,
+      ...(roomName ? { room: roomName } : {}),
+      ...(Object.keys(chosen).length ? { settings: chosen } : {}),
+    },
   };
 }
 

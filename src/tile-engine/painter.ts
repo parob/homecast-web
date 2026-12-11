@@ -8,61 +8,101 @@
  * fit, or is too small to read, is caught before anyone is shown it.
  */
 import initTakumi, { Renderer, type MeasuredNode } from '@takumi-rs/wasm';
-import { KIT_CSS, cardSpace, emFor, frameCss, framed, roomForWords, smallestCardEm } from './kit/style';
+import { fontFamilyOf, fontPartsFor, type FontPart } from './kit/fonts';
+import { KIT_CSS, LEAN_CSS, cardSpace, emFor, frameCss, framed, roomForWords, smallestCardEm } from './kit/style';
 import type { EngineAssets, TileFormat, TilePicture, TileProblem, TileSize } from './types';
 
 /** The smallest text, in em, a tile should carry: under it, words stop being readable at a glance. */
 export const SMALLEST_TEXT_EM = 3.4;
+/** A card whose words would be drawn below this share of their full size leaves out its spare lines first. */
+const SPARE_GIVES_WAY_BELOW = 0.75;
 /** How many layouts are tried to find the largest a card's tile can be drawn. Each is a millisecond or two. */
 const CARD_FIT_STEPS = 6;
 
 export class Painter {
-  private constructor(private readonly renderer: Renderer) {}
+  /** The parts of the font asked for so far, loaded or not: each is asked for once. */
+  private readonly parts = new Map<FontPart, Promise<void>>();
 
-  static async load(assets: Pick<EngineAssets, 'takumi' | 'fonts'>): Promise<Painter> {
+  private constructor(private readonly renderer: Renderer, private readonly moreFonts?: EngineAssets['moreFonts']) {}
+
+  static async load(assets: Pick<EngineAssets, 'takumi' | 'fonts' | 'moreFonts'>): Promise<Painter> {
     await initTakumi({ module_or_path: await assets.takumi() });
     const renderer = new Renderer();
     for (const font of await assets.fonts()) await renderer.registerFont({ name: font.name, weight: font.weight, data: font.data });
-    return new Painter(renderer);
+    return new Painter(renderer, assets.moreFonts?.bind(assets));
+  }
+
+  /** Load the parts of the font these characters need. Says whether anything new was loaded. */
+  private async fontsFor(characters: Iterable<string>): Promise<boolean> {
+    if (!this.moreFonts) return false;
+    const fresh = fontPartsFor(characters).filter((part) => !this.parts.has(part));
+    for (const part of fresh) {
+      this.parts.set(part, this.moreFonts(part)
+        .then(async (fonts) => { for (const font of fonts) await this.renderer.registerFont({ name: fontFamilyOf(part), weight: font.weight, data: font.data }); })
+        // A part that could not be fetched leaves its characters undrawn, and said so, as before.
+        .catch(() => undefined));
+    }
+    await Promise.all(fresh.map((part) => this.parts.get(part)));
+    return fresh.length > 0;
   }
 
   async paint(html: string, size: TileSize, format: TileFormat): Promise<{ picture: TilePicture; problems: TileProblem[] }> {
     const source = framed(html);
     // Characters no font here can draw are found while the picture is readied.
     const missing = new Set<string>();
-    const ready = (em: number) => this.renderer.prepare(source, {
-      width: size.width, height: size.height, css: [KIT_CSS, frameCss(size, em)],
+    const ready = (em: number, lean = false) => this.renderer.prepare(source, {
+      width: size.width, height: size.height, css: [KIT_CSS, frameCss(size, em), ...(lean ? [LEAN_CSS] : [])],
       loadFallbackFonts: (characters) => { for (const character of characters) missing.add(character); return undefined; },
     });
     let em = emFor(size);
     let prepared = await ready(em);
+    // Words in letters the engine did not load with: the part of the font that has them is
+    // fetched, once, and the tile is readied again with it.
+    if (missing.size && await this.fontsFor(missing)) {
+      missing.clear();
+      prepared = await ready(em);
+    }
     let measured = await this.renderer.measure(prepared);
     if (size.view === 'card') {
       // A card is drawn as large as what it shows allows. Whether it fits is not a sum:
       // made smaller, words that ran to two lines fit on one, and there is room again. So
       // the largest size that fits is looked for, a few layouts between the largest a card
-      // may have and the smallest anyone can read.
+      // may have and the smallest anyone can read. A card too small for everything even
+      // then leaves out what the program marked as spare, and is fitted again.
       const fits = (m: MeasuredNode, at: number) => heightOfWhatIsShown(m) <= cardSpace(size, at).height + 0.5;
-      if (!fits(measured, em)) {
-        let small = smallestCardEm(size), large = em;
-        let best: { em: number; prepared: typeof prepared; measured: MeasuredNode } | null = null;
+      const largest = em;
+      const fit = async (lean: boolean) => {
+        const at = largest;
+        const made = lean ? await ready(at, true) : prepared;
+        const laid = lean ? await this.renderer.measure(made) : measured;
+        if (fits(laid, at)) return { em: at, prepared: made, measured: laid, fits: true };
+        let small = smallestCardEm(size), large = at;
+        let best = { em: at, prepared: made, measured: laid, fits: false };
         for (let step = 0; step < CARD_FIT_STEPS && large - small > 0.02; step++) {
           const middle = step === 0 ? small : (small + large) / 2;
-          const tried = await ready(middle);
-          const laid = await this.renderer.measure(tried);
-          if (fits(laid, middle)) {
-            best = { em: middle, prepared: tried, measured: laid };
+          const tried = await ready(middle, lean);
+          const tall = await this.renderer.measure(tried);
+          if (fits(tall, middle)) {
+            best = { em: middle, prepared: tried, measured: tall, fits: true };
             small = middle;
           } else if (step === 0) {
             // Too tall even at the smallest: drawn at that, and reported as not fitting.
-            best = { em: middle, prepared: tried, measured: laid };
+            best = { em: middle, prepared: tried, measured: tall, fits: false };
             break;
           } else {
             large = middle;
           }
         }
-        if (best) ({ em, prepared, measured } = best);
+        return best;
+      };
+      let best = await fit(false);
+      // Words shrunk by more than a quarter to make room for a spare line are harder to read than
+      // the tile without that line: a card says its main thing large before it says everything.
+      if (source.includes('hc-spare') && (!best.fits || best.em < largest * SPARE_GIVES_WAY_BELOW)) {
+        const lean = await fit(true);
+        if (lean.fits || !best.fits) best = lean;
       }
+      ({ em, prepared, measured } = best);
     }
     const data = format === 'svg'
       ? await this.renderer.renderSvg(prepared)
