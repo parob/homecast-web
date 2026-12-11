@@ -8,11 +8,12 @@
 // for what it shows; the room is the person's until Apple Home has said where
 // the tile is, and the name likewise; and a tile from before parts is saved
 // back as parts.
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { TileDraft } from '@/lib/apple-home/tiles';
 import type { TileDefinition, TilePart } from '@/lib/apple-home/types';
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
+import { onAgentLaunch, setAgentAvailable } from '@/lib/agent-launch';
 import { TileDialog } from '../TileDialog';
 
 const HOME = 'D08CB174-0000-4000-8000-000000000001';
@@ -316,5 +317,72 @@ describe('a tile\'s program, in Developer Mode', () => {
     expect(screen.queryByTestId('tile-view-code')).toBeNull();
     fireEvent.click(screen.getAllByTestId('tile-ready-made-choice')[0]);
     expect(screen.getByTestId('tile-view-code')).toBeTruthy();
+  });
+});
+
+describe('the ways to Agent from the tile editor', () => {
+  // The real seam, with a listener standing in for the dashboard that owns Agent's panel.
+  const launched: unknown[] = [];
+  let stop = () => {};
+  beforeEach(() => {
+    launched.length = 0;
+    stop = onAgentLaunch((launch) => { launched.push(launch); });
+  });
+  afterEach(() => {
+    stop();
+    setAgentAvailable(false);
+  });
+  const rooms = [{ id: 'R1', name: 'Kitchen' }];
+
+  it('are not offered where there is no Agent', () => {
+    render(<TileDialog open onOpenChange={() => undefined} homeId="H1" accessories={[]} tile={null} appleHomeOffered={false} onSave={vi.fn()} />);
+    expect(screen.queryByTestId('tile-ask-agent')).toBeNull();
+    fireEvent.click(screen.getAllByTestId('tile-ready-made-choice')[0]);
+    expect(screen.queryByTestId('tile-change-with-agent')).toBeNull();
+  });
+
+  it('a new tile can be asked for, for the room it is being made in, and the sheet steps aside', () => {
+    setAgentAvailable(true);
+    const onOpenChange = vi.fn();
+    render(<TileDialog open onOpenChange={onOpenChange} homeId="H1" accessories={[]} rooms={rooms} defaultRoomId="R1" tile={null} appleHomeOffered={false} onSave={vi.fn()} />);
+    // Nothing to change yet: only asking.
+    expect(screen.queryByTestId('tile-change-with-agent')).toBeNull();
+    fireEvent.click(screen.getByTestId('tile-ask-agent'));
+    expect(launched).toEqual([{ text: 'Make a tile for Kitchen that shows ', about: { kind: 'new_tile', room: 'Kitchen' } }]);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('a ready-made tile that was picked can be changed with Agent', () => {
+    setAgentAvailable(true);
+    const onOpenChange = vi.fn();
+    render(<TileDialog open onOpenChange={onOpenChange} homeId="H1" accessories={[]} tile={null} appleHomeOffered={false} onSave={vi.fn()} />);
+    fireEvent.click(screen.getAllByTestId('tile-ready-made-choice').find((choice) => choice.textContent === 'Doors and locks')!);
+    // Asking for a new tile is for before anything is picked.
+    expect(screen.queryByTestId('tile-ask-agent')).toBeNull();
+    fireEvent.click(screen.getByTestId('tile-change-with-agent'));
+    expect(launched).toEqual([{
+      text: 'Make a tile like the ready-made "Doors and locks", but ',
+      about: { kind: 'ready_made', id: 'doors-and-locks', name: 'Doors and locks' },
+    }]);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('a tile that exists can be changed with Agent, whether it is made of parts or drawn by a program', () => {
+    setAgentAvailable(true);
+    const parts: TileDefinition = { id: 'T1', name: 'Kitchen now', homeId: 'H1', kind: 'parts', parts: [{ type: 'clock' }] };
+    const program: TileDefinition = { id: 'T2', name: 'Warmest', homeId: 'H1', kind: 'program', program: { source: 'export function draw() {}', basedOn: 'warmest-rooms' } };
+    for (const tile of [parts, program]) {
+      launched.length = 0;
+      const view = render(<TileDialog open onOpenChange={() => undefined} homeId="H1" accessories={[]} tile={tile} appleHomeOffered={false} onSave={vi.fn()} />);
+      fireEvent.click(screen.getByTestId('tile-change-with-agent'));
+      expect(launched).toEqual([{ text: `About the tile "${tile.name}": `, about: { kind: 'tile', id: tile.id, name: tile.name } }]);
+      view.unmount();
+    }
+  });
+
+  it('a program that was altered from a ready-made tile is not called by that tile\'s name', () => {
+    const altered: TileDefinition = { id: 'T2', name: 'Warmest', homeId: 'H1', kind: 'program', program: { source: 'export function draw() {}', basedOn: 'warmest-rooms' } };
+    render(<TileDialog open onOpenChange={() => undefined} homeId="H1" accessories={[]} tile={altered} appleHomeOffered={false} onSave={vi.fn()} />);
+    expect(within(screen.getByTestId('tile-settings')).getByRole('heading').textContent).toBe('This tile');
   });
 });
