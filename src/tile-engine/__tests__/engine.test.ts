@@ -140,7 +140,8 @@ describe('the ready-made tiles', () => {
       const checked = await engine.check(ready);
       expect(checked.problems).toEqual([]);
       const given = input({ settings: settingsFor(checked.manifest!) });
-      for (const size of [PICTURE, { ...PICTURE, view: 'glance' as const }, { width: 354, height: 200, view: 'card' as const, inset: { bottom: 44 } }, { width: 172, height: 172, view: 'card' as const, inset: { bottom: 48 } }]) {
+      // A whole picture, Apple Home's glance, and the cards a dashboard really has: wide, small and square, and wide and short.
+      for (const size of [PICTURE, { ...PICTURE, view: 'glance' as const }, { width: 354, height: 200, view: 'card' as const, inset: { bottom: 44 } }, { width: 172, height: 172, view: 'card' as const, inset: { bottom: 48 } }, { width: 172, height: 105, view: 'card' as const, inset: { bottom: 46 } }, { width: 344, height: 150, view: 'card' as const, inset: { bottom: 70 } }]) {
         const drawn = await engine.draw(ready, given, size);
         expect({ ready: ready.id, size, problems: drawn.problems }).toEqual({ ready: ready.id, size, problems: [] });
       }
@@ -237,6 +238,7 @@ describe('What needs me', () => {
     const said = await says((home) => { home.accessories.find((a) => a.id === 'a9')!.readings.leak = true; });
     expect(said).toContain('Water at Sink Sensor');
     expect(said).toContain('Next: Back Door is open');
+    expect(await says((home) => { quiet(home); home.accessories.find((a) => a.id === 'a6')!.readings.locked = false; home.accessories.find((a) => a.id === 'a9')!.readings.low_battery = true; })).toContain('Next: Sink Sensor battery is low');
     expect(said).toMatch(/hc-alert|Kitchen/);
   });
 

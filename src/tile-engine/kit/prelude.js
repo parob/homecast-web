@@ -44,7 +44,9 @@
   const rows = (items = []) => html`<div class="hc-rows">${items.map((item) => html`<div class="hc-row">${MARKS[item.mark] ?? (item.mark != null && item.mark !== '' ? html`<span class="hc-row-lead">${item.mark}</span>` : '')}<span class="hc-row-name">${item.name ?? ''}</span><span class="hc-row-state${item.tone === 'warn' ? ' hc-warn' : item.tone === 'ok' ? ' hc-ok' : ''}">${item.state ?? ''}</span></div>`)}</div>`;
   const bars = (items = [], options = {}) => {
     const top = Math.max(options.max ?? 0, ...items.map((item) => num(item.value) ?? 0)) || 1;
-    return html`<div class="hc-bars">${items.map((item) => html`<div class="hc-bar"><span class="hc-bar-label">${item.label ?? ''}</span><span class="hc-bar-track"><span class="hc-bar-fill" style="width: ${Math.round(clamp((num(item.value) ?? 0) / top, 0, 1) * 100)}%"></span></span><span class="hc-bar-text">${item.text ?? (num(item.value) == null ? '' : item.value)}</span></div>`)}</div>`;
+    // The names share one width, as wide as the longest needs, so the bars start in a line.
+    const wide = clamp(Math.max(0, ...items.map((item) => length(item.label))) * 0.56 + 0.4, 3, 8.4).toFixed(1);
+    return html`<div class="hc-bars">${items.map((item) => html`<div class="hc-bar"><span class="hc-bar-label" style="width: ${wide}em">${item.label ?? ''}</span><span class="hc-bar-track"><span class="hc-bar-fill" style="width: ${Math.round(clamp((num(item.value) ?? 0) / top, 0, 1) * 100)}%"></span></span><span class="hc-bar-text">${item.text ?? (num(item.value) == null ? '' : item.value)}</span></div>`)}</div>`;
   };
   const columns = (values = [], options = {}) => {
     const top = Math.max(...values.map((v) => num(v) ?? 0)) || 1;
@@ -73,7 +75,11 @@
       const at = high > low ? clamp((v - low) / (high - low), 0, 1) : 0.5;
       return 'rgb(' + COOL.map((c, i) => Math.round(c + (WARM[i] - c) * at)).join(', ') + ')';
     };
-    return html`<div class="hc-blocks">${items.slice(0, 8).map((item) => html`<div class="hc-block" style="background: ${shade(item.value)}"><span class="hc-block-name">${item.label ?? ''}</span><span class="hc-block-value">${item.text ?? item.value ?? ''}</span></div>`)}</div>`;
+    const shown = items.slice(0, 8);
+    // Two, three or four to a row, whichever leaves each a name's width: four things are two rows of two.
+    const across = shown.length <= 3 ? Math.max(1, shown.length) : shown.length === 4 ? 2 : shown.length <= 6 ? 3 : 4;
+    const share = (100 / across - 1.6).toFixed(1);
+    return html`<div class="hc-blocks">${shown.map((item) => html`<div class="hc-block" style="flex: 0 0 ${share}%; background: ${shade(item.value)}"><span class="hc-block-name">${item.label ?? ''}</span><span class="hc-block-value">${item.text ?? item.value ?? ''}</span></div>`)}</div>`;
   };
   const side = (...children) => html`<div class="hc-side">${children}</div>`;
   const stack = (...children) => html`<div class="hc-stack">${children}</div>`;
