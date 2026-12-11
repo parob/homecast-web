@@ -5,7 +5,7 @@ import { useHomeTiles } from '@/contexts/HomeTilesContext';
 import type { TileDefinition } from '@/lib/apple-home/types';
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import { cn } from '@/lib/utils';
-import { drawProgramTile, wordsOf } from './program';
+import { drawProgramTile, needsNewerHomecast, wordsOf } from './program';
 import { homeSnapshot } from './snapshot';
 
 interface Props {
@@ -90,9 +90,13 @@ export function ProgramTilePicture({ tile, accessories, view = 'picture', inset,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source, settings, seen, minute, view, width, height, insetKey, tile.homeId, recording]);
 
+  const behind = needsNewerHomecast(tile);
   const label = drawn?.words || tile.name || 'Tile';
   const picture = drawn
     ? <img src={drawn.url} alt={label} draggable={false} className={card ? 'absolute inset-0 h-full w-full' : view === 'room' ? 'absolute left-1/2 top-0 h-full max-w-none -translate-x-1/2' : 'block h-auto w-full'} />
+    : behind
+      // Not a fault in the tile: this device has an older engine than the one it was made with.
+      ? <span role="img" aria-label={`${tile.name || 'Tile'} needs a newer Homecast than this device has`} data-testid="tile-needs-newer" className="absolute inset-0 flex items-center justify-center px-3 text-center text-xs font-medium text-white/70">Reload Homecast to see this</span>
     : failed
       ? <span role="img" aria-label={`${tile.name || 'Tile'} could not be drawn`} className="absolute inset-0 flex items-center justify-center px-3 text-center text-xs font-medium text-white/70">Could not be drawn</span>
       : null;

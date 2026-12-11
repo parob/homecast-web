@@ -15,4 +15,5 @@ export { DEFAULT_LIMITS } from './types';
 export { HISTORY_LIMITS, settingsFor } from './manifest';
 export { READY_MADE_TILES, readyMadeTile, type ReadyMadeTile } from './presets';
 export { TONES } from './kit/style';
+export { KIT_VERSION, kitIsNewer } from './kit/version';
 export { tileEngine } from './browser';

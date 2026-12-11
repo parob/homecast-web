@@ -9,7 +9,7 @@
  * Nothing is saved and nothing is shown. Pure but for the engine: the home is
  * handed in.
  */
-import { tileEngine, type TileManifest, type TileProblem, type TileSize } from '@/tile-engine';
+import { KIT_VERSION, tileEngine, type TileManifest, type TileProblem, type TileSize } from '@/tile-engine';
 import { drawProgramTile, wordsOf, type TileHome } from './program';
 
 /** The longest program that will be tried. A tile's program is a screenful, not a library. */
@@ -46,19 +46,21 @@ export interface TileTry {
   problems: TriedProblem[];
   /** What the tile says, in words: for judging whether it says what was wanted. */
   words: string;
+  /** The kit it was tried with, to be kept with the program: a device with an older one says it is behind. */
+  kit: number;
 }
 
 const stops = (problem: TileProblem) => problem.kind === 'error' || problem.kind === 'too_slow';
 
 export async function tryProgram(source: unknown, settings: unknown, home: TileHome, at: Date = new Date()): Promise<TileTry> {
   if (typeof source !== 'string' || !source.trim()) {
-    return { ok: false, problems: [{ kind: 'error', message: 'There is no program to try.' }], words: '' };
+    return { ok: false, problems: [{ kind: 'error', message: 'There is no program to try.' }], words: '', kit: KIT_VERSION };
   }
   if (source.length > PROGRAM_LIMIT) {
-    return { ok: false, problems: [{ kind: 'error', message: `The program is longer than ${PROGRAM_LIMIT.toLocaleString('en-GB')} characters.` }], words: '' };
+    return { ok: false, problems: [{ kind: 'error', message: `The program is longer than ${PROGRAM_LIMIT.toLocaleString('en-GB')} characters.` }], words: '', kit: KIT_VERSION };
   }
   const checked = await tileEngine().check({ source });
-  if (!checked.manifest) return { ok: false, problems: checked.problems, words: '' };
+  if (!checked.manifest) return { ok: false, problems: checked.problems, words: '', kit: KIT_VERSION };
 
   const chosen = settings && typeof settings === 'object' && !Array.isArray(settings) ? settings as Record<string, unknown> : {};
   const tile = { kind: 'program' as const, program: { source }, settings: chosen };
@@ -83,5 +85,6 @@ export async function tryProgram(source: unknown, settings: unknown, home: TileH
     manifest: checked.manifest,
     problems,
     words: wordsOf(drawn[0].html ?? drawn[1].html),
+    kit: KIT_VERSION,
   };
 }

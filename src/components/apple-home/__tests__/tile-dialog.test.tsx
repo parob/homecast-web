@@ -295,6 +295,8 @@ describe('a ready-made tile', () => {
     await waitFor(() => expect(onSave).toHaveBeenCalled());
     const saved = onSave.mock.calls[0][0];
     expect(saved).toMatchObject({ kind: 'program', name: 'Clock', nameIsAutomatic: true, homeId: 'H1', program: { readyMade: 'clock' } });
+    // The kit it was made with goes with it, so a device with an older one can say it is behind.
+    expect(saved.program.kit).toBeGreaterThanOrEqual(2);
     expect(saved.program.source).toContain('export function draw');
     expect(saved.parts).toBeUndefined();
   });

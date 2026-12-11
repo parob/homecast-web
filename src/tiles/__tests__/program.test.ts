@@ -6,7 +6,8 @@ vi.mock('@/tile-engine', async (real) => ({ ...(await real<typeof import('@/tile
 const history = vi.hoisted(() => ({ tileHistory: vi.fn() }));
 vi.mock('../history', () => history);
 
-import { base64Of, chosenSettings, drawProgramTile, isProgramTile, programInput, storedSetting, wordsOf } from '../program';
+import { KIT_VERSION } from '@/tile-engine';
+import { NEEDS_NEWER, base64Of, chosenSettings, drawProgramTile, isProgramTile, needsNewerHomecast, programInput, storedSetting, wordsOf } from '../program';
 
 const lamp: HomeKitAccessory = {
   id: 'a1', name: 'Lamp', category: 'Lightbulb', isReachable: true, roomId: 'r1', roomName: 'Kitchen',
@@ -91,5 +92,25 @@ describe('a room or an accessory chosen for a tile', () => {
     engine.check.mockResolvedValue({ manifest: { settings: { room: { kind: 'room' } }, sources: {} }, problems: [] });
     const input = await programInput({ kind: 'program', program: { source: 'export function draw() { /* room */ }' }, settings: { room: { roomId: 'r1' } } }, { accessories: [lamp] });
     expect(input.settings).toEqual({ room: 'r1' });
+  });
+});
+
+describe('a tile written for a newer kit than this device has', () => {
+  const newer = { kind: 'program' as const, program: { source: 'export function draw() {}', kit: KIT_VERSION + 1 } };
+
+  it('is not run, and says the device is behind', async () => {
+    expect(needsNewerHomecast(newer)).toBe(true);
+    const drawing = await drawProgramTile(newer, { accessories: [] }, { width: 640, height: 360 });
+    expect(drawing).toEqual({ problems: [{ kind: 'error', message: NEEDS_NEWER }] });
+    expect(engine.draw).not.toHaveBeenCalled();
+  });
+
+  it('is drawn as usual when it was written for this kit, an older one, or does not say', async () => {
+    for (const kit of [KIT_VERSION, 1, undefined, 'two' as unknown as number, Number.NaN]) {
+      const tile = { kind: 'program' as const, program: { source: 'export function draw() {}', kit } };
+      expect(needsNewerHomecast(tile)).toBe(false);
+    }
+    await drawProgramTile({ kind: 'program', program: { source: 'export function draw() {}', kit: KIT_VERSION } }, { accessories: [] }, { width: 640, height: 360 });
+    expect(engine.draw).toHaveBeenCalledTimes(1);
   });
 });

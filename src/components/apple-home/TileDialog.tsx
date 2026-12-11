@@ -19,7 +19,7 @@ import {
 import { TILE_PART_LIMIT, type TileDefinition, type TilePart } from '@/lib/apple-home/types';
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import { TilePicture } from './TilePicture';
-import { READY_MADE_TILES, readyMadeTile, type TileManifest } from '@/tile-engine';
+import { KIT_VERSION, READY_MADE_TILES, readyMadeTile, type TileManifest } from '@/tile-engine';
 import { chosenSettings, isProgramTile, manifestOf, storedSetting } from '@/tiles/program';
 import { ProgramCodeDialog } from '@/tiles/ProgramCodeDialog';
 import { launchAgent, useAgentAvailable, type AgentLaunch } from '@/lib/agent-launch';
@@ -299,7 +299,7 @@ export function TileDialog({
     if (!ready) return;
     setHeld([]);
     setSettings({});
-    setProgram({ source: ready.source, readyMade: ready.id });
+    setProgram({ source: ready.source, readyMade: ready.id, kit: KIT_VERSION });
   };
 
   const startFrom = (suggested: TileDraft) => {
@@ -630,7 +630,7 @@ export function TileDialog({
             tile={preview}
             accessories={accessories}
             // A program changed by hand is no longer the ready-made one it began as.
-            onKeep={(source) => setProgram({ source })}
+            onKeep={(source) => setProgram({ source, ...(program.basedOn ?? program.readyMade ? { basedOn: program.basedOn ?? program.readyMade } : {}), kit: KIT_VERSION })}
           />
         )}
 
