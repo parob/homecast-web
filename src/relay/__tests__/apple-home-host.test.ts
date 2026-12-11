@@ -28,6 +28,11 @@ const tried = vi.hoisted(() => ({ calls: [] as unknown[][] }));
 vi.mock('../../tiles/try', () => ({
   tryProgram: async (...args: unknown[]) => { tried.calls.push(args); return { ok: true, problems: [], words: 'Hello' }; },
 }));
+const drawn = vi.hoisted(() => ({ calls: [] as unknown[][], next: (_view: string): unknown => ({ problems: [] }) }));
+vi.mock('../../tiles/program', async (real) => ({
+  ...(await real<typeof import('../../tiles/program')>()),
+  drawProgramTile: async (...args: unknown[]) => { drawn.calls.push(args); return drawn.next((args[2] as { view: string }).view); },
+}));
 vi.mock('../relay-write', () => ({
   announceRelayWrite: (changes: unknown[], origin: string) => { announced.writes.push([changes, origin]); },
 }));
@@ -263,6 +268,73 @@ describe('a tile\'s program, tried before it is kept', () => {
     expect(home.name).toBe('County Hall');
     expect(home.accessories.map((accessory) => accessory.id)).toEqual(['lamp', 'guest', 'mode', 'hidden']);
     // Nothing is shown or handed over by a try.
+    expect(native.appleHomeSetPicture).not.toHaveBeenCalled();
+  });
+});
+
+describe('a tile drawn by its own program, handed to Apple Home', () => {
+  const clock = { id: 'clock', name: 'Clock', homeId: HOME, kind: 'program' as const, appleHome: true, program: { source: 'export function draw() {}' } };
+  const picture = (bytes: number[], html: string) => ({ picture: { format: 'jpeg', data: new Uint8Array(bytes), width: 1280, height: 720 }, html, problems: [] });
+  const draws = (html: string) => { drawn.next = (view) => picture(view === 'glance' ? [2, 2] : [1, 1, 1], html); };
+
+  beforeEach(() => { drawn.calls = []; draws('<p>07:10</p>'); });
+
+  it('is drawn whole and as a glance, as JPEGs at the size Apple Home takes, from the home as it is', async () => {
+    native.listAccessories.mockResolvedValue([{ id: 'lamp', name: 'Lamp' }]);
+    await host.serveAll([{ homeId: HOME }], []);
+    host.syncTiles([clock]);
+    await settled();
+    expect(drawn.calls.map((call) => [call[2], call[3]])).toEqual([
+      [{ width: 1280, height: 720, view: 'picture' }, 'jpeg'],
+      [{ width: 1280, height: 720, view: 'glance' }, 'jpeg'],
+    ]);
+    // The home it is drawn from: its id (so states carry their times), its name, and its accessories.
+    // The home's own accessories and Homecast's virtual ones, as one list: a tile can read a virtual switch.
+    const home = drawn.calls[0][1] as { id: string; name: string; accessories: Array<{ id: string }> };
+    expect([home.id, home.name]).toEqual([HOME, 'County Hall']);
+    expect(home.accessories.map((accessory) => accessory.id)).toEqual(expect.arrayContaining(['lamp', 'guest', 'mode']));
+    expect(native.appleHomeSetPicture).toHaveBeenCalledWith(HOME, 'clock', btoa('\u0001\u0001\u0001'), btoa('\u0002\u0002'));
+  });
+
+  it('is handed over again only when what it says has changed', async () => {
+    await host.serveAll([{ homeId: HOME }], []);
+    host.syncTiles([clock]);
+    await settled();
+    expect(native.appleHomeSetPicture).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(native.appleHomeSetPicture).toHaveBeenCalledTimes(1);
+    draws('<p>07:11</p>');
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(native.appleHomeSetPicture).toHaveBeenCalledTimes(2);
+  });
+
+  it('hands over nothing when the program fails, so Apple Home keeps the last picture, and carries on when it draws again', async () => {
+    await host.serveAll([{ homeId: HOME }], []);
+    host.syncTiles([clock]);
+    await settled();
+    native.appleHomeSetPicture.mockClear();
+    drawn.next = () => ({ problems: [{ kind: 'error', message: 'TypeError: no' }] });
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(native.appleHomeSetPicture).not.toHaveBeenCalled();
+    draws('<p>07:12</p>');
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(native.appleHomeSetPicture).toHaveBeenCalledTimes(1);
+  });
+
+  it('is tried again when handing it over failed', async () => {
+    native.appleHomeSetPicture.mockRejectedValueOnce(new Error('bridge busy'));
+    await host.serveAll([{ homeId: HOME }], []);
+    host.syncTiles([clock]);
+    await settled();
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(native.appleHomeSetPicture).toHaveBeenCalledTimes(2);
+  });
+
+  it('is not drawn at all when it is not shown in Apple Home, or its home is not hosted here', async () => {
+    await host.serveAll([{ homeId: HOME }], []);
+    host.syncTiles([{ ...clock, appleHome: false }, { ...clock, id: 'other', homeId: OTHER }]);
+    await settled();
+    expect(drawn.calls).toEqual([]);
     expect(native.appleHomeSetPicture).not.toHaveBeenCalled();
   });
 });
