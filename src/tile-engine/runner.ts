@@ -11,12 +11,13 @@
 import { newQuickJSWASMModuleFromVariant, newVariant, shouldInterruptAfterDeadline, type QuickJSContext, type QuickJSWASMModule } from 'quickjs-emscripten-core';
 import RELEASE_SYNC from '@jitl/quickjs-wasmfile-release-sync';
 import PRELUDE from './kit/prelude.js?raw';
-import { BUTTON_LIMIT } from './manifest';
 import { DEFAULT_LIMITS, type EngineLimits, type TileInput, type TileManifest, type TileProblem, type TileSetting, type TileSource } from './types';
 
 export type Ran<T> = { ok: true; value: T } | { ok: false; problem: TileProblem };
 
 const SETTING_KINDS = ['text', 'number', 'choice', 'switch', 'room', 'accessory'];
+/** The most addresses one tile may have fetched for it. */
+const SOURCE_LIMIT = 4;
 
 export class ProgramRunner {
   private constructor(private readonly quickjs: QuickJSWASMModule, private readonly limits: EngineLimits) {}
@@ -30,9 +31,9 @@ export class ProgramRunner {
   check(source: string): Ran<TileManifest> {
     return this.run(source, (vm) => {
       const text = vm.unwrapResult(vm.evalCode(
-        `JSON.stringify({ settings: __mod.settings ?? {}, buttons: __mod.buttons ?? [], sources: __mod.sources ?? {}, draws: typeof __mod.draw === 'function' })`, 'check.js',
+        `JSON.stringify({ settings: __mod.settings ?? {}, sources: __mod.sources ?? {}, draws: typeof __mod.draw === 'function' })`, 'check.js',
       )).consume((handle) => vm.getString(handle));
-      const said = JSON.parse(text) as { settings: unknown; buttons: unknown; sources: unknown; draws: boolean };
+      const said = JSON.parse(text) as { settings: unknown; sources: unknown; draws: boolean };
       if (!said.draws) throw new ProgramError('The program does not export a draw function.');
       return manifestOf(said);
     });
@@ -89,7 +90,7 @@ function problemOf(error: unknown, outOfTime: boolean): TileProblem {
   return { kind: 'error', message: `${name}${message}`.slice(0, 300), ...(where ? { line: Number(where[1]) } : {}) };
 }
 
-function manifestOf(said: { settings: unknown; buttons: unknown; sources: unknown }): TileManifest {
+function manifestOf(said: { settings: unknown; sources: unknown }): TileManifest {
   const settings: Record<string, TileSetting> = {};
   if (said.settings && typeof said.settings === 'object') {
     for (const [name, raw] of Object.entries(said.settings as Record<string, Record<string, unknown>>)) {
@@ -102,15 +103,13 @@ function manifestOf(said: { settings: unknown; buttons: unknown; sources: unknow
       };
     }
   }
-  const buttons = Array.isArray(said.buttons)
-    ? [...new Set(said.buttons.filter((b): b is string => typeof b === 'string' && !!b.trim()).map((b) => b.trim()))].slice(0, BUTTON_LIMIT)
-    : [];
   const sources: Record<string, TileSource> = {};
   if (said.sources && typeof said.sources === 'object') {
     for (const [name, raw] of Object.entries(said.sources as Record<string, Record<string, unknown>>)) {
       if (!raw || typeof raw.address !== 'string' || !/^https:\/\//i.test(raw.address)) continue;
+      if (Object.keys(sources).length >= SOURCE_LIMIT || raw.address.length > 2000) continue;
       sources[name] = { address: raw.address, ...(typeof raw.every === 'string' ? { every: raw.every } : {}) };
     }
   }
-  return { settings, buttons, sources };
+  return { settings, sources };
 }

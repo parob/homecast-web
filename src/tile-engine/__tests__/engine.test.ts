@@ -81,11 +81,11 @@ describe('a program is sealed', () => {
   });
 
   it('keeps nothing from one run to the next', async () => {
-    const source = program(`globalThis.count = (globalThis.count ?? 0) + 1; export function draw({ memory }) { memory.x = 1; return html\`<p>\${globalThis.count}</p>\`; }`);
+    const source = program(`globalThis.count = (globalThis.count ?? 0) + 1; export function draw({ settings }) { settings.x = 1; return html\`<p>\${globalThis.count}</p>\`; }`);
     const given = input();
     expect((await engine.draw(source, given, PICTURE)).html).toBe('<p>1</p>');
     expect((await engine.draw(source, given, PICTURE)).html).toBe('<p>1</p>');
-    expect(given.memory).toEqual({});
+    expect(given.settings).toEqual({});
   });
 });
 
@@ -103,7 +103,7 @@ describe('what went wrong is said, not thrown', () => {
   });
 
   it('says when words do not fit in the tile', async () => {
-    const drawn = await engine.draw(program(`export function draw() { return tile({ title: 'T', body: [figure('123456789012345')] }); }`), input(), PICTURE);
+    const drawn = await engine.draw(program(`export function draw() { return html\`<div class="hc-tile hc-calm"><span style="font-size: 19em; white-space: nowrap">123456789012345</span></div>\`; }`), input(), PICTURE);
     expect(drawn.picture).toBeDefined();
     expect(drawn.problems.map((p) => p.kind)).toContain('does_not_fit');
   });
@@ -123,13 +123,11 @@ describe('what a program declares', () => {
   it('is read without drawing', async () => {
     const checked = await engine.check(program(`
       export const settings = { room: { kind: 'room', label: 'Room' }, count: { kind: 'number', default: 4 }, bad: { kind: 'nonsense' } };
-      export const buttons = ['Fed', 'Walked', 'Fed', '', 'A', 'B', 'C'];
       export const sources = { forecast: { address: 'https://example.com/f.json', every: '15 min' }, plain: { address: 'http://example.com' } };
       export function draw() { return 'x'; }`));
     expect(checked.problems).toEqual([]);
     expect(checked.manifest).toEqual({
       settings: { room: { kind: 'room', label: 'Room' }, count: { kind: 'number', default: 4 } },
-      buttons: ['Fed', 'Walked', 'A', 'B'],
       sources: { forecast: { address: 'https://example.com/f.json', every: '15 min' } },
     });
     expect(settingsFor(checked.manifest!, { count: 2, other: 1 })).toEqual({ room: null, count: 2 });
@@ -142,7 +140,8 @@ describe('the ready-made tiles', () => {
       const checked = await engine.check(ready);
       expect(checked.problems).toEqual([]);
       const given = input({ settings: settingsFor(checked.manifest!) });
-      for (const size of [PICTURE, { ...PICTURE, view: 'glance' as const }, { width: 354, height: 200, view: 'card' as const, inset: { bottom: 44 } }, { width: 172, height: 172, view: 'card' as const, inset: { bottom: 48 } }]) {
+      // A whole picture, Apple Home's glance, and the cards a dashboard really has: wide, small and square, and wide and short.
+      for (const size of [PICTURE, { ...PICTURE, view: 'glance' as const }, { width: 354, height: 200, view: 'card' as const, inset: { bottom: 44 } }, { width: 172, height: 172, view: 'card' as const, inset: { bottom: 48 } }, { width: 172, height: 105, view: 'card' as const, inset: { bottom: 46 } }, { width: 344, height: 150, view: 'card' as const, inset: { bottom: 70 } }]) {
         const drawn = await engine.draw(ready, given, size);
         expect({ ready: ready.id, size, problems: drawn.problems }).toEqual({ ready: ready.id, size, problems: [] });
       }
@@ -154,4 +153,105 @@ describe('the ready-made tiles', () => {
       expect(drawn.problems).toEqual([]);
     });
   }
+});
+
+describe('the ready pieces look after themselves', () => {
+  const draws = async (body: string, over = {}) => engine.draw(program(`export function draw({ home, now }) { return tile({ title: 'T', body: ${body} }); }`), input(over), PICTURE);
+
+  it('draws a long figure and long words smaller, so they still fit', async () => {
+    for (const body of [`figure('1,234,567.8', 'kWh')`, `words('Wardrobe Motion Sensor in the spare bedroom is open')`, `[words('Front Door Lock is unlocked'), line('12 min')]`]) {
+      const drawn = await draws(body);
+      expect({ body, problems: drawn.problems }).toEqual({ body, problems: [] });
+    }
+    expect((await draws(`figure('1,234,567.8', 'kWh')`)).html).toContain('hc-figure-s');
+    expect((await draws(`figure(21, '°')`)).html).not.toMatch(/hc-figure-[ms]/);
+  });
+
+  it('says a tile does not fit when rows run into the foot of it', async () => {
+    const drawn = await draws(`rows([1, 2, 3, 4, 5, 6, 7].map((n) => ({ mark: 'ok', name: 'Door ' + n, state: 'Closed' })))`);
+    expect(drawn.problems.map((p) => p.kind)).toContain('does_not_fit');
+  });
+
+  it('says so for a glance whose words leave the middle Apple Home keeps', async () => {
+    const wide = program(`export function draw() { return html\`<div class="hc-tile hc-calm" style="padding: 1em"><span style="font-size: 5em">At the very edge of the picture</span></div>\`; }`);
+    expect((await engine.draw(wide, input(), { ...PICTURE, view: 'glance' })).problems.map((p) => p.kind)).toContain('does_not_fit');
+  });
+
+  it('shows the first face whose time has come, and the last when none has', async () => {
+    const source = (leak: boolean, open: boolean) => `faces([
+      { when: ${leak}, title: 'A', tone: 'alert', body: words('Leak') },
+      { when: ${open}, title: 'B', tone: 'notice', body: words('Open') },
+      { title: 'C', body: words('Calm') },
+    ])`;
+    const face = async (leak: boolean, open: boolean) => (await engine.draw(program(`export function draw() { return ${source(leak, open)}; }`), input(), PICTURE)).html!;
+    expect(await face(true, true)).toContain('Leak');
+    expect(await face(false, true)).toContain('Open');
+    expect(await face(false, false)).toContain('Calm');
+    expect(await face(false, false)).toContain('hc-calm');
+  });
+
+  it('draws faces with nothing to show as an empty tile, not an error', async () => {
+    const drawn = await engine.draw(program(`export function draw() { return faces([{ when: false, body: words('x') }]); }`), input(), PICTURE);
+    expect(drawn.problems).toEqual([]);
+    expect(drawn.picture).toBeDefined();
+  });
+
+  it('colours blocks from coolest to warmest, and copes when all are the same or some are missing', async () => {
+    const spread = await draws(`blocks([{ label: 'A', value: 18, text: '18°' }, { label: 'B', value: 22, text: '22°' }])`);
+    expect(spread.html).toContain('rgb(39, 69, 107)');
+    expect(spread.html).toContain('rgb(168, 96, 31)');
+    expect(spread.problems).toEqual([]);
+    const same = await draws(`blocks([{ label: 'A', value: 20 }, { label: 'B', value: 20 }])`);
+    expect(same.problems).toEqual([]);
+    const missing = await draws(`blocks([{ label: 'A', value: null }, { label: 'B' }])`);
+    expect(missing.problems).toEqual([]);
+    expect((await draws(`blocks([])`)).problems).toEqual([]);
+  });
+
+  it('gives a state its time when the home knows it, and null when it does not', async () => {
+    const home = structuredClone(HOME);
+    home.accessories[3].changed = { open: AT.ms - 12 * 60000 };
+    const drawn = await engine.draw(program(`export function draw({ home, now }) {
+      const door = home.accessory('Back Door'), lamp = home.accessory('Ceiling Light');
+      return html\`<p>\${span(now.ms - door.since('open'))}|\${String(lamp.since('on'))}|\${String(door.since('nothing'))}</p>\`;
+    }`), input({ home }), PICTURE);
+    expect(drawn.html).toBe('<p>12 min|null|null</p>');
+  });
+});
+
+describe('What needs me', () => {
+  const ready = READY_MADE_TILES.find((tile) => tile.id === 'what-needs-me')!;
+  const says = async (change: (home: typeof HOME) => void, at = AT) => {
+    const home = structuredClone(HOME);
+    change(home);
+    const drawn = await engine.draw(ready, input({ home, now: at }), PICTURE);
+    expect(drawn.problems).toEqual([]);
+    return drawn.html!.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
+  };
+  const quiet = (home: typeof HOME) => { for (const a of home.accessories) { if (a.readings.open) a.readings.open = false; if (a.readings.low_battery) a.readings.low_battery = false; } };
+
+  it('is calm, with the time, when nothing needs anyone', async () => {
+    expect(await says(quiet)).toContain('|07:10|Nothing needs you|');
+  });
+
+  it('puts water before an open door, and names what is next', async () => {
+    const said = await says((home) => { home.accessories.find((a) => a.id === 'a9')!.readings.leak = true; });
+    expect(said).toContain('Water at Sink Sensor');
+    expect(said).toContain('Next: Back Door is open');
+    expect(await says((home) => { quiet(home); home.accessories.find((a) => a.id === 'a6')!.readings.locked = false; home.accessories.find((a) => a.id === 'a9')!.readings.low_battery = true; })).toContain('Next: Sink Sensor battery is low');
+    expect(said).toMatch(/hc-alert|Kitchen/);
+  });
+
+  it('says how long a door has been open when the home knows, and nothing when it does not', async () => {
+    const known = await says((home) => { quiet(home); const door = home.accessories.find((a) => a.id === 'a4')!; door.readings.open = true; door.changed = { open: AT.ms - 12 * 60000 }; });
+    expect(known).toContain('|Back Door is open|12 min|');
+    const unknown = await says((home) => { quiet(home); home.accessories.find((a) => a.id === 'a4')!.readings.open = true; });
+    expect(unknown).toContain('|Back Door is open|');
+    expect(unknown).not.toContain('min');
+  });
+
+  it('counts the rest when more than two things need a look', async () => {
+    const said = await says((home) => { home.accessories.find((a) => a.id === 'a6')!.readings.locked = false; home.accessories.find((a) => a.id === 'a2')!.reachable = false; });
+    expect(said).toMatch(/Next: .* and 2 more/);
+  });
 });

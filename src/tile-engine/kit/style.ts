@@ -34,8 +34,12 @@ const BASE = `
 .hc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 2em; font-size: 4.6em; font-weight: 600; white-space: nowrap; }
 .hc-body { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 1.8em; }
 .hc-figure { display: flex; align-items: baseline; font-size: 19em; line-height: 1; font-weight: 700; letter-spacing: -0.03em; white-space: nowrap; }
+.hc-figure-m { font-size: 14em; }
+.hc-figure-s { font-size: 9.5em; }
 .hc-unit { font-size: 0.42em; font-weight: 600; letter-spacing: 0; margin-left: 0.1em; }
 .hc-words { font-size: 10.5em; line-height: 1.08; font-weight: 700; letter-spacing: -0.02em; }
+.hc-words-m { font-size: 8em; }
+.hc-words-s { font-size: 6.2em; line-height: 1.12; }
 .hc-line { font-size: 4.9em; line-height: 1.25; font-weight: 600; }
 .hc-rows { display: flex; flex-direction: column; gap: 2.3em; }
 .hc-row { display: flex; align-items: center; gap: 2.4em; }
@@ -45,7 +49,7 @@ const BASE = `
 .hc-row-state { flex: none; font-size: 4.4em; font-weight: 600; white-space: nowrap; }
 .hc-bars { display: flex; flex-direction: column; gap: 2.2em; }
 .hc-bar { display: flex; align-items: center; gap: 2em; }
-.hc-bar-label { flex: none; width: 5.5em; font-size: 4.4em; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hc-bar-label { flex: none; font-size: 4.4em; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hc-bar-track { flex: 1; display: flex; height: 3em; border-radius: 1.5em; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
 .hc-bar-fill { height: 100%; border-radius: 1.5em; }
 .hc-bar-text { flex: none; width: 3.2em; font-size: 4.4em; font-weight: 700; text-align: right; white-space: nowrap; }
@@ -58,6 +62,10 @@ const BASE = `
 .hc-cell { display: flex; flex-direction: column; }
 .hc-cell-value { font-size: 12em; font-weight: 700; line-height: 1.05; white-space: nowrap; }
 .hc-cell-label { font-size: 4.2em; font-weight: 600; white-space: nowrap; }
+.hc-blocks { flex: 1; min-height: 0; display: flex; flex-wrap: wrap; justify-content: space-between; align-content: stretch; gap: 1.2em 0; }
+.hc-block { min-height: 12em; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 0.6em; box-sizing: border-box; padding: 1.2em 1em; border-radius: 2em; }
+.hc-block-name { max-width: 100%; font-size: 3.8em; line-height: 1.1; font-weight: 600; color: rgba(255, 255, 255, 0.86); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hc-block-value { font-size: 5.6em; font-weight: 700; color: #ffffff; white-space: nowrap; }
 .hc-dots { display: flex; gap: 2.4em; }
 .hc-dot { width: 5em; height: 5em; border-radius: 50%; background: rgba(255, 255, 255, 0.15); }
 .hc-row-state.hc-warn { color: #ffc24a; }
@@ -86,9 +94,10 @@ const px = (n: number) => `${Math.max(0, n).toFixed(2)}px`;
  * A card is any shape, and writes its own name over part of the tile. So a
  * card is drawn as large as what it shows allows: laid out no narrower than
  * `narrowest` em, which every ready piece fits, and made smaller only when
- * what it shows is too tall for the card (down to `widest`).
+ * what it shows is too tall for the card. A card much wider than it is tall
+ * keeps what it shows to a column no wider than `widest` em, at its left.
  */
-export const CARD = { narrowest: 62, widest: 92, edge: 2.5 } as const;
+export const CARD = { narrowest: 62, widest: 100, edge: 2.5 } as const;
 
 /** The room a card leaves a tile, in pixels, once what is drawn over it and its own edge are taken off. */
 export function cardSpace(size: TileSize, em: number): { width: number; height: number } {
@@ -109,10 +118,14 @@ export function emFor(size: TileSize): number {
   return size.view === 'glance' ? whole * GLANCE.scale : whole;
 }
 
-/** The smallest an em may be made for a card whose tile is too tall for it. */
+/**
+ * The smallest an em may be made for a card whose tile is too tall for it, in
+ * pixels. Under it a row's words are below 8px and nobody can read them: a
+ * tile that still does not fit is reported, not shrunk further.
+ */
+export const SMALLEST_CARD_EM = 1.65;
 export function smallestCardEm(size: TileSize): number {
-  const inset = size.inset ?? {};
-  return Math.max(0.5, (size.width - (inset.left ?? 0) - (inset.right ?? 0)) / (CARD.widest + 2 * CARD.edge));
+  return Math.min(SMALLEST_CARD_EM, emFor(size));
 }
 
 /** The rules that depend on the size: what an em is, and what to keep clear. */
@@ -123,9 +136,24 @@ export function frameCss(size: TileSize, em: number = emFor(size)): string {
     // A card writes its own name, so the tile's heading is left off.
     const inset = size.inset ?? {};
     const edge = CARD.edge * em;
-    return `${frame}\n.hc-frame .hc-tile { padding: ${px(edge + (inset.top ?? 0))} ${px(edge + (inset.right ?? 0))} ${px(edge + (inset.bottom ?? 0))} ${px(edge + (inset.left ?? 0))}; }\n.hc-frame .hc-head { display: none; }`;
+    return `${frame}\n.hc-frame .hc-tile { padding: ${px(edge + (inset.top ?? 0))} ${px(edge + (inset.right ?? 0))} ${px(edge + (inset.bottom ?? 0))} ${px(edge + (inset.left ?? 0))}; }\n.hc-frame .hc-head { display: none; }\n.hc-frame .hc-body { max-width: ${CARD.widest}em; }`;
   }
   return frame;
+}
+
+/**
+ * Where a tile's words must stay, in pixels: clear of the picture's edge, and
+ * for a glance inside the middle that survives Apple Home's crop. Words past
+ * it are still drawn, but the tile is reported as not fitting.
+ */
+export function roomForWords(size: TileSize, em: number): { left: number; top: number; right: number; bottom: number } {
+  if (size.view === 'glance') {
+    const x = size.width / 8 - em, y = size.height / 6 - em;
+    return { left: x, top: y, right: size.width - x, bottom: size.height - y };
+  }
+  const inset = size.view === 'card' ? size.inset ?? {} : {};
+  const edge = (size.view === 'card' ? 1 : 2.5) * em;
+  return { left: edge + (inset.left ?? 0), top: edge + (inset.top ?? 0), right: size.width - edge - (inset.right ?? 0), bottom: size.height - edge - (inset.bottom ?? 0) };
 }
 
 /** A program's HTML, inside the frame that gives it its size. */

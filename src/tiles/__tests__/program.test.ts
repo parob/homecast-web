@@ -4,7 +4,7 @@ import type { HomeKitAccessory } from '@/native/homekit-bridge';
 const engine = { draw: vi.fn(), check: vi.fn(), close: vi.fn() };
 vi.mock('@/tile-engine', async (real) => ({ ...(await real<typeof import('@/tile-engine')>()), tileEngine: () => engine }));
 
-import { base64Of, drawProgramTile, isProgramTile, programInput, wordsOf } from '../program';
+import { base64Of, chosenSettings, drawProgramTile, isProgramTile, programInput, storedSetting, wordsOf } from '../program';
 
 const lamp: HomeKitAccessory = {
   id: 'a1', name: 'Lamp', category: 'Lightbulb', isReachable: true, roomId: 'r1', roomName: 'Kitchen',
@@ -14,7 +14,7 @@ const tile = { kind: 'program' as const, program: { source: 'export function dra
 
 beforeEach(() => {
   engine.draw.mockReset().mockResolvedValue({ problems: [] });
-  engine.check.mockReset().mockResolvedValue({ manifest: { settings: { rooms: { kind: 'number', default: 4 }, title: { kind: 'text', default: 'Hi' } }, buttons: [], sources: {} }, problems: [] });
+  engine.check.mockReset().mockResolvedValue({ manifest: { settings: { rooms: { kind: 'number', default: 4 }, title: { kind: 'text', default: 'Hi' } }, sources: {} }, problems: [] });
 });
 
 describe('a program tile, handed to the engine', () => {
@@ -57,5 +57,23 @@ describe('what comes back', () => {
     expect(base64Of(new Uint8Array([72, 105]))).toBe('SGk=');
     const long = new Uint8Array(100_000).fill(65);
     expect(atob(base64Of(long)).length).toBe(100_000);
+  });
+});
+
+describe('a room or an accessory chosen for a tile', () => {
+  it('is stored under a key the server rewrites for the relay, and handed to the program as the id', () => {
+    expect(storedSetting('room', 'R1')).toEqual({ roomId: 'R1' });
+    expect(storedSetting('accessory', 'A1')).toEqual({ accessoryId: 'A1' });
+    expect(storedSetting('text', 'hello')).toBe('hello');
+    expect(storedSetting('room', undefined)).toBeUndefined();
+    expect(chosenSettings({ room: { roomId: 'R1' }, lamp: { accessoryId: 'A1' }, words: 'hi', count: 3, old: 'R9', odd: { other: 1 }, none: null }))
+      .toEqual({ room: 'R1', lamp: 'A1', words: 'hi', count: 3, old: 'R9', odd: { other: 1 }, none: null });
+    expect(chosenSettings(undefined)).toEqual({});
+  });
+
+  it('reaches the program as the id', async () => {
+    engine.check.mockResolvedValue({ manifest: { settings: { room: { kind: 'room' } }, sources: {} }, problems: [] });
+    const input = await programInput({ kind: 'program', program: { source: 'export function draw() { /* room */ }' }, settings: { room: { roomId: 'r1' } } }, { accessories: [lamp] });
+    expect(input.settings).toEqual({ room: 'r1' });
   });
 });

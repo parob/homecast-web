@@ -27,6 +27,8 @@ export const HOME: HomeSnapshot = {
     { id: 'a6', name: 'Front Door', kind: 'lock', roomId: 'r4', room: 'Hall', reachable: true, readings: { locked: true, temperature: 18.1 } },
     { id: 'a7', name: 'Hall Light', kind: 'light', roomId: 'r4', room: 'Hall', reachable: true, readings: { on: false } },
     { id: 'a8', name: 'Garage Door', kind: 'garage', roomId: 'r5', room: 'Garage', reachable: true, readings: { open: false } },
+    { id: 'a9', name: 'Sink Sensor', kind: 'sensor', roomId: 'r2', room: 'Kitchen', reachable: true, readings: { leak: false, battery: 14, low_battery: true } },
+    { id: 'a10', name: 'Hall Blinds', kind: 'blind', roomId: 'r4', room: 'Hall', reachable: true, readings: { position: 60, battery: 71, low_battery: false } },
   ],
 };
 
@@ -34,5 +36,5 @@ export const HOME: HomeSnapshot = {
 export const AT = { ms: Date.UTC(2026, 11, 10, 7, 10), offsetMinutes: 0 };
 
 export function input(over: Partial<TileInput> = {}): TileInput {
-  return { home: structuredClone(HOME), settings: {}, memory: {}, sources: {}, now: AT, ...over };
+  return { home: structuredClone(HOME), settings: {}, sources: {}, now: AT, ...over };
 }
