@@ -32,6 +32,40 @@ export const HOME: HomeSnapshot = {
   ],
 };
 
+/**
+ * A home shaped like a real one: eight rooms, long names, eight lights on, things not
+ * responding and batteries low. The first real relay to try the ready-made tiles had a home
+ * like this, and three of them did not fit it.
+ */
+export const BUSY_HOME: HomeSnapshot = (() => {
+  const rooms = [['b1', 'Bedroom 1'], ['b2', 'Bedroom 2'], ['lv', 'Living'], ['kt', 'Kitchen'], ['ba', 'Bathroom 1'], ['en', 'Bedroom 2 Ensuite'], ['au', 'Automations'], ['hl', 'Hallway']].map(([id, name]) => ({ id, name }));
+  const name = (id: string) => rooms.find((room) => room.id === id)!.name;
+  let n = 0;
+  const one = (label: string, kind: string, roomId: string, readings: Record<string, string | number | boolean | null>, reachable = true) =>
+    ({ id: 'x' + n++, name: label, kind, roomId, room: name(roomId), reachable, readings });
+  return {
+    name: 'County Hall',
+    rooms,
+    accessories: [
+      one('Bedroom 1 Thermostat', 'thermostat', 'b1', { temperature: 16, humidity: 54 }),
+      one('Bedroom 2 Air Conditioner', 'thermostat', 'b2', { temperature: 17.9, humidity: 49 }),
+      one('Living Room Thermostat', 'thermostat', 'lv', { temperature: 17.6 }),
+      one('Kitchen Sensor', 'sensor', 'kt', { temperature: 19.1, humidity: 51 }),
+      one('Bathroom 1 Heating', 'thermostat', 'ba', { temperature: 24.6, battery: 10, low_battery: true }),
+      one('Bedroom 2 Ensuite Heating', 'thermostat', 'en', { temperature: 19.6, battery: 10, low_battery: true }),
+      ...['Living Room Spot 2', 'Bedroom 2 Wardrobe Spot', 'Living Room Spot 1', 'Living Room Spot 3', 'Kitchen Under Cabinet Lights', 'Hallway Ceiling Light', 'Bedroom 1 Bedside Lamp', 'Bathroom 1 Mirror Light']
+        .map((label, i) => one(label, 'light', ['lv', 'b2', 'lv', 'lv', 'kt', 'hl', 'b1', 'ba'][i], { on: true })),
+      one('Bedroom 2 Air Conditioner Power', 'switch', 'au', { on: false }, false),
+      one('Bedroom CA72', 'sensor', 'b2', { motion: false }, false),
+      one('Bedroom 2 Dimmer Switch 1', 'switch', 'b2', { battery: 1, low_battery: true }),
+      one('Living Room Dimmer Switch', 'switch', 'lv', { battery: 32, low_battery: false }),
+      one('Front Door Lock', 'lock', 'hl', { locked: true, battery: 64 }),
+      one('Living Room Balcony Door Sensor', 'contact', 'lv', { open: false, battery: 80 }),
+      one('Bedroom 2 Wardrobe Motion Sensor', 'sensor', 'b2', { motion: false, battery: 71 }),
+    ],
+  };
+})();
+
 /** 07:10 on Thursday 10 December 2026, in a place on UTC. */
 export const AT = { ms: Date.UTC(2026, 11, 10, 7, 10), offsetMinutes: 0 };
 

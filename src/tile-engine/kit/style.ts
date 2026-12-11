@@ -51,8 +51,8 @@ const BASE = `
 .hc-row-state { flex: none; font-size: 4.4em; font-weight: 600; white-space: nowrap; }
 .hc-bars { display: flex; flex-direction: column; gap: 2.2em; }
 .hc-bar { display: flex; align-items: center; gap: 2em; }
-.hc-bar-label { flex: none; font-size: 4.4em; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hc-bar-track { flex: 1; display: flex; height: 3em; border-radius: 1.5em; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+.hc-bar-label { flex: 0 1 auto; min-width: 0; font-size: 4.4em; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hc-bar-track { flex: 1 0 14em; display: flex; height: 3em; border-radius: 1.5em; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
 .hc-bar-fill { height: 100%; border-radius: 1.5em; }
 .hc-bar-text { flex: none; width: 3.2em; font-size: 4.4em; font-weight: 700; text-align: right; white-space: nowrap; }
 .hc-columns { display: flex; align-items: flex-end; gap: 0.9em; height: 9em; }
@@ -65,8 +65,8 @@ const BASE = `
 .hc-cell-value { font-size: 12em; font-weight: 700; line-height: 1.05; white-space: nowrap; }
 .hc-cell-label { font-size: 4.2em; font-weight: 600; white-space: nowrap; }
 .hc-blocks { flex: 1; min-height: 0; display: flex; flex-wrap: wrap; justify-content: space-between; align-content: stretch; gap: 1.2em 0; }
-.hc-block { min-height: 12em; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 0.6em; box-sizing: border-box; padding: 1.2em 1em; border-radius: 2em; }
-.hc-block-name { max-width: 100%; font-size: 3.8em; line-height: 1.1; font-weight: 600; color: rgba(255, 255, 255, 0.86); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hc-block { min-width: 0; overflow: hidden; min-height: 12em; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 0.6em; box-sizing: border-box; padding: 1.2em 1em; border-radius: 2em; }
+.hc-block-name { max-width: 100%; max-height: 2.2em; font-size: 3.8em; line-height: 1.1; font-weight: 600; color: rgba(255, 255, 255, 0.86); text-align: center; overflow: hidden; }
 .hc-block-value { font-size: 5.6em; font-weight: 700; color: #ffffff; white-space: nowrap; }
 .hc-dots { display: flex; gap: 2.4em; }
 .hc-dot { width: 5em; height: 5em; border-radius: 50%; background: rgba(255, 255, 255, 0.15); }
@@ -153,6 +153,12 @@ export function smallestCardEm(size: TileSize): number {
 }
 
 /** The rules that depend on the size: what an em is, and what to keep clear. */
+/**
+ * What a card leaves out when it is too small for everything: whatever a program marked as
+ * spare. A tile says its main thing at any size; the line under it is there when there is room.
+ */
+export const LEAN_CSS = '.hc-frame .hc-spare { display: none; }';
+
 export function frameCss(size: TileSize, em: number = emFor(size)): string {
   const frame = `.hc-frame { display: flex; width: ${px(size.width)}; height: ${px(size.height)}; font-size: ${em.toFixed(4)}px; font-family: Inter; overflow: hidden; }`;
   if (size.view === 'glance') return `${frame}\n.hc-frame .hc-tile { padding: ${GLANCE.y}em ${GLANCE.x}em; }`;

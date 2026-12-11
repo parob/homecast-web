@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { createCoreEngine } from '../core';
 import { READY_MADE_TILES } from '../presets';
 import { settingsFor } from '../manifest';
-import { AT, HOME, TEST_ASSETS, input } from './assets';
+import { AT, BUSY_HOME, HOME, TEST_ASSETS, input } from './assets';
 
 const engine = createCoreEngine(TEST_ASSETS);
 afterAll(() => engine.close());
@@ -148,6 +148,18 @@ describe('the ready-made tiles', () => {
       }
     });
 
+    it(`${ready.name} fits a home with long names and a lot going on, down to the smallest card`, async () => {
+      const checked = await engine.check(ready);
+      for (const change of [(home: typeof BUSY_HOME) => home, (home: typeof BUSY_HOME) => { home.accessories.find((a) => a.name === 'Living Room Balcony Door Sensor')!.readings.open = true; return home; }]) {
+        const given = input({ home: change(structuredClone(BUSY_HOME)), settings: settingsFor(checked.manifest!) });
+        // The last is the card a program is tried at: a phone's, with the card's own name across its foot.
+        for (const size of [PICTURE, { ...PICTURE, view: 'glance' as const }, { width: 354, height: 200, view: 'card' as const, inset: { bottom: 44 } }, { width: 172, height: 172, view: 'card' as const, inset: { bottom: 44 } }, { width: 172, height: 105, view: 'card' as const, inset: { bottom: 46 } }]) {
+          const drawn = await engine.draw(ready, given, size);
+          expect({ ready: ready.id, size, problems: drawn.problems }).toEqual({ ready: ready.id, size, problems: [] });
+        }
+      }
+    });
+
     it(`${ready.name} draws in an empty home`, async () => {
       const checked = await engine.check(ready);
       const drawn = await engine.draw(ready, input({ home: { name: 'New home', rooms: [], accessories: [] }, settings: settingsFor(checked.manifest!) }), PICTURE);
@@ -235,6 +247,45 @@ describe('a tile keeps its heading and its signs in order', () => {
     // A unit that is a word stays a small unit beside the number.
     expect(await html(`figure(1.8, 'kW')`)).toContain('<span>1.8</span><span class="hc-unit">kW</span>');
     expect(await html(`figure('', '°')`)).toContain('<span>°</span>');
+  });
+});
+
+describe('a small card says its main thing before it says everything', () => {
+  const SMALL = { width: 172, height: 105, view: 'card' as const, inset: { bottom: 46 } };
+  // Tall enough for everything at its full size.
+  const WIDE = { width: 354, height: 330, view: 'card' as const, inset: { bottom: 44 } };
+  const source = program(`export function draw() { return tile({ title: 'T', body: [words('Bedroom 2 Air Conditioner Power'), line('Not responding'), line('Next: Bedroom CA72 is not responding and 3 more', { quiet: true, spare: true })] }); }`);
+
+  // A picture is letters as shapes, so what is drawn is counted, not read: one shape for each letter.
+  const without = program(`export function draw() { return tile({ title: 'T', body: [words('Bedroom 2 Air Conditioner Power'), line('Not responding')] }); }`);
+  const letters = async (of: { source: string }, size: Parameters<typeof engine.draw>[2]) => {
+    const drawn = await engine.draw(of, input(), size);
+    expect(drawn.problems).toEqual([]);
+    return String(drawn.picture!.data).match(/<use /g)?.length ?? 0;
+  };
+
+  it('leaves out a line marked spare where keeping it would shrink the rest, and keeps it where there is room', async () => {
+    expect(await letters(source, SMALL)).toBe(await letters(without, SMALL));
+    expect(await letters(source, WIDE)).toBeGreaterThan(await letters(without, WIDE));
+    // The whole picture and the glance always have it.
+    for (const size of [PICTURE, { ...PICTURE, view: 'glance' as const }]) expect(await letters(source, size)).toBeGreaterThan(await letters(without, size));
+  });
+
+  it('still says what does not fit when nothing was marked spare', async () => {
+    const all = program(`export function draw() { return tile({ title: 'T', body: [words('Bedroom 2 Air Conditioner Power'), line('Not responding'), line('Next: Bedroom CA72 is not responding and 3 more', { quiet: true }), line('And another line that is long enough to wrap around')] }); }`);
+    expect((await engine.draw(all, input(), SMALL)).problems.map((problem) => problem.kind)).toEqual(['does_not_fit']);
+  });
+
+  it('gives a long name in a bar or a block the room it needs', async () => {
+    const bars = await engine.draw(program(`export function draw() { return tile({ title: 'T', body: bars([{ label: 'Bedroom 2 Ensuite', value: 19.6, text: '19.6°' }, { label: 'Kitchen', value: 19.1, text: '19.1°' }]) }); }`), input(), PICTURE);
+    expect(bars.problems).toEqual([]);
+    // Every letter of the long name is drawn: cut short, it would end in an ellipsis and be fewer.
+    const short = await engine.draw(program(`export function draw() { return tile({ title: 'T', body: bars([{ label: 'Bedroom 2 Ensuit', value: 19.6, text: '19.6°' }, { label: 'Kitchen', value: 19.1, text: '19.1°' }]) }); }`), input(), PICTURE);
+    const count = (drawn: typeof bars) => String(drawn.picture!.data).match(/<use /g)?.length ?? 0;
+    expect(count(bars)).toBe(count(short) + 1);
+    // Six blocks, the last with a name longer than its share: it wraps, and nothing is pushed off the tile.
+    const blocks = await engine.draw(program(`export function draw() { return tile({ title: 'T', body: blocks(['Bedroom 1', 'Bedroom 2', 'Living', 'Kitchen', 'Bathroom 1', 'Bedroom 2 Ensuite'].map((label, i) => ({ label, value: 16 + i, text: 16 + i + '°' }))) }); }`), input(), PICTURE);
+    expect(blocks.problems).toEqual([]);
   });
 });
 
