@@ -24,7 +24,7 @@
  * reads. The word "relay" is not used: the lines say what it does.
  */
 import { Link } from 'react-router-dom';
-import { Check, X } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { Pricing as PricingShape } from '@/lib/pricing';
 import { subscribePath } from '@/lib/signup-plan';
@@ -60,44 +60,14 @@ export function tiers(p: PricingShape): Tier[] {
 /** What a Mac of your own has to do with it: the line under the cards, and what opens from it. */
 export const OWN_MAC = 'Have a Mac you can leave on? It can do the hosting, free.';
 
-/** The three ways it can be hosted, as the columns of the detail. */
-export const HOSTING = [
-  { id: 'app', head: 'Just the app', plan: 'Basic' },
-  { id: 'mac', head: 'Your own Mac', plan: 'Basic' },
-  { id: 'hosted', head: 'We host it', plan: 'Standard' },
-] as const;
-export type Hosting = (typeof HOSTING)[number]['id'];
+/** What has to be hosted somewhere that is always on: what keeps running when the app is closed. */
+export const NEEDS_HOSTING = ['Automations', 'Agent', 'Sharing with other people', 'Android, Windows and web', 'Home Assistant and APIs', 'History'];
 
-export interface DetailRow {
-  label: string;
-  /** A tick or a cross for each way of hosting, or a few words. */
-  is: Record<Hosting, boolean | string>;
-}
-
-/** What works with the app alone, then what needs hosting, then the limits. */
-export const DETAILS: { heading: string; rows: DetailRow[] }[] = [
-  { heading: 'With the app open', rows: [
-    { label: 'Control accessories and scenes', is: { app: true, mac: true, hosted: true } },
-    { label: 'At home or away', is: { app: true, mac: true, hosted: true } },
-  ] },
-  { heading: 'When the app is closed', rows: [
-    { label: 'Automations', is: { app: false, mac: true, hosted: true } },
-    { label: 'Agent', is: { app: false, mac: true, hosted: true } },
-    { label: 'Sharing with other people', is: { app: false, mac: true, hosted: true } },
-    { label: 'Android, Windows and web', is: { app: false, mac: true, hosted: true } },
-    { label: 'Home Assistant and APIs', is: { app: false, mac: true, hosted: true } },
-    { label: 'History', is: { app: false, mac: true, hosted: true } },
-  ] },
-  { heading: 'Limits', rows: [
-    { label: 'Accessories', is: { app: '10', mac: '10', hosted: 'Unlimited' } },
-    { label: 'Ads', is: { app: 'Yes', mac: 'Yes', hosted: 'None' } },
-  ] },
-];
-
-/** The third plan, which is not an account: it is the whole of Homecast on a Mac of your own. */
-export const COMMUNITY = {
-  name: 'Community',
-  line: 'No account at all? It runs entirely on a Mac of your own, on your home network. Free, unlimited and open source.',
+/** The detail, in words: three short things, each said once. No grid to read across. */
+export const DETAIL = {
+  hosted: { title: 'What keeps running when the app is closed', after: 'On Standard we host all of it. On Basic none of it runs, unless you host it yourself.' },
+  ownMac: { title: 'Host it on your own Mac', body: 'A Mac left switched on at home can do the hosting, free. Everything above then works on Basic, with up to 10 accessories and ads.' },
+  community: { title: 'Community', body: 'No account at all. Homecast runs entirely on a Mac of your own, on your home network. Free, unlimited and open source.' },
 };
 
 /**
@@ -147,55 +117,36 @@ export function Tile({ tier, signedIn = false }: { tier: Tier; signedIn?: boolea
   );
 }
 
-function Cell({ value }: { value: boolean | string }) {
-  if (value === true) return <Check className="mx-auto h-4 w-4 text-emerald-500" strokeWidth={3} aria-label="Yes" />;
-  if (value === false) return <X className="mx-auto h-4 w-4 text-slate-300 dark:text-slate-600" strokeWidth={3} aria-label="No" />;
-  return <span className="font-semibold">{value}</span>;
-}
-
-/** Everything the two cards leave out: the three ways it can be hosted side by side, and Community. */
-export function Details({ pricing, signedIn = false }: { pricing: PricingShape; signedIn?: boolean }) {
-  const paid = tiers(pricing).find((tier) => tier.id === 'standard')!;
+/**
+ * Everything the two cards leave out, in the same plain way they say what they
+ * say: what "all the time" covers, that a Mac of your own can do the hosting,
+ * and Community. It was a table of ticks with three columns, which put back
+ * the very thing the two cards had taken away: a grid to read across before
+ * choosing.
+ */
+export function Details({ signedIn = false }: { signedIn?: boolean }) {
+  const card = 'rounded-2xl border border-border/60 bg-slate-50 p-5 sm:p-6 dark:bg-slate-800/30';
   return (
-    <div data-testid="plan-details">
-      <div className="overflow-hidden rounded-2xl border border-border/60">
-        <table className="w-full text-sm">
-          <thead>
-            <tr>
-              <th className="w-[37%] px-3 py-3 sm:px-4" />
-              {HOSTING.map((way) => (
-                <th key={way.id} scope="col" className={`px-1.5 py-3 text-center align-top sm:px-3 ${way.id === 'hosted' ? 'bg-primary/5' : ''}`}>
-                  <div className="text-[13px] font-bold leading-tight sm:text-[15px]">{way.head}</div>
-                  <div className="mt-0.5 text-[11px] font-normal text-muted-foreground sm:text-xs">
-                    {way.plan}{way.id === 'hosted' ? `, ${paid.price}${paid.per}` : ', free'}
-                  </div>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          {DETAILS.map((group) => (
-            <tbody key={group.heading}>
-              <tr className="border-t border-border/50 bg-slate-50 dark:bg-slate-800/30">
-                <th scope="colgroup" colSpan={4} className="px-3 py-2 text-left text-[11px] font-bold uppercase tracking-wide text-muted-foreground sm:px-4">{group.heading}</th>
-              </tr>
-              {group.rows.map((row) => (
-                <tr key={row.label} className="border-t border-border/50">
-                  <th scope="row" className="px-3 py-2.5 text-left font-normal sm:px-4">{row.label}</th>
-                  {HOSTING.map((way) => (
-                    <td key={way.id} className={`px-1.5 py-2.5 text-center sm:px-3 ${way.id === 'hosted' ? 'bg-primary/5' : ''}`}><Cell value={row.is[way.id]} /></td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
+    <div data-testid="plan-details" className="space-y-4">
+      <div className={card} data-testid="plan-detail-hosted">
+        <h4 className="text-base font-semibold">{DETAIL.hosted.title}</h4>
+        <ul className="mt-4 grid grid-cols-1 gap-x-6 gap-y-2.5 text-sm sm:grid-cols-2">
+          {NEEDS_HOSTING.map((item) => (
+            <li key={item} className="flex items-center gap-2.5"><Check className="h-4 w-4 flex-none text-emerald-500" strokeWidth={3} aria-hidden="true" />{item}</li>
           ))}
-        </table>
+        </ul>
+        <p className="mt-4 text-sm leading-relaxed text-muted-foreground">{DETAIL.hosted.after}</p>
       </div>
-      <p className="mt-3 px-1 text-xs leading-relaxed text-muted-foreground">
-        Your own Mac has to stay switched on at home. It is free on Basic, and Standard lets you use it too.
-      </p>
-      <div className="mt-5 flex flex-col gap-4 rounded-2xl bg-zinc-900 p-5 text-zinc-100 sm:flex-row sm:items-center sm:gap-6" data-testid="plan-community">
-        <p className="flex-1 text-sm leading-relaxed"><span className="font-semibold">{COMMUNITY.name}.</span> {COMMUNITY.line}</p>
-        <Action id="community" signedIn={signedIn} className="w-full flex-none bg-white text-zinc-900 hover:bg-zinc-200 sm:w-44" />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className={card} data-testid="plan-detail-own-mac">
+          <h4 className="text-base font-semibold">{DETAIL.ownMac.title}</h4>
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{DETAIL.ownMac.body}</p>
+        </div>
+        <div className="flex flex-col rounded-2xl bg-zinc-900 p-5 text-zinc-100 sm:p-6" data-testid="plan-community">
+          <h4 className="text-base font-semibold">{DETAIL.community.title}</h4>
+          <p className="mt-2 flex-1 text-sm leading-relaxed text-zinc-300">{DETAIL.community.body}</p>
+          <Action id="community" signedIn={signedIn} className="mt-4 w-full bg-white text-zinc-900 hover:bg-zinc-200" />
+        </div>
       </div>
     </div>
   );

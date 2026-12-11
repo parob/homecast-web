@@ -10,7 +10,7 @@ const auth = vi.hoisted(() => ({ isAuthenticated: false }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }));
 
 import { PlanSection } from '../PlanSection';
-import { DETAILS, HOSTING, OWN_MAC, tierAction, tiers } from '../plans';
+import { DETAIL, NEEDS_HOSTING, OWN_MAC, tierAction, tiers } from '../plans';
 
 const PRICING = { standard: { amount: 7.99, symbol: '£', formatted: '£7.99' } };
 const show = (props: { detailsOpen?: boolean } = {}) => render(<MemoryRouter><PlanSection pricing={PRICING} {...props} /></MemoryRouter>);
@@ -66,32 +66,35 @@ describe('more details', () => {
     expect(document.getElementById(toggle.getAttribute('aria-controls')!)!.hidden).toBe(true);
   });
 
-  it('open to the three ways it can be hosted, side by side, and close again', () => {
+  it('open to what keeps running when the app is closed, said once as a list, and close again', () => {
     show();
     const toggle = screen.getByTestId('plan-details-toggle');
     fireEvent.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     expect(toggle.textContent).toBe('Fewer details');
-    const table = within(screen.getByTestId('plan-details')).getByRole('table');
-    expect([...table.querySelectorAll('thead th[scope="col"]')].map((head) => head.textContent)).toEqual(['Just the appBasic, free', 'Your own MacBasic, free', 'We host itStandard, £7.99/month']);
-    // Three groups, in the order a visitor needs them: what the app does alone, what needs hosting, the limits.
-    expect([...table.querySelectorAll('th[scope="colgroup"]')].map((head) => head.textContent)).toEqual(['With the app open', 'When the app is closed', 'Limits']);
-    // With the app alone: everything above the line and nothing under it. With either Mac: all of it.
-    const row = (label: string) => within(within(table).getByRole('rowheader', { name: label }).closest('tr')!).getAllByRole('cell').map((cell) => cell.querySelector('svg')?.getAttribute('aria-label') ?? cell.textContent);
-    expect(row('Control accessories and scenes')).toEqual(['Yes', 'Yes', 'Yes']);
-    for (const needs of ['Automations', 'Agent', 'Sharing with other people', 'Android, Windows and web', 'Home Assistant and APIs', 'History']) {
-      expect(row(needs)).toEqual(['No', 'Yes', 'Yes']);
-    }
-    expect(row('Accessories')).toEqual(['10', '10', 'Unlimited']);
-    expect(row('Ads')).toEqual(['Yes', 'Yes', 'None']);
+    const hosted = within(screen.getByTestId('plan-detail-hosted'));
+    expect(hosted.getByRole('heading').textContent).toBe('What keeps running when the app is closed');
+    expect(hosted.getAllByRole('listitem').map((item) => item.textContent)).toEqual(NEEDS_HOSTING);
+    expect(NEEDS_HOSTING).toEqual(['Automations', 'Agent', 'Sharing with other people', 'Android, Windows and web', 'Home Assistant and APIs', 'History']);
+    expect(hosted.getByText(DETAIL.hosted.after)).toBeTruthy();
+    // Words, not a grid: there is nothing to read across.
+    expect(screen.queryByRole('table')).toBeNull();
     fireEvent.click(toggle);
     expect(screen.queryByTestId('plan-details')).toBeNull();
+  });
+
+  it('say that a Mac of your own can do the hosting, and what that costs', () => {
+    show({ detailsOpen: true });
+    const own = within(screen.getByTestId('plan-detail-own-mac'));
+    expect(own.getByRole('heading').textContent).toBe('Host it on your own Mac');
+    expect(own.getByText(/A Mac left switched on at home can do the hosting, free\./)).toBeTruthy();
+    expect(own.getByText(/up to 10 accessories and ads/)).toBeTruthy();
   });
 
   it('include Community, which is not an account, with its own way in', () => {
     show({ detailsOpen: true });
     const community = within(screen.getByTestId('plan-community'));
-    expect(community.getByText('Community.')).toBeTruthy();
+    expect(community.getByRole('heading').textContent).toBe('Community');
     expect(community.getByText(/runs entirely on a Mac of your own, on your home network/)).toBeTruthy();
     const link = community.getByRole('link', { name: 'Download for Mac' });
     expect(link.getAttribute('href')).toBe(tierAction('community', false).href);
@@ -104,7 +107,4 @@ describe('more details', () => {
     expect(screen.getByTestId('plan-details-toggle').getAttribute('aria-expanded')).toBe('true');
   });
 
-  it('answer every row for every way of hosting', () => {
-    for (const group of DETAILS) for (const row of group.rows) expect(Object.keys(row.is).sort()).toEqual(HOSTING.map((way) => way.id).sort());
-  });
 });
