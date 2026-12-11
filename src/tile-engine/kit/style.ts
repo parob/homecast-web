@@ -18,10 +18,22 @@ export const PICTURE_EMS = { width: 100, height: 56.25 } as const;
 const PADDING = { y: 5.5, x: 6.5 } as const;
 /**
  * Apple Home crops a still to its middle: three quarters of the width and two
- * thirds of the height survive every crop. A glance is the tile drawn a little
- * smaller, inside that middle.
+ * thirds of the height survive every crop. A glance is the tile drawn smaller,
+ * a little inside that middle and not up to it: drawn to the line, its words
+ * begin exactly at the edge of Apple Home's tile, which is what the tiles made
+ * of parts learned on a real phone (`GLANCE_MARGIN` in lib/apple-home). The
+ * margin is theirs: 3.75% of the width at each side, 3.33% of the height above
+ * and below. The padding is in the glance's own em, so what there is room for
+ * is what there was: about 88em by 44em.
  */
-const GLANCE = { scale: 0.85, y: 11.2, x: 14.8 } as const;
+const GLANCE_KEPT = { width: 3 / 4, height: 2 / 3 } as const;
+const GLANCE_MARGIN = { x: 0.0375, y: 1 / 30 } as const;
+const GLANCE_SCALE = 0.77;
+const GLANCE = {
+  scale: GLANCE_SCALE,
+  x: ((1 - GLANCE_KEPT.width) / 2 + GLANCE_MARGIN.x) * PICTURE_EMS.width / GLANCE_SCALE,
+  y: ((1 - GLANCE_KEPT.height) / 2 + GLANCE_MARGIN.y) * PICTURE_EMS.height / GLANCE_SCALE,
+} as const;
 
 interface Colours { ground: string; ink: string; muted: string; accent: string }
 export const TONES: Record<TileTone, Colours> = {
@@ -165,7 +177,7 @@ export const LEAN_CSS = '.hc-frame .hc-spare { display: none; }';
 
 export function frameCss(size: TileSize, em: number = emFor(size)): string {
   const frame = `.hc-frame { display: flex; width: ${px(size.width)}; height: ${px(size.height)}; font-size: ${em.toFixed(4)}px; font-family: ${FAMILY}; overflow: hidden; }`;
-  if (size.view === 'glance') return `${frame}\n.hc-frame .hc-tile { padding: ${GLANCE.y}em ${GLANCE.x}em; }`;
+  if (size.view === 'glance') return `${frame}\n.hc-frame .hc-tile { padding: ${GLANCE.y.toFixed(3)}em ${GLANCE.x.toFixed(3)}em; }`;
   if (size.view === 'card') {
     // A card writes its own name, so the tile's heading is left off.
     const inset = size.inset ?? {};
@@ -182,7 +194,8 @@ export function frameCss(size: TileSize, em: number = emFor(size)): string {
  */
 export function roomForWords(size: TileSize, em: number): { left: number; top: number; right: number; bottom: number } {
   if (size.view === 'glance') {
-    const x = size.width / 8 - em, y = size.height / 6 - em;
+    // Inside what survives the crop, not up to it and never past it.
+    const x = size.width * (1 - GLANCE_KEPT.width) / 2 + em, y = size.height * (1 - GLANCE_KEPT.height) / 2 + em / 2;
     return { left: x, top: y, right: size.width - x, bottom: size.height - y };
   }
   const inset = size.view === 'card' ? size.inset ?? {} : {};

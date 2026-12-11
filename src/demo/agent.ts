@@ -16,7 +16,8 @@
  */
 
 import { mockHistoryData } from '../history/mock';
-import { DEMO_HOME_NAME, demoAddHcAutomation, demoSandbox } from './backend';
+import { readyMadeTile } from '@/tile-engine';
+import { DEMO_HOME_NAME, demoAddHcAutomation, demoDeleteTile, demoSandbox, demoSaveTile, demoTile } from './backend';
 import { HOME_ID } from './fixtures';
 
 type Json = Record<string, unknown>;
@@ -114,6 +115,46 @@ function setLocked(next: boolean): void {
   demoSandbox.set(LOCK, 'lock_current_state', next ? 1 : 0);
 }
 
+// ── Tiles ────────────────────────────────────────────────────────────────────
+//
+// A tile Agent makes is a small program, the same one the New tile sheet's
+// ready-made tiles are. Here they are those ready-made programs, so what a
+// visitor is shown being made is drawn by the real engine from the demo home.
+
+const NEEDS_TILE = 'demo-tile-needs';
+const GRAPH_TILE = 'demo-tile-temperature';
+
+function programTile(id: string, name: string, readyMade: string, source?: string): { id: string; name: string } & Json {
+  const ready = readyMadeTile(readyMade);
+  return {
+    id, name, homeId: HOME_ID, kind: 'program', appleHome: true,
+    // Altered from a ready-made tile, it says which; unaltered, it is that tile.
+    program: source ? { source, basedOn: readyMade } : { source: ready?.source ?? '', readyMade },
+  };
+}
+
+/** The ready-made graph of a day, asked for over a week: what "change that tile" comes to. */
+function weekOfTemperature(): string {
+  return (readyMadeTile('home-temperature')?.source ?? '')
+    .replace("span: '24 h'", "span: '7 days'")
+    .replace("right: '24 hours'", "right: '7 days'");
+}
+
+/** The step that makes or changes a tile, as the server writes it: the tile itself on a card, with Undo. */
+function tileStep(tile: { id: string; name: string } & Json, did: 'made' | 'changed'): Step {
+  const before = demoTile(tile.id);
+  return {
+    show: 'activity',
+    body: {
+      tool: did === 'made' ? 'create_tile' : 'update_tile', ok: true,
+      thing: { kind: 'tile', id: tile.id, name: tile.name, did, appleHome: 'shown', homeId: HOME_ID, tile },
+      undoCall: { tool: did === 'made' ? 'delete_tile' : 'update_tile' }, undone: false,
+    },
+    apply: () => demoSaveTile(tile),
+    undo: () => (before ? demoSaveTile(before as { id: string; name: string } & Json) : demoDeleteTile(tile.id)),
+  };
+}
+
 // ── What can be asked ────────────────────────────────────────────────────────
 
 const HOUR = 60 * 60 * 1000;
@@ -197,6 +238,55 @@ const REQUESTS: Request[] = [
           },
         },
         { show: 'say', text: `Done. I ${list(done)}. The front door was ${locked() ? 'already locked' : 'unlocked, and I left it for you'}.` },
+      ];
+    },
+  },
+  {
+    id: 'tile-needs',
+    label: 'Make a tile that shows what needs my attention',
+    then: 'unlock',
+    run: () => {
+      if (demoTile(NEEDS_TILE)) return [{ show: 'say', text: 'You already have that tile. It is on your home, and it changes as things do.' }];
+      return [
+        looked(),
+        tileStep(programTile(NEEDS_TILE, 'What needs me', 'what-needs-me'), 'made'),
+        {
+          show: 'say',
+          text: `Done. It is on your home and in Apple Home. It shows the most pressing thing, so ${locked() ? 'right now it shows the time. Unlock the front door and it will say so' : 'right now it says the front door is unlocked'}.`,
+        },
+      ];
+    },
+  },
+  {
+    id: 'tile-graph',
+    label: "Make a tile with the home's temperature over the last day",
+    then: 'tile-week',
+    run: () => {
+      if (demoTile(GRAPH_TILE)) return [{ show: 'say', text: 'You already have that tile. It is on your home.' }];
+      return [
+        looked(),
+        { show: 'activity', body: { tool: 'get_history', ok: true } },
+        tileStep(programTile(GRAPH_TILE, 'Home temperature', 'home-temperature'), 'made'),
+        { show: 'say', text: 'Done. It graphs the last 24 hours and keeps itself up to date.' },
+      ];
+    },
+  },
+  {
+    id: 'tile-week',
+    label: 'Change that tile to show the last week',
+    run: () => {
+      const week = programTile(GRAPH_TILE, 'Home temperature', 'home-temperature', weekOfTemperature());
+      const existing = demoTile(GRAPH_TILE);
+      if (!existing) {
+        return [looked(), tileStep(week, 'made'), { show: 'say', text: 'There was no temperature tile yet, so I made one. It graphs the last 7 days.' }];
+      }
+      if ((existing.program as Json | undefined)?.source === (week.program as Json).source) {
+        return [{ show: 'say', text: 'It already shows the last 7 days.' }];
+      }
+      return [
+        { show: 'activity', body: { tool: 'get_tiles', ok: true } },
+        tileStep(week, 'changed'),
+        { show: 'say', text: 'Done. It now graphs the last 7 days, a day at a time. Undo puts the 24 hours back.' },
       ];
     },
   },
