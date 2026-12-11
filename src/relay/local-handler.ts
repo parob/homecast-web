@@ -774,6 +774,15 @@ async function executeHomeKitActionInner(
       return appleHome.stop(homeId);
     }
 
+    // Run a tile's program against a home and say what it drew and what was
+    // wrong, saving and showing nothing. Asked before a program tile is kept.
+    case 'tile.try': {
+      const { homeId, source, settings } = payload as { homeId?: string; source?: unknown; settings?: unknown };
+      if (!homeId) throw Object.assign(new Error('homeId required'), { code: ErrorCode.INVALID_REQUEST });
+      const appleHome = await import('./apple-home-host');
+      return appleHome.tryTile(homeId, source, settings);
+    }
+
     case 'automation.tile_sync': {
       const { tile } = payload as { tile?: { id?: string } };
       if (!tile?.id) throw Object.assign(new Error('tile.id required'), { code: ErrorCode.INVALID_REQUEST });

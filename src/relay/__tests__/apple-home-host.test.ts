@@ -11,7 +11,8 @@ const native = vi.hoisted(() => ({
   appleHomeSetThings: vi.fn(async () => ({ shown: [] })),
   appleHomeSetValue: vi.fn(async () => ({ ok: true })),
   appleHomeSetPicture: vi.fn(async () => ({ ok: true })),
-  listAccessories: vi.fn(async () => []),
+  listAccessories: vi.fn(async (_options?: unknown) => [] as unknown[]),
+  listHomes: vi.fn(async () => [{ id: 'aaaaaaaa-0000-4000-8000-000000000001', name: 'County Hall' }]),
   appleHomeRooms: vi.fn(async (_homeId: string) => [] as Array<{ id: string; room: string | null; roomId: string | null; default?: boolean; name?: string }>),
 }));
 const engine = vi.hoisted(() => ({
@@ -23,12 +24,16 @@ const engine = vi.hoisted(() => ({
 const announced = vi.hoisted(() => ({ writes: [] as unknown[] }));
 
 vi.mock('../../native/homekit-bridge', () => ({ HomeKit: native }));
+const tried = vi.hoisted(() => ({ calls: [] as unknown[][] }));
+vi.mock('../../tiles/try', () => ({
+  tryProgram: async (...args: unknown[]) => { tried.calls.push(args); return { ok: true, problems: [], words: 'Hello' }; },
+}));
 vi.mock('../relay-write', () => ({
   announceRelayWrite: (changes: unknown[], origin: string) => { announced.writes.push([changes, origin]); },
 }));
 vi.mock('../../automation', () => ({
   getAutomationEngine: () => ({
-    virtualManager: { getAllVirtualAccessories: () => engine.accessories },
+    virtualManager: { getAllVirtualAccessories: () => engine.accessories, getTimerInfo: () => undefined },
     getVirtualStates: () => engine.states,
     getVirtualAccessory: (id: string) => (engine.accessories as VirtualAccessoryDefinition[]).find((a) => a.id === id),
     operateVirtualAccessory: (id: string, operation: string, options: unknown) => {
@@ -241,5 +246,23 @@ describe('a change made in the Apple Home app', () => {
     host.written('nobody', true);
     expect(engine.operated).toEqual([]);
     expect(announced.writes).toEqual([]);
+  });
+});
+
+describe('a tile\'s program, tried before it is kept', () => {
+  it('is run against the home as tiles see it: its own accessories, the virtual ones, and its name', async () => {
+    tried.calls = [];
+    const lamp = { id: 'lamp', name: 'Lamp', category: 'Lightbulb', isReachable: true, services: [] };
+    native.listAccessories.mockResolvedValueOnce([lamp]);
+    const answer = await host.tryTile(HOME, 'export function draw() {}', { rooms: 2 });
+    expect(answer).toEqual({ ok: true, problems: [], words: 'Hello' });
+    expect(native.listAccessories).toHaveBeenCalledWith({ homeId: HOME, includeValues: true });
+    const [source, settings, home] = tried.calls[0] as [string, unknown, { name: string; accessories: Array<{ id: string }> }];
+    expect(source).toBe('export function draw() {}');
+    expect(settings).toEqual({ rooms: 2 });
+    expect(home.name).toBe('County Hall');
+    expect(home.accessories.map((accessory) => accessory.id)).toEqual(['lamp', 'guest', 'mode', 'hidden']);
+    // Nothing is shown or handed over by a try.
+    expect(native.appleHomeSetPicture).not.toHaveBeenCalled();
   });
 });
