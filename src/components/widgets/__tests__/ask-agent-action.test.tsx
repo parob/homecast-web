@@ -88,3 +88,25 @@ describe('Ask Agent on an accessory', () => {
     expect(agent.launch).toHaveBeenCalledWith({ text: 'About Heating: ', send: false });
   });
 });
+
+describe('a card that hands Agent the thing itself', () => {
+  const launch = { text: 'About the tile "Doors and locks": ', about: { kind: 'tile' as const, id: 't1', name: 'Doors and locks' } };
+  const panel = () => render(
+    <WidgetCard title="Heating" icon={<span />} accessory={accessory} expanded hero={<div>picture</div>} agentAction={{ label: 'Change with Agent', launch }} />,
+  );
+
+  it('offers its own action in place of the words that name an accessory, and opens Agent with it', async () => {
+    agent.available = true;
+    panel();
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'More for Heating' }), { button: 0, ctrlKey: false });
+    expect(screen.queryByRole('menuitem', { name: 'Ask Agent' })).toBeNull();
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Change with Agent' }));
+    expect(agent.launch).toHaveBeenCalledWith(launch);
+    expect(agent.order).toEqual(['dismiss', 'launch']);
+  });
+
+  it('offers nothing where there is no Agent', () => {
+    panel();
+    expect(screen.queryByText('Change with Agent')).toBeNull();
+  });
+});

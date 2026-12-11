@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest';
+import { askAgentForTile, changeReadyMadeWithAgent, changeTileWithAgent } from '../tile-agent';
+
+describe('opening Agent about a tile', () => {
+  it('hands over a tile that exists, and words that name it for where it cannot be handed over', () => {
+    expect(changeTileWithAgent({ id: 't1', name: 'Doors and locks' })).toEqual({
+      text: 'About the tile "Doors and locks": ',
+      about: { kind: 'tile', id: 't1', name: 'Doors and locks' },
+    });
+  });
+
+  it('hands over a ready-made tile picked for a new one, with the room it is for', () => {
+    expect(changeReadyMadeWithAgent({ id: 'clock', name: 'Clock' }, 'Kitchen')).toEqual({
+      text: 'Make a tile like the ready-made "Clock" for Kitchen, but ',
+      about: { kind: 'ready_made', id: 'clock', name: 'Clock', room: 'Kitchen' },
+    });
+    expect(changeReadyMadeWithAgent({ id: 'clock', name: 'Clock' })).toEqual({
+      text: 'Make a tile like the ready-made "Clock", but ',
+      about: { kind: 'ready_made', id: 'clock', name: 'Clock' },
+    });
+  });
+
+  it('asks for a new tile, for a room or for the home', () => {
+    expect(askAgentForTile('Kitchen')).toEqual({ text: 'Make a tile for Kitchen that shows ', about: { kind: 'new_tile', room: 'Kitchen' } });
+    expect(askAgentForTile()).toEqual({ text: 'Make a tile that shows ', about: { kind: 'new_tile' } });
+  });
+
+  it('never sends by itself: the person says what they want', () => {
+    for (const launch of [changeTileWithAgent({ id: 't', name: 'T' }), changeReadyMadeWithAgent({ id: 'r', name: 'R' }), askAgentForTile()]) {
+      expect(launch.send).toBeUndefined();
+    }
+  });
+});

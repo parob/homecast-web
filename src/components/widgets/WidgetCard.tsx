@@ -34,7 +34,8 @@ import { isTileAccessory } from '@/lib/apple-home/tile-rooms';
 import { usePinnedTabs } from '@/contexts/PinnedTabsContext';
 import { WidgetWrapper } from './WidgetWrapper';
 import { ExpandedActionMenu, type ExpandedAction } from './ExpandedActionMenu';
-import { launchAgent, useAgentAvailable } from '@/lib/agent-launch';
+import { launchAgent, useAgentAvailable, type AgentLaunch } from '@/lib/agent-launch';
+import { AgentIcon } from '@/components/icons/AgentIcon';
 import { dismissExpandedOverlays, useExpandedOverlayWidth } from '@/components/shared/ExpandedOverlay';
 import { WIDGET_SIZE_LABELS, type WidgetSize } from '@/lib/widget-sizes';
 import { useTileTone } from './useTileTone';
@@ -238,6 +239,12 @@ interface WidgetCardProps {
   /** Edit the accessory itself, for accessories we own rather than HomeKit. */
   onEdit?: () => void;
   editLabel?: string;
+  /**
+   * What Agent is opened with from this card, in place of words that name the
+   * accessory: a tile hands over itself. Also puts the action in the
+   * right-click menu, beside Edit. Shown only where there is an Agent.
+   */
+  agentAction?: { label: string; launch: AgentLaunch };
   /** Label for remove action (e.g., "Remove from Collection", "Remove from Group") */
   removeLabel?: string;
   /** Callback to hide accessory */
@@ -302,6 +309,7 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   onRemove,
   onEdit,
   editLabel,
+  agentAction,
   removeLabel,
   onHide,
   hideLabel,
@@ -800,7 +808,18 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   // person can finish with "why is this on?" without saying which one. And
   // the panel closes first: Agent's pane sits under it, so opening Agent with
   // the panel still up would look like the button did nothing.
-  if (agentAvailable && accessory) {
+  if (agentAvailable && agentAction) {
+    expandedActions.push({
+      key: 'agent',
+      icon: 'agent',
+      label: 'Agent',
+      ariaLabel: agentAction.label,
+      onClick: () => {
+        dismissExpandedOverlays();
+        launchAgent(agentAction.launch);
+      },
+    });
+  } else if (agentAvailable && accessory) {
     // The name on the tile, which is the one the person knows it by.
     const about = accessory.roomName ? `About ${displayTitle} in ${accessory.roomName}: ` : `About ${displayTitle}: `;
     expandedActions.push({
@@ -1163,6 +1182,12 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
                       per-widget prop; now the editor arrives by context, and
                       the card already knows whether this is one of ours. */}
                   {editLabel || (isVirtualAccessory ? 'Edit Virtual Accessory' : 'Edit Accessory')}
+                </ContextMenuItem>
+              )}
+              {agentAvailable && agentAction && (
+                <ContextMenuItem onClick={() => launchAgent(agentAction.launch)}>
+                  <AgentIcon className="h-4 w-4 mr-2" />
+                  {agentAction.label}
                 </ContextMenuItem>
               )}
               {onShare && (

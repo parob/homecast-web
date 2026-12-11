@@ -11,6 +11,7 @@ import { useHomeTiles } from '@/contexts/HomeTilesContext';
 import { useCameraFrameHeight } from '@/hooks/useCameraFrameHeight';
 import { useCameraTileExpansion } from '@/hooks/useCameraTileExpansion';
 import { useOverlayViewport } from '@/hooks/useOverlayViewport';
+import { changeTileWithAgent } from '@/lib/apple-home/tile-agent';
 import { tileOf } from '@/lib/apple-home/tile-rooms';
 import { TILE_HEIGHT, TILE_WIDTH, type CardInset } from '@/lib/apple-home/tile-render';
 import type { TileDefinition } from '@/lib/apple-home/types';
@@ -177,6 +178,8 @@ export const TileWidget: React.FC<WidgetProps> = memo(({
         childrenVisible={preview.expanded && !shortScreen}
         onEdit={tile && edit ? () => edit(tile) : undefined}
         editLabel="Edit Tile"
+        // Offered to whoever may change the tile; the card shows it only where there is an Agent.
+        agentAction={tile && edit ? { label: 'Change with Agent', launch: changeTileWithAgent(tile) } : undefined}
         editMode={editMode}
         editModeType={editModeType}
         isHiddenUi={isHiddenUi}

@@ -122,10 +122,12 @@ export interface TileDefinition {
   /** `parts`: what it shows, in order. */
   parts?: TilePart[];
   /**
-   * `program`: the small program that draws it (src/tile-engine), and the
-   * ready-made tile it came from, if it came from one.
+   * `program`: the small program that draws it (src/tile-engine). `readyMade`
+   * says it IS that ready-made tile, unaltered, and it is called by that
+   * tile's name. `basedOn` says it started as one and has been changed since
+   * (Agent does this): it is its own tile now, and only remembers where from.
    */
-  program?: { source: string; readyMade?: string };
+  program?: { source: string; readyMade?: string; basedOn?: string };
   /** `program`: what was chosen for the things the program asks to be told. */
   settings?: Record<string, unknown>;
   /** The room a person put it in, in Homecast. Absent means wherever what it shows is. */

@@ -11,11 +11,31 @@
 
 import { useSyncExternalStore } from 'react';
 
+/**
+ * The one thing Agent is opened from, when it is one thing: a tile, a
+ * ready-made tile picked for a new one, or the sheet for a new tile. Agent's
+ * panel shows it as a chip above the message box and sends it beside each
+ * message, so "this" needs no naming.
+ */
+export interface AgentAbout {
+  kind: 'tile' | 'ready_made' | 'new_tile';
+  /** The tile's id, or the ready-made tile's. */
+  id?: string;
+  name?: string;
+  /** The room a new tile is being made for. */
+  room?: string;
+}
+
 export interface AgentLaunch {
-  /** What goes in the message box. */
+  /**
+   * What goes in the message box. With `about`, these are the words that say
+   * the same thing, used only where the panel or the server cannot take
+   * `about` itself.
+   */
   text: string;
   /** Send it straight away, rather than leaving it for the person to finish. */
   send?: boolean;
+  about?: AgentAbout;
 }
 
 let available = false;
