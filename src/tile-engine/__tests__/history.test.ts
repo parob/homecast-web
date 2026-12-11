@@ -141,6 +141,25 @@ describe('the pieces that draw history', () => {
     expect(html).not.toContain('hc-graph-end-text');
   });
 
+  it('a graph takes the range as a pair as well, and the band as yes, no or two lines of its own', async () => {
+    // Written `[from, to]`, the range was not drawn and nothing said so.
+    const pair = await everywhere(`graph(history.day.points, { zone: [21, 19] })`);
+    expect(pair.wrong).toEqual([]);
+    expect(pair.html).toContain('<rect ');
+    expect((await everywhere(`graph(history.day.points, { zone: [19] })`)).html).not.toContain('<rect ');
+    // `band: true` used to take the band away: `true` has no low or high of its own.
+    const yes = await everywhere(`graph(history.day, { band: true })`);
+    expect(yes.html).toContain('fill-opacity="0.16"');
+    const no = await everywhere(`graph(history.day, { band: false })`);
+    expect(no.wrong).toEqual([]);
+    expect(no.html).not.toContain('fill-opacity="0.16"');
+    expect(no.html.match(/hc-graph-end-text/g)).toHaveLength(1);
+    const given = await everywhere(`graph(history.day.points, { band: { low: history.day.low, high: history.day.high } })`);
+    expect(given.html).toContain('fill-opacity="0.16"');
+    // A band asked for where the stretch has none is simply not drawn.
+    expect((await everywhere(`graph(history.day.points, { band: true })`)).html).not.toContain('fill-opacity="0.16"');
+  });
+
   it('a graph dates a month, draws a single reading, and draws nothing where there is nothing', async () => {
     const month = await everywhere(`[graph(history.month, { height: 8 }), graph(history.flat, { axis: false, height: 8 })]`);
     expect(month.wrong).toEqual([]);
