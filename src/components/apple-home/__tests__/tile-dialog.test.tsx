@@ -386,3 +386,54 @@ describe('the ways to Agent from the tile editor', () => {
     expect(within(screen.getByTestId('tile-settings')).getByRole('heading').textContent).toBe('This tile');
   });
 });
+
+describe('handing an edited tile to Agent', () => {
+  const launched: Array<{ about?: { name?: string } }> = [];
+  let stop = () => {};
+  beforeEach(() => {
+    launched.length = 0;
+    stop = onAgentLaunch((launch) => { launched.push(launch as { about?: { name?: string } }); });
+    setAgentAvailable(true);
+  });
+  afterEach(() => {
+    stop();
+    setAgentAvailable(false);
+  });
+  const stored: TileDefinition = { id: 'T9', name: 'Doors', homeId: 'H1', kind: 'program', program: { source: 'export function draw() {}' } };
+
+  it('keeps what was changed in the editor first, then hands the tile over', async () => {
+    const onSave = vi.fn().mockResolvedValue(null);
+    render(<TileDialog open onOpenChange={() => undefined} homeId="H1" accessories={[]} tile={stored} appleHomeOffered={false} onSave={onSave} />);
+    fireEvent.change(screen.getByTestId('tile-name'), { target: { value: 'Front doors' } });
+    fireEvent.click(screen.getByTestId('tile-change-with-agent'));
+    await waitFor(() => expect(launched).toHaveLength(1));
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave.mock.calls[0][0]).toMatchObject({ id: 'T9', name: 'Front doors', kind: 'program' });
+  });
+
+  it('stays, says why, and hands nothing over when what was changed cannot be kept', async () => {
+    const onSave = vi.fn().mockResolvedValue('Could not be saved');
+    render(<TileDialog open onOpenChange={() => undefined} homeId="H1" accessories={[]} tile={stored} appleHomeOffered={false} onSave={onSave} />);
+    fireEvent.change(screen.getByTestId('tile-name'), { target: { value: 'Front doors' } });
+    fireEvent.click(screen.getByTestId('tile-change-with-agent'));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Could not be saved'));
+    expect(launched).toHaveLength(0);
+  });
+
+  it('saves nothing when nothing was changed, and hands the tile over at once', async () => {
+    const onSave = vi.fn().mockResolvedValue(null);
+    render(<TileDialog open onOpenChange={() => undefined} homeId="H1" accessories={[]} tile={stored} appleHomeOffered={false} onSave={onSave} />);
+    fireEvent.click(screen.getByTestId('tile-change-with-agent'));
+    await waitFor(() => expect(launched).toHaveLength(1));
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('says where a tile Agent wrote, or changed from a ready-made one, came from', () => {
+    const { unmount } = render(<TileDialog open onOpenChange={() => undefined} homeId="H1" accessories={[]} tile={stored} appleHomeOffered={false} onSave={vi.fn()} />);
+    expect(screen.getByTestId('tile-program-origin').textContent).toBe('Drawn by a program');
+    unmount();
+    const altered: TileDefinition = { ...stored, program: { source: 'export function draw() {}', basedOn: 'warmest-rooms' } };
+    render(<TileDialog open onOpenChange={() => undefined} homeId="H1" accessories={[]} tile={altered} appleHomeOffered={false} onSave={vi.fn()} />);
+    expect(screen.getByTestId('tile-program-origin').textContent).toBe('Started as Warmest rooms');
+  });
+});
