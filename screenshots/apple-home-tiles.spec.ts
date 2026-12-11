@@ -171,6 +171,9 @@ test.describe('a tile drawn by its own program', () => {
     // The gallery's pictures are the engine's own drawings: a sealed program run and painted in a worker.
     const choices = dialog.getByTestId('tile-ready-made-choice');
     await expect(choices.first().locator('[data-tile-program="drawn"]')).toBeVisible({ timeout: 40_000 });
+    // Every ready-made tile draws from the demo home, with nothing left waiting and nothing failed.
+    await expect(choices).toHaveCount(9);
+    await expect(dialog.locator('[data-tile-program="drawn"]')).toHaveCount(9);
     await expect(dialog.locator('[data-tile-program="failed"]')).toHaveCount(0);
 
     await choices.filter({ hasText: 'Doors and locks' }).click();
@@ -184,5 +187,33 @@ test.describe('a tile drawn by its own program', () => {
     const card = page.locator(CARD).filter({ has: page.locator('[data-tile-program="drawn"]') });
     await expect(card).toHaveCount(1);
     await expect(card.locator('img')).toHaveAttribute('alt', /Front Door Lock/);
+  });
+});
+
+test.describe('a tile that shows whatever is most pressing', () => {
+  test('What needs me says what the demo home needs, or that nothing does', async ({ page }) => {
+    await openDemo(page);
+    const dialog = await openNewTile(page);
+    await dialog.getByTestId('tile-ready-made-choice').filter({ hasText: 'What needs me' }).click();
+    const picture = dialog.getByTestId('tile-previews').locator('img').last();
+    // Whatever the demo home is doing, the tile says one of the things it can say, in words.
+    await expect(picture).toHaveAttribute('alt', /Nothing needs you|is open|is unlocked|Not responding|Battery is low|Water at/, { timeout: 40_000 });
+  });
+
+  test('its code can be read in Developer Mode, tried as it stands, and not kept unchanged', async ({ page }) => {
+    // The demo's person has Developer Mode on.
+    await openDemo(page);
+    const dialog = await openNewTile(page);
+    await dialog.getByTestId('tile-ready-made-choice').filter({ hasText: 'Clock' }).click();
+    await dialog.getByTestId('tile-view-code').click();
+    const code = page.getByTestId('tile-code-dialog');
+    await expect(code.getByTestId('tile-code')).toHaveValue(/export function draw/);
+    // The engine ran it against the demo home and found nothing wrong.
+    await expect(code.getByTestId('tile-code-problems')).toContainText('Runs, and everything fits', { timeout: 40_000 });
+    await expect(code.getByTestId('tile-code-keep')).toBeDisabled();
+    // A program that does not parse is said to be wrong, with its line, and cannot be kept.
+    await code.getByTestId('tile-code').fill('export function draw( {');
+    await expect(code.getByTestId('tile-code-problems')).toContainText(/Line \d+|SyntaxError|error/i, { timeout: 20_000 });
+    await expect(code.getByTestId('tile-code-keep')).toBeDisabled();
   });
 });
