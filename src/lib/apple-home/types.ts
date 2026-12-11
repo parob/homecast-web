@@ -66,11 +66,13 @@ export const APPLE_HOME_UNAVAILABLE: AppleHomeInfo = {
  * How a stored tile says what it shows. Every tile saved now is `parts`: a
  * free list of things, in any mix. The five before it were one fixed shape
  * each; they are still read, as the parts they amount to (`partsOf`).
+ * `program` is a tile drawn by a small program of its own, which can show
+ * anything (src/tile-engine, reached through src/tiles).
  */
-export type TileKind = 'reading' | 'readings' | 'list' | 'timer' | 'message' | 'parts';
+export type TileKind = 'reading' | 'readings' | 'list' | 'timer' | 'message' | 'parts' | 'program';
 
 /** Every kind, for reading a stored tile: one of a kind this build does not know is not offered. */
-export const TILE_KIND_NAMES: readonly TileKind[] = ['reading', 'readings', 'list', 'timer', 'message', 'parts'];
+export const TILE_KIND_NAMES: readonly TileKind[] = ['reading', 'readings', 'list', 'timer', 'message', 'parts', 'program'];
 
 /** One reading among a few, as the tiles before parts kept it. */
 export interface TileReading {
@@ -119,6 +121,13 @@ export interface TileDefinition {
   appleHome?: boolean;
   /** `parts`: what it shows, in order. */
   parts?: TilePart[];
+  /**
+   * `program`: the small program that draws it (src/tile-engine), and the
+   * ready-made tile it came from, if it came from one.
+   */
+  program?: { source: string; readyMade?: string };
+  /** `program`: what was chosen for the things the program asks to be told. */
+  settings?: Record<string, unknown>;
   /** The room a person put it in, in Homecast. Absent means wherever what it shows is. */
   roomId?: string;
   /** The room Apple Home has it in. Written only by the server, from the home itself. */

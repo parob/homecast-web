@@ -19,6 +19,8 @@ import {
 import { TILE_PART_LIMIT, type TileDefinition, type TilePart } from '@/lib/apple-home/types';
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import { TilePicture } from './TilePicture';
+import { READY_MADE_TILES, readyMadeTile, type TileManifest } from '@/tile-engine';
+import { isProgramTile, manifestOf } from '@/tiles/program';
 
 interface Props {
   open: boolean;
@@ -171,6 +173,10 @@ export function TileDialog({
   const [typedName, setTypedName] = useState('');
   const [roomId, setRoomId] = useState<string | undefined>(undefined);
   const [shown, setShown] = useState(false);
+  /** A tile drawn by its own program: the program, and what was chosen for the things it asks. */
+  const [program, setProgram] = useState<TileDefinition['program'] | null>(null);
+  const [settings, setSettings] = useState<Record<string, unknown>>({});
+  const [manifest, setManifest] = useState<TileManifest | null>(null);
   const [search, setSearch] = useState('');
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -197,29 +203,46 @@ export function TileDialog({
     setOpened(null);
     setStep('edit');
     setHeld(tile ? partsOf(tile).map(hold) : []);
+    setProgram(tile && isProgramTile(tile) ? tile.program ?? null : null);
+    setSettings(tile?.settings ?? {});
     setTypedName(tile && !tile.nameIsAutomatic ? tile.name : '');
     setRoomId(tile ? tile.roomId : defaultRoomId);
     setShown(tile ? tile.appleHome === true : appleHomeOffered);
   }, [open, tile, defaultRoomId, appleHomeOffered]);
 
   const parts = useMemo(() => held.map((entry) => entry.part), [held]);
+  // What the program asks to be told, read from the program itself.
+  useEffect(() => {
+    setManifest(null);
+    if (!program?.source) return;
+    let stale = false;
+    void manifestOf(program.source).then((read) => { if (!stale) setManifest(read); });
+    return () => { stale = true; };
+  }, [program?.source]);
   const addable = useMemo(() => addableParts(accessories), [accessories]);
   const suggestions = useMemo(() => suggestedTiles(homeId, accessories), [homeId, accessories]);
-  const autoName = useMemo(() => tileAutoName(parts, accessories, rooms), [parts, accessories, rooms]);
+  const partsName = useMemo(() => tileAutoName(parts, accessories, rooms), [parts, accessories, rooms]);
+  const autoName = program ? readyMadeTile(program.readyMade ?? '')?.name ?? 'Tile' : partsName;
 
   // Once Apple Home has said where a shown tile is and what it is called, those are Apple Home's.
   const roomFromAppleHome = !!tile && shown && !!tile.appleHomeRoomId;
   const nameFromAppleHome = !!tile && shown && tile.nameFromAppleHome === true;
   const name = nameFromAppleHome ? tile.name : typedName.trim() || autoName;
 
-  const draft = useMemo<TileDraft>(() => asPartsTile({
-    ...(tile ?? { homeId, kind: 'parts' as const }),
-    name,
-    homeId: tile?.homeId ?? homeId,
-    nameIsAutomatic: nameFromAppleHome || typedName.trim() ? undefined : true,
-    roomId: roomId || undefined,
-    appleHome: appleHomeOffered ? shown : tile?.appleHome,
-  }, parts), [tile, homeId, name, nameFromAppleHome, typedName, roomId, appleHomeOffered, shown, parts]);
+  const draft = useMemo<TileDraft>(() => {
+    const kept = {
+      ...(tile ?? { homeId, kind: 'parts' as const }),
+      name,
+      homeId: tile?.homeId ?? homeId,
+      nameIsAutomatic: nameFromAppleHome || typedName.trim() ? undefined : true,
+      roomId: roomId || undefined,
+      appleHome: appleHomeOffered ? shown : tile?.appleHome,
+    };
+    // A program tile keeps its program and what was chosen for it, and none of a parts tile's fields.
+    if (program) return { ...kept, kind: 'program' as const, program, settings, parts: undefined };
+    return asPartsTile({ ...kept, program: undefined, settings: undefined }, parts);
+  }, [tile, homeId, name, nameFromAppleHome, typedName, roomId, appleHomeOffered, shown, parts, program, settings]);
+  const preview = useMemo(() => ({ ...draft, id: draft.id ?? 'draft' }) as TileDefinition, [draft]);
   const content = useMemo(() => tileContent({ ...draft, id: draft.id ?? 'draft' }, accessories), [draft, accessories]);
   const notSaveable = whyNotSaveable(draft);
 
@@ -257,6 +280,14 @@ export function TileDialog({
       setSearch('');
       setStep('edit');
     }
+  };
+
+  const startFromReadyMade = (id: string) => {
+    const ready = readyMadeTile(id);
+    if (!ready) return;
+    setHeld([]);
+    setSettings({});
+    setProgram({ source: ready.source, readyMade: ready.id });
   };
 
   const startFrom = (suggested: TileDraft) => {
@@ -310,22 +341,41 @@ export function TileDialog({
             </div>
             <DialogDescription className="sr-only">What the tile shows, its name, its room, and whether it is in Apple Home.</DialogDescription>
 
-            {held.length > 0 ? (
+            {held.length > 0 || program ? (
               <div className="flex items-end justify-center gap-3" data-testid="tile-previews">
                 <figure className="flex w-[46%] flex-col gap-1.5">
                   {/* As a room's card shows it: the picture, with its name across the foot. */}
                   <div className="relative overflow-hidden rounded-2xl" style={{ aspectRatio: '180 / 118' }}>
-                    <TilePicture content={content} view="card" inset={{ bottom: 34 }} />
+                    {program ? <TilePicture tile={preview} accessories={accessories} view="card" inset={{ bottom: 34 }} /> : <TilePicture content={content} view="card" inset={{ bottom: 34 }} />}
                     <span className="absolute inset-x-2.5 bottom-2 truncate text-[13px] font-semibold leading-tight text-white">{name}</span>
                   </div>
                   <figcaption className="text-xs font-medium text-muted-foreground">In a room</figcaption>
                 </figure>
                 <figure className="flex w-[50%] flex-col gap-1.5">
-                  <TilePicture content={content} />
+                  {program ? <TilePicture tile={preview} accessories={accessories} /> : <TilePicture content={content} />}
                   <figcaption className="text-xs font-medium text-muted-foreground">Opened</figcaption>
                 </figure>
               </div>
-            ) : suggestions.length > 0 && (
+            ) : (
+              <>
+              <section className="space-y-2" data-testid="tile-ready-made">
+                <h3 className="px-0.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Ready-made</h3>
+                <div className="grid grid-cols-2 gap-3">
+                  {READY_MADE_TILES.map((ready) => (
+                    <button
+                      key={ready.id}
+                      type="button"
+                      data-testid="tile-ready-made-choice"
+                      onClick={() => startFromReadyMade(ready.id)}
+                      className="flex flex-col gap-1 rounded-xl text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <TilePicture tile={{ id: ready.id, name: ready.name, homeId, kind: 'program', program: { source: ready.source, readyMade: ready.id } }} accessories={accessories} />
+                      <span className="truncate text-sm font-semibold">{ready.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+              {suggestions.length > 0 && (
               <section className="space-y-2" data-testid="tile-suggestions">
                 <h3 className="px-0.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Start from</h3>
                 <div className="grid max-h-64 grid-cols-2 gap-3 overflow-y-auto">
@@ -343,8 +393,64 @@ export function TileDialog({
                   ))}
                 </div>
               </section>
+              )}
+              </>
             )}
 
+            {program && (
+              <section className="space-y-2" data-testid="tile-settings">
+                <div className="flex items-baseline px-0.5">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{readyMadeTile(program.readyMade ?? '')?.name ?? 'This tile'}</h3>
+                  {!tile && (
+                    <button type="button" className="ml-auto text-xs font-medium text-primary" onClick={() => { setProgram(null); setSettings({}); }} data-testid="tile-choose-another">
+                      Choose another
+                    </button>
+                  )}
+                </div>
+                {manifest && Object.keys(manifest.settings).length > 0 && (
+                  <div className={CARD}>
+                    {Object.entries(manifest.settings).map(([key, setting]) => {
+                      const value = settings[key] ?? setting.default ?? '';
+                      const set = (next: unknown) => setSettings((was) => ({ ...was, [key]: next }));
+                      const title = setting.label ?? key;
+                      const picker = 'ml-auto h-8 max-w-[11rem] rounded-md border-0 bg-transparent text-right text-sm focus:outline-none';
+                      return (
+                        <label key={key} className={ROW} data-testid="tile-setting">
+                          <span className="font-medium">{title}</span>
+                          {setting.kind === 'switch' ? (
+                            <Switch className="ml-auto" checked={value === true} onCheckedChange={set} aria-label={title} />
+                          ) : setting.kind === 'room' ? (
+                            <select className={picker} value={String(value ?? '')} onChange={(event) => set(event.target.value || undefined)}>
+                              <option value="">Automatic</option>
+                              {rooms.map((room) => <option key={room.id} value={room.id}>{room.name}</option>)}
+                            </select>
+                          ) : setting.kind === 'accessory' ? (
+                            <select className={picker} value={String(value ?? '')} onChange={(event) => set(event.target.value || undefined)}>
+                              <option value="">Choose</option>
+                              {accessories.map((accessory) => <option key={accessory.id} value={accessory.id}>{accessory.name}</option>)}
+                            </select>
+                          ) : setting.kind === 'choice' ? (
+                            <select className={picker} value={String(value ?? '')} onChange={(event) => set(event.target.value)}>
+                              {(setting.choices ?? []).map((choice) => <option key={choice} value={choice}>{choice}</option>)}
+                            </select>
+                          ) : (
+                            <Input
+                              value={String(value ?? '')}
+                              type={setting.kind === 'number' ? 'number' : 'text'}
+                              maxLength={80}
+                              onChange={(event) => set(setting.kind === 'number' ? (event.target.value === '' ? undefined : Number(event.target.value)) : event.target.value)}
+                              className={`${FIELD} ml-auto w-44`}
+                            />
+                          )}
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {!program && (
             <section className="space-y-2">
               <div className="flex items-baseline px-0.5">
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Shows</h3>
@@ -381,6 +487,7 @@ export function TileDialog({
                 </button>
               </div>
             </section>
+            )}
 
             <div className={CARD}>
               <label className={ROW}>
@@ -394,7 +501,7 @@ export function TileDialog({
                   <Input
                     value={typedName}
                     maxLength={40}
-                    placeholder={held.length > 0 ? autoName : ''}
+                    placeholder={held.length > 0 || program ? autoName : ''}
                     onChange={(event) => setTypedName(event.target.value)}
                     className={`${FIELD} ml-auto w-44`}
                     data-testid="tile-name"

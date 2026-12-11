@@ -202,6 +202,9 @@ export default defineConfig(({ mode }) => ({
     serviceWorkerPlugin(commitSha),
     blogPlugin(),
   ].filter(Boolean),
+  // The tile engine's worker (src/tile-engine) loads its WebAssembly on demand,
+  // which splits it into chunks, and only a module worker can be split.
+  worker: { format: 'es' },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

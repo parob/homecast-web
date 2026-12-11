@@ -135,8 +135,8 @@ export function AppleHomeShowProvider({ homeId, homeName, info, begin, accessori
 
   const edit = useCallback((tile: TileDefinition) => setEditor({ tile }), []);
   const homeTiles = useMemo<HomeTiles>(
-    () => ({ tiles: things.tiles, accessories, edit: offered ? edit : undefined }),
-    [things.tiles, accessories, offered, edit],
+    () => ({ tiles: things.tiles, accessories, homeName, rooms, edit: offered ? edit : undefined }),
+    [things.tiles, accessories, homeName, rooms, offered, edit],
   );
   // The dashboard's Create menu is drawn above this, so it asks through a handle.
   if (handle) handle.current = offered ? { create: (roomId) => setEditor({ tile: null, roomId }) } : null;
