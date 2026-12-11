@@ -48,31 +48,25 @@ test.describe('tiles in their rooms', () => {
     await expect(living.locator(CARD)).toHaveCount(1);
     // Drawn, not described: the picture is a canvas that says what the tile says.
     await expect(living.locator(`${CARD} canvas[role="img"]`)).toHaveAttribute('aria-label', /20\.5/);
-    await expect(living.getByText('In Apple Home')).toBeVisible();
     // The one about the whole home is in no room.
     for (const name of ['Bedroom', 'Front Door']) await expect(room(page, name).locator(CARD)).toHaveCount(0);
   });
 
-  test('the drawing keeps clear of the card\'s own name', async ({ page }) => {
+  test('the card is the tile\'s one picture, with nothing written over it', async ({ page }) => {
     await openDemo(page);
     const living = room(page, 'Living Room');
-    const clear = await living.locator(CARD).evaluate((picture) => {
-      const header = (picture as HTMLElement).offsetParent as HTMLElement;
-      const name = header.querySelector('h3')!.getBoundingClientRect();
-      const canvas = picture.querySelector('canvas')!;
-      const box = canvas.getBoundingClientRect();
-      const context = canvas.getContext('2d')!;
-      const scale = canvas.height / box.height;
-      // Is anything but the ground drawn where the name and its line are?
-      const top = Math.round((name.top - box.top) * scale);
-      const pixels = context.getImageData(0, top, canvas.width, canvas.height - top).data;
-      const [r, g, b] = [pixels[0], pixels[1], pixels[2]];
-      for (let i = 0; i < pixels.length; i += 4) {
-        if (Math.abs(pixels[i] - r) > 12 || Math.abs(pixels[i + 1] - g) > 12 || Math.abs(pixels[i + 2] - b) > 12) return false;
-      }
-      return true;
+    const card = living.locator(CARD);
+    // The picture a room in Apple Home shows, placed in the card: the middle that survives every crop is wholly inside it.
+    const placed = await card.locator('[data-one-picture]').evaluate((picture) => {
+      const box = (picture.closest('[data-tile-card-picture]') as HTMLElement).getBoundingClientRect();
+      const drawn = picture.getBoundingClientRect();
+      const middle = { left: drawn.left + drawn.width / 8, right: drawn.right - drawn.width / 8, top: drawn.top + drawn.height / 6, bottom: drawn.bottom - drawn.height / 6 };
+      return middle.left >= box.left - 1 && middle.right <= box.right + 1 && middle.top >= box.top - 1 && middle.bottom <= box.bottom + 1
+        && Math.abs(drawn.width / drawn.height - 16 / 9) < 0.01;
     });
-    expect(clear).toBe(true);
+    expect(placed).toBe(true);
+    // The picture says the tile's name itself, as it does in Apple Home: the card does not write one over it.
+    await expect(card.locator('xpath=ancestor::*[@data-camera-tile-layout][1]//h3')).toBeHidden();
   });
 
   test('opened, the picture has the panel, with the room\'s accessories under it', async ({ page }) => {
@@ -80,7 +74,8 @@ test.describe('tiles in their rooms', () => {
     await room(page, 'Living Room').locator(CARD).click({ force: true });
     const opened = page.locator('[data-tile-opened]');
     await expect(opened).toBeVisible();
-    await expect(opened.locator('canvas[role="img"]')).toBeVisible();
+    // Opened, it is the same picture the card showed.
+    await expect(opened.locator('canvas[role="img"][data-one-picture]')).toBeVisible();
     // As a camera's view has: the same room, each with its own control.
     const under = page.locator('[data-camera-room]');
     await expect(under).toBeVisible();
@@ -178,15 +173,16 @@ test.describe('a tile drawn by its own program', () => {
 
     await choices.filter({ hasText: 'Doors and locks' }).click();
     const previews = dialog.getByTestId('tile-previews');
-    await expect(previews.locator('[data-tile-program="drawn"]')).toHaveCount(2);
+    // One preview: a tile is one picture.
+    await expect(previews.locator('[data-tile-program="drawn"]')).toHaveCount(1);
     // What it drew is said in words too: the demo's lock, and that it is locked.
     await expect(previews.locator('img').last()).toHaveAttribute('alt', /Front Door Lock.*Locked/);
     await dialog.getByTestId('tile-save').click();
     await expect(dialog).toBeHidden();
 
-    const card = page.locator(CARD).filter({ has: page.locator('[data-tile-program="drawn"]') });
+    // By what it says: the demo home may have other tiles drawn by a program.
+    const card = page.locator(CARD).filter({ has: page.locator('[data-tile-program="drawn"] img[alt*="Front Door Lock"]') });
     await expect(card).toHaveCount(1);
-    await expect(card.locator('img')).toHaveAttribute('alt', /Front Door Lock/);
   });
 });
 
