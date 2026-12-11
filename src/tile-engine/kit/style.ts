@@ -34,8 +34,12 @@ const BASE = `
 .hc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 2em; font-size: 4.6em; font-weight: 600; white-space: nowrap; }
 .hc-body { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 1.8em; }
 .hc-figure { display: flex; align-items: baseline; font-size: 19em; line-height: 1; font-weight: 700; letter-spacing: -0.03em; white-space: nowrap; }
+.hc-figure-m { font-size: 14em; }
+.hc-figure-s { font-size: 9.5em; }
 .hc-unit { font-size: 0.42em; font-weight: 600; letter-spacing: 0; margin-left: 0.1em; }
 .hc-words { font-size: 10.5em; line-height: 1.08; font-weight: 700; letter-spacing: -0.02em; }
+.hc-words-m { font-size: 8em; }
+.hc-words-s { font-size: 6.2em; line-height: 1.12; }
 .hc-line { font-size: 4.9em; line-height: 1.25; font-weight: 600; }
 .hc-rows { display: flex; flex-direction: column; gap: 2.3em; }
 .hc-row { display: flex; align-items: center; gap: 2.4em; }
@@ -58,6 +62,10 @@ const BASE = `
 .hc-cell { display: flex; flex-direction: column; }
 .hc-cell-value { font-size: 12em; font-weight: 700; line-height: 1.05; white-space: nowrap; }
 .hc-cell-label { font-size: 4.2em; font-weight: 600; white-space: nowrap; }
+.hc-blocks { display: flex; flex-wrap: wrap; gap: 1.2em; }
+.hc-block { flex: 1 1 22%; min-width: 22%; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 0.4em; box-sizing: border-box; padding: 2em 1em; border-radius: 2em; }
+.hc-block-name { max-width: 100%; font-size: 3.8em; font-weight: 600; color: rgba(255, 255, 255, 0.86); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hc-block-value { font-size: 5.6em; font-weight: 700; color: #ffffff; white-space: nowrap; }
 .hc-dots { display: flex; gap: 2.4em; }
 .hc-dot { width: 5em; height: 5em; border-radius: 50%; background: rgba(255, 255, 255, 0.15); }
 .hc-row-state.hc-warn { color: #ffc24a; }
@@ -126,6 +134,21 @@ export function frameCss(size: TileSize, em: number = emFor(size)): string {
     return `${frame}\n.hc-frame .hc-tile { padding: ${px(edge + (inset.top ?? 0))} ${px(edge + (inset.right ?? 0))} ${px(edge + (inset.bottom ?? 0))} ${px(edge + (inset.left ?? 0))}; }\n.hc-frame .hc-head { display: none; }`;
   }
   return frame;
+}
+
+/**
+ * Where a tile's words must stay, in pixels: clear of the picture's edge, and
+ * for a glance inside the middle that survives Apple Home's crop. Words past
+ * it are still drawn, but the tile is reported as not fitting.
+ */
+export function roomForWords(size: TileSize, em: number): { left: number; top: number; right: number; bottom: number } {
+  if (size.view === 'glance') {
+    const x = size.width / 8 - em, y = size.height / 6 - em;
+    return { left: x, top: y, right: size.width - x, bottom: size.height - y };
+  }
+  const inset = size.view === 'card' ? size.inset ?? {} : {};
+  const edge = (size.view === 'card' ? 1 : 2.5) * em;
+  return { left: edge + (inset.left ?? 0), top: edge + (inset.top ?? 0), right: size.width - edge - (inset.right ?? 0), bottom: size.height - edge - (inset.bottom ?? 0) };
 }
 
 /** A program's HTML, inside the frame that gives it its size. */

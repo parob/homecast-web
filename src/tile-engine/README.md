@@ -7,7 +7,7 @@ program and draws what it returns. It knows nothing about Homecast.
 draw(program, input, size)  ->  { picture, problems }
 check(program)              ->  { manifest, problems }
 
-input = { home, sources, memory, settings, now }   // plain data only
+input = { home, sources, settings, now }   // plain data only
 ```
 
 ## How a tile is drawn
@@ -56,11 +56,21 @@ export function draw({ home, settings }) {
 }
 ```
 
-`kit/prelude.js` is everything a program can call. `presets/` are the
+`kit/prelude.js` is everything a program can call. Beyond the pieces above:
+`faces([...])` is several pictures in one tile and an order between them (the
+first whose `when` holds), `blocks([...])` is a value for each of a few things
+as coloured cells, and `accessory.since(name)` is when a state last changed,
+or null where nobody was watching when it did. `presets/` are the
 ready-made tiles, each a program like any other.
+
+## Pressing and remembering
+
+A tile has no buttons and keeps nothing between pictures. Where one needs
+either, it reads a virtual accessory (a switch, a counter, a mode, a timer)
+that is in the home in its own right, as it reads any other accessory. The
+test for making one is whether it is worth having without the tile.
 
 ## Not built yet
 
-`sources` and `memory` are in the contract and always empty: fetching for a
-program and remembering for it are the host's to do. `buttons` are read from a
-program and nothing presses them. Only Latin text has a font.
+`sources` is in the contract and always empty: fetching for a program is the
+host's to do. Only Latin text has a font.

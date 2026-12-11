@@ -8,7 +8,7 @@
  * fit, or is too small to read, is caught before anyone is shown it.
  */
 import initTakumi, { Renderer, type MeasuredNode } from '@takumi-rs/wasm';
-import { KIT_CSS, cardSpace, emFor, frameCss, framed, smallestCardEm } from './kit/style';
+import { KIT_CSS, cardSpace, emFor, frameCss, framed, roomForWords, smallestCardEm } from './kit/style';
 import type { EngineAssets, TileFormat, TilePicture, TileProblem, TileSize } from './types';
 
 /** The smallest text, in em, a tile should carry: under it, words stop being readable at a glance. */
@@ -55,11 +55,12 @@ export class Painter {
     return { picture: { format, data, width: size.width, height: size.height }, problems };
   }
 
-  /** What is wrong with a laid-out tile: words outside the picture, and words too small to read. */
+  /** What is wrong with a laid-out tile: words too near the edge or past it, and words too small to read. */
   private check(root: MeasuredNode, size: TileSize, em: number): TileProblem[] {
     const outside = new Set<string>();
     const small = new Set<string>();
     const smallest = SMALLEST_TEXT_EM * em;
+    const room = roomForWords(size, em);
     const walk = (node: MeasuredNode) => {
       const [a, , , d, x, y] = node.transform;
       for (const run of node.runs ?? []) {
@@ -67,7 +68,7 @@ export class Painter {
         if (!text) continue;
         const left = x + run.x * a, top = y + run.y * d;
         const right = left + run.width * a, bottom = top + run.height * d;
-        if (left < -1 || top < -1 || right > size.width + 1 || bottom > size.height + 1) outside.add(text);
+        if (left < room.left - 1 || top < room.top - 1 || right > room.right + 1 || bottom > room.bottom + 1) outside.add(text);
         // A run's height is its line, a little more than the letters in it.
         else if (run.height * d < smallest) small.add(text);
       }

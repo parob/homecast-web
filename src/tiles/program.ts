@@ -8,6 +8,7 @@
 import { settingsFor, tileEngine, type TileDrawing, type TileFormat, type TileInput, type TileManifest, type TileSize } from '@/tile-engine';
 import type { TileDefinition } from '@/lib/apple-home/types';
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
+import { withChanges } from './changes';
 import { homeSnapshot, type SnapshotRoom } from './snapshot';
 
 export type ProgramTile = Pick<TileDefinition, 'kind' | 'program' | 'settings'>;
@@ -18,6 +19,8 @@ export function isProgramTile(tile: Pick<TileDefinition, 'kind' | 'program'> | n
 
 /** The home a tile is drawn from. Rooms not given are the ones its accessories say they are in. */
 export interface TileHome {
+  /** What names the home on this device. With it, states carry when they last changed. */
+  id?: string;
   name?: string;
   accessories: readonly HomeKitAccessory[];
   rooms?: readonly SnapshotRoom[];
@@ -44,13 +47,37 @@ export function manifestOf(source: string): Promise<TileManifest | null> {
   return known;
 }
 
+/**
+ * A room or an accessory chosen for a tile is stored as `{ roomId }` or
+ * `{ accessoryId }`, never as a bare id: the server rewrites ids for the relay
+ * by the name of the key that holds them, and a bare id under a setting's own
+ * name would reach the relay as an id the relay has never heard of. A program
+ * is handed the id itself.
+ */
+export function chosenSettings(settings: Record<string, unknown> | undefined): Record<string, unknown> {
+  const chosen: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(settings ?? {})) {
+    const held = value as { roomId?: unknown; accessoryId?: unknown } | null;
+    chosen[name] = held && typeof held === 'object' && !Array.isArray(held)
+      ? (typeof held.roomId === 'string' ? held.roomId : typeof held.accessoryId === 'string' ? held.accessoryId : value)
+      : value;
+  }
+  return chosen;
+}
+
+/** A chosen room or accessory, in the shape it is stored in. */
+export function storedSetting(kind: string, id: string | undefined): unknown {
+  if (!id) return undefined;
+  return kind === 'room' ? { roomId: id } : kind === 'accessory' ? { accessoryId: id } : id;
+}
+
 /** What a program tile's program is handed, at this moment. */
 export async function programInput(tile: ProgramTile, home: TileHome, at: Date = new Date()): Promise<TileInput> {
   const manifest = await manifestOf(tile.program?.source ?? '');
+  const chosen = chosenSettings(tile.settings);
   return {
-    home: homeSnapshot(home.name ?? '', home.accessories, roomsOf(home)),
-    settings: manifest ? settingsFor(manifest, tile.settings ?? {}) : { ...(tile.settings ?? {}) },
-    memory: {},
+    home: withChanges(home.id ?? '', homeSnapshot(home.name ?? '', home.accessories, roomsOf(home)), at.getTime()),
+    settings: manifest ? settingsFor(manifest, chosen) : chosen,
     sources: {},
     now: { ms: at.getTime(), offsetMinutes: -at.getTimezoneOffset() },
   };
