@@ -37,6 +37,15 @@ function imports(file: string): string[] {
 /** The few packages the engine is built on. Anything else is a decision, made here. */
 const ALLOWED_PACKAGES = ['quickjs-emscripten-core', '@jitl/quickjs-wasmfile-release-sync', '@takumi-rs/wasm', '@fontsource/inter', 'vitest', 'node:'];
 
+describe('the tile engine and its seam hold only their own files', () => {
+  // iCloud copies a file it cannot reconcile as "name 2.ts". Committed, a copy of a
+  // ready-made tile or of a test is a second, stale one that nothing imports.
+  it('has no copy of a file left beside it', () => {
+    const copies = [...files(ENGINE), ...files(join(SRC, 'tiles'))].filter((file) => / \d+\.[a-z]+$/.test(file)).map((file) => relative(SRC, file));
+    expect(copies).toEqual([]);
+  });
+});
+
 describe('the tile engine stands alone', () => {
   it('imports nothing from the rest of the app', () => {
     const strays: string[] = [];
