@@ -1,7 +1,12 @@
 // One tile for the whole home: the most pressing thing has it, and the next is named underneath.
 export function draw({ home, now }) {
   const all = home.accessories;
-  const forHow = (a, name) => (a.since(name) == null ? '' : span(now.ms - a.since(name)));
+  // How long it has been so, where the home knows: under a minute is "Just now", never "0 min".
+  const forHow = (a, name) => {
+    const since = a.since(name);
+    if (since == null) return '';
+    return now.ms - since < 60000 ? 'Just now' : span(now.ms - since);
+  };
   const wants = [];
   const want = (rank, tone, a, words, detail, brief) => wants.push({ rank, tone, title: a.room ?? home.name, words, line: detail, brief });
   for (const a of all.where('leak')) want(0, 'alert', a, 'Water at ' + a.name, forHow(a, 'leak') || 'Now', 'water at ' + a.name);

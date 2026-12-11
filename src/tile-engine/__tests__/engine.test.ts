@@ -250,6 +250,29 @@ describe('a tile keeps its heading and its signs in order', () => {
   });
 });
 
+describe('what Apple Home shows of a tile in a room', () => {
+  // Apple Home crops a still to its middle: three quarters of the width, two thirds of the height.
+  // Drawn up to that line, a tile's words began exactly at the edge of Apple Home's tile.
+  it('is drawn inside what survives the crop, with a margin', async () => {
+    const size = { ...PICTURE, view: 'glance' as const };
+    const drawn = await engine.draw(program(`export function draw() { return tile({ title: 'Lights on', right: '7 days', body: [bars([{ label: 'Living Room', value: 2, text: '2' }, { label: 'Kitchen', value: 1, text: '1' }]), line('The last line of the tile', { quiet: true })] }); }`), input(), size);
+    expect(drawn.problems).toEqual([]);
+    const places = [...String(drawn.picture!.data).matchAll(/<use [^>]*x="([0-9.]+)" y="([0-9.]+)"/g)].map((match) => ({ x: Number(match[1]), y: Number(match[2]) }));
+    expect(places.length).toBeGreaterThan(20);
+    const left = size.width / 8, top = size.height / 6;
+    // At least 3% of the width in from each side of what survives, and inside it above and below.
+    expect(Math.min(...places.map((place) => place.x))).toBeGreaterThanOrEqual(left + size.width * 0.03);
+    expect(Math.max(...places.map((place) => place.x))).toBeLessThanOrEqual(size.width - left - size.width * 0.03);
+    expect(Math.min(...places.map((place) => place.y))).toBeGreaterThanOrEqual(top + size.height * 0.03);
+    expect(Math.max(...places.map((place) => place.y))).toBeLessThanOrEqual(size.height - top);
+  });
+
+  it('says so when words would be cut by the crop', async () => {
+    const wide = await engine.draw(program(`export function draw() { return html\`<div class="hc-tile hc-calm" style="padding: 0"><div style="font-size: 8em; white-space: nowrap">These words run from one edge of the picture to the other</div></div>\`; }`), input(), { ...PICTURE, view: 'glance' as const });
+    expect(wide.problems.map((problem) => problem.kind)).toContain('does_not_fit');
+  });
+});
+
 describe('a small card says its main thing before it says everything', () => {
   const SMALL = { width: 172, height: 105, view: 'card' as const, inset: { bottom: 46 } };
   // Tall enough for everything at its full size.
@@ -318,6 +341,14 @@ describe('What needs me', () => {
     const unknown = await says((home) => { quiet(home); home.accessories.find((a) => a.id === 'a4')!.readings.open = true; });
     expect(unknown).toContain('|Back Door is open|');
     expect(unknown).not.toContain('min');
+  });
+
+  it('says "Just now" of something that has only just happened, never "0 min"', async () => {
+    const fresh = await says((home) => { quiet(home); const door = home.accessories.find((a) => a.id === 'a4')!; door.readings.open = true; door.changed = { open: AT.ms - 20_000 }; });
+    expect(fresh).toContain('|Back Door is open|Just now|');
+    expect(fresh).not.toContain('0 min');
+    const minute = await says((home) => { quiet(home); const door = home.accessories.find((a) => a.id === 'a4')!; door.readings.open = true; door.changed = { open: AT.ms - 60_000 }; });
+    expect(minute).toContain('|Back Door is open|1 min|');
   });
 
   it('counts the rest when more than two things need a look', async () => {
