@@ -150,7 +150,9 @@ async function accessoriesOf(homeId: string): Promise<HomeKitAccessory[]> {
  * This is how a program someone has just written is checked before it is kept.
  */
 export async function tryTile(homeId: string, source: unknown, settings: unknown): Promise<TileTry> {
-  return tryProgram(source, settings, { name: await nameOf(homeId), accessories: await accessoriesOf(homeId) });
+  // With the home's id, as a tile that is shown has: without it a trial had no history, no
+  // outside data and no time on any state, and said "No history yet" of a home that records it.
+  return tryProgram(source, settings, { id: homeId, name: await nameOf(homeId), accessories: await accessoriesOf(homeId) });
 }
 
 /** Draw every tile shown in a hosted home, and hand over the ones that changed. */

@@ -73,7 +73,9 @@ const asking = new Map<string, Promise<void>>();
 let notHereUntil = 0;
 
 const NOT_HERE: TileSourceData = { ok: false, reason: 'Not available here' };
-const STILL: TileSourceData = { ok: false, reason: 'Still fetching' };
+/** What a program is told about an address that has been asked for and not answered yet. */
+export const STILL_FETCHING = 'Still fetching';
+const STILL: TileSourceData = { ok: false, reason: STILL_FETCHING };
 
 /**
  * What to hand a program for the addresses it names. Never throws and never
@@ -86,7 +88,7 @@ export async function sourcesFor(
   const wanted = Object.entries(manifest?.sources ?? {});
   if (wanted.length === 0) return {};
   const out: Record<string, TileSourceData> = {};
-  // A tile with no home is being tried, not shown.
+  // A tile with no home has nobody to fetch for.
   if (!homeId || now() < notHereUntil) {
     for (const [name] of wanted) out[name] = NOT_HERE;
     return out;

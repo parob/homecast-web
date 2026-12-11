@@ -262,10 +262,14 @@ describe('a tile\'s program, tried before it is kept', () => {
     const answer = await host.tryTile(HOME, 'export function draw() {}', { rooms: 2 });
     expect(answer).toEqual({ ok: true, problems: [], words: 'Hello' });
     expect(native.listAccessories).toHaveBeenCalledWith({ homeId: HOME, includeValues: true });
-    const [source, settings, home] = tried.calls[0] as [string, unknown, { name: string; accessories: Array<{ id: string }> }];
+    const [source, settings, home] = tried.calls[0] as [string, unknown, { id?: string; name: string; accessories: Array<{ id: string }> }];
     expect(source).toBe('export function draw() {}');
     expect(settings).toEqual({ rooms: 2 });
     expect(home.name).toBe('County Hall');
+    // The home is named, as it is for a tile that is shown. Without its id a trial had no
+    // history, no outside data and no time on any state: the first real relay to try a
+    // graph tile said "No history yet" of a home with 543 recorded series.
+    expect(home.id).toBe(HOME);
     expect(home.accessories.map((accessory) => accessory.id)).toEqual(['lamp', 'guest', 'mode', 'hidden']);
     // Nothing is shown or handed over by a try.
     expect(native.appleHomeSetPicture).not.toHaveBeenCalled();
