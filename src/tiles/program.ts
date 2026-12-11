@@ -10,6 +10,7 @@ import type { TileDefinition } from '@/lib/apple-home/types';
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import { withChanges } from './changes';
 import { homeSnapshot, type SnapshotRoom } from './snapshot';
+import { sourcesFor } from './sources';
 
 export type ProgramTile = Pick<TileDefinition, 'kind' | 'program' | 'settings'>;
 
@@ -78,7 +79,7 @@ export async function programInput(tile: ProgramTile, home: TileHome, at: Date =
   return {
     home: withChanges(home.id ?? '', homeSnapshot(home.name ?? '', home.accessories, roomsOf(home)), at.getTime()),
     settings: manifest ? settingsFor(manifest, chosen) : chosen,
-    sources: {},
+    sources: await sourcesFor(home.id, manifest),
     now: { ms: at.getTime(), offsetMinutes: -at.getTimezoneOffset() },
   };
 }

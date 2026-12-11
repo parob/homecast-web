@@ -31,6 +31,14 @@ export interface TileSource {
   every?: string;
 }
 
+/**
+ * What was fetched for a program, or why there is nothing. Always one of the
+ * two, so a program never has to guess whether a field is its data or a fault.
+ */
+export type TileSourceData =
+  | { ok: true; data: unknown; /** When it was fetched, in milliseconds since 1970. */ at: number }
+  | { ok: false; reason: string };
+
 /** What a program declares about itself, read without drawing anything. */
 export interface TileManifest {
   settings: Record<string, TileSetting>;
@@ -88,7 +96,7 @@ export interface TileInput {
   home: HomeSnapshot;
   settings: Record<string, unknown>;
   /** What its host fetched for it, by the name the program gave each source. */
-  sources: Record<string, unknown>;
+  sources: Record<string, TileSourceData>;
   now: TileMoment;
 }
 
