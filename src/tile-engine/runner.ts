@@ -16,6 +16,8 @@ import { DEFAULT_LIMITS, type EngineLimits, type TileInput, type TileManifest, t
 export type Ran<T> = { ok: true; value: T } | { ok: false; problem: TileProblem };
 
 const SETTING_KINDS = ['text', 'number', 'choice', 'switch', 'room', 'accessory'];
+/** The most addresses one tile may have fetched for it. */
+const SOURCE_LIMIT = 4;
 
 export class ProgramRunner {
   private constructor(private readonly quickjs: QuickJSWASMModule, private readonly limits: EngineLimits) {}
@@ -105,6 +107,7 @@ function manifestOf(said: { settings: unknown; sources: unknown }): TileManifest
   if (said.sources && typeof said.sources === 'object') {
     for (const [name, raw] of Object.entries(said.sources as Record<string, Record<string, unknown>>)) {
       if (!raw || typeof raw.address !== 'string' || !/^https:\/\//i.test(raw.address)) continue;
+      if (Object.keys(sources).length >= SOURCE_LIMIT || raw.address.length > 2000) continue;
       sources[name] = { address: raw.address, ...(typeof raw.every === 'string' ? { every: raw.every } : {}) };
     }
   }

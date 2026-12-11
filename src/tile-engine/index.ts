@@ -8,7 +8,7 @@
  */
 export type {
   AccessorySnapshot, EngineAssets, EngineLimits, HomeSnapshot, RoomSnapshot, TileChecked, TileDrawing, TileEngine, TileFormat, TileInput,
-  TileManifest, TileMoment, TilePicture, TileProblem, TileProgram, TileSetting, TileSize, TileSource, TileTone, TileView,
+  TileManifest, TileMoment, TilePicture, TileProblem, TileProgram, TileSetting, TileSize, TileSource, TileSourceData, TileTone, TileView,
 } from './types';
 export { DEFAULT_LIMITS } from './types';
 export { settingsFor } from './manifest';
