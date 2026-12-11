@@ -8,6 +8,7 @@
  * fit, or is too small to read, is caught before anyone is shown it.
  */
 import initTakumi, { Renderer, type MeasuredNode } from '@takumi-rs/wasm';
+import { fontFamilyOf, fontPartsFor, type FontPart } from './kit/fonts';
 import { KIT_CSS, LEAN_CSS, cardSpace, emFor, frameCss, framed, roomForWords, smallestCardEm } from './kit/style';
 import type { EngineAssets, TileFormat, TilePicture, TileProblem, TileSize } from './types';
 
@@ -19,13 +20,30 @@ const SPARE_GIVES_WAY_BELOW = 0.75;
 const CARD_FIT_STEPS = 6;
 
 export class Painter {
-  private constructor(private readonly renderer: Renderer) {}
+  /** The parts of the font asked for so far, loaded or not: each is asked for once. */
+  private readonly parts = new Map<FontPart, Promise<void>>();
 
-  static async load(assets: Pick<EngineAssets, 'takumi' | 'fonts'>): Promise<Painter> {
+  private constructor(private readonly renderer: Renderer, private readonly moreFonts?: EngineAssets['moreFonts']) {}
+
+  static async load(assets: Pick<EngineAssets, 'takumi' | 'fonts' | 'moreFonts'>): Promise<Painter> {
     await initTakumi({ module_or_path: await assets.takumi() });
     const renderer = new Renderer();
     for (const font of await assets.fonts()) await renderer.registerFont({ name: font.name, weight: font.weight, data: font.data });
-    return new Painter(renderer);
+    return new Painter(renderer, assets.moreFonts?.bind(assets));
+  }
+
+  /** Load the parts of the font these characters need. Says whether anything new was loaded. */
+  private async fontsFor(characters: Iterable<string>): Promise<boolean> {
+    if (!this.moreFonts) return false;
+    const fresh = fontPartsFor(characters).filter((part) => !this.parts.has(part));
+    for (const part of fresh) {
+      this.parts.set(part, this.moreFonts(part)
+        .then(async (fonts) => { for (const font of fonts) await this.renderer.registerFont({ name: fontFamilyOf(part), weight: font.weight, data: font.data }); })
+        // A part that could not be fetched leaves its characters undrawn, and said so, as before.
+        .catch(() => undefined));
+    }
+    await Promise.all(fresh.map((part) => this.parts.get(part)));
+    return fresh.length > 0;
   }
 
   async paint(html: string, size: TileSize, format: TileFormat): Promise<{ picture: TilePicture; problems: TileProblem[] }> {
@@ -38,6 +56,12 @@ export class Painter {
     });
     let em = emFor(size);
     let prepared = await ready(em);
+    // Words in letters the engine did not load with: the part of the font that has them is
+    // fetched, once, and the tile is readied again with it.
+    if (missing.size && await this.fontsFor(missing)) {
+      missing.clear();
+      prepared = await ready(em);
+    }
     let measured = await this.renderer.measure(prepared);
     if (size.view === 'card') {
       // A card is drawn as large as what it shows allows. Whether it fits is not a sum:

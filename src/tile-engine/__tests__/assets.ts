@@ -13,6 +13,7 @@ export const TEST_ASSETS: EngineAssets = {
   quickjs: async () => bytes('@jitl/quickjs-wasmfile-release-sync/wasm'),
   takumi: async () => bytes('@takumi-rs/wasm/takumi_wasm_bg.wasm'),
   fonts: async () => [400, 600, 700].map((weight) => ({ name: 'Inter', weight, data: bytes(`@fontsource/inter/files/inter-latin-${weight}-normal.woff2`) })),
+  moreFonts: async (part) => [400, 600, 700].map((weight) => ({ weight, data: bytes(`@fontsource/inter/files/inter-${part}-${weight}-normal.woff2`) })),
 };
 
 export const HOME: HomeSnapshot = {

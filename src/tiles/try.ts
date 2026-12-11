@@ -68,7 +68,7 @@ async function settled(tile: Parameters<typeof programInput>[0], home: TileHome,
   for (;;) {
     const input = await programInput(tile, home, at);
     const waiting = Object.values(input.history ?? {}).some((one) => one.missing && one.reason === 'waiting')
-      || Object.values(input.sources ?? {}).some((one) => !one.ok && one.reason === STILL_FETCHING);
+      || Object.values(input.sources ?? {}).some((one) => one.ok === false && one.reason === STILL_FETCHING);
     if (!waiting || Date.now() >= until) return;
     await new Promise((resolve) => setTimeout(resolve, SETTLE_STEP_MS));
   }

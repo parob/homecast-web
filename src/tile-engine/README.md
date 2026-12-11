@@ -117,5 +117,8 @@ in milliseconds) and `duration`; for a date that names a moment, `at`.
 
 ## Not built yet
 
-Only Latin text has a font. `sources` are fetched by the server, which says
-"Not available here" where it does not do that yet.
+Words are drawn in Inter. The letters English uses load with the engine; the
+rest of Inter (accented Latin, Vietnamese, Cyrillic, Greek) is in parts that
+load the first time a tile has a character from one (`kit/fonts.ts`). What
+Inter does not draw (Chinese, Japanese, Korean, Arabic, Hebrew, Thai, emoji)
+has no font here, and a tile with it says `cannot_draw`.
