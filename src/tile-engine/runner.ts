@@ -57,11 +57,13 @@ export class ProgramRunner {
     const runtime = this.quickjs.newRuntime();
     runtime.setMemoryLimit(this.limits.memoryBytes);
     runtime.setMaxStackSize(256 * 1024);
-    const started = Date.now();
-    runtime.setInterruptHandler(shouldInterruptAfterDeadline(started + this.limits.milliseconds));
     const vm = runtime.newContext();
+    let started = Date.now();
     try {
       vm.unwrapResult(vm.evalCode(PRELUDE, 'kit.js')).dispose();
+      // The clock is the program's: what is ours to load (the engine waking, the kit) is not held against it.
+      started = Date.now();
+      runtime.setInterruptHandler(shouldInterruptAfterDeadline(started + this.limits.milliseconds));
       const module = vm.unwrapResult(vm.evalCode(source, 'tile.js', { type: 'module' }));
       vm.setProp(vm.global, '__mod', module);
       module.dispose();

@@ -153,4 +153,8 @@ export interface EngineLimits {
   htmlBytes: number;
 }
 
-export const DEFAULT_LIMITS: EngineLimits = { milliseconds: 50, memoryBytes: 8 * 1024 * 1024, htmlBytes: 200_000 };
+/**
+ * A program runs in well under a millisecond. The limit is generous so that a
+ * slow phone or a busy machine is never mistaken for a program that will not stop.
+ */
+export const DEFAULT_LIMITS: EngineLimits = { milliseconds: 250, memoryBytes: 8 * 1024 * 1024, htmlBytes: 200_000 };

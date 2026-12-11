@@ -205,6 +205,10 @@ export default defineConfig(({ mode }) => ({
   // The tile engine's worker (src/tile-engine) loads its WebAssembly on demand,
   // which splits it into chunks, and only a module worker can be split.
   worker: { format: 'es' },
+  // Named here so the dev server prepares them when it starts. Found later (the
+  // first time a tile is drawn), it prepares them then and reloads every page
+  // that is open, which broke whatever browser test was running beside it.
+  optimizeDeps: { include: ['quickjs-emscripten-core', '@jitl/quickjs-wasmfile-release-sync', '@takumi-rs/wasm'] },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
