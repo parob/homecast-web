@@ -1,0 +1,114 @@
+/**
+ * Draws a program's HTML as a picture, with no browser.
+ *
+ * The renderer is Takumi, compiled to WebAssembly: it lays out HTML and CSS
+ * and paints the result itself. That is why a tile is the same picture on the
+ * relay, on a phone and in a test, and why none of them needs a page to draw
+ * it on. It also measures what it laid out, which is how a tile that does not
+ * fit, or is too small to read, is caught before anyone is shown it.
+ */
+import initTakumi, { Renderer, type MeasuredNode } from '@takumi-rs/wasm';
+import { KIT_CSS, cardSpace, emFor, frameCss, framed, smallestCardEm } from './kit/style';
+import type { EngineAssets, TileFormat, TilePicture, TileProblem, TileSize } from './types';
+
+/** The smallest text, in em, a tile should carry: under it, words stop being readable at a glance. */
+export const SMALLEST_TEXT_EM = 3.4;
+
+export class Painter {
+  private constructor(private readonly renderer: Renderer) {}
+
+  static async load(assets: Pick<EngineAssets, 'takumi' | 'fonts'>): Promise<Painter> {
+    await initTakumi({ module_or_path: await assets.takumi() });
+    const renderer = new Renderer();
+    for (const font of await assets.fonts()) await renderer.registerFont({ name: font.name, weight: font.weight, data: font.data });
+    return new Painter(renderer);
+  }
+
+  async paint(html: string, size: TileSize, format: TileFormat): Promise<{ picture: TilePicture; problems: TileProblem[] }> {
+    const source = framed(html);
+    // Characters no font here can draw are found while the picture is readied.
+    const missing = new Set<string>();
+    const ready = (em: number) => this.renderer.prepare(source, {
+      width: size.width, height: size.height, css: [KIT_CSS, frameCss(size, em)],
+      loadFallbackFonts: (characters) => { for (const character of characters) missing.add(character); return undefined; },
+    });
+    let em = emFor(size);
+    let prepared = await ready(em);
+    let measured = await this.renderer.measure(prepared);
+    if (size.view === 'card') {
+      // Laid out as large as a card allows; made smaller only if what it shows is too tall for it.
+      const tall = heightOfWhatIsShown(measured);
+      const room = cardSpace(size, em).height;
+      if (tall > room + 0.5 && room > 0) {
+        em = Math.max(smallestCardEm(size), em * (room / tall));
+        prepared = await ready(em);
+        measured = await this.renderer.measure(prepared);
+      }
+    }
+    const data = format === 'svg'
+      ? await this.renderer.renderSvg(prepared)
+      : await this.renderer.render(prepared, format === 'jpeg' ? { format: 'jpeg', quality: 85 } : { format: 'png' });
+    const problems = this.check(measured, size, em);
+    if (missing.size) {
+      problems.push({ kind: 'cannot_draw', message: `No font here draws: ${[...missing].slice(0, 12).join(' ')}. Use a drawing for a symbol.` });
+    }
+    return { picture: { format, data, width: size.width, height: size.height }, problems };
+  }
+
+  /** What is wrong with a laid-out tile: words outside the picture, and words too small to read. */
+  private check(root: MeasuredNode, size: TileSize, em: number): TileProblem[] {
+    const outside = new Set<string>();
+    const small = new Set<string>();
+    const smallest = SMALLEST_TEXT_EM * em;
+    const walk = (node: MeasuredNode) => {
+      const [a, , , d, x, y] = node.transform;
+      for (const run of node.runs ?? []) {
+        const text = run.text.trim();
+        if (!text) continue;
+        const left = x + run.x * a, top = y + run.y * d;
+        const right = left + run.width * a, bottom = top + run.height * d;
+        if (left < -1 || top < -1 || right > size.width + 1 || bottom > size.height + 1) outside.add(text);
+        // A run's height is its line, a little more than the letters in it.
+        else if (run.height * d < smallest) small.add(text);
+      }
+      for (const child of node.children ?? []) walk(child);
+    };
+    walk(root);
+    const quote = (words: Set<string>) => [...words].slice(0, 4).map((w) => `"${w.slice(0, 30)}"`).join(', ');
+    const problems: TileProblem[] = [];
+    if (outside.size) problems.push({ kind: 'does_not_fit', message: `Does not fit in the tile: ${quote(outside)}.` });
+    if (small.size) problems.push({ kind: 'too_small', message: `Too small to read at a glance: ${quote(small)}.` });
+    return problems;
+  }
+
+  close(): void {
+    try { this.renderer.free(); } catch { /* already gone */ }
+  }
+}
+
+/**
+ * How tall what a tile shows is: from the top of its highest word or shape to
+ * the bottom of its lowest. Only the ends of the layout are read (a box with
+ * nothing inside it, or a run of words), since the boxes around them are as
+ * tall as the tile whatever is in them.
+ */
+function heightOfWhatIsShown(root: MeasuredNode): number {
+  let top = Infinity, bottom = -Infinity;
+  const walk = (node: MeasuredNode, depth: number) => {
+    const [, , , d, , y] = node.transform;
+    for (const run of node.runs ?? []) {
+      if (!run.text.trim()) continue;
+      top = Math.min(top, y + run.y * d);
+      bottom = Math.max(bottom, y + (run.y + run.height) * d);
+    }
+    const children = node.children ?? [];
+    // The frame and the tile itself are never what is shown.
+    if (children.length === 0 && depth > 2 && node.height > 0 && node.width > 0 && !(node.runs ?? []).length) {
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y + node.height * d);
+    }
+    for (const child of children) walk(child, depth + 1);
+  };
+  walk(root, 0);
+  return bottom > top ? bottom - top : 0;
+}

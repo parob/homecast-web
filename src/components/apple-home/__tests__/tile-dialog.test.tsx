@@ -279,3 +279,29 @@ describe('where Apple Home is not offered', () => {
     expect((await save(onSave)).appleHome).toBeUndefined();
   });
 });
+
+describe('a ready-made tile', () => {
+  it('is saved as a tile drawn by its program, named for what it is', async () => {
+    const { READY_MADE_TILES } = await import('@/tile-engine');
+    const onSave = vi.fn().mockResolvedValue(null);
+    render(<TileDialog open onOpenChange={() => undefined} homeId="H1" accessories={[]} tile={null} appleHomeOffered={false} onSave={onSave} />);
+    const choices = screen.getAllByTestId('tile-ready-made-choice');
+    expect(choices.map((choice) => choice.textContent)).toEqual(READY_MADE_TILES.map((tile) => tile.name));
+    fireEvent.click(choices.find((choice) => choice.textContent === 'Clock')!);
+    // Its parts are not offered: what it shows is the program's to say.
+    expect(screen.queryByTestId('tile-add')).toBeNull();
+    fireEvent.click(screen.getByTestId('tile-save'));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    const saved = onSave.mock.calls[0][0];
+    expect(saved).toMatchObject({ kind: 'program', name: 'Clock', nameIsAutomatic: true, homeId: 'H1', program: { readyMade: 'clock' } });
+    expect(saved.program.source).toContain('export function draw');
+    expect(saved.parts).toBeUndefined();
+  });
+
+  it('can be put back for another', () => {
+    render(<TileDialog open onOpenChange={() => undefined} homeId="H1" accessories={[]} tile={null} appleHomeOffered={false} onSave={vi.fn()} />);
+    fireEvent.click(screen.getAllByTestId('tile-ready-made-choice')[0]);
+    fireEvent.click(screen.getByTestId('tile-choose-another'));
+    expect(screen.getAllByTestId('tile-ready-made-choice').length).toBeGreaterThan(1);
+  });
+});

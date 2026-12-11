@@ -1,0 +1,61 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { HomeKitAccessory } from '@/native/homekit-bridge';
+
+const engine = { draw: vi.fn(), check: vi.fn(), close: vi.fn() };
+vi.mock('@/tile-engine', async (real) => ({ ...(await real<typeof import('@/tile-engine')>()), tileEngine: () => engine }));
+
+import { base64Of, drawProgramTile, isProgramTile, programInput, wordsOf } from '../program';
+
+const lamp: HomeKitAccessory = {
+  id: 'a1', name: 'Lamp', category: 'Lightbulb', isReachable: true, roomId: 'r1', roomName: 'Kitchen',
+  services: [{ serviceType: 'lightbulb', characteristics: [{ characteristicType: 'power_state', value: true }] }] as HomeKitAccessory['services'],
+};
+const tile = { kind: 'program' as const, program: { source: 'export function draw() {}' }, settings: { rooms: 2 } };
+
+beforeEach(() => {
+  engine.draw.mockReset().mockResolvedValue({ problems: [] });
+  engine.check.mockReset().mockResolvedValue({ manifest: { settings: { rooms: { kind: 'number', default: 4 }, title: { kind: 'text', default: 'Hi' } }, buttons: [], sources: {} }, problems: [] });
+});
+
+describe('a program tile, handed to the engine', () => {
+  it('is a tile with a program, and nothing else', () => {
+    expect(isProgramTile(tile)).toBe(true);
+    expect(isProgramTile({ kind: 'parts' })).toBe(false);
+    expect(isProgramTile({ kind: 'program' })).toBe(false);
+    expect(isProgramTile(null)).toBe(false);
+  });
+
+  it('is handed the home, what was chosen with the program\'s defaults for the rest, and the time here', async () => {
+    const at = new Date(2026, 11, 10, 7, 10);
+    const input = await programInput(tile, { name: 'County Hall', accessories: [lamp] }, at);
+    expect(input.home).toMatchObject({ name: 'County Hall', rooms: [{ id: 'r1', name: 'Kitchen' }], accessories: [{ name: 'Lamp', kind: 'light', readings: { on: true } }] });
+    expect(input.settings).toEqual({ rooms: 2, title: 'Hi' });
+    expect(input.now).toEqual({ ms: at.getTime(), offsetMinutes: -at.getTimezoneOffset() });
+  });
+
+  it('uses the rooms it is given in place of the ones accessories name', async () => {
+    const input = await programInput(tile, { accessories: [lamp], rooms: [{ id: 'r1', name: 'Kitchen' }, { id: 'r2', name: 'Hall' }] });
+    expect(input.home.rooms.map((room) => room.name)).toEqual(['Kitchen', 'Hall']);
+  });
+
+  it('draws through the engine, and says so when a tile has no program', async () => {
+    await drawProgramTile(tile, { accessories: [lamp] }, { width: 640, height: 360 }, 'jpeg');
+    expect(engine.draw).toHaveBeenCalledWith({ source: tile.program.source }, expect.objectContaining({ settings: { rooms: 2, title: 'Hi' } }), { width: 640, height: 360 }, 'jpeg');
+    const none = await drawProgramTile({ kind: 'parts' }, { accessories: [] }, { width: 1, height: 1 });
+    expect(none.problems[0].kind).toBe('error');
+  });
+});
+
+describe('what comes back', () => {
+  it('is put into words for someone who cannot see it', () => {
+    expect(wordsOf('<div class="hc-tile"><div class="hc-head"><span>Doors &amp; locks</span></div><svg viewBox="0 0 1 1"><path d="M0 0"></path></svg><span>Back door</span> <span>Open</span></div>'))
+      .toBe('Doors & locks Back door Open');
+    expect(wordsOf(undefined)).toBe('');
+  });
+
+  it('is base64 for the Mac, however long', () => {
+    expect(base64Of(new Uint8Array([72, 105]))).toBe('SGk=');
+    const long = new Uint8Array(100_000).fill(65);
+    expect(atob(base64Of(long)).length).toBe(100_000);
+  });
+});

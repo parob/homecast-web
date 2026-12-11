@@ -163,3 +163,26 @@ test.describe('the switch on each accessory', () => {
     await expect(living.locator(CARD)).toHaveCount(0);
   });
 });
+
+test.describe('a tile drawn by its own program', () => {
+  test('a ready-made tile is drawn by the tile engine in the editor, and stands as a card once saved', async ({ page }) => {
+    await openDemo(page);
+    const dialog = await openNewTile(page);
+    // The gallery's pictures are the engine's own drawings: a sealed program run and painted in a worker.
+    const choices = dialog.getByTestId('tile-ready-made-choice');
+    await expect(choices.first().locator('[data-tile-program="drawn"]')).toBeVisible({ timeout: 40_000 });
+    await expect(dialog.locator('[data-tile-program="failed"]')).toHaveCount(0);
+
+    await choices.filter({ hasText: 'Doors and locks' }).click();
+    const previews = dialog.getByTestId('tile-previews');
+    await expect(previews.locator('[data-tile-program="drawn"]')).toHaveCount(2);
+    // What it drew is said in words too: the demo's lock, and that it is locked.
+    await expect(previews.locator('img').last()).toHaveAttribute('alt', /Front Door Lock.*Locked/);
+    await dialog.getByTestId('tile-save').click();
+    await expect(dialog).toBeHidden();
+
+    const card = page.locator(CARD).filter({ has: page.locator('[data-tile-program="drawn"]') });
+    await expect(card).toHaveCount(1);
+    await expect(card.locator('img')).toHaveAttribute('alt', /Front Door Lock/);
+  });
+});

@@ -23,7 +23,8 @@
 
     "baseUrl": ".",
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@takumi-rs/wasm": ["./src/tile-engine/vendor/takumi.d.ts"]
     }
   },
   "include": ["src"]

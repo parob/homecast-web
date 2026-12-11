@@ -6,6 +6,8 @@ import {
 import type { TileDefinition } from '@/lib/apple-home/types';
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import { cn } from '@/lib/utils';
+import { ProgramTilePicture } from '@/tiles/ProgramTilePicture';
+import { isProgramTile } from '@/tiles/program';
 
 interface Shared {
   /**
@@ -50,7 +52,15 @@ export function useTileContent(tile: TileDefinition | undefined, accessories: Ho
  * A tile, drawn. The drawing is the one the relay hands to Apple Home, so a
  * tile looks here the way it looks there; nothing is redrawn in markup.
  */
-export function TilePicture({ content: given, tile, accessories, view = 'picture', inset, middle, className }: Props) {
+export function TilePicture(props: Props) {
+  // A tile drawn by its own program is drawn by the tile engine, not by this painter.
+  if (props.tile && isProgramTile(props.tile)) {
+    return <ProgramTilePicture tile={props.tile} accessories={props.accessories} view={props.view} inset={props.inset} className={props.className} />;
+  }
+  return <PartsTilePicture {...props} />;
+}
+
+function PartsTilePicture({ content: given, tile, accessories, view = 'picture', inset, middle, className }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const live = useTileContent(tile, accessories);
   const content = given ?? live ?? { title: '', parts: [] };

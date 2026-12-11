@@ -18,9 +18,10 @@
 
 import { getAutomationEngine } from '../automation';
 import { appleHomeValue, thingsToShow, valueFromAppleHome } from '../lib/apple-home/things';
-import { drawTile, tileContent } from '../lib/apple-home/tile-render';
+import { TILE_HEIGHT, TILE_WIDTH, drawTile, tileContent } from '../lib/apple-home/tile-render';
 import type { TileDefinition } from '../lib/apple-home/types';
 import { HomeKit } from '../native/homekit-bridge';
+import { base64Of, drawProgramTile, isProgramTile, type TileHome } from '../tiles/program';
 import { announceRelayWrite } from './relay-write';
 import { applyVirtualWrite, listVirtualAccessories, VIRTUAL_CHARACTERISTIC } from './virtual-accessories';
 
@@ -149,6 +150,11 @@ async function drawAll(): Promise<void> {
     }
     const now = new Date();
     for (const tile of shown) {
+      // A tile drawn by its own program is drawn by the tile engine.
+      if (isProgramTile(tile)) {
+        await handOverProgramTile(homeId, tile, { name: await nameOf(homeId), accessories });
+        continue;
+      }
       const content = tileContent(tile, accessories);
       // The picture carries the minute it was drawn, so that is part of what makes it new.
       const signature = `${JSON.stringify(content)}|${now.getHours()}:${now.getMinutes()}`;
@@ -162,6 +168,46 @@ async function drawAll(): Promise<void> {
         console.warn('[AppleHome] a tile was not handed over:', error);
       }
     }
+  }
+}
+
+const homeNames = new Map<string, string>();
+/** A home's name, which a program may show. Asked for once. */
+async function nameOf(homeId: string): Promise<string> {
+  if (!homeNames.has(key(homeId))) {
+    try {
+      for (const home of await HomeKit.listHomes()) homeNames.set(key(home.id), home.name);
+    } catch {
+      return '';
+    }
+  }
+  return homeNames.get(key(homeId)) ?? '';
+}
+
+/**
+ * Draw a program tile as Apple Home takes it, whole and as a glance, and hand
+ * both over when what it says has changed. A program that fails hands over
+ * nothing, so Apple Home keeps the last picture that could be drawn.
+ */
+async function handOverProgramTile(homeId: string, tile: TileDefinition, home: TileHome): Promise<void> {
+  const size = { width: TILE_WIDTH, height: TILE_HEIGHT };
+  const [picture, glance] = await Promise.all([
+    drawProgramTile(tile, home, { ...size, view: 'picture' }, 'jpeg'),
+    drawProgramTile(tile, home, { ...size, view: 'glance' }, 'jpeg'),
+  ]);
+  const whole = picture.picture?.data;
+  const middle = glance.picture?.data;
+  if (!(whole instanceof Uint8Array) || !(middle instanceof Uint8Array)) {
+    console.warn('[AppleHome] a tile could not be drawn:', (picture.problems[0] ?? glance.problems[0])?.message);
+    return;
+  }
+  const signature = picture.html ?? '';
+  if (drawn.get(tile.id) === signature) return;
+  try {
+    await HomeKit.appleHomeSetPicture(homeId, tile.id, base64Of(whole), base64Of(middle));
+    drawn.set(tile.id, signature);
+  } catch (error) {
+    console.warn('[AppleHome] a tile was not handed over:', error);
   }
 }
 

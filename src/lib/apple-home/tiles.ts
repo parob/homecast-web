@@ -431,6 +431,7 @@ export function suggestedTiles(homeId: string, accessories: readonly HomeKitAcce
 
 /** Why a tile cannot be saved as it stands, in a few words, or null if it can. */
 export function whyNotSaveable(tile: TileDraft): string | null {
+  if (tile.kind === 'program') return tile.program?.source ? null : 'Choose what it shows';
   const parts = partsOf(tile);
   if (parts.length === 0) return 'Add something to show';
   if (parts.some((part) => part.type === 'text' && !part.accessoryId && !part.text?.trim())) return 'Type the words';

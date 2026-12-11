@@ -1,0 +1,82 @@
+/**
+ * The seam between Homecast and the tile engine: drawing a program tile.
+ *
+ * Everything that knows both a Homecast tile and the engine is in this folder.
+ * Here a stored tile and the home it is in become what the engine takes (a
+ * program and plain data), and what it hands back is passed on untouched.
+ */
+import { settingsFor, tileEngine, type TileDrawing, type TileFormat, type TileInput, type TileManifest, type TileSize } from '@/tile-engine';
+import type { TileDefinition } from '@/lib/apple-home/types';
+import type { HomeKitAccessory } from '@/native/homekit-bridge';
+import { homeSnapshot, type SnapshotRoom } from './snapshot';
+
+export type ProgramTile = Pick<TileDefinition, 'kind' | 'program' | 'settings'>;
+
+export function isProgramTile(tile: Pick<TileDefinition, 'kind' | 'program'> | null | undefined): boolean {
+  return tile?.kind === 'program' && typeof tile.program?.source === 'string' && tile.program.source.length > 0;
+}
+
+/** The home a tile is drawn from. Rooms not given are the ones its accessories say they are in. */
+export interface TileHome {
+  name?: string;
+  accessories: readonly HomeKitAccessory[];
+  rooms?: readonly SnapshotRoom[];
+}
+
+function roomsOf(home: TileHome): SnapshotRoom[] {
+  if (home.rooms) return [...home.rooms];
+  const rooms = new Map<string, string>();
+  for (const accessory of home.accessories) {
+    if (accessory.roomId && accessory.roomName && !rooms.has(accessory.roomId)) rooms.set(accessory.roomId, accessory.roomName);
+  }
+  return [...rooms].map(([id, name]) => ({ id, name }));
+}
+
+// What a program declares does not change while its text does not, so it is asked for once.
+const manifests = new Map<string, Promise<TileManifest | null>>();
+export function manifestOf(source: string): Promise<TileManifest | null> {
+  let known = manifests.get(source);
+  if (!known) {
+    known = tileEngine().check({ source }).then((checked) => checked.manifest ?? null);
+    manifests.set(source, known);
+    if (manifests.size > 64) manifests.delete(manifests.keys().next().value as string);
+  }
+  return known;
+}
+
+/** What a program tile's program is handed, at this moment. */
+export async function programInput(tile: ProgramTile, home: TileHome, at: Date = new Date()): Promise<TileInput> {
+  const manifest = await manifestOf(tile.program?.source ?? '');
+  return {
+    home: homeSnapshot(home.name ?? '', home.accessories, roomsOf(home)),
+    settings: manifest ? settingsFor(manifest, tile.settings ?? {}) : { ...(tile.settings ?? {}) },
+    memory: {},
+    sources: {},
+    now: { ms: at.getTime(), offsetMinutes: -at.getTimezoneOffset() },
+  };
+}
+
+/** Draw a program tile. Never throws: what went wrong is in the drawing's `problems`. */
+export async function drawProgramTile(tile: ProgramTile, home: TileHome, size: TileSize, format: TileFormat = 'svg', at: Date = new Date()): Promise<TileDrawing> {
+  if (!isProgramTile(tile)) return { problems: [{ kind: 'error', message: 'This tile has no program.' }] };
+  return tileEngine().draw({ source: tile.program!.source }, await programInput(tile, home, at), size, format);
+}
+
+/** What a drawn tile says, in words, for someone who cannot see it. */
+export function wordsOf(html: string | undefined): string {
+  if (!html) return '';
+  const entities: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
+  return html
+    .replace(/<svg[\s\S]*?<\/svg>/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&(?:amp|lt|gt|quot|#39);/g, (entity) => entities[entity])
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** A picture's bytes as the bare base64 the Mac's bridge takes. */
+export function base64Of(bytes: Uint8Array): string {
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+}

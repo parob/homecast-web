@@ -18,6 +18,9 @@ export interface HomeTiles {
   tiles: readonly TileDefinition[];
   /** The home's accessories with their values: what a tile is drawn from. */
   accessories: HomeKitAccessory[];
+  /** The home's name and rooms, which a program tile is handed as well. */
+  homeName?: string;
+  rooms?: readonly { id: string; name: string }[];
   /** Open the editor on a tile. Absent for someone who may look and not change. */
   edit?: (tile: TileDefinition) => void;
 }

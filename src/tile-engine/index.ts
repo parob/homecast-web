@@ -1,0 +1,17 @@
+/**
+ * The tile engine's front door. Everything outside this folder imports from
+ * here and from nowhere deeper; nothing inside it imports from outside. A
+ * test (`__tests__/isolation.test.ts`) holds both.
+ *
+ * Nothing here loads the engine itself: `tileEngine()` starts its worker the
+ * first time a tile is drawn, so an app with no tiles pays nothing for it.
+ */
+export type {
+  AccessorySnapshot, EngineAssets, EngineLimits, HomeSnapshot, RoomSnapshot, TileChecked, TileDrawing, TileEngine, TileFormat, TileInput,
+  TileManifest, TileMoment, TilePicture, TileProblem, TileProgram, TileSetting, TileSize, TileSource, TileTone, TileView,
+} from './types';
+export { DEFAULT_LIMITS } from './types';
+export { BUTTON_LIMIT, settingsFor } from './manifest';
+export { READY_MADE_TILES, readyMadeTile, type ReadyMadeTile } from './presets';
+export { TONES } from './kit/style';
+export { tileEngine } from './browser';
