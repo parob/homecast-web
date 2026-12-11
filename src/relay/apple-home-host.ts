@@ -20,8 +20,9 @@ import { getAutomationEngine } from '../automation';
 import { appleHomeValue, thingsToShow, valueFromAppleHome } from '../lib/apple-home/things';
 import { TILE_HEIGHT, TILE_WIDTH, drawTile, tileContent } from '../lib/apple-home/tile-render';
 import type { TileDefinition } from '../lib/apple-home/types';
-import { HomeKit } from '../native/homekit-bridge';
+import { HomeKit, type HomeKitAccessory } from '../native/homekit-bridge';
 import { base64Of, drawProgramTile, isProgramTile, type TileHome } from '../tiles/program';
+import { tryProgram, type TileTry } from '../tiles/try';
 import { announceRelayWrite } from './relay-write';
 import { applyVirtualWrite, listVirtualAccessories, VIRTUAL_CHARACTERISTIC } from './virtual-accessories';
 
@@ -132,6 +133,26 @@ async function refreshAll(): Promise<void> {
   await drawAll();
 }
 
+/**
+ * The home's own accessories and Homecast's virtual ones, as one list: a tile
+ * can show a virtual number, a timer's time left or a message.
+ */
+async function accessoriesOf(homeId: string): Promise<HomeKitAccessory[]> {
+  return [
+    ...await HomeKit.listAccessories({ homeId, includeValues: true }),
+    ...listVirtualAccessories({ homeId }),
+  ];
+}
+
+/**
+ * Try a tile's program against a home this relay has, without saving or
+ * showing anything: whether it runs, what it draws, and what is wrong with it.
+ * This is how a program someone has just written is checked before it is kept.
+ */
+export async function tryTile(homeId: string, source: unknown, settings: unknown): Promise<TileTry> {
+  return tryProgram(source, settings, { name: await nameOf(homeId), accessories: await accessoriesOf(homeId) });
+}
+
 /** Draw every tile shown in a hosted home, and hand over the ones that changed. */
 async function drawAll(): Promise<void> {
   for (const homeId of hosted.values()) {
@@ -139,12 +160,7 @@ async function drawAll(): Promise<void> {
     if (shown.length === 0) continue;
     let accessories;
     try {
-      // The home's own accessories and Homecast's virtual ones, as one list:
-      // a tile can show a virtual number, a timer's time left or a message.
-      accessories = [
-        ...await HomeKit.listAccessories({ homeId, includeValues: true }),
-        ...listVirtualAccessories({ homeId }),
-      ];
+      accessories = await accessoriesOf(homeId);
     } catch {
       continue;   // the next round will have them
     }
