@@ -103,7 +103,7 @@ describe('the shipped implementation keeps the contract', () => {
     // mock, not the ordering that actually broke.
     const fs = await import('fs');
     const src = fs.readFileSync(
-      new URL('../websocket.ts', import.meta.url).pathname, 'utf8',
+      new URL('../websocket.ts', import.meta.url), 'utf8',
     );
     const cleanup = src.slice(src.indexOf('private cleanup('));
     expect(cleanup).toContain('failPendingRequests');

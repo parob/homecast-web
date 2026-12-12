@@ -50,6 +50,66 @@ const hosted = new Map<string, string>();
 const tiles = new Map<string, TileDefinition>();
 /** What was last drawn for each tile, so an unchanged tile is not sent again. */
 const drawn = new Map<string, string>();
+const currentDraw = new WeakMap<TileDefinition, symbol>();
+const deliveries = new Map<string, Promise<void>>();
+
+/** A draw starts before reading accessories. A slow read must not supersede
+ * a later one, even when the definition itself is unchanged. */
+function startDraw(tile: TileDefinition) {
+  const ticket = Symbol();
+  currentDraw.set(tile, ticket);
+  return () => currentDraw.get(tile) === ticket
+    && tiles.get(tile.id) === tile && hosted.has(key(tile.homeId));
+}
+
+// A non-cryptographic change detector. Compare both JPEGs, including font
+// changes that leave the markup intact, without retaining large encodings.
+function fingerprint(bytes: Uint8Array, html = ''): string {
+  let a = 2166136261;
+  let b = 5381;
+  for (let i = 0; i < bytes.length + html.length; i++) {
+    const n = i < bytes.length ? bytes[i] : html.charCodeAt(i - bytes.length);
+    a = Math.imul(a ^ n, 16777619);
+    b = Math.imul(b, 33) ^ n;
+  }
+  return [bytes.length, html.length, a, b].join(':');
+}
+
+/** A bridge call already in progress cannot be cancelled. Keep the next
+ * delivery behind it so a late completion cannot replace newer pixels. */
+async function deliver(homeId: string, tile: TileDefinition, current: () => boolean,
+  signature: string, images: () => [string, string]): Promise<void> {
+  const send = async () => {
+    if (!current() || drawn.get(tile.id) === signature) return;
+    try {
+      await HomeKit.appleHomeSetPicture(homeId, tile.id, ...images());
+      // Even an obsolete successful call changed native state. The next
+      // queued image must be sent, even if it matches an earlier signature.
+      if (current()) drawn.set(tile.id, signature);
+      else drawn.delete(tile.id);
+    } catch (error) {
+      drawn.delete(tile.id);
+      console.warn('[AppleHome] a tile was not handed over:', error);
+    }
+  };
+  const previous = deliveries.get(tile.id);
+  const next = previous ? previous.then(send, send) : send();
+  deliveries.set(tile.id, next);
+  try {
+    await next;
+  } finally {
+    if (deliveries.get(tile.id) === next) deliveries.delete(tile.id);
+  }
+}
+
+function invalidatePictures(homeId?: string): void {
+  for (const tile of tiles.values()) {
+    if (homeId && key(tile.homeId) !== key(homeId)) continue;
+    currentDraw.delete(tile);
+    drawn.delete(tile.id);
+  }
+}
+
 let settle: ReturnType<typeof setTimeout> | null = null;
 let drawTimer: ReturnType<typeof setInterval> | null = null;
 let roomsTimer: ReturnType<typeof setInterval> | null = null;
@@ -160,6 +220,7 @@ async function drawAll(): Promise<void> {
   for (const homeId of hosted.values()) {
     const shown = [...tiles.values()].filter((tile) => tile.appleHome && key(tile.homeId) === key(homeId));
     if (shown.length === 0) continue;
+    const jobs = shown.map(tile => ({ tile, current: startDraw(tile) }));
     let accessories;
     try {
       accessories = await accessoriesOf(homeId);
@@ -167,24 +228,23 @@ async function drawAll(): Promise<void> {
       continue;   // the next round will have them
     }
     const now = new Date();
-    for (const tile of shown) {
+    for (const { tile, current } of jobs) {
+      if (!current()) continue;
       // A tile drawn by its own program is drawn by the tile engine.
       if (isProgramTile(tile)) {
-        await handOverProgramTile(homeId, tile, { id: homeId, name: await nameOf(homeId), accessories });
+        try {
+          await handOverProgramTile(homeId, tile, { id: homeId, name: await nameOf(homeId), accessories }, current);
+        } catch {
+          console.warn('[AppleHome] a tile drawing failed. Will retry.');
+        }
         continue;
       }
       const content = tileContent(tile, accessories);
       // The picture carries the minute it was drawn, so that is part of what makes it new.
       const signature = `${JSON.stringify(content)}|${now.getHours()}:${now.getMinutes()}`;
-      if (drawn.get(tile.id) === signature) continue;
+      if (drawn.get(tile.id) === signature && !deliveries.has(tile.id)) continue;
       const pictures = drawTile(content, now);
-      if (!pictures) continue;
-      try {
-        await HomeKit.appleHomeSetPicture(homeId, tile.id, pictures.picture, pictures.glance);
-        drawn.set(tile.id, signature);
-      } catch (error) {
-        console.warn('[AppleHome] a tile was not handed over:', error);
-      }
+      if (pictures) await deliver(homeId, tile, current, signature, () => [pictures.picture, pictures.glance]);
     }
   }
 }
@@ -207,7 +267,8 @@ async function nameOf(homeId: string): Promise<string> {
  * both over when what it says has changed. A program that fails hands over
  * nothing, so Apple Home keeps the last picture that could be drawn.
  */
-async function handOverProgramTile(homeId: string, tile: TileDefinition, home: TileHome): Promise<void> {
+async function handOverProgramTile(homeId: string, tile: TileDefinition, home: TileHome, current: () => boolean): Promise<void> {
+  if (!current()) return;
   const size = { width: TILE_WIDTH, height: TILE_HEIGHT };
   const [picture, glance] = await Promise.all([
     drawProgramTile(tile, home, { ...size, view: 'picture' }, 'jpeg'),
@@ -219,14 +280,9 @@ async function handOverProgramTile(homeId: string, tile: TileDefinition, home: T
     console.warn('[AppleHome] a tile could not be drawn:', (picture.problems[0] ?? glance.problems[0])?.message);
     return;
   }
-  const signature = picture.html ?? '';
-  if (drawn.get(tile.id) === signature) return;
-  try {
-    await HomeKit.appleHomeSetPicture(homeId, tile.id, base64Of(whole), base64Of(middle));
-    drawn.set(tile.id, signature);
-  } catch (error) {
-    console.warn('[AppleHome] a tile was not handed over:', error);
-  }
+  if (!current()) return;
+  const signature = fingerprint(whole, picture.html) + '|' + fingerprint(middle, glance.html);
+  await deliver(homeId, tile, current, signature, () => [base64Of(whole), base64Of(middle)]);
 }
 
 // --- what the server tells the relay ---------------------------------------
@@ -249,10 +305,14 @@ export async function serveAll(bridges: Serving[], ownSerials: string[], forget:
     // know the call. Told to host nothing, that is no failure: it is hosting
     // nothing. Told to host something, it is, and the server must hear so.
     if (bridges.length > 0) throw error;
+    invalidatePictures();
     hosted.clear();
     keepDrawing();
     return { hosting: [] };
   }
+  const next = new Set(bridges.flatMap(bridge => bridge.homeId ? [key(bridge.homeId)] : []));
+  for (const id of hosted.keys()) if (!next.has(id)) invalidatePictures(id);
+  for (const id of next) if (!hosted.has(id)) invalidatePictures(id);
   hosted.clear();
   for (const bridge of bridges) {
     if (typeof bridge.homeId === 'string' && bridge.homeId) hosted.set(key(bridge.homeId), bridge.homeId);
@@ -265,12 +325,14 @@ export async function serveAll(bridges: Serving[], ownSerials: string[], forget:
 export async function serve(serving: Serving & Record<string, unknown>): Promise<unknown> {
   const result = await HomeKit.appleHomeServe(serving);
   if (typeof serving.homeId === 'string' && serving.homeId) hosted.set(key(serving.homeId), serving.homeId);
+  if (serving.homeId) invalidatePictures(serving.homeId);
   keepDrawing();
   schedule();
   return result;
 }
 
 export async function stop(homeId: string): Promise<unknown> {
+  invalidatePictures(homeId);
   hosted.delete(key(homeId));
   keepDrawing();
   return HomeKit.appleHomeStop(homeId);
@@ -358,6 +420,7 @@ export function resetAppleHomeHost(): void {
   hosted.clear();
   tiles.clear();
   drawn.clear();
+  deliveries.clear();
   if (settle) clearTimeout(settle);
   settle = null;
   if (drawTimer) clearInterval(drawTimer);

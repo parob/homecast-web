@@ -20,8 +20,9 @@ const SPARE_GIVES_WAY_BELOW = 0.75;
 const CARD_FIT_STEPS = 6;
 
 export class Painter {
-  /** The parts of the font asked for so far, loaded or not: each is asked for once. */
-  private readonly parts = new Map<FontPart, Promise<void>>();
+  private readonly pending = new Map<FontPart, Promise<boolean>>();
+  private readonly families = new Set<string>(['Inter']);
+  private readonly failures = new Map<FontPart, { attempts: number; retryAt: number }>();
 
   private constructor(private readonly renderer: Renderer, private readonly moreFonts?: EngineAssets['moreFonts']) {}
 
@@ -35,15 +36,33 @@ export class Painter {
   /** Load the parts of the font these characters need. Says whether anything new was loaded. */
   private async fontsFor(characters: Iterable<string>): Promise<boolean> {
     if (!this.moreFonts) return false;
-    const fresh = fontPartsFor(characters).filter((part) => !this.parts.has(part));
-    for (const part of fresh) {
-      this.parts.set(part, this.moreFonts(part)
-        .then(async (fonts) => { for (const font of fonts) await this.renderer.registerFont({ name: fontFamilyOf(part), weight: font.weight, data: font.data }); })
-        // A part that could not be fetched leaves its characters undrawn, and said so, as before.
-        .catch(() => undefined));
-    }
-    await Promise.all(fresh.map((part) => this.parts.get(part)));
-    return fresh.length > 0;
+    const wanted = fontPartsFor(characters);
+    const available = await Promise.all(wanted.map((part) => {
+      const name = fontFamilyOf(part);
+      if (this.families.has(name)) return true;
+      const waiting = this.pending.get(part);
+      if (waiting) return waiting;
+      const failure = this.failures.get(part);
+      if (failure && failure.retryAt > Date.now()) return false;
+      const request = this.moreFonts!(part).then(async (fonts) => {
+        if (!fonts.length) return false;
+        for (const font of fonts) await this.renderer.registerFont({ name, weight: font.weight, data: font.data });
+        this.families.add(name);
+        return true;
+      }).catch(() => false).then(loaded => {
+        if (loaded) this.failures.delete(part);
+        else {
+          // Retry once immediately, then back off up to one minute while offline.
+          const attempts = (failure?.attempts ?? 0) + 1;
+          const delay = attempts === 1 ? 0 : Math.min(60_000, 1000 * 2 ** (attempts - 2));
+          this.failures.set(part, { attempts, retryAt: Date.now() + delay });
+        }
+        return loaded;
+      }).finally(() => { this.pending.delete(part); });
+      this.pending.set(part, request);
+      return request;
+    }));
+    return available.some(Boolean);
   }
 
   async paint(html: string, size: TileSize, format: TileFormat): Promise<{ picture: TilePicture; problems: TileProblem[] }> {
@@ -51,7 +70,7 @@ export class Painter {
     // Characters no font here can draw are found while the picture is readied.
     const missing = new Set<string>();
     const ready = (em: number, lean = false) => this.renderer.prepare(source, {
-      width: size.width, height: size.height, css: [KIT_CSS, frameCss(size, em), ...(lean ? [LEAN_CSS] : [])],
+      width: size.width, height: size.height, css: [KIT_CSS, frameCss(size, em, [...this.families]), ...(lean ? [LEAN_CSS] : [])],
       loadFallbackFonts: (characters) => { for (const character of characters) missing.add(character); return undefined; },
     });
     let em = emFor(size);

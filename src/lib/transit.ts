@@ -238,6 +238,7 @@ export function noteCharacteristic(
   characteristicType: string,
   value: unknown,
   read: (characteristicType: string) => unknown,
+  localCommand = false,
 ): void {
   const asTarget = TRANSIT_PAIRS[characteristicType];
   if (asTarget) {
@@ -246,6 +247,12 @@ export function noteCharacteristic(
     const key = keyOf(accessoryId, characteristicType);
     const existing = entries.get(key)?.transit ?? null;
     const current = num(read(asTarget.current));
+
+    // A stopped blind can keep announcing its previous destination. A real
+    // local repeat has intent. An external move can still start from fresh
+    // activity below, even if the destination has not changed.
+    if (!localCommand && !existing && asTarget.halt && lastEnds.get(key)?.reason === 'stopped'
+      && num(read(characteristicType)) === target) return;
 
     // Already there: nothing to follow, and anything being followed is over.
     if (current !== null && same(current, target, asTarget.tolerance)) {

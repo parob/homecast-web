@@ -302,3 +302,25 @@ describe('telling whoever is drawing it', () => {
     expect(b.transit()).not.toBe(before);
   });
 });
+it('late echo of the old target after a halt', () => {
+  const b=blind(100);
+  b.set('target_position',0);
+  b.set('position_state',DECREASING);
+  b.set('current_position',55);
+  b.set('hold_position',true);
+  expect(b.transit()).toBeNull();
+  vi.advanceTimersByTime(2400);
+  b.set('target_position',0);
+  expect(b.transit()).toBeNull();
+});
+
+it('allows a deliberate local repeat and a new external move after a hold', () => {
+  const b = blind(100);
+  b.set('target_position', 0);
+  b.set('hold_position', true);
+  noteCharacteristic('BLIND', 'target_position', 0, t => t === 'current_position' ? 55 : 0, true);
+  expect(b.transit()).toMatchObject({ target: 0, from: 55 });
+  b.set('hold_position', true);
+  b.set('position_state', DECREASING);
+  expect(b.transit()?.started).toBe(true);
+});

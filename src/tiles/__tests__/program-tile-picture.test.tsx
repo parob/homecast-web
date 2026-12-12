@@ -53,3 +53,18 @@ describe('a program tile written for a newer kit than this device has', () => {
     expect(screen.getByTestId('tile-needs-newer').textContent).toBe('Reload Homecast to see this');
   });
 });
+
+it('identifies or removes an old picture after a redraw fails', async () => {
+  const view = render(<ProgramTilePicture tile={tile} accessories={[]} />);
+  await screen.findByRole('img');
+  seam.drawProgramTile.mockResolvedValue({ picture: null, problems: ['Could not draw'] });
+  view.rerender(<ProgramTilePicture tile={{ ...tile, settings: { range: '7d' } }} accessories={[]} />);
+  await waitFor(() => expect(view.container.querySelector('[data-tile-program="failed"]')).toBeTruthy());
+  expect(!view.container.querySelector('img') || !!screen.queryByRole('status')).toBe(true);
+});
+it('notices a kit version change when only metadata changes', async () => {
+  const view = render(<ProgramTilePicture tile={tile} accessories={[]} />);
+  await screen.findByRole('img');
+  view.rerender(<ProgramTilePicture tile={{ ...tile, program: { ...tile.program, kit: 99 } }} accessories={[]} />);
+  expect(screen.queryByTestId('tile-needs-newer')).toBeTruthy();
+});

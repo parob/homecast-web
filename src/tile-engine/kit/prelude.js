@@ -283,12 +283,12 @@
     }
     withAsks(home.accessories);
     for (const room of home.rooms) {
-      room.accessories = withAsks(home.accessories.filter((a) => a.roomId === room.id));
+      room.accessories = withAsks(home.accessories.filter((a) => a.roomId != null && same(a.roomId, room.id)));
       room.reading = (name) => room.accessories.reading(name);
       room.count = (name, value) => room.accessories.count(name, value);
     }
-    home.room = (name) => home.rooms.find((r) => r.id === name || same(r.name, name)) ?? null;
-    home.accessory = (name) => home.accessories.find((a) => a.id === name || same(a.name, name)) ?? null;
+    home.room = (name) => home.rooms.find((r) => same(r.id, name) || same(r.name, name)) ?? null;
+    home.accessory = (name) => home.accessories.find((a) => same(a.id, name) || same(a.name, name)) ?? null;
     home.count = (name, value) => home.accessories.count(name, value);
     home.where = (name, value) => home.accessories.where(name, value);
     offset = num(input.now?.offsetMinutes) ?? 0;

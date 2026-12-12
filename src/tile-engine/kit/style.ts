@@ -10,7 +10,7 @@ import { FONT_FAMILIES } from './fonts';
 import type { TileSize, TileTone } from '../types';
 
 /** Every family a tile's words are looked for in: Inter, then the parts of it loaded when a tile needs them. */
-const FAMILY = FONT_FAMILIES.map((family) => `'${family}'`).join(', ');
+const familyList = (families: readonly string[]) => families.map((family) => `'${family}'`).join(', ');
 
 /** A whole picture is 100em by 56.25em. */
 export const PICTURE_EMS = { width: 100, height: 56.25 } as const;
@@ -46,7 +46,7 @@ export const TONES: Record<TileTone, Colours> = {
 };
 
 const BASE = `
-.hc-tile { display: flex; flex-direction: column; gap: 1.5em; width: 100%; height: 100%; box-sizing: border-box; padding: ${PADDING.y}em ${PADDING.x}em; font-family: ${FAMILY}; overflow: hidden; }
+.hc-tile { display: flex; flex-direction: column; gap: 1.5em; width: 100%; height: 100%; box-sizing: border-box; padding: ${PADDING.y}em ${PADDING.x}em; overflow: hidden; }
 .hc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 2em; font-size: 4.6em; font-weight: 600; white-space: nowrap; }
 .hc-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .hc-right { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
@@ -175,8 +175,8 @@ export function smallestCardEm(size: TileSize): number {
  */
 export const LEAN_CSS = '.hc-frame .hc-spare { display: none; }';
 
-export function frameCss(size: TileSize, em: number = emFor(size)): string {
-  const frame = `.hc-frame { display: flex; width: ${px(size.width)}; height: ${px(size.height)}; font-size: ${em.toFixed(4)}px; font-family: ${FAMILY}; overflow: hidden; }`;
+export function frameCss(size: TileSize, em: number = emFor(size), families: readonly string[] = FONT_FAMILIES): string {
+  const frame = `.hc-frame { display: flex; width: ${px(size.width)}; height: ${px(size.height)}; font-size: ${em.toFixed(4)}px; font-family: ${familyList(families)}; overflow: hidden; }`;
   if (size.view === 'glance') return `${frame}\n.hc-frame .hc-tile { padding: ${GLANCE.y.toFixed(3)}em ${GLANCE.x.toFixed(3)}em; }`;
   if (size.view === 'card') {
     // A card writes its own name, so the tile's heading is left off.

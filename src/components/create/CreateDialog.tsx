@@ -40,12 +40,12 @@ export function CreateDialog({ open, onOpenChange, contextName, options, onChoos
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {/* No autofocus: it would ring the first row as though it were chosen. */}
-      <DialogContent className="gap-0 p-0 sm:max-w-md" data-testid="create-dialog" onOpenAutoFocus={e => e.preventDefault()}>
+      <DialogContent className="grid-rows-[auto_minmax(0,1fr)] gap-0 p-0 sm:max-w-md" data-testid="create-dialog" onOpenAutoFocus={e => e.preventDefault()}>
         <DialogHeader className="px-6 pb-3 pt-6 text-left">
           <DialogTitle>Create</DialogTitle>
           <DialogDescription>{contextName ? `In ${contextName}` : 'Choose what to make'}</DialogDescription>
         </DialogHeader>
-        <div className="border-t pb-2">
+        <div className="min-h-0 overflow-y-auto overscroll-contain border-t pb-2">
           {options.map(id => {
             const Icon = ICONS[id];
             const { label, description } = CREATE_OPTION_META[id];

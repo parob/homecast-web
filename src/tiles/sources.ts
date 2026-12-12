@@ -67,10 +67,16 @@ export function asData(fetched: Fetched, now: number = Date.now()): TileSourceDa
   return { ok: true, data: text, at: Number.isFinite(at) ? at : now };
 }
 
-interface Held { data: TileSourceData; until: number }
+interface Held { data: TileSourceData; checked: number; retryAt?: number }
 const held = new Map<string, Held>();
 const asking = new Map<string, Promise<void>>();
-let notHereUntil = 0;
+let session = 0;
+
+function remember(key: string, value: Held) {
+  held.delete(key);
+  held.set(key, value);
+  if (held.size > 256) held.delete(held.keys().next().value!);
+}
 
 const NOT_HERE: TileSourceData = { ok: false, reason: 'Not available here' };
 /** What a program is told about an address that has been asked for and not answered yet. */
@@ -89,29 +95,41 @@ export async function sourcesFor(
   if (wanted.length === 0) return {};
   const out: Record<string, TileSourceData> = {};
   // A tile with no home has nobody to fetch for.
-  if (!homeId || now() < notHereUntil) {
+  const current = session;
+  if (!homeId) {
     for (const [name] of wanted) out[name] = NOT_HERE;
     return out;
   }
   const key = (address: string) => `${homeId.toUpperCase()}|${address}`;
   const due = wanted.filter(([, source]) => {
     const has = held.get(key(source.address));
-    return (!has || has.until <= now()) && !asking.has(key(source.address));
+    if (asking.has(key(source.address))) return false;
+    if (!has) return true;
+    const age = now() - has.checked;
+    if (age < 0) return true;
+    if (has.retryAt) return now() >= has.retryAt;
+    return age >= (has.data.ok ? everyMs(source.every) : SOONEST_MS);
   });
   if (due.length > 0) {
     const names = due.map(([name, source]) => ({ name, address: source.address, everySeconds: Math.round(everyMs(source.every) / 1000) }));
     const going = ask(homeId, names).then((answers) => {
+      if (session !== current) return;
       for (const [name, source] of due) {
         const answer = answers.find((entry) => entry.name === name);
         const data = answer ? asData(answer, now()) : { ok: false as const, reason: 'Could not be fetched' };
         // A failure is asked for again sooner than a success, but not at once.
-        held.set(key(source.address), { data, until: now() + (data.ok ? everyMs(source.every) : SOONEST_MS) });
+        // An hourly reader must not extend the cache life of a five-minute reader.
+        const checked = data.ok ? Math.min(now(), data.at) : now();
+        remember(key(source.address), { data, checked });
       }
     }).catch(() => {
       // The server does not know the question (an older one), or cannot be reached.
-      notHereUntil = now() + NOT_HERE_MS;
+      if (session !== current) return;
+      for (const [, source] of due) {
+        remember(key(source.address), { data: NOT_HERE, checked: now(), retryAt: now() + NOT_HERE_MS });
+      }
     }).finally(() => {
-      for (const [, source] of due) asking.delete(key(source.address));
+      if (session === current) for (const [, source] of due) asking.delete(key(source.address));
     });
     for (const [, source] of due) asking.set(key(source.address), going);
   }
@@ -119,15 +137,18 @@ export async function sourcesFor(
   if (pending.length > 0) await Promise.race([Promise.all(pending), new Promise((resolve) => setTimeout(resolve, WAIT_MS))]);
   for (const [name, source] of wanted) {
     const has = held.get(key(source.address));
-    // What was fetched before is better than nothing while a newer answer is on its way.
-    out[name] = has?.data ?? (now() < notHereUntil ? NOT_HERE : STILL);
+    if (session !== current) out[name] = NOT_HERE;
+    else if (asking.has(key(source.address))) out[name] = STILL;
+    else if (has?.data.ok && now() - has.checked >= everyMs(source.every)) {
+      out[name] = { ok: false, reason: 'Reading is out of date' };
+    } else out[name] = has?.data ?? STILL;
   }
   return out;
 }
 
-/** Forget everything fetched. For tests. */
+/** Invalidate in-flight requests too when changing account. */
 export function forgetSources(): void {
   held.clear();
   asking.clear();
-  notHereUntil = 0;
+  session++;
 }

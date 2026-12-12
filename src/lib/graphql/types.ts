@@ -1127,6 +1127,7 @@ export interface AdminUserSummary {
   sessionCount: number;
   homeCount: number;
   totalAccessoryCount: number;
+  automationCount?: number;
   recentControlCommands: number;
   recentCharacteristicUpdates: number;
   emailVerified: boolean;
@@ -1986,6 +1987,7 @@ export interface ManagedRelayInfo {
   totalWebClientCount: number;
   totalSubscriptionCount: number;
   totalWebhookCount: number;
+  totalAutomationCount?: number;
 }
 
 export interface MyManagedRelayInfoResponse {
@@ -2318,6 +2320,13 @@ export interface AnalyticsDashboard {
 }
 
 export interface AnalyticsInternalData {
+  mqtt?: {
+    enabledHomes: number;
+    customBrokers: number;
+    connectedClients: number;
+    retainedMessages: number;
+    browserSessions: number;
+  } | null;
   environment: string;
   kpis: AnalyticsKPIs;
   signups: TimeseriesPoint[];
