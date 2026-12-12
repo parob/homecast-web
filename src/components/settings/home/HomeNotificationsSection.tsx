@@ -59,7 +59,7 @@ export function HomeNotificationsSection({ home }: { home: { id: string; name: s
   return (
     <div data-home-section="notifications">
       <SettingsRow
-        title={`Notifications on this ${device}`}
+        title={`From ${home.name} on this ${device}`}
         // The switch looks like the ones on the Automations page, where a
         // switch means something else. So the row says what this one silences
         // and what it leaves alone — and that it is this device's answer, not

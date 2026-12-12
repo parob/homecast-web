@@ -195,13 +195,13 @@ export function HomeAppleHomeSection({ home, breadcrumb }: Props) {
 
       {info.state === 'disconnected' && (
         <SettingsNotice tone="amber">
-          Your tiles say No Response in Apple Home. It usually comes back by itself. If it doesn’t, open Homecast at home.
+          Your tiles may show No Response in Apple Home. It usually comes back by itself. If it doesn’t, open Homecast at home.
         </SettingsNotice>
       )}
 
       {added && (
         <SettingsGroup
-          title="Shown in Apple Home"
+          title="Selected for Apple Home"
           action={<button type="button" className="font-medium text-primary hover:underline" onClick={() => setChoosing(true)}>Choose</button>}
         >
           {rows.length === 0 && (

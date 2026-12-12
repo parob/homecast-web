@@ -127,7 +127,7 @@ export function AccountSection({ userEmail, logout, resetAndUninstall, plan, pla
           <SettingsGroup title="Profile" id="profile">
             <SettingsRow
               title={<span className="text-xs font-normal text-muted-foreground">Signed in as</span>}
-              description={<span className="text-sm font-medium text-foreground">{userEmail}</span>}
+              description={<span className="text-sm font-medium text-foreground [overflow-wrap:anywhere]">{userEmail}</span>}
             />
           </SettingsGroup>
         ) : (
