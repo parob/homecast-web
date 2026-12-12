@@ -11,6 +11,7 @@ import { isCommunity, config, isRelaySetupComplete, isRelayMode } from '@/lib/co
 import { isRelayCapable as checkRelayCapable } from '@/relay';
 import { handleGraphQL } from '@/server/local-graphql';
 import { clearPersistedHomeKitCache } from '@/hooks/useHomeKitData';
+import { forgetTileRetries } from '@/lib/apple-home/tile-retry';
 import { forgetSources } from '@/tiles/sources';
 import { clearSeriesCache } from '@/history/seriesCache';
 import { clearCameraSnapshots, setCameraSnapshotAccount } from '@/lib/camera-snapshot-cache';
@@ -74,6 +75,7 @@ function clearAuthToken() {
   clearPersistedHomeKitCache();
   // Same argument for Analytics: recorded history is per-user data behind a
   // per-home opt-in, and must not outlive the session that fetched it.
+  forgetTileRetries();
   forgetSources();
   clearSeriesCache();
   clearCameraSnapshots();
@@ -604,6 +606,7 @@ const CloudAuthProvider = ({ children }: { children: ReactNode }) => {
           console.log('[Homecast] Token removed by native app, clearing session...');
           setUser(null);
           apolloClient.clearStore();
+          forgetTileRetries();
           forgetSources();
           clearSeriesCache();
           clearCameraSnapshots();

@@ -452,3 +452,18 @@ describe('handing an edited tile to Agent', () => {
     expect(screen.getByTestId('tile-program-origin').textContent).toBe('Started as Warmest rooms');
   });
 });
+
+it('recovers a deleted draft without restoring its publication or Apple Home identity', async () => {
+  const { onSave } = open({ tile: {
+    id: 'gone', kind: 'parts', homeId: HOME, name: 'Clock', parts: [{ type: 'clock' }],
+    appleHome: true, appleHomeRoomId: 'R-HALL', nameFromAppleHome: true, updatedAt: 'v1',
+  } });
+  onSave.mockResolvedValueOnce('This tile has been deleted. Save a new copy to keep your changes.');
+  await save(onSave);
+  fireEvent.click(await screen.findByText('Save as a new Homecast tile'));
+  await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+  const copy = onSave.mock.calls[1][0];
+  expect(copy.appleHome).toBe(false);
+  expect(copy.id ?? copy.updatedAt ?? copy.appleHomeRoomId ?? copy.nameFromAppleHome).toBeUndefined();
+  expect(copy.name).toBe('Clock');
+});

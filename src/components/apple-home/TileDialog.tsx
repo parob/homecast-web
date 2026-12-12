@@ -310,7 +310,7 @@ export function TileDialog({
     if (!typedName.trim() && suggested.name !== tileAutoName(suggestedParts, accessories, rooms)) setTypedName(suggested.name);
   };
 
-  const persist = async (): Promise<boolean> => {
+  const persist = async (copy = false): Promise<boolean> => {
     if (saving) return false;
     if (notSaveable) {
       setProblem(notSaveable);
@@ -319,7 +319,12 @@ export function TileDialog({
     setSaving(true);
     setProblem(null);
     try {
-      const whyNot = await onSave(draft);
+      // A recovered draft is a new Homecast-only tile. It must never reclaim
+      // the old Apple Home identity or silently publish another accessory.
+      const whyNot = await onSave(copy ? {
+        ...draft, id: undefined, updatedAt: undefined, appleHome: false,
+        appleHomeRoomId: undefined, nameFromAppleHome: undefined,
+      } : draft);
       if (whyNot) setProblem(whyNot);
       return !whyNot;
     } catch (error) {
@@ -623,6 +628,12 @@ export function TileDialog({
             </div>
 
             {problem && <p className="text-xs text-red-500" role="alert">{problem}</p>}
+            {tile && problem && /This tile has (changed|been deleted)/.test(problem) && (
+              <Button className="w-full" variant="outline" disabled={saving || !!notSaveable}
+                onClick={async () => { if (await persist(true)) onOpenChange(false); }}>
+                Save as a new Homecast tile
+              </Button>
+            )}
             <Button className="w-full" disabled={saving || !!notSaveable} onClick={() => void save()} data-testid="tile-save">
               {saving ? 'Saving…' : notSaveable ?? 'Save'}
             </Button>

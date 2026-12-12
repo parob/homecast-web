@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { readdirSync, readFileSync } from 'fs';
 import { join, relative } from 'path';
@@ -59,7 +60,7 @@ describe('nothing but lib/uuid calls crypto.randomUUID', () => {
   // Mac never reproduces it (WKWebView on localhost is a secure context), so
   // only a test can catch it before a LAN client does.
   it('finds no raw call outside src/lib/uuid.ts', () => {
-    const root = new URL('../../', import.meta.url).pathname;
+    const root = fileURLToPath(new URL('../../', import.meta.url));
     const offenders: string[] = [];
     const walk = (dir: string) => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {

@@ -1,5 +1,5 @@
 import { toast } from 'sonner';
-import { randomUUID } from '@/lib/uuid';
+import { reserveTile } from '@/lib/apple-home/tile-retry';
 import { APPLE_HOME_UPDATE_EVENT } from '@/server/websocket';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@apollo/client/react';
@@ -42,14 +42,18 @@ export function useTileWriter(homeId: string | undefined, refetch: () => Promise
     if (pending.current) return 'Still saving the previous change.';
     const { updatedAt, ...definition } = tile;
     const data = JSON.stringify(definition);
-    const tileId = tile.id ?? creates.current.get(data) ?? randomUUID();
-    if (!tile.id) creates.current.set(data, tileId);
+    const key = JSON.stringify([homeId, data]);
     pending.current = true;
     try {
+      const retry = tile.id ? undefined : await reserveTile(homeId, data, creates.current.get(key));
+      const tileId = tile.id ?? retry?.id;
+      if (retry) creates.current.set(key, retry.id);
       await saveTile({ variables: {
         homeId, tileId, data, expectedUpdatedAt: tile.id ? updatedAt : 'new',
       } });
-      if (await refreshAfterWrite(refetch)) creates.current.delete(data);
+      retry?.confirm();
+      creates.current.delete(key);
+      await refreshAfterWrite(refetch);
       return null;
     } catch (error) {
       return error instanceof Error ? error.message : 'Could not save it.';

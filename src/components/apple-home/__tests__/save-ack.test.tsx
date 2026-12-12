@@ -48,3 +48,22 @@ it('sends the original version outside the stored JSON and surfaces conflicts', 
   });
   expect(refetch).not.toHaveBeenCalled();
 });
+
+it('reuses a pending ID after a reload, scopes by home and never persists the tile text', async () => {
+  const { webcrypto } = await import('node:crypto');
+  const { reserveTile, forgetTileRetries } = await import('@/lib/apple-home/tile-retry');
+  vi.stubGlobal('crypto', webcrypto);
+  try {
+    const first = await reserveTile('HOME', 'private text');
+    expect(sessionStorage.length).toBeGreaterThan(0);
+    expect(JSON.stringify(sessionStorage)).not.toContain('private text');
+    expect((await reserveTile('HOME', 'private text')).id).toBe(first.id);
+    expect((await reserveTile('OTHER', 'private text')).id).not.toBe(first.id);
+    first.confirm();
+    expect((await reserveTile('HOME', 'private text')).id).not.toBe(first.id);
+    forgetTileRetries();
+    expect(sessionStorage.getItem('hc.tile-retry.v1')).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
