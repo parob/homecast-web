@@ -310,13 +310,33 @@ export function TileDialog({
     if (!typedName.trim() && suggested.name !== tileAutoName(suggestedParts, accessories, rooms)) setTypedName(suggested.name);
   };
 
-  const save = async () => {
+  const persist = async (copy = false): Promise<boolean> => {
+    if (saving) return false;
+    if (notSaveable) {
+      setProblem(notSaveable);
+      return false;
+    }
     setSaving(true);
     setProblem(null);
-    const whyNot = await onSave(draft);
-    setSaving(false);
-    if (whyNot) setProblem(whyNot);
-    else onOpenChange(false);
+    try {
+      // A recovered draft is a new Homecast-only tile. It must never reclaim
+      // the old Apple Home identity or silently publish another accessory.
+      const whyNot = await onSave(copy ? {
+        ...draft, id: undefined, updatedAt: undefined, appleHome: false,
+        appleHomeRoomId: undefined, nameFromAppleHome: undefined,
+      } : draft);
+      if (whyNot) setProblem(whyNot);
+      return !whyNot;
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : 'Could not save this tile.');
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const save = async () => {
+    if (await persist()) onOpenChange(false);
   };
 
   // What the person has changed here since the tile was opened, as one comparison.
@@ -333,16 +353,7 @@ export function TileDialog({
    */
   const changeWithAgent = async () => {
     if (!tile) return;
-    if (edited && !notSaveable) {
-      setSaving(true);
-      setProblem(null);
-      const whyNot = await onSave(draft);
-      setSaving(false);
-      if (whyNot) {
-        setProblem(whyNot);
-        return;
-      }
-    }
+    if (edited && !(await persist())) return;
     handToAgent(changeTileWithAgent({ ...tile, name: draft.name }));
   };
 
@@ -617,6 +628,12 @@ export function TileDialog({
             </div>
 
             {problem && <p className="text-xs text-red-500" role="alert">{problem}</p>}
+            {tile && problem && /This tile has (changed|been deleted)/.test(problem) && (
+              <Button className="w-full" variant="outline" disabled={saving || !!notSaveable}
+                onClick={async () => { if (await persist(true)) onOpenChange(false); }}>
+                Save as a new Homecast tile
+              </Button>
+            )}
             <Button className="w-full" disabled={saving || !!notSaveable} onClick={() => void save()} data-testid="tile-save">
               {saving ? 'Saving…' : notSaveable ?? 'Save'}
             </Button>

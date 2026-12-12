@@ -341,4 +341,85 @@ describe('a tile drawn by its own program, handed to Apple Home', () => {
     expect(drawn.calls).toEqual([]);
     expect(native.appleHomeSetPicture).not.toHaveBeenCalled();
   });
+
+
+  it('sends a changed glance once even when the full picture stays unchanged', async () => {
+    await host.serveAll([{ homeId: HOME }], []);
+    host.syncTiles([clock]);
+    await settled();
+    drawn.next = view => view === 'glance' ? picture([3], '<p>Tea</p>') : picture([1, 1, 1], '<p>07:10</p>');
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(native.appleHomeSetPicture).toHaveBeenCalledTimes(2);
+    expect(native.appleHomeSetPicture).toHaveBeenLastCalledWith(HOME, 'clock', btoa('\x01\x01\x01'), btoa('\x03'));
+  });
+
+  it('sends corrected pixels for the same markup after font recovery', async () => {
+    await host.serveAll([{ homeId: HOME }], []);
+    host.syncTiles([clock]);
+    await settled();
+    drawn.next = view => picture(view === 'glance' ? [2, 2] : [9], '<p>07:10</p>');
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(native.appleHomeSetPicture).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['remove', 'stop', 'replace'])('discards a draw completed after %s', async (action) => {
+    let finish!: () => void;
+    const ready = new Promise<void>(resolve => {finish = resolve;});
+    drawn.next = async () => {await ready; return picture([7], 'Stale');};
+    await host.serveAll([{ homeId: HOME }], []);
+    host.syncTiles([clock]);
+    await settled();
+    expect(drawn.calls.length).toBe(2);
+    if (action === 'remove') host.removeTile(clock.id);
+    if (action === 'stop') await host.stop(HOME);
+    if (action === 'replace') host.upsertTile({ ...clock, name: 'New' });
+    finish();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(native.appleHomeSetPicture).not.toHaveBeenCalled();
+  });
+
+  it('discards an old drawing after a newer draw of the same definition finishes', async () => {
+    let finish!: () => void;
+    const ready = new Promise<void>(resolve => {finish = resolve;});
+    drawn.next = async () => {await ready; return picture([1], 'Old');};
+    await host.serveAll([{ homeId: HOME }], []);
+    host.syncTiles([clock]);
+    await settled();
+    expect(drawn.calls.length).toBe(2);
+    draws('New');
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(native.appleHomeSetPicture).toHaveBeenCalledTimes(1);
+    finish();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(native.appleHomeSetPicture).toHaveBeenCalledTimes(1);
+  });
+
+  it('serialises a newer native call behind a slow one even if the image reverts', async () => {
+    await host.serveAll([{ homeId: HOME }], []);
+    host.syncTiles([clock]);
+    await settled();
+    let finish!: () => void;
+    native.appleHomeSetPicture.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ ok: true });
+    }));
+    draws('intermediate');
+    await vi.advanceTimersByTimeAsync(31_000);
+    draws('<p>07:10</p>');
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(native.appleHomeSetPicture).toHaveBeenCalledTimes(2);
+    finish();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(native.appleHomeSetPicture).toHaveBeenCalledTimes(3);
+  });
+
+  it('offers the unchanged picture when this home is hosted again', async () => {
+    await host.serveAll([{ homeId: HOME }], []);
+    host.syncTiles([clock]);
+    await settled();
+    expect(native.appleHomeSetPicture).toHaveBeenCalledTimes(1);
+    await host.stop(HOME);
+    await host.serveAll([{ homeId: HOME }], []);
+    await settled();
+    expect(native.appleHomeSetPicture).toHaveBeenCalledTimes(2);
+  });
 });

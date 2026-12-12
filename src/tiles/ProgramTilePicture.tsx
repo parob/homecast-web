@@ -9,7 +9,7 @@ import { drawProgramTile, needsNewerHomecast, wordsOf } from './program';
 import { homeSnapshot } from './snapshot';
 
 interface Props {
-  tile: Pick<TileDefinition, 'kind' | 'program' | 'settings' | 'name'> & { homeId?: string };
+  tile: Pick<TileDefinition, 'kind' | 'program' | 'settings' | 'name'> & { homeId?: string; id?: string };
   accessories: HomeKitAccessory[];
   /** As `TilePicture`: the whole tile, what a room in Apple Home keeps of it, or a card of any shape. */
   view?: 'picture' | 'room' | 'card';
@@ -38,7 +38,7 @@ export function ProgramTilePicture({ tile, accessories, view = 'picture', inset,
   const recording = transport ? false : analyticsAvailableFor(tile.homeId) ? true : undefined;
   const card = view === 'card';
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
-  const [drawn, setDrawn] = useState<{ url: string; words: string } | null>(null);
+  const [result, setDrawn] = useState<{ identity: string; url: string; words: string } | null>(null);
   const [failed, setFailed] = useState(false);
   // The minute, so a tile that shows the time keeps it.
   const [minute, setMinute] = useState(() => Math.floor(Date.now() / 60000));
@@ -72,26 +72,37 @@ export function ProgramTilePicture({ tile, accessories, view = 'picture', inset,
   const width = card ? size?.width ?? 0 : PICTURE.width;
   const height = card ? size?.height ?? 0 : PICTURE.height;
 
+  const behind = needsNewerHomecast(tile);
+  const identity = JSON.stringify([tile.id, tile.homeId, source, tile.program?.kit, settings, view,
+    width, height, insetKey, recording, transport?.shareHash]);
+  const drawn = !behind && result?.identity === identity ? result : null;
   useEffect(() => {
-    if (!source || width < 1 || height < 1) return;
+    if (behind || !source || width < 1 || height < 1) {
+      setDrawn(null);
+      return;
+    }
     let stale = false;
     const wanted: TileSize = card ? { width, height, view: 'card', inset } : { ...PICTURE, view: view === 'room' ? 'glance' : 'picture' };
     void drawProgramTile(tile, { id: tile.homeId, name: homeName, accessories, rooms, recording }, wanted, 'svg').then((drawing) => {
       if (stale) return;
-      if (!drawing.picture) {
+      if (!drawing.picture || drawing.problems.some(problem => problem.kind === 'cannot_draw')) {
+        setDrawn(null);
         setFailed(true);
         return;
       }
       setFailed(false);
-      setDrawn({ url: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(String(drawing.picture.data))}`, words: wordsOf(drawing.html) });
+      setDrawn({ identity, url: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(String(drawing.picture.data))}`, words: wordsOf(drawing.html) });
+    }).catch(() => {
+      if (stale) return;
+      setDrawn(null);
+      setFailed(true);
     });
     return () => { stale = true; };
     // `seen` and `settings` stand for the lists they were made from.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [source, settings, seen, minute, view, width, height, insetKey, tile.homeId, recording]);
+  }, [identity, behind, seen, minute]);
 
-  const behind = needsNewerHomecast(tile);
-  const label = drawn?.words || tile.name || 'Tile';
+  const label = [tile.name, drawn?.words].filter(Boolean).join(' · ') || 'Tile';
   const picture = drawn
     ? <img src={drawn.url} alt={label} draggable={false} className={card ? 'absolute inset-0 h-full w-full' : view === 'room' ? 'absolute left-1/2 top-0 h-full max-w-none -translate-x-1/2' : 'block h-auto w-full'} />
     : behind

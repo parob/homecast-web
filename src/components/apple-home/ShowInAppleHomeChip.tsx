@@ -1,11 +1,10 @@
 import { useContext } from 'react';
-import { getApolloContext, useMutation, useQuery } from '@apollo/client/react';
+import { getApolloContext, useQuery } from '@apollo/client/react';
 import { Check, House } from 'lucide-react';
 import { toast } from 'sonner';
 import { readTile } from '@/lib/apple-home/info';
-import { SAVE_TILE } from '@/lib/graphql/mutations';
 import { TILES } from '@/lib/graphql/queries';
-import { useAppleHome } from './useAppleHome';
+import { useAppleHome, useTileWriter } from './useAppleHome';
 
 interface Props {
   homeId: string;
@@ -37,14 +36,17 @@ export function ShowInAppleHomeChip(props: Props) {
 function Chip({ homeId, name, accessoryId, characteristicType, unit, className, pressedClassName }: Props) {
   const { info } = useAppleHome(homeId);
   const offered = info.available && info.canManage;
-  const { data, refetch } = useQuery<{ tiles: Array<{ entityId: string; dataJson: string }> }>(TILES, {
+  const { data, refetch } = useQuery<{ tiles: Array<{ entityId: string; dataJson: string; updatedAt?: string }> }>(TILES, {
     variables: { homeId }, skip: !offered, fetchPolicy: 'cache-and-network', errorPolicy: 'ignore',
   });
-  const [saveTile, { loading }] = useMutation(SAVE_TILE);
+  const { writeTile, loading } = useTileWriter(homeId, refetch);
   if (!offered) return null;
 
   const existing = (data?.tiles ?? [])
-    .map((row) => readTile(row.dataJson, row.entityId))
+    .map((row) => {
+      const tile = readTile(row.dataJson, row.entityId);
+      return tile && { ...tile, updatedAt: row.updatedAt };
+    })
     .find((tile) => tile?.kind === 'reading'
       && tile.accessoryId?.toUpperCase() === accessoryId.toUpperCase()
       && tile.characteristicType === characteristicType);
@@ -55,10 +57,10 @@ function Chip({ homeId, name, accessoryId, characteristicType, unit, className, 
       ? { ...existing, appleHome: !shown }
       : { name, homeId, kind: 'reading' as const, accessoryId, characteristicType, unit: unit ?? undefined, appleHome: true };
     try {
-      await saveTile({ variables: { homeId, tileId: existing?.id, data: JSON.stringify(tile) } });
-      await refetch();
-      if (shown) toast.success('No longer in Apple Home');
-      else toast.success(info.state === 'not_added' || info.state === 'adding' ? 'Saved. It appears once Apple Home is added.' : 'Shown in Apple Home');
+      const problem = await writeTile(tile);
+      if (problem) return toast.error(problem);
+      if (shown) toast.success('Saved. Removing from Apple Home…');
+      else toast.success(info.state === 'not_added' || info.state === 'adding' ? 'Saved. It appears once Apple Home is added.' : 'Saved for Apple Home');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not change it');
     }

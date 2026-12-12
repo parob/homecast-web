@@ -86,8 +86,8 @@ export function AppleHomeShowProvider({ homeId, homeName, info, begin, accessori
     if (!offered || !homeId) return;
     void (async () => {
       const said = (shown: boolean) => {
-        if (!shown) toast.success('No longer in Apple Home');
-        else if (!notAdded) toast.success('Shown in Apple Home');
+        if (!shown) toast.success('Saved. Removing from Apple Home…');
+        else if (!notAdded) toast.success('Saved for Apple Home');
       };
       try {
         const stood = tileOf(accessory);
@@ -157,7 +157,7 @@ export function AppleHomeShowProvider({ homeId, homeName, info, begin, accessori
     const tile = deleting;
     setDeleting(null);
     setEditor(null);
-    const whyNot = await things.deleteTile(tile.id);
+    const whyNot = await things.deleteTile(tile.id, tile.updatedAt);
     if (whyNot) toast.error(whyNot);
   };
 

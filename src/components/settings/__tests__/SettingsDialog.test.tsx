@@ -544,7 +544,9 @@ describe('SettingsDialog on a phone', () => {
     open();
     const card = index().getByTestId('settings-index-account');
     expect(within(card).getByTestId('settings-index-account-name').textContent).toBe('Alex Morgan');
-    expect(within(card).getByTestId('settings-index-account-detail').textContent).toBe('alex@example.com · Standard plan');
+    const detail = within(card).getByTestId('settings-index-account-detail');
+    expect(within(detail).getByText('alex@example.com').className).not.toContain('truncate');
+    expect(within(detail).getByText('Standard plan').className).toContain('block');
     expect(card.textContent).toContain('AM');
     // So Account is not also a row.
     expect(index().queryByTestId('settings-index-account-row')).toBeNull();
