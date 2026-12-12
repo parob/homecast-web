@@ -118,12 +118,12 @@ export function accessorySnapshot(accessory: HomeKitAccessory, roomName?: string
 
 /** A home as a program is handed it. A tile's own stand-in in a room is not an accessory and is left out. */
 export function homeSnapshot(name: string, accessories: readonly HomeKitAccessory[], rooms: readonly SnapshotRoom[]): HomeSnapshot {
-  const roomNames = new Map(rooms.map((room) => [room.id, room.name]));
+  const roomNames = new Map(rooms.map((room) => [room.id.toLowerCase(), room.name]));
   return {
     name,
     rooms: rooms.map((room) => ({ id: room.id, name: room.name })),
     accessories: accessories
       .filter((accessory) => !(accessory as { homecastTile?: unknown }).homecastTile)
-      .map((accessory) => accessorySnapshot(accessory, accessory.roomId ? roomNames.get(accessory.roomId) : undefined)),
+      .map((accessory) => accessorySnapshot(accessory, accessory.roomId ? roomNames.get(accessory.roomId.toLowerCase()) : undefined)),
   };
 }

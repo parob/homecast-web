@@ -1,3 +1,5 @@
+import { toast } from 'sonner';
+import { randomUUID } from '@/lib/uuid';
 import { APPLE_HOME_UPDATE_EVENT } from '@/server/websocket';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@apollo/client/react';
@@ -18,7 +20,47 @@ import { invalidateCommunityAccessories } from '@/server/connection';
 const WATCHING_MS = 3_000;
 const RESTING_MS = 20_000;
 
-interface StoredRow { entityId: string; dataJson: string }
+async function refreshAfterWrite(refetch: () => Promise<unknown>): Promise<boolean> {
+  try {
+    const result = await refetch();
+    if (result && typeof result === 'object' && 'error' in result && result.error) throw result.error;
+    return true;
+  } catch {
+    toast.info('Change saved. Refresh to see the latest tiles.');
+    return false;
+  }
+}
+
+/** Keep the same create ID until its outcome is known. Never retry a write just
+ * because the subsequent read failed. Analytics and dashboard use this path. */
+export function useTileWriter(homeId: string | undefined, refetch: () => Promise<unknown>) {
+  const [saveTile, state] = useMutation(SAVE_TILE);
+  const creates = useRef(new Map<string, string>());
+  const pending = useRef(false);
+  const writeTile = useCallback(async (tile: TileDraft): Promise<string | null> => {
+    if (!homeId) return 'No home.';
+    if (pending.current) return 'Still saving the previous change.';
+    const { updatedAt, ...definition } = tile;
+    const data = JSON.stringify(definition);
+    const tileId = tile.id ?? creates.current.get(data) ?? randomUUID();
+    if (!tile.id) creates.current.set(data, tileId);
+    pending.current = true;
+    try {
+      await saveTile({ variables: {
+        homeId, tileId, data, expectedUpdatedAt: tile.id ? updatedAt : 'new',
+      } });
+      if (await refreshAfterWrite(refetch)) creates.current.delete(data);
+      return null;
+    } catch (error) {
+      return error instanceof Error ? error.message : 'Could not save it.';
+    } finally {
+      pending.current = false;
+    }
+  }, [homeId, saveTile, refetch]);
+  return { writeTile, loading: !!state?.loading };
+}
+
+interface StoredRow { entityId: string; dataJson: string; updatedAt?: string }
 
 /** The room and the name of each stored thing, as one comparable line. */
 function whereAndWhat(rows: StoredRow[] | undefined): string {
@@ -109,7 +151,7 @@ export function useAppleHomeThings(homeId: string | undefined, options: { skip?:
     variables: { homeId }, skip, fetchPolicy: 'cache-and-network', errorPolicy: 'ignore',
   });
   const [saveAccessory] = useMutation(SAVE_VIRTUAL_ACCESSORY);
-  const [saveTile] = useMutation(SAVE_TILE);
+  const { writeTile } = useTileWriter(homeId, tilesQuery.refetch);
   const [deleteTileMutation] = useMutation(DELETE_TILE);
 
   // The server follows Apple Home: a thing moved or renamed in the Home app is
@@ -157,7 +199,7 @@ export function useAppleHomeThings(homeId: string | undefined, options: { skip?:
     const list: TileDefinition[] = [];
     for (const row of tilesQuery.data?.tiles ?? []) {
       const tile = readTile(row.dataJson, row.entityId);
-      if (tile) list.push(tile);
+      if (tile) list.push({ ...tile, updatedAt: row.updatedAt });
     }
     return list;
   }, [tilesQuery.data]);
@@ -176,37 +218,25 @@ export function useAppleHomeThings(homeId: string | undefined, options: { skip?:
   }, [homeId, saveAccessory, accessoriesQuery]);
 
   const setTileShown = useCallback(async (tile: TileDefinition, shown: boolean) => {
-    if (!homeId) return;
-    await saveTile({ variables: { homeId, tileId: tile.id, data: JSON.stringify({ ...tile, appleHome: shown }) } });
-    await tilesQuery.refetch();
-  }, [homeId, saveTile, tilesQuery]);
+    const problem = await writeTile({ ...tile, appleHome: shown });
+    if (problem) toast.error(problem);
+  }, [writeTile]);
 
-  /** Make a tile, or change one. Resolves with why not, or null. */
-  const saveTileDraft = useCallback(async (tile: TileDraft): Promise<string | null> => {
+  const deleteTile = useCallback(async (tileId: string, expectedUpdatedAt?: string): Promise<string | null> => {
     if (!homeId) return 'No home.';
     try {
-      await saveTile({ variables: { homeId, tileId: tile.id, data: JSON.stringify(tile) } });
-      await tilesQuery.refetch();
-      return null;
-    } catch (error) {
-      return error instanceof Error ? error.message : 'Could not save it.';
-    }
-  }, [homeId, saveTile, tilesQuery]);
-
-  const deleteTile = useCallback(async (tileId: string): Promise<string | null> => {
-    try {
-      await deleteTileMutation({ variables: { tileId } });
-      await tilesQuery.refetch();
-      return null;
+      await deleteTileMutation({ variables: { tileId, homeId, expectedUpdatedAt } });
     } catch (error) {
       return error instanceof Error ? error.message : 'Could not delete it.';
     }
-  }, [deleteTileMutation, tilesQuery]);
+    await refreshAfterWrite(refetchTiles);
+    return null;
+  }, [homeId, deleteTileMutation, refetchTiles]);
 
   const shownCount = tiles.filter((tile) => tile.appleHome).length + showable.filter((accessory) => accessory.appleHome).length;
 
   return {
-    tiles, accessories: showable, shownCount, setAccessoryShown, setTileShown, saveTile: saveTileDraft, deleteTile,
+    tiles, accessories: showable, shownCount, setAccessoryShown, setTileShown, saveTile: writeTile, deleteTile,
     /** The tiles have been asked for and answered, so "no tiles" is known and not just not yet heard. */
     loaded: !!tilesQuery.data,
   };

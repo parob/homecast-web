@@ -102,3 +102,39 @@ describe('what a program is handed for the addresses it names', () => {
     expect(got.b).toEqual({ ok: false, reason: 'Could not be fetched' });
   });
 });
+
+it('5 minute reader can refresh an address another tile keeps for an hour', async () => {
+  const ask = vi.fn().mockResolvedValue([{ name: 'forecast', ok: true, body: '12' }]);
+  const view = (every: string) => manifest({ forecast: { address: 'https://example.com/forecast', every } });
+  await sourcesFor('H1', view('1 hour'), ask, now);
+  clock += 6 * 60000;
+  await sourcesFor('H1', view('5 min'), ask, now);
+  expect(ask).toHaveBeenCalledTimes(2);
+});
+it('another home can use a different feed after a transport failure', async () => {
+  const ask = vi.fn().mockResolvedValue([{ name: 'b', ok: true, body: '7' }]);
+  await sourcesFor('H1', ONE, vi.fn().mockRejectedValue(new Error('offline')), now);
+  clock += 60000;
+  const next = await sourcesFor('H2', manifest({ b: { address: 'https://example.org/b' } }), ask, now);
+  expect(next.b.ok).toBe(true);
+});
+
+it('discards replies from a previous account even if the new account uses the same home', async () => {
+  let finish!: (value: unknown) => void;
+  const pending = sourcesFor(
+    'H1',
+    ONE,
+    vi.fn().mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    ),
+    now,
+  );
+  forgetSources();
+  const ask = vi.fn().mockResolvedValue([{ name: 'forecast', ok: true, body: 'fresh' }]);
+  await sourcesFor('H1', ONE, ask, now);
+  finish([{ name: 'forecast', ok: true, body: 'private' }]);
+  expect((await pending).forecast.ok).toBe(false);
+  expect((await sourcesFor('H1', ONE, ask, now)).forecast).toMatchObject({ data: 'fresh' });
+});

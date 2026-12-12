@@ -60,6 +60,7 @@ export function fromGraphQLConditions(
   conditions: ReadonlyArray<AutomationTriggerCondition | HomeKitCondition> | null | undefined,
 ): HomeKitCondition[] {
   return (conditions ?? []).map((raw) => {
+    if (!raw || typeof raw !== 'object') return compact({ type: 'unknown' });
     const c = raw as AutomationTriggerCondition & { conditions?: unknown };
     if (c.type === 'group') {
       const parts = decoded(c.conditions);
@@ -136,8 +137,18 @@ function writable(c: HomeKitCondition): boolean {
  * skips anything else: at most one condition, and that an equality.
  */
 export function canRewriteConditions(trigger: TriggerLike | null | undefined): boolean {
+  if (trigger?.conditions != null && !Array.isArray(trigger.conditions)) return false;
   const conditions = fromGraphQLConditions(trigger?.conditions);
-  if (readsConditionsExactly(trigger)) return conditionLeaves(conditions).every(writable);
+  if (readsConditionsExactly(trigger)) {
+    const supported = (item: HomeKitCondition): boolean => {
+      if (!item || typeof item !== 'object') return false;
+      if (item.type !== 'group') return writable(item);
+      return ['and', 'or', 'not'].includes(item.operator ?? '')
+        && Array.isArray(item.conditions) && item.conditions.length > 0
+        && item.conditions.every(supported);
+    };
+    return conditions.every(supported);
+  }
   return conditions.length <= 1
     && conditions.every((c) => c.type === 'characteristic' && writable(c) && isEquality(c.operator));
 }

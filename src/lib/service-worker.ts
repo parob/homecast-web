@@ -35,6 +35,7 @@ function shouldRegister(): boolean {
 }
 
 export function initServiceWorker(): void {
+  if (isDemo) return;
   if (!('serviceWorker' in navigator)) return;
 
   if (!shouldRegister()) {

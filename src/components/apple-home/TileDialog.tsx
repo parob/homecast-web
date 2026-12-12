@@ -310,13 +310,28 @@ export function TileDialog({
     if (!typedName.trim() && suggested.name !== tileAutoName(suggestedParts, accessories, rooms)) setTypedName(suggested.name);
   };
 
-  const save = async () => {
+  const persist = async (): Promise<boolean> => {
+    if (saving) return false;
+    if (notSaveable) {
+      setProblem(notSaveable);
+      return false;
+    }
     setSaving(true);
     setProblem(null);
-    const whyNot = await onSave(draft);
-    setSaving(false);
-    if (whyNot) setProblem(whyNot);
-    else onOpenChange(false);
+    try {
+      const whyNot = await onSave(draft);
+      if (whyNot) setProblem(whyNot);
+      return !whyNot;
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : 'Could not save this tile.');
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const save = async () => {
+    if (await persist()) onOpenChange(false);
   };
 
   // What the person has changed here since the tile was opened, as one comparison.
@@ -333,16 +348,7 @@ export function TileDialog({
    */
   const changeWithAgent = async () => {
     if (!tile) return;
-    if (edited && !notSaveable) {
-      setSaving(true);
-      setProblem(null);
-      const whyNot = await onSave(draft);
-      setSaving(false);
-      if (whyNot) {
-        setProblem(whyNot);
-        return;
-      }
-    }
+    if (edited && !(await persist())) return;
     handToAgent(changeTileWithAgent({ ...tile, name: draft.name }));
   };
 

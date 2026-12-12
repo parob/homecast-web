@@ -90,7 +90,7 @@ export const MasonryGrid: React.FC<MasonryGridProps> = ({
   if (!enabled) {
     return (
       <div
-        ref={gridElementRef}
+        ref={gridElementRef} data-agent-device-grid={registerGrid ? 'true' : undefined}
         className={className}
         style={{
           ...style,

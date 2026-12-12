@@ -390,6 +390,19 @@ describe('the ways to Agent from the tile editor', () => {
 });
 
 describe('handing an edited tile to Agent', () => {
+  it('incomplete draft stays open when handed to Agent', () => {
+    const onSave = vi.fn();
+    const onOpenChange = vi.fn();
+    const tile: TileDefinition = { id: 'T9', name: 'Morning', homeId: 'H1', kind: 'parts', parts: [{ type: 'clock' }] };
+    render(<TileDialog open onOpenChange={onOpenChange} homeId="H1" accessories={[]} tile={tile} appleHomeOffered={false} onSave={onSave} />);
+    fireEvent.change(screen.getByTestId('tile-name'), { target: { value: 'Breakfast' } });
+    fireEvent.click(screen.getByRole('button', {name: /^Remove /}));
+    expect(screen.getByTestId('tile-save').hasAttribute('disabled')).toBe(true);
+    fireEvent.click(screen.getByTestId('tile-change-with-agent'));
+    expect(launched).toHaveLength(0);
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
   const launched: Array<{ about?: { name?: string } }> = [];
   let stop = () => {};
   beforeEach(() => {

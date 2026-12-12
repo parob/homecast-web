@@ -109,3 +109,24 @@ describe('describeCondition', () => {
       .toMatch(/^Alarm .* is at least 20/);
   });
 });
+
+describe('group rewrite flags match the native shape rules', () => {
+  for (const [kind, operator, conditions, expected] of [
+    ['valid', 'or', JSON.stringify([HOME, OFF]), true],
+    ['empty', 'or', '[]', false],
+    ['null child', 'or', '[null]', false],
+    ['scalar child', 'or', '[12]', false],
+    ['invalid JSON', 'or', 'missing', false],
+    ['unknown operator', 'neither', JSON.stringify([HOME]), false],
+    ['nested empty', 'and', JSON.stringify([HOME, { type: 'group', operator: 'not', conditions: [] }]), false],
+  ] as const) {
+    it(kind, () => {
+      const can = canRewriteConditions({
+        type: 'event',
+        conditionGroups: true,
+        conditions: [{ type: 'group', operator, conditions } as AutomationTriggerCondition],
+      });
+      expect(can).toBe(expected);
+    });
+  }
+});
