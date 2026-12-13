@@ -201,9 +201,25 @@
     <path d="M0 298 Q63 263 152 318 T279 326 T423 346 T594 338 T763 324 Q882 254 960 281 V540 H0Z" fill="#db575e" opacity=".57"/>
   </svg>`;
 
-  const daybreakChart = (points, x, fraction, guides) => {
-    const px = p => 8 + x(p.t) * 630;
-    const py = p => 91 - fraction(p.v) * 83;
+  // Three round values, with half degrees for a quiet day. Allow readings
+  // to extend 20% of a step past the outside rules, inside the plot.
+  const degreeScale = (minimum, maximum) => {
+    const span = maximum - minimum;
+    const quantum = span < 2 ? .5 : span < 20 ? 1 : 5;
+    const middle = Math.round((minimum + span / 2) / quantum) * quantum;
+    const radius = Math.max(maximum - middle, middle - minimum);
+    const step = Math.max(1, Math.ceil(radius / (1.2 * quantum) - 1e-9)) * quantum;
+    const y = value => 56 - 40 * (value - middle) / step;
+    const ticks = [middle + step, middle, middle - step].map(v => ({ label: v + '°', y: y(v) }));
+    const length = Math.max(...ticks.map(t => t.label.length));
+    if (length > 7 || !Number.isFinite(step)) return null;
+    return { ticks, y, left: 77 + (length - 3) * 16 };
+  };
+
+  const daybreakChart = (points, x, fraction, guides, scale) => {
+    const left = scale?.left ?? 8;
+    const px = p => left + x(p.t) * (638 - left);
+    const py = p => scale ? scale.y(p.v) : 91 - fraction(p.v) * 83;
     const first = points[0], last = points[points.length - 1];
     // Horizontal tangents pass through each sample without overshooting it.
     // Dense histories already read as a curve and need a compact path.
@@ -214,19 +230,29 @@
       const prior = points[i-1], mid = ((px(prior) + px(p)) / 2).toFixed(2);
       return 'C' + mid + ' ' + py(prior).toFixed(2) + ' ' + mid + ' ' + py(p).toFixed(2) + ' ' + end;
     }).join(' ');
-    const ridge = trace + ' Q694 14 850 78 V400 H-204 V142 Q-81 29 ' + px(first) + ' ' + py(first) + 'Z';
+    // Keep the horizon between the dark and light labels regardless of
+    // the first reading. Only the cream line represents measured samples.
+    const slope = scale ? `Q-55 17 ${left-38} 35 C${left-12} 40 ${left-20} ${py(first)}` : 'Q-81 29';
+    const ridge = trace + ' Q694 14 850 78 V400 H-204 V142 ' + slope + ' ' + px(first) + ' ' + py(first) + 'Z';
+    const times = guides ? [0,1,2,3].map(i => 'M' + (left + i * (638-left) / 3) + ' 8v101').join(' ') : '';
+    // The 646-unit plot sits inside a wider landscape. HTML labels use
+    // the same vertical scale as its SVG (54 em / 400 units).
+    const labels = scale?.ticks.map(({ label, y }, i) => html`<div class="hc-degree-tick" style="position:absolute;display:flex;justify-content:center;align-items:center;left:0;top:${(y-16)*.135}em;width:${(left-23)*100/646}%;height:4.32em">
+      <span style="line-height:1;font-size:3.51em;font-weight:600;letter-spacing:-.035em;color:${i ? '#fff9e6' : palette.ink}">${label}</span></div>`);
     return html`<div style="position:relative;width:100%;height:15em;flex:none">
       <svg viewBox="-204 0 1054 400" preserveAspectRatio="none" style="position:absolute;left:-31.58%;top:0;width:163.16%;height:54em">
         <defs><linearGradient id="ridge" x1="0" y1="0" x2="0" y2="264" gradientUnits="userSpaceOnUse">
           <stop stop-color="#c34854"/><stop offset=".5" stop-color="${palette.accent}"/><stop offset="1" stop-color="#59244e"/>
         </linearGradient></defs>
         <path d="${ridge}" fill="url(#ridge)"/>
-        ${guides ? html`<path d="M8 8v101 M218 8v101 M428 8v101 M638 8v101" stroke="#fff6e4" stroke-width="1.1" stroke-opacity=".36" fill="none"/>` : ''}
+        ${times ? html`<path d="${times}" stroke="#fff6e4" stroke-width="1.1" stroke-opacity="${scale ? .24 : .36}" fill="none"/>` : ''}
+        ${scale?.ticks.map(({ y }, i) => html`<path d="M${left-14} ${y}H638" stroke="#fff9e6" stroke-width="1.55" stroke-opacity="${i === 1 ? .62 : .4}"/>
+          <path d="M${left-17} ${y}h11" stroke="#fff9e6" stroke-width="2.4" stroke-linecap="round" stroke-opacity=".88"/>`)}
         <path d="${trace}" fill="none" stroke="#fff9de" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
         <circle cx="${px(last)}" cy="${py(last)}" r="19" fill="#fffaed" opacity=".36"/>
         <circle cx="${px(last)}" cy="${py(last)}" r="10" fill="#fffaed"/>
         <circle cx="${px(last)}" cy="${py(last)}" r="5.5" fill="${palette.accent}"/>
-      </svg></div>`;
+      </svg>${labels}</div>`;
   };
 
   const detailed = (plot) => {
@@ -275,7 +301,9 @@
         const arrow = Number(delta) === 0 ? 'M2 10H18 M11 3L18 10L11 17' : Number(delta) > 0 ? 'M3 17L17 3 M3 3H17V17' : 'M3 3L17 17 M3 17H17V3';
         const trendLine = change ? html`<div class="hc-trend"><svg viewBox="0 0 20 20" style="height:.76em;width:.76em"><path d="${arrow}" stroke="${palette.muted}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg><span>${signed} in 1 hour</span></div>` : note(focus);
         const labels = detail === 'simple' ? '' : axisLabels;
-        return html`<div class="hc-reading hc-area"><div class="hc-measure">${hero}<div class="hc-aside">${trendLine}${note(targetLabel || range)}</div></div>${daybreakChart(points,x,fraction,labels && plot.guides)}<div style="position:relative">${labels}</div></div>`;
+        const scale = labels && /^°[CF]?$/.test(suffix) ? degreeScale(minimum, maximum) : null;
+        const inset = scale ? (scale.left - 8) * 100 / 646 : 0;
+        return html`<div class="hc-reading hc-area"><div class="hc-measure">${hero}<div class="hc-aside">${trendLine}${note(targetLabel || range)}</div></div>${daybreakChart(points,x,fraction,labels && plot.guides,scale)}<div style="position:relative;margin-left:${inset}%">${labels}</div></div>`;
       }
       const area = html`<path d="${trace} V100 H${(x(points[0].t)*98+1).toFixed(2)} Z" fill="${accent}" fill-opacity="0.25"></path>`;
       return html`<div class="hc-reading hc-area"><div class="hc-measure">${value}<div class="hc-aside">${note(focus)}${note(targetLabel || range)}</div></div>${marks([area,spark],12)}${detail === 'simple' ? '' : axisLabels}</div>`;

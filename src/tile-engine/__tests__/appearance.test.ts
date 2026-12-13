@@ -43,15 +43,46 @@ describe('tile appearance', () => {
     expect(result.html).toContain('url(#glow)');
     expect(result.html).toContain('url(#ridge)');
     expect(result.html).toContain('>20.8</span><span class="hc-degrees">°C');
-    // The 24 h series runs from x=8 to x=638. The peak is 16 hours in.
-    expect(result.html).toContain('M8.00 91.00 C218.00 91.00 218.00 8.00 428.00 8.00');
+    // After the label gutter the 24 h series runs from x=77 to x=638.
+    // The peak is 16 hours in. Both samples use the same scale as the rules.
+    expect(result.html).toContain('M77.00 94.00 C264.00 94.00 264.00 28.00 451.00 28.00');
+    expect(result.html).toContain('M77 8v101 M264 8v101 M451 8v101 M638 8v101');
     const falling = stretch(24, { unit: '°F', points: [24,1,0].map((h,i) => ({ t: AT.ms - h*3600000, v: 72-i })) });
     const other = await engine.draw({ source: temperature }, input({ history: { day: falling } }), size);
     expect(other.problems).toEqual([]);
     expect(other.html).toContain('>°F</span>');
     expect(other.html).toContain('-1.0° in 1 hour');
     const simple = await engine.draw({ source: temperature, appearance: { detail: 'simple' } }, data, size);
-    expect(simple.html).not.toMatch(/hc-trend|hc-axis|Low |High /);
+    expect(simple.html).not.toMatch(/hc-trend|hc-axis|hc-degree-tick|Low |High /);
+  });
+
+  it.each([
+    [[18.2, 22.4, 20.8], ['22°', '20°', '18°']],
+    [[16.4, 17.2, 16.6], ['17.5°', '17°', '16.5°']],
+    [[20, 20, 20], ['20.5°', '20°', '19.5°']],
+    [[-10.5, -10, -10.5], ['-9.5°', '-10°', '-10.5°']],
+    [[68, 72, 69], ['72°', '70°', '68°']],
+  ])('draws three legible guides for %j', async (values, labels) => {
+    const points = values.map((v,i) => ({ t: AT.ms - (2-i)*3600000, v }));
+    const given = input({ history: { day: stretch(24, { points }) } });
+    const result = await engine.draw({ source }, given, size);
+    expect(result.problems).toEqual([]);
+    const ticks = result.html!.matchAll(/class="hc-degree-tick"[^>]*>\s*<span[^>]*>([^<]+)</g);
+    expect(Array.from(ticks, match => match[1])).toEqual(labels);
+    expect(result.html).not.toMatch(/NaN|Infinity/);
+    expect(result.html?.match(/M[0-9]+ (?:16|56|96)H638/g)).toHaveLength(3);
+  });
+
+  it('respects hidden axes, non-degree readings and other layouts', async () => {
+    for (const program of [
+      { source: source.replace("unit: '°'", "unit: '°', axis: false") },
+      { source: source.replace("unit: '°'", "unit: '%'") },
+      { source, appearance: { theme: 'blue' as const } },
+    ]) {
+      const drawing = await engine.draw(program, data, size);
+      expect(drawing.problems).toEqual([]);
+      expect(drawing.html).not.toContain('hc-degree-tick');
+    }
   });
 
   it('mixes art and chart, and leaves gaps in columns for missing samples', async () => {
