@@ -92,6 +92,8 @@ export const TileWidget: React.FC<WidgetProps> = memo(({
   accessory,
   onToggle,
   onSlider,
+  onSetValue,
+  getEffectiveValue,
   disabled,
   compact,
   expanded,
@@ -169,7 +171,10 @@ export const TileWidget: React.FC<WidgetProps> = memo(({
         locationSubtitle={locationSubtitle}
       >
         {showHero && preview.expanded && !shortScreen && accessory.roomId && (
-          <CameraRoomRows camera={accessory} onToggle={onToggle} onSlider={onSlider} disabled={disabled} />
+          <CameraRoomRows
+            camera={accessory} iconStyle={iconStyle} disabled={disabled}
+            onToggle={onToggle} onSlider={onSlider} onSetValue={onSetValue} getEffectiveValue={getEffectiveValue}
+          />
         )}
       </WidgetCard>
     </CameraTileFrame>

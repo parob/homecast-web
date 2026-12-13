@@ -135,7 +135,7 @@ export const DoorbellWidget: React.FC<WidgetProps> = memo(({
     >
       {immersive && !shortScreen && (
         <CameraRoomRows
-          compact camera={accessory} iconStyle={iconStyle} disabled={disabled}
+          camera={accessory} iconStyle={iconStyle} disabled={disabled}
           onToggle={onToggle} onSlider={onSlider} onSetValue={onSetValue} getEffectiveValue={getEffectiveValue}
         />
       )}

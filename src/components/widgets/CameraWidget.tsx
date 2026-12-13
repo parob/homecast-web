@@ -346,7 +346,7 @@ export const CameraWidget: React.FC<WidgetProps> = memo(({
     >
       {showHero && preview.expanded && !shortScreen && (
         <CameraRoomRows
-          compact camera={accessory} iconStyle={iconStyle} disabled={disabled}
+          camera={accessory} iconStyle={iconStyle} disabled={disabled}
           onToggle={onToggle} onSlider={onSlider} onSetValue={onSetValue} getEffectiveValue={getEffectiveValue}
         />
       )}

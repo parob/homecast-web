@@ -77,9 +77,12 @@ test.describe('tiles in their rooms', () => {
     // Opened, it is the same picture the card showed.
     await expect(opened.locator('canvas[role="img"][data-one-picture]')).toBeVisible();
     // As a camera's view has: the same room, each with its own control.
-    const under = page.locator('[data-camera-room]');
-    await expect(under).toBeVisible();
-    await expect(under.getByText('Ceiling Light', { exact: true })).toBeVisible();
+    const grid = page.locator('[data-camera-room-grid]');
+    const light = grid.locator('[data-camera-room-row]').filter({ hasText: 'Ceiling Light' });
+    await expect(light.locator('[data-tile-reading]')).toBeVisible();
+    await light.getByRole('button', { name: 'Off', exact: true }).click();
+    await expect(light.getByRole('button', { name: 'Off', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(opened).toBeVisible();
     await page.locator('[data-camera-close]').click();
     await expect(opened).toHaveCount(0);
   });
