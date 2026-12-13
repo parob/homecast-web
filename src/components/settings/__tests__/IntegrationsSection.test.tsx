@@ -128,6 +128,7 @@ describe('IntegrationsSection', () => {
     expect(page.queryByTestId('app-homes-save')).toBeNull();
     fireEvent.click(within(homes()[1]).getByRole('radio', { name: 'Off' }));
     expect(chosen(homes()[1])).toBe('Off');
+    expect(page.getByTestId('app-current-access').textContent).toBe('Can control County Hall. Can view Beach House.');
     expect(state.mutate).not.toHaveBeenCalled();
     state.mutate.mockResolvedValue({ data: { updateAuthorizedApp: { success: true } } });
     fireEvent.click(page.getByTestId('app-homes-save'));
@@ -192,6 +193,7 @@ describe('IntegrationsSection', () => {
       expect(within(page.getByTestId('app-can-control')).getByLabelText('Yes')).toBeTruthy();
       expect(page.queryAllByTestId('app-home')).toHaveLength(0);
       expect(page.queryByRole('radio')).toBeNull();
+      expect(page.getByRole('button', { name: 'Retry' })).toBeTruthy();
       expect(page.getByTestId('app-homes-fixed').textContent).toContain('Chosen when connected');
       // Removing it is still there.
       expect(page.getByTestId('app-remove')).toBeTruthy();
@@ -232,6 +234,15 @@ describe('IntegrationsSection', () => {
         clientId: 'c1', homePermissions: JSON.stringify({ HALL: 'control', BEACH: 'view' }),
       } }));
     });
+  });
+
+  it('keeps the saved roles of two homes with the same name separate', () => {
+    state.data.set(GET_CACHED_HOMES, { cachedHomes: HOMES.map(home => ({ ...home, name: 'House' })) });
+    show(false);
+    fireEvent.click(screen.getByTestId('connected-app'));
+    expect(screen.getByTestId('app-current-access').textContent).toBe(
+      'Can control House (…HALL). Can view House (…BEACH).',
+    );
   });
 
   it('reads an app with no list at all as reaching no homes', () => {

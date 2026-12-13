@@ -96,17 +96,25 @@ export function ConnectedAppsGroup({ openAppId, onOpenApp, onCloseApp }: Connect
   const open = (app: AuthorizedAppInfo) => (onOpenApp ? onOpenApp(app.clientId, appName(app)) : setOwnOpenId(app.clientId));
   const close = () => (onCloseApp ? onCloseApp() : setOwnOpenId(null));
 
-  const { data, loading, refetch } = useQuery<GetAuthorizedAppsResponse>(
+  const { data, loading, error, refetch } = useQuery<GetAuthorizedAppsResponse>(
     GET_AUTHORIZED_APPS,
     { fetchPolicy: 'cache-and-network' },
   );
-  const { data: homesData } = useQuery<GetCachedHomesResponse>(
+  const { data: homesData, refetch: reloadHomes } = useQuery<GetCachedHomesResponse>(
     GET_CACHED_HOMES,
     { fetchPolicy: 'cache-first' },
   );
 
   const homes = useMemo(() => homesData?.cachedHomes ?? [], [homesData]);
   const apps = data?.authorizedApps || [];
+  const summary = (app: AuthorizedAppInfo) => {
+    const reach = appReach(app.homePermissions, homes, app.homes);
+    // A display name alone cannot establish that every home is covered.
+    if (reach.kind === 'known' && reach.homes.length && [homes, app.homes ?? []].some(
+      list => new Set(list.map(home => home.name)).size < list.length,
+    )) return 'Review home access';
+    return reachWords(reach);
+  };
   const openApp = openId ? apps.find(app => app.clientId === openId) ?? null : null;
 
   // The app whose page was open is gone (removed here, or from elsewhere):
@@ -117,8 +125,9 @@ export function ConnectedAppsGroup({ openAppId, onOpenApp, onCloseApp }: Connect
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [missing]);
 
+  const retry = () => { void Promise.allSettled([refetch(), reloadHomes()]); };
   if (openApp) {
-    return <ConnectedAppPage app={openApp} homes={homes} onClose={close} onChanged={() => { void refetch(); }} />;
+    return <ConnectedAppPage retry={retry} app={openApp} homes={homes} onClose={close} onChanged={() => { void refetch(); }} />;
   }
 
   return (
@@ -127,7 +136,10 @@ export function ConnectedAppsGroup({ openAppId, onOpenApp, onCloseApp }: Connect
       {loading && apps.length === 0 && (
         <SettingsRow description={<span className="inline-flex items-center gap-2"><Loader2 className="h-3 w-3 animate-spin" /> Loading apps…</span>} />
       )}
-      {!loading && apps.length === 0 && (
+      {!loading && error && (
+        <SettingsRow title="Couldn’t check connected apps" control={<button type="button" className="text-primary" onClick={retry}>Retry</button>} />
+      )}
+      {!loading && !error && apps.length === 0 && (
         <SettingsRow
           title="No connected apps"
           description="You haven't authorized any third-party applications to access your Homecast account."
@@ -144,7 +156,7 @@ export function ConnectedAppsGroup({ openAppId, onOpenApp, onCloseApp }: Connect
           // six scope tags every app is granted alike, and two dates.
           description={(
             <span data-testid="connected-app-summary">
-              {reachWords(appReach(app.homePermissions, homes, app.homes))} · {usedWords(app.lastUsedAt)}
+              {summary(app)} · {usedWords(app.lastUsedAt)}
             </span>
           )}
           control={<ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/50" aria-hidden="true" />}
@@ -173,7 +185,8 @@ export function ConnectedAppsGroup({ openAppId, onOpenApp, onCloseApp }: Connect
  * has can be named from here (`appReach`). Otherwise a new list written from
  * this page would replace homes it cannot see.
  */
-function ConnectedAppPage({ app, homes, onClose, onChanged }: {
+function ConnectedAppPage({ app, homes, onClose, onChanged, retry }: {
+  retry: () => void;
   app: AuthorizedAppInfo;
   homes: readonly { id: string; name: string }[];
   onClose: () => void;
@@ -246,6 +259,17 @@ function ConnectedAppPage({ app, homes, onClose, onChanged }: {
   const name = appName(app);
   // What it can do now — not what has been chosen and not yet saved.
   const can = reachCan(reach);
+  // The summary follows the saved grants, including while choices are being edited.
+  // Keep identically named homes distinct when their grants differ.
+  const named = app.homes ?? homes;
+  const labelFor = (home: { id: string; name: string }) =>
+    [...homes, ...named].some(other => other.id !== home.id && other.name === home.name)
+      ? `${home.name} (…${home.id.slice(-6)})` : home.name;
+  const access = named.map(home => {
+    const label = labelFor(home);
+    return saved[home.id] === 'control' ? `Can control ${label}.`
+      : saved[home.id] === 'view' ? `Can view ${label}.` : null;
+  }).filter(Boolean).join(' ');
   const connected = shortDate(app.createdAt);
   const facts = [connected && `Connected ${connected}`, app.lastUsedAt ? `last ${usedWords(app.lastUsedAt)}` : 'never used']
     .filter(Boolean).join(' · ');
@@ -279,7 +303,16 @@ function ConnectedAppPage({ app, homes, onClose, onChanged }: {
         />
       )}
 
-      <SettingsGroup title="It can" id="app-can">
+      <SettingsGroup title="Current access" id="app-can">
+        <SettingsRow testId="app-current-access" title={
+          <span className="font-normal [overflow-wrap:anywhere]">
+            {reach.kind === 'unnamed' ? (
+              <>Couldn’t match the saved permissions to your homes.{' '}
+                <button type="button" className="font-medium text-primary hover:underline" onClick={retry}>Retry</button>
+              </>
+            ) : access || 'No access to any home.'}
+          </span>
+        } />
         <SettingsRow testId="app-can-see" title={<span className="font-normal">See your homes and accessories</span>} control={mark(can.see)} />
         <SettingsRow testId="app-can-control" title={<span className="font-normal">Control accessories and run scenes</span>} control={mark(can.control)} />
       </SettingsGroup>
@@ -313,10 +346,10 @@ function ConnectedAppPage({ app, homes, onClose, onChanged }: {
             <SettingsRow
               key={home.id}
               testId="app-home"
-              title={<span className="font-normal">{home.name}</span>}
+              title={<span className="font-normal">{labelFor(home)}</span>}
               control={(
                 <SettingsSegmented<HomeChoice>
-                  ariaLabel={`${name} in ${home.name}`}
+                  ariaLabel={`${name} in ${labelFor(home)}`}
                   value={draft[home.id] ?? 'off'}
                   options={HOME_CHOICES}
                   onChange={choice => choose(home.id, choice)}

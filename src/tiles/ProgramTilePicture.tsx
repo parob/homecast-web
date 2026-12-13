@@ -9,7 +9,7 @@ import { drawProgramTile, needsNewerHomecast, placeOnePicture, wordsOf } from '.
 import { homeSnapshot } from './snapshot';
 
 interface Props {
-  tile: Pick<TileDefinition, 'kind' | 'program' | 'settings' | 'name'> & { homeId?: string };
+  tile: Pick<TileDefinition, 'kind' | 'program' | 'settings' | 'name'> & { homeId?: string; id?: string };
   accessories: HomeKitAccessory[];
   /**
    * Where it is shown: the whole picture, what a room in Apple Home keeps of
@@ -47,7 +47,7 @@ export function ProgramTilePicture({ tile, accessories, view = 'picture', inset,
   // A card and an opened tile fill what they are put in, so that is measured.
   const boxed = card || view === 'opened';
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
-  const [drawn, setDrawn] = useState<{ url: string; words: string; oneView: boolean } | null>(null);
+  const [result, setDrawn] = useState<{ identity: string; url: string; words: string; oneView: boolean } | null>(null);
   // Drawn again shortly when history or an address was still being read: it is there the next time.
   const [again, setAgain] = useState(0);
   const tries = useRef(0);
@@ -85,30 +85,42 @@ export function ProgramTilePicture({ tile, accessories, view = 'picture', inset,
   const width = card ? size?.width ?? 0 : PICTURE.width;
   const height = card ? size?.height ?? 0 : PICTURE.height;
 
+  const behind = needsNewerHomecast(tile);
+  const identity = JSON.stringify([tile.id, tile.homeId, source, tile.program?.kit, settings, view,
+    width, height, insetKey, recording, transport?.shareHash]);
+  useEffect(() => { tries.current = 0; }, [identity]);
+  const drawn = !behind && result?.identity === identity ? result : null;
   useEffect(() => {
-    if (!source || width < 1 || height < 1) return;
+    if (behind || !source || width < 1 || height < 1) {
+      setDrawn(null);
+      return;
+    }
     let stale = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
     const wanted: TileSize = card ? { width, height, view: 'card', inset } : { ...PICTURE, view: view === 'room' ? 'glance' : 'picture' };
     void drawProgramTile(tile, { id: tile.homeId, name: homeName, accessories, rooms, recording }, wanted, 'svg').then((drawing) => {
       if (stale) return;
-      if (!drawing.picture) {
+      if (!drawing.picture || drawing.problems.some(problem => problem.kind === 'cannot_draw')) {
+        setDrawn(null);
         setFailed(true);
         return;
       }
       setFailed(false);
-      setDrawn({ url: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(String(drawing.picture.data))}`, words: wordsOf(drawing.html), oneView: !!drawing.oneView });
+      setDrawn({ identity, url: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(String(drawing.picture.data))}`, words: wordsOf(drawing.html), oneView: !!drawing.oneView });
       // "Reading history" is not left on a tile for a minute: a few tries, a moment apart.
       if (!drawing.waiting) tries.current = 0;
       else if (tries.current < WAITING_TRIES) retry = setTimeout(() => { if (!stale) { tries.current += 1; setAgain((n) => n + 1); } }, WAITING_RETRY_MS);
+    }).catch(() => {
+      if (stale) return;
+      setDrawn(null);
+      setFailed(true);
     });
     return () => { stale = true; clearTimeout(retry); };
     // `seen` and `settings` stand for the lists they were made from.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [source, settings, seen, minute, view, width, height, insetKey, tile.homeId, recording, again]);
+  }, [identity, behind, seen, minute, again]);
 
-  const behind = needsNewerHomecast(tile);
-  const label = drawn?.words || tile.name || 'Tile';
+  const label = [tile.name, drawn?.words].filter(Boolean).join(' · ') || 'Tile';
   const picture = drawn
     ? boxed && drawn.oneView
       // The one picture in a box of any shape: placed as Apple Home places a still in a tile, the middle kept whole.

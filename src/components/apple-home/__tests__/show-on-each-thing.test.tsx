@@ -135,7 +135,7 @@ describe('a real accessory', () => {
       kind: 'parts', homeId: HOME, name: 'Bedroom 2', appleHome: true,
       parts: [{ type: 'reading', accessoryId: 'AAAA', characteristicType: 'current_temperature' }],
     });
-    await waitFor(() => expect(toasts.success).toHaveBeenCalledWith('Shown in Apple Home'));
+    await waitFor(() => expect(toasts.success).toHaveBeenCalledWith('Saved for Apple Home'));
   });
 
   it('switched off again keeps its tile, for next time', async () => {
@@ -145,7 +145,7 @@ describe('a real accessory', () => {
     expect(screen.getByRole('button').textContent).toBe('shown');
     fireEvent.click(screen.getByRole('button'));
     await waitFor(() => expect(store.saveTile).toHaveBeenCalledWith({ ...tile, appleHome: false }));
-    await waitFor(() => expect(toasts.success).toHaveBeenCalledWith('No longer in Apple Home'));
+    await waitFor(() => expect(toasts.success).toHaveBeenCalledWith('Saved. Removing from Apple Home…'));
   });
 });
 
@@ -179,7 +179,7 @@ describe('the first switch in a home that is not in Apple Home yet', () => {
     // The check has already been run by the time the button is offered.
     expect(await screen.findByRole('button', { name: 'Add to Apple Home' })).toBeTruthy();
     // It does not also say it is shown: it is not, yet.
-    expect(toasts.success).not.toHaveBeenCalledWith('Shown in Apple Home');
+    expect(toasts.success).not.toHaveBeenCalledWith('Saved for Apple Home');
   });
 
   it('is not offered again for a home that is already there', async () => {

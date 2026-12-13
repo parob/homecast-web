@@ -109,7 +109,8 @@ import { VirtualAccessoryEditProvider } from '@/components/widgets/VirtualAccess
  */
 function measureTileGrid(): { unit: number; columns: number } | null {
   if (typeof document === 'undefined') return null;
-  const grid = document.querySelector<HTMLElement>('main .grid[class*="auto-fill"]');
+  const grid = Array.from(document.querySelectorAll<HTMLElement>('main [data-agent-device-grid].grid'))
+    .find(element => element.clientWidth > 0);
   if (!grid) return null;
   const style = getComputedStyle(grid);
   const tracks = style.gridTemplateColumns.split(' ').map(parseFloat).filter(width => width > 0);
@@ -1308,6 +1309,7 @@ const Dashboard = () => {
   // close, then let go. The column keeps its width until then.
   const [agentClosing, setAgentClosing] = useState(false);
   const agentWasOpenRef = useRef(false);
+  const agentWindowRef = useRef<HTMLDivElement>(null);
   // Other parts of the app (an accessory's panel, the automation editor) can
   // open Agent with something to say; see lib/agent-launch.
   const [agentLaunch, setAgentLaunch] = useState<(AgentLaunch & { id: number }) | null>(null);
@@ -5843,9 +5845,27 @@ const Dashboard = () => {
     if (!agentWasOpenRef.current) return;
     agentWasOpenRef.current = false;
     setAgentClosing(true);
-    const timer = window.setTimeout(() => setAgentClosing(false), 260);
-    return () => window.clearTimeout(timer);
   }, [agentColumnOpen]);
+  useLayoutEffect(() => {
+    const node = agentWindowRef.current;
+    if (!node || !agentClosing || agentColumnOpen) return;
+    const finish = () => {
+      if (node.contains(document.activeElement)) agentButtonRef.current?.focus({ preventScroll: true });
+      setAgentClosing(false);
+    };
+    const ended = (event: AnimationEvent) => {
+      if (event.target === node && ['mn-close', 'mn-fade-out'].includes(event.animationName)) finish();
+    };
+    node.addEventListener('animationend', ended);
+    node.addEventListener('animationcancel', ended);
+    // A hidden tab or disabled animations can swallow both DOM events.
+    const timer = window.setTimeout(finish, 500);
+    return () => {
+      window.clearTimeout(timer);
+      node.removeEventListener('animationend', ended);
+      node.removeEventListener('animationcancel', ended);
+    };
+  }, [agentColumnOpen, agentClosing]);
   const agentWindowUp = agentColumnOpen || agentClosing;
   // The button against the window. The window is the column's content box —
   // the column itself is never transformed, so its box is the window's at
@@ -9346,6 +9366,7 @@ const Dashboard = () => {
                 the host is never remounted: it holds the conversation, and
                 asks the server whether Agent exists for this person. */}
             <div
+              ref={agentWindowRef}
               className={agentWindowUp ? 'agent-window' : 'contents'}
               data-state={agentWindowUp ? (agentClosing ? 'closing' : 'open') : undefined}
               data-appearance={agentWindowUp ? (isDarkBackground ? 'dark' : 'light') : undefined}

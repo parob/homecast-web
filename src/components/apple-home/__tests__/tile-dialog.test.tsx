@@ -390,6 +390,19 @@ describe('the ways to Agent from the tile editor', () => {
 });
 
 describe('handing an edited tile to Agent', () => {
+  it('incomplete draft stays open when handed to Agent', () => {
+    const onSave = vi.fn();
+    const onOpenChange = vi.fn();
+    const tile: TileDefinition = { id: 'T9', name: 'Morning', homeId: 'H1', kind: 'parts', parts: [{ type: 'clock' }] };
+    render(<TileDialog open onOpenChange={onOpenChange} homeId="H1" accessories={[]} tile={tile} appleHomeOffered={false} onSave={onSave} />);
+    fireEvent.change(screen.getByTestId('tile-name'), { target: { value: 'Breakfast' } });
+    fireEvent.click(screen.getByRole('button', {name: /^Remove /}));
+    expect(screen.getByTestId('tile-save').hasAttribute('disabled')).toBe(true);
+    fireEvent.click(screen.getByTestId('tile-change-with-agent'));
+    expect(launched).toHaveLength(0);
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
   const launched: Array<{ about?: { name?: string } }> = [];
   let stop = () => {};
   beforeEach(() => {
@@ -438,4 +451,19 @@ describe('handing an edited tile to Agent', () => {
     render(<TileDialog open onOpenChange={() => undefined} homeId="H1" accessories={[]} tile={altered} appleHomeOffered={false} onSave={vi.fn()} />);
     expect(screen.getByTestId('tile-program-origin').textContent).toBe('Started as Warmest rooms');
   });
+});
+
+it('recovers a deleted draft without restoring its publication or Apple Home identity', async () => {
+  const { onSave } = open({ tile: {
+    id: 'gone', kind: 'parts', homeId: HOME, name: 'Clock', parts: [{ type: 'clock' }],
+    appleHome: true, appleHomeRoomId: 'R-HALL', nameFromAppleHome: true, updatedAt: 'v1',
+  } });
+  onSave.mockResolvedValueOnce('This tile has been deleted. Save a new copy to keep your changes.');
+  await save(onSave);
+  fireEvent.click(await screen.findByText('Save as a new Homecast tile'));
+  await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+  const copy = onSave.mock.calls[1][0];
+  expect(copy.appleHome).toBe(false);
+  expect(copy.id ?? copy.updatedAt ?? copy.appleHomeRoomId ?? copy.nameFromAppleHome).toBeUndefined();
+  expect(copy.name).toBe('Clock');
 });

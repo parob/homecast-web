@@ -30,7 +30,7 @@ export const READY_MADE_TILES: readonly ReadyMadeTile[] = [
   { id: 'lights-on', name: 'Lights', about: 'How many lights are on', source: lightsOn },
   { id: 'room-temperatures', name: 'Rooms', about: 'Every room, by how warm it is', source: roomTemperatures },
   { id: 'batteries', name: 'Batteries', about: 'Every battery, lowest first', source: batteries },
-  { id: 'home-temperature', name: 'Home temperature', about: 'The home\'s average over a day', source: homeTemperature },
+  { id: 'home-temperature', name: 'Home temperature', about: 'The average across rooms over a day', source: homeTemperature },
   { id: 'rooms-compared', name: 'Rooms compared', about: 'Three rooms over a week', source: roomsCompared },
   { id: 'reading-with-its-day', name: 'Reading with its day', about: 'One reading and its last day', source: readingWithItsDay },
   { id: 'clock', name: 'Clock', about: 'The time and the date', source: clock },

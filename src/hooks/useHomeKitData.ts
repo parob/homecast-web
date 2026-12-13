@@ -1354,7 +1354,7 @@ export function updateAccessoryCharacteristicInCache(
         }
       }
       return undefined;
-    });
+    }, !isServerUpdate);
   }
   const homeUpdated = updateCharacteristicInCacheKey(homeKey, accessoryId, characteristicType, jsonEncodedValue);
 

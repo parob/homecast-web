@@ -117,6 +117,21 @@ test.describe('making a tile', () => {
     await expect(dialog.getByTestId('tile-save')).toHaveText('Add something to show');
   });
 
+  test('two clocks can be told apart by their visible and accessible names', async ({ page }) => {
+    await openDemo(page);
+    for (const name of ['Study time', 'Tea break']) {
+      const dialog = await openNewTile(page);
+      await dialog.getByTestId('tile-ready-made-choice').filter({ hasText: 'Clock' }).click();
+      await dialog.getByTestId('tile-name').fill(name);
+      await dialog.getByTestId('tile-save').click();
+      await expect(dialog).toHaveCount(0);
+    }
+    for (const name of ['Study time', 'Tea break']) {
+      await expect(page.locator(CARD).getByText(name, { exact: true })).toBeVisible();
+      await expect(page.locator(CARD).getByRole('img', { name: new RegExp(`^${name}`) })).toHaveCount(1);
+    }
+  });
+
   test('the room is worked out unless one is chosen, and a chosen room moves the card', async ({ page }) => {
     await openDemo(page);
     const dialog = await openNewTile(page);

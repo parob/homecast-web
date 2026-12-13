@@ -1133,8 +1133,8 @@ export const REMOVE_APPLE_HOME = gql`
 `;
 
 export const SAVE_TILE = gql`
-  mutation SaveTile($homeId: String!, $tileId: String, $data: String!) {
-    saveTile(homeId: $homeId, tileId: $tileId, data: $data) {
+  mutation SaveTile($homeId: String!, $tileId: String, $data: String!, $expectedUpdatedAt: String) {
+    saveTile(homeId: $homeId, tileId: $tileId, data: $data, expectedUpdatedAt: $expectedUpdatedAt) {
       id
       entityType
       entityId
@@ -1146,7 +1146,7 @@ export const SAVE_TILE = gql`
 `;
 
 export const DELETE_TILE = gql`
-  mutation DeleteTile($tileId: String!) {
-    deleteTile(tileId: $tileId)
+  mutation DeleteTile($tileId: String!, $homeId: String, $expectedUpdatedAt: String) {
+    deleteTile(tileId: $tileId, homeId: $homeId, expectedUpdatedAt: $expectedUpdatedAt)
   }
 `;

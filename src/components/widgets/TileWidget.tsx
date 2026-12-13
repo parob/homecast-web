@@ -37,13 +37,21 @@ interface Drawn {
 
 /**
  * The tile's picture as the whole card: the same picture Apple Home shows in
- * a room, and the same one the card opens to. The card writes nothing over
- * it (`previewBare`), so the picture is not laid out around a name.
+ * a room. Parts already draw their name. A program may have its own title,
+ * so keep a custom name below its drawing. Both pictures include it in their alt text.
  */
 function TileCardPicture({ tile, accessories }: Drawn) {
+  const caption = tile.kind === 'program' && !tile.nameIsAutomatic;
   return (
     <div data-tile-card-picture className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl bg-[#0f1217]">
-      <TilePicture tile={tile} accessories={accessories} view="card" inset={CARD_EDGE} />
+      {caption && (
+        <span aria-hidden="true" className="absolute inset-x-3 bottom-1 truncate text-xs font-semibold text-white">
+          {tile.name}
+        </span>
+      )}
+      <div className="absolute inset-0" style={{ bottom: caption ? '1.55rem' : 0 }}>
+        <TilePicture tile={tile} accessories={accessories} view="card" inset={CARD_EDGE} />
+      </div>
     </div>
   );
 }

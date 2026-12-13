@@ -73,3 +73,46 @@ describe('where the rest of the font cannot be had', () => {
     broken.close();
   });
 });
+
+describe('optional fonts after a failed request', () => {
+  it('can recover after losing a single font response', async () => {
+    let calls = 0;
+    const e = createCoreEngine({
+      ...TEST_ASSETS,
+      moreFonts: async (part) => {
+        if (++calls === 1) throw new Error('temporary loss');
+        return TEST_ASSETS.moreFonts!(part);
+      },
+    });
+    try {
+      const read = async () => (await e.draw(tile('Спальня', 'Lamp'), input(), PICTURE)).problems.map((p) => p.kind);
+      const initial = await read();
+      const second = await read();
+      expect(initial).toEqual(['cannot_draw']);
+      expect(second).toEqual([]);
+    } finally {
+      e.close();
+    }
+  });
+  it('two concurrent renderings can use one optional font request', async () => {
+    let calls = 0;
+    const e = createCoreEngine({
+      ...TEST_ASSETS,
+      moreFonts: async (part) => {
+        calls++;
+        await new Promise((r) => setTimeout(r, 80));
+        return TEST_ASSETS.moreFonts!(part);
+      },
+    });
+    try {
+      await e.draw(tile('Study', 'Lamp'), input(), PICTURE);
+      const results = await Promise.all(
+        [0, 1].map(async () => (await e.draw(tile('Спальня', 'Lamp'), input(), PICTURE)).problems.map((p) => p.kind)),
+      );
+      expect(calls).toBe(1);
+      expect(results).toEqual([[], []]);
+    } finally {
+      e.close();
+    }
+  });
+});

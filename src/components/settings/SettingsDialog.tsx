@@ -888,13 +888,12 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 {accountInitials(accountName, props.userEmail ?? '')}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-lg font-semibold leading-snug" data-testid="settings-index-account-name">
+                <span className="block [overflow-wrap:anywhere] text-lg font-semibold leading-snug" data-testid="settings-index-account-name">
                   {accountName || props.userEmail}
                 </span>
-                {/* The address gives way; the plan, which is the thing that changes, is never cut. */}
-                <span className="flex min-w-0 text-sm text-muted-foreground" data-testid="settings-index-account-detail">
-                  {accountName && props.userEmail && <span className="truncate">{props.userEmail}</span>}
-                  {plan && <span className="shrink-0 whitespace-pre">{accountName && props.userEmail ? ' · ' : ''}{plan} plan</span>}
+                <span className="block min-w-0 text-sm text-muted-foreground" data-testid="settings-index-account-detail">
+                  {accountName && props.userEmail && <span className="block [overflow-wrap:anywhere]">{props.userEmail}</span>}
+                  {plan && <span className="block">{plan} plan</span>}
                 </span>
               </span>
               <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/50" aria-hidden="true" />
