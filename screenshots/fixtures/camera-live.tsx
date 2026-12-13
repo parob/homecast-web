@@ -118,7 +118,7 @@ function OverlayFixture() {
         heroShape="block" heroStack onShare={() => {}} heroImmersive={immersive}
         childrenVisible={immersive && !shortScreen}
         hero={<CameraSnapshotHero accessory={accessory} expanded={opened} immersive={immersive} />}>
-        {immersive && !shortScreen && <CameraRoomRows camera={accessory as HomeKitAccessory} onToggle={() => {}} onSlider={() => {}} />}
+        {immersive && !shortScreen && <CameraRoomRows compact camera={accessory as HomeKitAccessory} onToggle={() => {}} onSlider={() => {}} />}
       </WidgetCard>
     </ExpandedOverlay>
   </main></HomeAccessoriesProvider>;

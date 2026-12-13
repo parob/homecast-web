@@ -10,6 +10,11 @@ import { CameraRoomRows } from '../CameraRoomRows';
 import { HomeAccessoriesProvider, type HomeAccessories } from '@/contexts/HomeAccessoriesContext';
 import type { HomeKitAccessory, HomeKitServiceGroup } from '@/lib/graphql/types';
 
+window.matchMedia ??= ((media: string) => ({
+  media, matches: false, addEventListener() {}, removeEventListener() {},
+  addListener() {}, removeListener() {},
+})) as unknown as typeof window.matchMedia;
+
 const char = (type: string, value: unknown) => ({ id: type, characteristicType: type, value, isReadable: true, isWritable: true });
 
 function bulb(id: string, name: string, on: boolean, room = 'Garden', homeId = 'home-1'): HomeKitAccessory {
@@ -34,10 +39,10 @@ const camera = {
 const group = (id: string, name: string, accessoryIds: string[], homeId = 'home-1'): HomeKitServiceGroup =>
   ({ id, name, homeId, serviceIds: [], accessoryIds });
 
-function renderRows(value: Partial<HomeAccessories>, writers = { onToggle: vi.fn(), onSlider: vi.fn() }) {
+function renderRows(value: Partial<HomeAccessories>, writers = { onToggle: vi.fn(), onSlider: vi.fn() }, compact = true, disabled = false) {
   render(
     <HomeAccessoriesProvider value={{ accessories: [], groups: [], ...value }}>
-      <CameraRoomRows camera={camera} onToggle={writers.onToggle} onSlider={writers.onSlider} />
+      <CameraRoomRows compact={compact} disabled={disabled} camera={camera} onToggle={writers.onToggle} onSlider={writers.onSlider} />
     </HomeAccessoriesProvider>,
   );
   return writers;
@@ -53,8 +58,7 @@ describe('the rows under a camera', () => {
       onGroupToggle: vi.fn(),
     });
     // One row for the group, named as its tile is in this room; the loose light after it.
-    const rows = document.querySelectorAll('[data-camera-room] > *');
-    expect(rows).toHaveLength(3); // the room's heading, the group, the loose light
+    expect(document.querySelectorAll('[data-camera-room] [data-tile-reading]')).toHaveLength(2);
     expect(screen.getByRole('button', { name: 'Lights, 1 of 2 on' })).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Pond Light' })).toBeTruthy();
     // Its members are inside it, not beside it.
@@ -93,6 +97,7 @@ describe('the rows under a camera', () => {
     expect(opener.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(opener);
     expect(opener.getAttribute('aria-expanded')).toBe('true');
+    expect(document.querySelectorAll('[data-camera-room] [data-tile-reading]')).toHaveLength(2);
     // The light in this room, alone; not the one in the hall.
     fireEvent.click(within(screen.getByRole('group', { name: 'Path Light' })).getByRole('button', { name: 'Off' }));
     expect(onToggle).toHaveBeenCalledWith('path', 'power_state', true);
@@ -120,6 +125,35 @@ describe('the rows under a camera', () => {
     });
     expect(screen.getByRole('button', { name: 'Lights, Off' })).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Lone Light' })).toBeTruthy();
+  });
+
+  it('preserves the numeric door lock command on the compact tile', () => {
+    const lock = { ...bulb('door', 'Door', false), category: 'DoorLock', services: [
+      { id: 'lock', name: 'Door', serviceType: 'lock', characteristics: [
+        char('lock_current_state', 0), char('lock_target_state', 0),
+      ] },
+    ] } as unknown as HomeKitAccessory;
+    const { onToggle, onSlider } = renderRows({ accessories: [camera, lock] });
+    fireEvent.click(screen.getByRole('button', { name: 'Lock Door' }));
+    expect(onSlider).toHaveBeenCalledWith('door', 'lock_target_state', 1);
+    expect(onToggle).not.toHaveBeenCalled();
+  });
+
+  it('keeps the non-camera tile panel in list mode', () => {
+    renderRows({ accessories: [camera, bulb('a', 'Porch', true)] }, undefined, false);
+    expect(document.querySelector('[data-camera-room-row]')).toBeTruthy();
+    expect(document.querySelector('[data-tile-reading]')).toBeNull();
+  });
+
+  it('blocks a disabled camera panel and offline widgets from writing', () => {
+    for (const disabled of [true, false]) {
+      const { onToggle } = renderRows({
+        accessories: [camera, { ...bulb('a', 'Porch', true), isReachable: disabled }],
+      }, undefined, true, disabled);
+      fireEvent.click(screen.getByRole('button', { name: 'Off' }));
+      expect(onToggle).not.toHaveBeenCalled();
+      cleanup();
+    }
   });
 
   it('leave out a group from another home', () => {
