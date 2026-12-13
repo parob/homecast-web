@@ -31,8 +31,27 @@ describe('tile appearance', () => {
     expect(jpeg.picture?.data).toBeInstanceOf(Uint8Array);
     expect(svg.html).toContain('hc-area');
     expect(svg.html).toContain('20.8°');
-    expect(svg.html).toContain('+0.6° in 1 h');
+    expect(svg.html).toContain('+0.6° in 1 hour');
     expect(svg.html).toContain('Low 19.1° · High 22.4°');
+    expect(svg.html).not.toContain('°C');
+  });
+
+  it('keeps the sunset chart tied to the readings and only expands known temperature units', async () => {
+    const temperature = `export const history = { day: { reading: 'temperature', of: 'home', span: '24 h' } };\n` + source;
+    const result = await engine.draw({ source: temperature }, data, size);
+    expect(result.problems).toEqual([]);
+    expect(result.html).toContain('url(#glow)');
+    expect(result.html).toContain('url(#ridge)');
+    expect(result.html).toContain('>20.8</span><span class="hc-degrees">°C');
+    // The 24 h series runs from x=8 to x=638. The peak is 16 hours in.
+    expect(result.html).toContain('M8.00 91.00 C218.00 91.00 218.00 8.00 428.00 8.00');
+    const falling = stretch(24, { unit: '°F', points: [24,1,0].map((h,i) => ({ t: AT.ms - h*3600000, v: 72-i })) });
+    const other = await engine.draw({ source: temperature }, input({ history: { day: falling } }), size);
+    expect(other.problems).toEqual([]);
+    expect(other.html).toContain('>°F</span>');
+    expect(other.html).toContain('-1.0° in 1 hour');
+    const simple = await engine.draw({ source: temperature, appearance: { detail: 'simple' } }, data, size);
+    expect(simple.html).not.toMatch(/hc-trend|hc-axis|Low |High /);
   });
 
   it('mixes art and chart, and leaves gaps in columns for missing samples', async () => {
@@ -86,7 +105,7 @@ describe('tile appearance', () => {
       expect(drawing.problems, ready.id).toEqual([]);
       expect(drawing.picture, ready.id).toBeDefined();
       if (ready.id === 'home-temperature') expect(drawing.html).toContain('Average of 4 rooms');
-      if (ready.id === 'reading-with-its-day') expect(drawing.html).toContain('22.4°');
+      if (ready.id === 'reading-with-its-day') expect(drawing.html).toContain('>22.4</span><span class="hc-degrees">°C');
     }
     const ready = readyMadeTile('reading-with-its-day')!;
     const empty = await engine.draw({ source: ready.source, readyMade: ready.id }, input(), size);

@@ -25,15 +25,16 @@
     // A note always uses notice for decoration. Other notice, night and alert
     // tones describe a state and take priority unless the user opts out.
     if (palette && (!palette.automaticTones || (palette.preset === 'note' && !palette.classic))) tone = 'calm';
-    const backdrop = palette?.art?.length && ['calm','active','done'].includes(tone)
+    const plot = plots.get(body) ?? builtInPlot;
+    const styled = tone === 'calm' ? detailed(plot) : null;
+    const sunset = styled && isDaybreak();
+    const backdrop = sunset ? daybreakSky() : palette?.art?.length && ['calm','active','done'].includes(tone)
       ? html`<svg viewBox="0 0 960 540" preserveAspectRatio="none" style="position:absolute;left:0;top:0;width:100%;height:100%">${palette.art.map(({ d, color, opacity, stroke }) => stroke
         ? html`<path d="${d}" fill="none" stroke="${color}" stroke-opacity="${opacity}" stroke-width="${stroke}" stroke-linecap="round"></path>`
         : html`<path d="${d}" fill="${color}" fill-opacity="${opacity}"></path>`)}</svg>` : '';
-    const plot = plots.get(body) ?? builtInPlot;
-    const styled = tone === 'calm' ? detailed(plot) : null;
     const hours = styled && (plot.to - plot.from) / 3600000;
     const duration = hours && Number.isInteger(hours) && hours <= 48 ? 'Last ' + hours + (hours === 1 ? ' hour' : ' hours') : '';
-    return html`<div class="hc-tile hc-${TONES.includes(tone) ? tone : 'calm'}">${backdrop}<div class="hc-head"><span class="hc-title">${styled && averageCaption ? averageCaption : title}</span><span class="hc-right">${right === '' ? duration : right}</span></div><div class="hc-body">${styled ?? body}</div></div>`;
+    return html`<div class="hc-tile hc-${TONES.includes(tone) ? tone : 'calm'}${sunset ? ' hc-sunset' : ''}">${backdrop}<div class="hc-head"><span class="hc-title">${styled && averageCaption ? averageCaption : title}</span><span class="hc-right">${right === '' ? duration : right}</span></div><div class="hc-body">${styled ?? body}</div></div>`;
   };
   // A figure and a few words are the largest things on a tile, so they are sized to what they
   // say: a long reading or a long name is drawn smaller, never off the edge.
@@ -179,7 +180,55 @@
   // Only a graph on its own, or the matching built-in reading composition,
   // can change layout. Preserve arbitrary code, multiple series and empty states.
   const plots = new WeakMap();
+  const temperatures = new WeakSet();
   let palette, liveValue, liveUnit, builtInPlot, averageCaption;
+  const isDaybreak = () => palette.theme === 'daybreak' && palette.background === 'art' && palette.artwork === 'sunrise' && palette.chart === 'area';
+  // The sky covers the frame. The measured ridge below it follows the width
+  // available to the words so the whole line survives Apple Home's crop.
+  const daybreakSky = () => html`<svg viewBox="0 0 960 540" preserveAspectRatio="none" style="position:absolute;left:0;top:0;width:100%;height:100%">
+    <defs>
+      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop stop-color="${palette.start}"/><stop offset="0.65" stop-color="${palette.end}"/></linearGradient>
+      <radialGradient id="glow"><stop stop-color="#fff7c1"/><stop offset="1" stop-color="#fff7c1" stop-opacity="0"/></radialGradient>
+      <radialGradient id="haze"><stop stop-color="#fce4d5"/><stop offset="1" stop-color="#fce4d5" stop-opacity="0"/></radialGradient>
+      <linearGradient id="disc" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff9dc"/><stop offset="1" stop-color="#ffe6ae"/></linearGradient>
+    </defs>
+    <rect width="960" height="540" fill="url(#sky)"/>
+    <circle cx="746" cy="124" r="386" fill="url(#glow)"/>
+    <circle cx="42" cy="82" r="380" fill="url(#haze)" opacity=".5"/>
+    <circle cx="733" cy="68" r="142" fill="url(#disc)" opacity=".78"/>
+    ${[155,171,187].map(r => html`<circle cx="733" cy="68" r="${r}" fill="none" stroke="#fff7dc" stroke-opacity=".42" stroke-width="1.5"/>`)}
+    <path d="M0 259 Q40 250 92 277 Q154 304 195 300 T330 298 T464 324 T579 314 Q660 270 711 290 T843 260 Q903 227 960 233 V540 H0Z" fill="#ed775e" opacity=".43"/>
+    <path d="M0 298 Q63 263 152 318 T279 326 T423 346 T594 338 T763 324 Q882 254 960 281 V540 H0Z" fill="#db575e" opacity=".57"/>
+  </svg>`;
+
+  const daybreakChart = (points, x, fraction, guides) => {
+    const px = p => 8 + x(p.t) * 630;
+    const py = p => 91 - fraction(p.v) * 83;
+    const first = points[0], last = points[points.length - 1];
+    // Horizontal tangents pass through each sample without overshooting it.
+    // Dense histories already read as a curve and need a compact path.
+    const trace = points.map((p,i) => {
+      const end = px(p).toFixed(2) + ' ' + py(p).toFixed(2);
+      if (!i) return 'M' + end;
+      if (points.length > 96) return 'L' + end;
+      const prior = points[i-1], mid = ((px(prior) + px(p)) / 2).toFixed(2);
+      return 'C' + mid + ' ' + py(prior).toFixed(2) + ' ' + mid + ' ' + py(p).toFixed(2) + ' ' + end;
+    }).join(' ');
+    const ridge = trace + ' Q694 14 850 78 V400 H-204 V142 Q-81 29 ' + px(first) + ' ' + py(first) + 'Z';
+    return html`<div style="position:relative;width:100%;height:15em;flex:none">
+      <svg viewBox="-204 0 1054 400" preserveAspectRatio="none" style="position:absolute;left:-31.58%;top:0;width:163.16%;height:54em">
+        <defs><linearGradient id="ridge" x1="0" y1="0" x2="0" y2="264" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#c34854"/><stop offset=".5" stop-color="${palette.accent}"/><stop offset="1" stop-color="#59244e"/>
+        </linearGradient></defs>
+        <path d="${ridge}" fill="url(#ridge)"/>
+        ${guides ? html`<path d="M8 8v101 M218 8v101 M428 8v101 M638 8v101" stroke="#fff6e4" stroke-width="1.1" stroke-opacity=".36" fill="none"/>` : ''}
+        <path d="${trace}" fill="none" stroke="#fff9de" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
+        <circle cx="${px(last)}" cy="${py(last)}" r="19" fill="#fffaed" opacity=".36"/>
+        <circle cx="${px(last)}" cy="${py(last)}" r="10" fill="#fffaed"/>
+        <circle cx="${px(last)}" cy="${py(last)}" r="5.5" fill="${palette.accent}"/>
+      </svg></div>`;
+  };
+
   const detailed = (plot) => {
     if (!plot || !palette || palette.chart === 'original') return null;
     const { points, from, to, places, axisLabels } = plot;
@@ -203,7 +252,8 @@
     const prior = points.reduce((best,p) => distance(p) <= 300000 && (!best || distance(p) < distance(best)) ? p : best, null);
     const fresh = liveValue != null || Math.abs(last.t - to) <= 600000;
     const delta = prior && fresh ? round(current - prior.v, places) : null;
-    const trend = delta == null ? '' : (Number(delta) > 0 ? '+' : '') + delta + unit + ' in 1 h';
+    const signed = delta == null ? '' : (Number(delta) > 0 ? '+' : '') + delta + unit;
+    const trend = signed ? signed + ' in 1 h' : '';
     const range = detail === 'simple' ? '' : 'Low ' + say(low) + ' · High ' + say(high);
     const status = target ? (current < target[0] ? 'Below target' : current > target[1] ? 'Above target' : 'Within target') : trend;
     const targetLabel = target ? 'Target ' + target[0] + '–' + target[1] + unit : '';
@@ -216,18 +266,16 @@
     if (chart === 'area') {
       // Carry the landscape through to the bottom of the frame. The line itself
       // starts and ends at measured points, inside the room's safe crop.
-      if (palette.background === 'art' && palette.artwork === 'sunrise' && palette.theme === 'daybreak') {
-        const firstX = (x(points[0].t)*98+1).toFixed(2);
-        const lastX = (x(last.t)*98+1).toFixed(2);
-        const base = trace + ' Q115 11 140 76 V360 H-40 V80 Q-15 12 ' + firstX + ' ' + y(points[0].v).toFixed(2) + ' Z';
-        const color = palette.start;
-        const landscape = html`<div style="position:relative;width:100%;height:12em;flex:none">
-          <svg viewBox="-40 0 180 360" preserveAspectRatio="none" style="position:absolute;left:-40%;top:0;width:180%;height:43.2em">
-            <path d="${base}" fill="${accent}"></path>
-            <path d="${trace}" fill="none" stroke="${color}" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"></path>
-            <ellipse cx="${lastX}" cy="${y(last.v)}" rx="1" ry="7" fill="${accent}" stroke="${color}" stroke-width="2.5" vector-effect="non-scaling-stroke"></ellipse>
-          </svg></div>`;
-        return html`<div class="hc-reading hc-area"><div class="hc-measure">${value}<div class="hc-aside">${note(focus)}${note(targetLabel || range)}</div></div>${landscape}<div style="position:relative">${detail === 'simple' ? '' : axisLabels}</div></div>`;
+      if (isDaybreak()) {
+        const suffix = unit === '°' && plot.temperature ? (plot.historyUnit === '°F' ? '°F' : '°C') : unit;
+        const digits = round(current, places);
+        const large = /^(°[CF]|%)$/.test(suffix) && digits.length <= 5;
+        const hero = large ? html`<div class="hc-number"><span style="font-size:${digits.length > 4 ? 13 : 16.3}em">${digits}</span><span class="hc-degrees">${suffix}</span></div>` : value;
+        const change = detail === 'all' && !target && delta != null && trend.length <= 14;
+        const arrow = Number(delta) === 0 ? 'M2 10H18 M11 3L18 10L11 17' : Number(delta) > 0 ? 'M3 17L17 3 M3 3H17V17' : 'M3 3L17 17 M3 17H17V3';
+        const trendLine = change ? html`<div class="hc-trend"><svg viewBox="0 0 20 20" style="height:.76em;width:.76em"><path d="${arrow}" stroke="${palette.muted}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg><span>${signed} in 1 hour</span></div>` : note(focus);
+        const labels = detail === 'simple' ? '' : axisLabels;
+        return html`<div class="hc-reading hc-area"><div class="hc-measure">${hero}<div class="hc-aside">${trendLine}${note(targetLabel || range)}</div></div>${daybreakChart(points,x,fraction,labels && plot.guides)}<div style="position:relative">${labels}</div></div>`;
       }
       const area = html`<path d="${trace} V100 H${(x(points[0].t)*98+1).toFixed(2)} Z" fill="${accent}" fill-opacity="0.25"></path>`;
       return html`<div class="hc-reading hc-area"><div class="hc-measure">${value}<div class="hc-aside">${note(focus)}${note(targetLabel || range)}</div></div>${marks([area,spark],12)}${detail === 'simple' ? '' : axisLabels}</div>`;
@@ -306,8 +354,8 @@
       '</svg>',
     ].join('');
     const unit = options.unit ?? history.unit ?? '';
-    const plot = { points: lines[0].points, from, to, unit, places: clamp(num(options.places) ?? 1,0,3), now: options.now };
-    if (palette?.preset === 'reading-with-its-day' || palette?.preset === 'home-temperature') builtInPlot = { ...plot, axisLabels: timeAxis(from,to,options.now) };
+    const plot = { points: lines[0].points, from, to, unit, temperature: temperatures.has(history), historyUnit: history.unit, places: clamp(num(options.places) ?? 1,0,3), now: options.now };
+    if (palette?.preset === 'reading-with-its-day' || palette?.preset === 'home-temperature') builtInPlot = { ...plot, axisLabels: timeAxis(from,to,options.now), guides: to - from <= 48 * 3600000 };
     if (faint) return safe(svg);
 
     const say = (v) => round(v, num(options.places) ?? 0) + (options.unit ?? history.unit ?? '');
@@ -328,7 +376,7 @@
     const under = options.axis === false ? '' : Array.isArray(options.axis) ? axis(options.axis) : timeAxis(from, to, options.now);
     const result = html`<div class="hc-graph">${legend}<div class="hc-graph-row"><div class="hc-graph-main">${safe(svg)}${under}</div>${ends}</div></div>`;
     if (lines.length === 1 && !history.each?.length && palette?.preset !== 'rooms-compared' && !banded && !zone && options.min == null && options.max == null && options.ends !== false) {
-      plots.set(result, { ...plot, axisLabels: under });
+      plots.set(result, { ...plot, axisLabels: under, guides: Array.isArray(options.axis) ? options.axis.length === 4 : to - from <= 48 * 3600000 });
     }
     return result;
   };
@@ -425,7 +473,10 @@
     // Every stretch the program asked for is there to read, whether or not its host had any history for it.
     const history = input.history && typeof input.history === 'object' ? input.history : {};
     for (const name of Object.keys(declared && typeof declared === 'object' ? declared : {})) history[name] ??= null;
-    for (const name of Object.keys(history)) history[name] = stretch(history[name]);
+    for (const name of Object.keys(history)) {
+      history[name] = stretch(history[name]);
+      if (declared?.[name]?.reading === 'temperature') temperatures.add(history[name]);
+    }
     input.history = history;
     return input;
   };
