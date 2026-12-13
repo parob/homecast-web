@@ -64,7 +64,23 @@ export interface TileManifest {
   settings: Record<string, TileSetting>;
   sources: Record<string, TileSource>;
   history: Record<string, TileHistoryAsk>;
+  /**
+   * The views the program draws differently from its one picture. Empty for
+   * nearly every tile: a tile is one picture, the same opened as it is in a
+   * room and the same on a card. A program that wants one of the other two to
+   * differ says which (`export const views = ['opened']`) and reads `view`.
+   */
+  views: OtherView[];
 }
+
+/**
+ * Which picture is being drawn. `tile` is the one a tile has: what a room in
+ * Apple Home shows, and by default what everything else shows too. `opened`
+ * is the tile opened to the whole screen, and `card` a card on the Homecast
+ * dashboard: drawn apart only for a program that asks (`TileManifest.views`).
+ */
+export type DrawnView = 'tile' | 'opened' | 'card';
+export type OtherView = Exclude<DrawnView, 'tile'>;
 
 /** One accessory, as a program sees it. */
 export interface AccessorySnapshot {
@@ -173,6 +189,8 @@ export interface TileInput {
   /** The recorded history it asked for, by the name the program gave each stretch. */
   history: Record<string, TileHistory>;
   now: TileMoment;
+  /** Which picture this is. Left out, the engine says, from the size asked for. */
+  view?: DrawnView;
 }
 
 /**

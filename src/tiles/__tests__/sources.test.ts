@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LATEST_MS, SOONEST_MS, asData, everyMs, forgetSources, sourcesFor } from '../sources';
 
-const manifest = (sources: Record<string, { address: string; every?: string }>) => ({ settings: {}, sources, history: {} });
+const manifest = (sources: Record<string, { address: string; every?: string }>) => ({ settings: {}, sources, history: {}, views: [] });
 const ONE = manifest({ forecast: { address: 'https://example.com/f.json', every: '15 min' } });
 let clock = 1_000_000;
 const now = () => clock;

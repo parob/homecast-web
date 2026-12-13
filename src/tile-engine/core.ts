@@ -18,7 +18,9 @@ export function createCoreEngine(assets: EngineAssets, limits: EngineLimits = DE
   return {
     async draw(program: TileProgram, input: TileInput, size: TileSize, format: TileFormat = 'svg'): Promise<TileDrawing> {
       try {
-        const ran = (await theRunner()).draw(program.source, input);
+        // Which picture this is, for a program that draws its views apart: the one a tile has unless the size asks for another.
+        const view = input.view ?? (size.view === 'card' ? 'card' : size.view === 'glance' ? 'tile' : 'opened');
+        const ran = (await theRunner()).draw(program.source, { ...input, view });
         if (ran.ok === false) return { problems: [ran.problem] };
         const { picture, problems } = await (await thePainter()).paint(ran.value, size, format);
         return { picture, html: ran.value, problems };

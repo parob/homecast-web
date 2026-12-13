@@ -3,8 +3,9 @@
  *
  * Someone who writes a program (Agent, or a person in the code view) needs to
  * know whether it runs and what it drew before the tile is saved. This runs
- * it against a home through the engine, as the whole picture and as the
- * glance Apple Home crops it to, and says what went wrong in each.
+ * it against a home through the engine and says what went wrong. A tile is
+ * one picture, so it is tried once; a program that draws its opened view or
+ * its card apart has those tried too.
  *
  * Nothing is saved and nothing is shown. Pure but for the engine: the home is
  * handed in.
@@ -19,22 +20,23 @@ export const PROGRAM_LIMIT = 20_000;
 /** The size a program is tried at. Every length in a tile is in em, so one size stands for all. */
 const TRIED_AT = { width: 640, height: 360 } as const;
 /**
- * The three ways a tile is seen: whole, as the glance Apple Home crops it to,
- * and as a small card on a phone, with the card's own name written across its
- * foot. Five rows fit the first two and not the third.
+ * The tile's one picture (`glance`: what a room in Apple Home shows, and by
+ * default everything else), and the two a program may draw apart: opened
+ * (`picture`) and a small card on a phone.
  */
 const VIEWS = ['picture', 'glance', 'card'] as const;
 const SIZES: Record<(typeof VIEWS)[number], TileSize> = {
   picture: { ...TRIED_AT, view: 'picture' },
   glance: { ...TRIED_AT, view: 'glance' },
-  card: { width: 172, height: 105, view: 'card', inset: { bottom: 46 } },
+  card: { width: 172, height: 105, view: 'card', inset: { top: 8, right: 8, bottom: 8, left: 8 } },
 };
 
 export interface TriedProblem extends TileProblem {
   /**
-   * Where it went wrong: the whole picture, Apple Home's cropped glance, both of
-   * those, or a small card. Absent for the program itself and for what is wrong
-   * everywhere.
+   * Only for a program that draws a view apart, where it went wrong: opened
+   * (`picture`), the tile itself (`glance`), both of those, or a small card.
+   * Absent for a tile that is one picture, for the program itself and for what
+   * is wrong everywhere.
    */
   view?: 'picture' | 'glance' | 'both' | 'card';
 }
@@ -90,18 +92,21 @@ export async function tryProgram(source: unknown, settings: unknown, home: TileH
   if (Object.keys(checked.manifest.history ?? {}).length || Object.keys(checked.manifest.sources ?? {}).length) {
     try { await settled(tile, home, at); } catch { /* the drawing says what went wrong */ }
   }
-  const drawn = await Promise.all(VIEWS.map((view) => drawProgramTile(tile, home, SIZES[view], 'svg', at)));
+  const apart = checked.manifest.views ?? [];
+  const tried = VIEWS.filter((view) => view === 'glance' || (view === 'picture' ? apart.includes('opened') : apart.includes('card')));
+  const drawn = await Promise.all(tried.map((view) => drawProgramTile(tile, home, SIZES[view], 'svg', at)));
 
   // The same thing wrong in more than one picture is said once.
   const found: { problem: TileProblem; views: Set<(typeof VIEWS)[number]> }[] = [];
   drawn.forEach((drawing, index) => {
     for (const problem of drawing.problems) {
       const same = found.find((known) => known.problem.kind === problem.kind && known.problem.message === problem.message && known.problem.line === problem.line);
-      if (same) same.views.add(VIEWS[index]);
-      else found.push({ problem, views: new Set([VIEWS[index]]) });
+      if (same) same.views.add(tried[index]);
+      else found.push({ problem, views: new Set([tried[index]]) });
     }
   });
   const problems: TriedProblem[] = found.map(({ problem, views }) => {
+    if (tried.length === 1) return { ...problem };
     if (views.size === 1) return { ...problem, view: [...views][0] };
     if (views.size === 2 && views.has('picture') && views.has('glance')) return { ...problem, view: 'both' as const };
     return { ...problem };
@@ -110,7 +115,7 @@ export async function tryProgram(source: unknown, settings: unknown, home: TileH
     ok: drawn.every((drawing) => !!drawing.picture) && !problems.some(stops),
     manifest: checked.manifest,
     problems,
-    words: wordsOf(drawn[0].html ?? drawn[1].html),
+    words: wordsOf(drawn[tried.indexOf('glance')].html ?? drawn[0].html),
     kit: KIT_VERSION,
   };
 }

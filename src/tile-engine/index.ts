@@ -9,7 +9,7 @@
 export type {
   AccessorySnapshot, EngineAssets, EngineLimits, HomeSnapshot, RoomSnapshot, TileChecked, TileDrawing, TileEngine, TileFormat, TileInput,
   TileHistory, TileHistoryAs, TileHistoryAsk, TileHistoryLine, TileHistoryOf, TileHistoryPoint, TileHistoryReason,
-  TileManifest, TileMoment, TilePicture, TileProblem, TileProgram, TileSetting, TileSize, TileSource, TileSourceData, TileTone, TileView,
+  TileManifest, TileMoment, TilePicture, TileProblem, TileProgram, TileSetting, TileSize, TileSource, TileSourceData, TileTone, TileView, DrawnView, OtherView,
 } from './types';
 export { DEFAULT_LIMITS } from './types';
 export { HISTORY_LIMITS, settingsFor } from './manifest';

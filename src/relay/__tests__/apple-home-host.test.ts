@@ -283,7 +283,17 @@ describe('a tile drawn by its own program, handed to Apple Home', () => {
 
   beforeEach(() => { drawn.calls = []; draws('<p>07:10</p>'); });
 
-  it('is drawn whole and as a glance, as JPEGs at the size Apple Home takes, from the home as it is', async () => {
+  it('sends the same JPEG to the live view and snapshot after one draw for an existing tile', async () => {
+    drawn.next = () => ({ ...picture([7, 8], '<p>20°</p>'), oneView: true });
+    await host.serveAll([{ homeId: HOME }], []);
+    host.syncTiles([{ ...clock, program: { ...clock.program, kit: 4 } }]);
+    await settled();
+    expect(drawn.calls).toHaveLength(1);
+    const image = btoa(String.fromCharCode(7, 8));
+    expect(native.appleHomeSetPicture).toHaveBeenCalledWith(HOME, 'clock', image, image);
+  });
+
+  it('sends both JPEGs when the program draws the opened view separately', async () => {
     native.listAccessories.mockResolvedValue([{ id: 'lamp', name: 'Lamp' }]);
     await host.serveAll([{ homeId: HOME }], []);
     host.syncTiles([clock]);
@@ -369,7 +379,7 @@ describe('a tile drawn by its own program, handed to Apple Home', () => {
     await host.serveAll([{ homeId: HOME }], []);
     host.syncTiles([clock]);
     await settled();
-    expect(drawn.calls.length).toBe(2);
+    expect(drawn.calls.length).toBe(1);
     if (action === 'remove') host.removeTile(clock.id);
     if (action === 'stop') await host.stop(HOME);
     if (action === 'replace') host.upsertTile({ ...clock, name: 'New' });
@@ -385,7 +395,7 @@ describe('a tile drawn by its own program, handed to Apple Home', () => {
     await host.serveAll([{ homeId: HOME }], []);
     host.syncTiles([clock]);
     await settled();
-    expect(drawn.calls.length).toBe(2);
+    expect(drawn.calls.length).toBe(1);
     draws('New');
     await vi.advanceTimersByTimeAsync(31_000);
     expect(native.appleHomeSetPicture).toHaveBeenCalledTimes(1);

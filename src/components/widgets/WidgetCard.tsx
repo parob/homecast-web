@@ -146,6 +146,11 @@ interface WidgetCardProps {
   /** Camera background plus an in-flow age label; never behind expanded controls. */
   collapsedPreview?: React.ReactNode;
   /**
+   * The preview is the whole card and says its own name (a Homecast tile):
+   * the card's name is not written over it.
+   */
+  previewBare?: boolean;
+  /**
    * How many grid cells this tile occupies (see lib/widget-sizes.ts).
    *
    * The card's side of it is small and entirely visual: it fills its area
@@ -281,6 +286,7 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   overlayContent,
   hero,
   collapsedPreview,
+  previewBare,
   size = 'regular',
   sizeOptions,
   onSizeChange,
@@ -498,7 +504,8 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   const previewTileContent = (
     <div data-camera-tile-layout="" className={`flex flex-col justify-between gap-2 ${sized ? 'h-full' : ''}`}>
       <div className={`flex min-w-0 items-start justify-end ${effectiveCompact ? 'h-8' : 'h-9'}`}>{collapsedPreview}</div>
-      <div className="relative z-10 min-w-0">
+      {/* Kept in the layout, so the card is the height of its neighbours, and not drawn. */}
+      <div className={previewBare ? 'invisible min-w-0' : 'relative z-10 min-w-0'}>
         <CardTitle className={`truncate font-semibold ${sized ? 'text-base leading-tight' : 'text-xs'}`}>
           {displayTitle}
         </CardTitle>
@@ -990,7 +997,7 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
           Nothing else changes: the title and the age caption stay in the
           header row exactly where they already sit. */}
       <CardHeader className={`${sized ? 'h-full' : ''} ${effectiveCompact ? 'p-3' : `${expanded ? 'p-5' : 'p-4'} ${showChildren ? (tightContent ? 'pb-0' : 'pb-2') : (expanded ? 'pb-5' : 'pb-4')}`} ${showTilePreview ? 'relative [&_h3]:!text-white [&_p]:!text-white/80 [&_.text-muted-foreground]:!text-white/80' : ''}`}>
-        {effectiveCompact || sizedPreview ? (
+        {effectiveCompact || sizedPreview || (previewBare && showTilePreview) ? (
           // Compact mode - vertical layout with switch inside.
           // Also a sized camera tile with compact tiles off: the full-size row
           // (disc, name, age, all on one line) is a strip across the top of a

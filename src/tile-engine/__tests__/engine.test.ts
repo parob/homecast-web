@@ -130,8 +130,27 @@ describe('what a program declares', () => {
       settings: { room: { kind: 'room', label: 'Room' }, count: { kind: 'number', default: 4 } },
       sources: { forecast: { address: 'https://example.com/f.json', every: '15 min' } },
       history: {},
+      views: [],
     });
     expect(settingsFor(checked.manifest!, { count: 2, other: 1 })).toEqual({ room: null, count: 2 });
+  });
+
+  it('names the views a program draws apart, and nothing that is not one', async () => {
+    const checked = await engine.check(program(`
+      export const views = ['opened', 'card', 'opened', 'tile', 'sideways', 4];
+      export function draw() { return 'x'; }`));
+    expect(checked.manifest?.views).toEqual(['opened', 'card']);
+    expect((await engine.check(program(`export const views = 'opened'; export function draw() { return 'x'; }`))).manifest?.views).toEqual([]);
+  });
+
+  it('tells a program which picture it is drawing', async () => {
+    const says = program(`export function draw({ view }) { return tile({ title: view }); }`);
+    const size = { width: 640, height: 360 };
+    expect((await engine.draw(says, input(), { ...size, view: 'glance' })).html).toContain('>tile<');
+    expect((await engine.draw(says, input(), { ...size, view: 'picture' })).html).toContain('>opened<');
+    expect((await engine.draw(says, input(), { ...size, view: 'card' })).html).toContain('>card<');
+    // Its host can say, whatever the size: an opened view drawn in a card's shape is still the opened view.
+    expect((await engine.draw(says, input({ view: 'opened' }), { ...size, view: 'card' })).html).toContain('>opened<');
   });
 });
 

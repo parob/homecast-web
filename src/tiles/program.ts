@@ -11,7 +11,7 @@ import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import { withChanges } from './changes';
 import { tileHistory } from './history';
 import { homeSnapshot, type SnapshotRoom } from './snapshot';
-import { sourcesFor } from './sources';
+import { STILL_FETCHING, sourcesFor } from './sources';
 
 export type ProgramTile = Pick<TileDefinition, 'kind' | 'program' | 'settings'>;
 
@@ -103,12 +103,64 @@ export async function programInput(tile: ProgramTile, home: TileHome, at: Date =
   };
 }
 
+/**
+ * A tile is one picture. It is the picture a room in Apple Home shows, drawn
+ * inside the middle that survives Apple Home's crop, and everything else shows
+ * that same picture: the tile opened to the live view, a preview, a card on
+ * the dashboard. A tile used to be drawn three ways, and looked different
+ * opened from how it looked in its room.
+ *
+ * A program can still draw the opened view or the card apart, by saying so
+ * (`export const views = ['opened']`). Only then is the size asked for the
+ * size drawn. Otherwise whatever is asked for, the one picture comes back, at
+ * the size of a whole picture, and `oneView` says so: whoever shows it places
+ * it (see `placeOnePicture`), and does not ask for it again at another shape.
+ */
+export const ONE_PICTURE = { width: 640, height: 360 } as const;
+
+export interface ProgramDrawing extends TileDrawing {
+  /** The tile's one picture came back, whatever view was asked for. */
+  oneView?: boolean;
+  /** History or an address was still being read: draw again shortly and it will be there. */
+  waiting?: boolean;
+}
+
+/** What to draw for the view that was asked for: that view where the program draws it apart, else the one picture. */
+export function sizeToDraw(manifest: TileManifest | null, asked: TileSize): { size: TileSize; oneView: boolean } {
+  const view = asked.view ?? 'picture';
+  if (view === 'glance') return { size: asked, oneView: true };
+  const apart = view === 'card' ? manifest?.views?.includes('card') : manifest?.views?.includes('opened');
+  if (apart) return { size: asked, oneView: false };
+  // A whole picture keeps the size it was asked at (the relay asks for 1280 by 720); a card's shape is not a picture's.
+  const whole = view === 'picture' && Math.abs(asked.width / asked.height - ONE_PICTURE.width / ONE_PICTURE.height) < 0.01;
+  return { size: { width: whole ? asked.width : ONE_PICTURE.width, height: whole ? asked.height : ONE_PICTURE.height, view: 'glance' }, oneView: true };
+}
+
+/**
+ * Where the one picture goes in a box of any shape, as Apple Home places a
+ * still in a tile: as large as it can be with the middle that survives every
+ * crop (three quarters of the width, two thirds of the height) still wholly
+ * inside the box. Between 4:3 and 8:3 that fills the box; outside it, the
+ * tile's own ground shows at the short sides.
+ */
+export function placeOnePicture(box: { width: number; height: number }): { width: number; height: number; left: number; top: number } {
+  const scale = Math.min(box.width / (ONE_PICTURE.width * 0.75), box.height / (ONE_PICTURE.height * (2 / 3)));
+  const width = ONE_PICTURE.width * scale, height = ONE_PICTURE.height * scale;
+  return { width, height, left: (box.width - width) / 2, top: (box.height - height) / 2 };
+}
+
 /** Draw a program tile. Never throws: what went wrong is in the drawing's `problems`. */
-export async function drawProgramTile(tile: ProgramTile, home: TileHome, size: TileSize, format: TileFormat = 'svg', at: Date = new Date()): Promise<TileDrawing> {
+export async function drawProgramTile(tile: ProgramTile, home: TileHome, size: TileSize, format: TileFormat = 'svg', at: Date = new Date()): Promise<ProgramDrawing> {
   if (!isProgramTile(tile)) return { problems: [{ kind: 'error', message: 'This tile has no program.' }] };
   // Written with pieces this device does not have yet: running it would only fail somewhere inside.
   if (needsNewerHomecast(tile)) return { problems: [{ kind: 'error', message: NEEDS_NEWER }] };
-  return tileEngine().draw({ source: tile.program!.source }, await programInput(tile, home, at), size, format);
+  const source = tile.program!.source;
+  const [manifest, input] = await Promise.all([manifestOf(source), programInput(tile, home, at)]);
+  const { size: drawn, oneView } = sizeToDraw(manifest, size);
+  const waiting = Object.values(input.history ?? {}).some((one) => one.missing && one.reason === 'waiting')
+    || Object.values(input.sources ?? {}).some((one) => one.ok === false && one.reason === STILL_FETCHING);
+  const drawing = await tileEngine().draw({ source }, input, drawn, format);
+  return { ...drawing, oneView, waiting };
 }
 
 /** What a drawn tile says, in words, for someone who cannot see it. */

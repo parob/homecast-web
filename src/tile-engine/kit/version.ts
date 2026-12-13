@@ -16,8 +16,9 @@
  *   2  faces, blocks, accessory.since, sources handed over as { ok, ... }
  *   3  history, and graph, axis, daybars, days, behind, noHistory
  *   4  a timer's and a date's readings (timer, ends, finished, duration, at), a spare line
+ *   5  one picture for every view, `views` and `view` for a program that wants them apart; graph `now`
  */
-export const KIT_VERSION = 4;
+export const KIT_VERSION = 5;
 
 /** Whether a program written for `kit` can be run by this engine. A program that does not say is from the first kit. */
 export function kitIsNewer(kit: unknown): boolean {

@@ -244,7 +244,7 @@ async function drawAll(): Promise<void> {
       const signature = `${JSON.stringify(content)}|${now.getHours()}:${now.getMinutes()}`;
       if (drawn.get(tile.id) === signature && !deliveries.has(tile.id)) continue;
       const pictures = drawTile(content, now);
-      if (pictures) await deliver(homeId, tile, current, signature, () => [pictures.picture, pictures.glance]);
+      if (pictures) await deliver(homeId, tile, current, signature, () => [pictures.glance, pictures.glance]);
     }
   }
 }
@@ -263,17 +263,20 @@ async function nameOf(homeId: string): Promise<string> {
 }
 
 /**
- * Draw a program tile as Apple Home takes it, whole and as a glance, and hand
- * both over when what it says has changed. A program that fails hands over
- * nothing, so Apple Home keeps the last picture that could be drawn.
+ * Draw a program tile as Apple Home takes it and hand it over when what it
+ * says has changed. Apple Home takes two pictures, one for a room and one for
+ * the live view, and a tile is one picture: both are the same, unless the
+ * program draws the opened view apart (the seam decides, `sizeToDraw`). A
+ * program that fails hands over nothing, so Apple Home keeps the last picture
+ * that could be drawn.
  */
 async function handOverProgramTile(homeId: string, tile: TileDefinition, home: TileHome, current: () => boolean): Promise<void> {
   if (!current()) return;
   const size = { width: TILE_WIDTH, height: TILE_HEIGHT };
-  const [picture, glance] = await Promise.all([
-    drawProgramTile(tile, home, { ...size, view: 'picture' }, 'jpeg'),
-    drawProgramTile(tile, home, { ...size, view: 'glance' }, 'jpeg'),
-  ]);
+  const picture = await drawProgramTile(tile, home, { ...size, view: 'picture' }, 'jpeg');
+  // One picture is drawn once. Only a program that draws its opened view apart has a second.
+  if (!current()) return;
+  const glance = picture.oneView ? picture : await drawProgramTile(tile, home, { ...size, view: 'glance' }, 'jpeg');
   const whole = picture.picture?.data;
   const middle = glance.picture?.data;
   if (!(whole instanceof Uint8Array) || !(middle instanceof Uint8Array)) {
@@ -281,8 +284,12 @@ async function handOverProgramTile(homeId: string, tile: TileDefinition, home: T
     return;
   }
   if (!current()) return;
-  const signature = fingerprint(whole, picture.html) + '|' + fingerprint(middle, glance.html);
-  await deliver(homeId, tile, current, signature, () => [base64Of(whole), base64Of(middle)]);
+  const signature = picture.oneView ? fingerprint(whole, picture.html)
+    : fingerprint(whole, picture.html) + '|' + fingerprint(middle, glance.html);
+  await deliver(homeId, tile, current, signature, () => {
+    const opened = base64Of(whole);
+    return [opened, picture.oneView ? opened : base64Of(middle)];
+  });
 }
 
 // --- what the server tells the relay ---------------------------------------
