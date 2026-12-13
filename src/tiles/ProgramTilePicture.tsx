@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { TileSize } from '@/tile-engine';
+import { defaultTheme, tilePalette, type TileSize } from '@/tile-engine';
 import { useHistory } from '@/contexts/HistoryContext';
 import { useHomeTiles } from '@/contexts/HomeTilesContext';
 import type { TileDefinition } from '@/lib/apple-home/types';
@@ -9,7 +9,7 @@ import { drawProgramTile, needsNewerHomecast, placeOnePicture, wordsOf } from '.
 import { homeSnapshot } from './snapshot';
 
 interface Props {
-  tile: Pick<TileDefinition, 'kind' | 'program' | 'settings' | 'name'> & { homeId?: string; id?: string };
+  tile: Pick<TileDefinition, 'kind' | 'program' | 'settings' | 'name' | 'appearance'> & { homeId?: string; id?: string };
   accessories: HomeKitAccessory[];
   /**
    * Where it is shown: the whole picture, what a room in Apple Home keeps of
@@ -86,7 +86,7 @@ export function ProgramTilePicture({ tile, accessories, view = 'picture', inset,
   const height = card ? size?.height ?? 0 : PICTURE.height;
 
   const behind = needsNewerHomecast(tile);
-  const identity = JSON.stringify([tile.id, tile.homeId, source, tile.program?.kit, settings, view,
+  const identity = JSON.stringify([tile.id, tile.homeId, source, tile.program?.kit, tile.program?.readyMade, tile.program?.basedOn, tile.appearance, settings, view,
     width, height, insetKey, recording, transport?.shareHash]);
   useEffect(() => { tries.current = 0; }, [identity]);
   const drawn = !behind && result?.identity === identity ? result : null;
@@ -120,6 +120,7 @@ export function ProgramTilePicture({ tile, accessories, view = 'picture', inset,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [identity, behind, seen, minute, again]);
 
+  const ground = drawn ? tilePalette(tile.appearance, defaultTheme(tile.program?.readyMade ?? tile.program?.basedOn)).end : GROUND;
   const label = [tile.name, drawn?.words].filter(Boolean).join(' · ') || 'Tile';
   const picture = drawn
     ? boxed && drawn.oneView
@@ -136,7 +137,7 @@ export function ProgramTilePicture({ tile, accessories, view = 'picture', inset,
   if (boxed) {
     return (
       <div ref={box} data-tile-picture={view} data-tile-program={failed ? 'failed' : drawn ? 'drawn' : 'waiting'}
-        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', background: GROUND }} className={cn('pointer-events-none overflow-hidden', className)}>
+        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', background: ground }} className={cn('pointer-events-none overflow-hidden', className)}>
         {picture}
       </div>
     );
@@ -144,7 +145,7 @@ export function ProgramTilePicture({ tile, accessories, view = 'picture', inset,
   return (
     <div ref={box} data-tile-program={failed ? 'failed' : drawn ? 'drawn' : 'waiting'}
       className={cn('relative overflow-hidden rounded-xl', className)}
-      style={{ background: GROUND, aspectRatio: view === 'room' ? '960 / 720' : `${PICTURE.width} / ${PICTURE.height}` }}>
+      style={{ background: ground, aspectRatio: view === 'room' ? '960 / 720' : `${PICTURE.width} / ${PICTURE.height}` }}>
       {picture}
     </div>
   );

@@ -31,6 +31,14 @@ describe('a program is tried before it is kept', () => {
     expect(engine.draw.mock.calls[0][1]).toMatchObject({ settings: { rooms: 2 }, home: { name: 'County Hall' } });
   });
 
+  it('tries the saved layout and palette with the real program, separate from its settings', async () => {
+    const source = program();
+    const style = { readyMade: 'home-temperature', appearance: { theme: 'blue', chart: 'dial' } } as const;
+    await tryProgram(source, { rooms: 1 }, HOME, new Date(), style);
+    expect(engine.draw.mock.calls[0][0]).toEqual({ source, ...style });
+    expect(engine.draw.mock.calls[0][1].settings).toEqual({ rooms: 1 });
+  });
+
   it('is not drawn when it cannot be read, and says why', async () => {
     engine.check.mockResolvedValue({ problems: [{ kind: 'error', message: 'SyntaxError: unexpected token', line: 3 }] });
     const tried = await tryProgram(program(), undefined, HOME);

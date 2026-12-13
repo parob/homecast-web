@@ -9,6 +9,9 @@
 
 /** A tile's program: JavaScript, as a module that exports `draw`. */
 export interface TileProgram {
+  /** Rendering preferences. Never passed to the user program as settings. */
+  appearance?: import('./appearance').TileAppearance;
+  readyMade?: string;
   source: string;
 }
 

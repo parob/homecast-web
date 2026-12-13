@@ -94,7 +94,8 @@ describe('the pieces that draw history', () => {
     const wrong: unknown[] = [];
     let html = '';
     for (const size of VIEWS) {
-      const drawn = await engine.draw(source, input({ history }), size);
+      // Count only the original graph paths, without decorative artwork.
+      const drawn = await engine.draw({ ...source, appearance: { theme: 'classic' } }, input({ history }), size);
       html = drawn.html ?? '';
       if (drawn.problems.length || !drawn.picture) wrong.push({ size, problems: drawn.problems });
     }
@@ -229,7 +230,7 @@ describe('the ready-made tiles that draw history', () => {
     const wrong: unknown[] = [...checked.problems];
     let html = '';
     for (const size of VIEWS) {
-      const drawn = await engine.draw(ready(id), input({ settings: settingsFor(checked.manifest!), history, ...over }), size);
+      const drawn = await engine.draw({ ...ready(id), readyMade: id, appearance: { theme: 'classic' } }, input({ settings: settingsFor(checked.manifest!), history, ...over }), size);
       html = drawn.html ?? '';
       if (drawn.problems.length || !drawn.picture) wrong.push({ size, problems: drawn.problems });
     }

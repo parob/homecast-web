@@ -46,11 +46,11 @@ export const TONES: Record<TileTone, Colours> = {
 };
 
 const BASE = `
-.hc-tile { display: flex; flex-direction: column; gap: 1.5em; width: 100%; height: 100%; box-sizing: border-box; padding: ${PADDING.y}em ${PADDING.x}em; overflow: hidden; }
-.hc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 2em; font-size: 4.6em; font-weight: 600; white-space: nowrap; }
+.hc-tile { position: relative; display: flex; flex-direction: column; gap: 1.5em; width: 100%; height: 100%; box-sizing: border-box; padding: ${PADDING.y}em ${PADDING.x}em; overflow: hidden; }
+.hc-head { position: relative; display: flex; justify-content: space-between; align-items: baseline; gap: 2em; font-size: 4.6em; font-weight: 600; white-space: nowrap; }
 .hc-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .hc-right { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
-.hc-body { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 1.8em; }
+.hc-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 1.8em; }
 .hc-figure { display: flex; align-items: baseline; font-size: 19em; line-height: 1; font-weight: 700; letter-spacing: -0.03em; white-space: nowrap; }
 .hc-figure-m { font-size: 14em; }
 .hc-figure-s { font-size: 9.5em; }
@@ -86,6 +86,15 @@ const BASE = `
 .hc-block-value { font-size: 5.6em; font-weight: 700; color: #ffffff; white-space: nowrap; }
 .hc-dots { display: flex; gap: 2.4em; }
 .hc-dot { width: 5em; height: 5em; border-radius: 50%; background: rgba(255, 255, 255, 0.15); }
+.hc-reading { display: flex; flex-direction: column; gap: 1em; }
+.hc-measure { display: flex; align-items: center; justify-content: space-between; }
+.hc-aside { display: flex; flex-direction: column; align-items: flex-end; gap: 1.4em; max-width: 58%; }
+.hc-reading-note { font-size: 3.7em; font-weight: 600; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.hc-split { flex-direction: row; align-items: center; justify-content: space-between; }
+.hc-bounds { display: flex; gap: 6em; }
+.hc-bounds > div { display: flex; flex-direction: column; }
+.hc-stat { display: flex; flex-direction: column; width: 50%; gap: 1.1em; }
+.hc-plot { display: flex; flex-direction: column; width: 46%; gap: .8em; }
 .hc-behind { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 1.8em; }
 .hc-behind-back { position: absolute; left: 0; right: 0; top: 0; bottom: 0; display: flex; }
 .hc-graph { display: flex; flex-direction: column; gap: 1.4em; }
@@ -206,4 +215,21 @@ export function roomForWords(size: TileSize, em: number): { left: number; top: n
 /** A program's HTML, inside the frame that gives it its size. */
 export function framed(html: string): string {
   return `<div class="hc-frame">${html}</div>`;
+}
+
+/** Keep alert, notice and night faces recognisable even with a custom palette. */
+export function paletteCss(p: import('../appearance').TilePalette): string {
+  const weight = `.hc-figure, .hc-cell-value, .hc-words, .hc-bar-text { font-weight: ${p.weight}; }`;
+  if (p.classic) return weight;
+  const background = p.start === p.end ? p.start : `linear-gradient(140deg, ${p.start}, ${p.end})`;
+  const area = p.background === 'art' && p.artwork === 'sunrise' && p.theme === 'daybreak' ? `.hc-calm .hc-area .hc-axis { color: ${p.start}; }` : '';
+  return weight + area + (['calm', 'active', 'done'] as const).map(tone => {
+    const t = '.hc-' + tone;
+    return toneRules(tone, { ground: background, ...p }) + `
+      ${t} .hc-bar-track, ${t} .hc-dot { background: ${p.track}; }
+      ${t} .hc-dot-on { background: ${p.accent}; }
+      ${t} .hc-row-state.hc-ok { color: ${p.accent}; }
+      ${t} .hc-row-state.hc-warn { color: ${p.ink}; font-weight: 700; }
+    `;
+  }).join('');
 }

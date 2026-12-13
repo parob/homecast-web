@@ -22,7 +22,7 @@ import { TILE_HEIGHT, TILE_WIDTH, drawTile, tileContent } from '../lib/apple-hom
 import type { TileDefinition } from '../lib/apple-home/types';
 import { HomeKit, type HomeKitAccessory } from '../native/homekit-bridge';
 import { base64Of, drawProgramTile, isProgramTile, type TileHome } from '../tiles/program';
-import { tryProgram, type TileTry } from '../tiles/try';
+import { tryProgram, type TileTry, type TrialStyle } from '../tiles/try';
 import { announceRelayWrite } from './relay-write';
 import { applyVirtualWrite, listVirtualAccessories, VIRTUAL_CHARACTERISTIC } from './virtual-accessories';
 
@@ -209,10 +209,11 @@ async function accessoriesOf(homeId: string): Promise<HomeKitAccessory[]> {
  * showing anything: whether it runs, what it draws, and what is wrong with it.
  * This is how a program someone has just written is checked before it is kept.
  */
-export async function tryTile(homeId: string, source: unknown, settings: unknown): Promise<TileTry> {
+export async function tryTile(homeId: string, source: unknown, settings: unknown, style: TrialStyle = {}): Promise<TileTry> {
   // With the home's id, as a tile that is shown has: without it a trial had no history, no
   // outside data and no time on any state, and said "No history yet" of a home that records it.
-  return tryProgram(source, settings, { id: homeId, name: await nameOf(homeId), accessories: await accessoriesOf(homeId) });
+  const home = { id: homeId, name: await nameOf(homeId), accessories: await accessoriesOf(homeId) };
+  return tryProgram(source, settings, home, new Date(), style);
 }
 
 /** Draw every tile shown in a hosted home, and hand over the ones that changed. */

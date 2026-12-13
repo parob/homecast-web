@@ -13,7 +13,7 @@ import { tileHistory } from './history';
 import { homeSnapshot, type SnapshotRoom } from './snapshot';
 import { STILL_FETCHING, sourcesFor } from './sources';
 
-export type ProgramTile = Pick<TileDefinition, 'kind' | 'program' | 'settings'>;
+export type ProgramTile = Pick<TileDefinition, 'kind' | 'program' | 'settings' | 'appearance'>;
 
 export function isProgramTile(tile: Pick<TileDefinition, 'kind' | 'program'> | null | undefined): boolean {
   return tile?.kind === 'program' && typeof tile.program?.source === 'string' && tile.program.source.length > 0;
@@ -159,7 +159,7 @@ export async function drawProgramTile(tile: ProgramTile, home: TileHome, size: T
   const { size: drawn, oneView } = sizeToDraw(manifest, size);
   const waiting = Object.values(input.history ?? {}).some((one) => one.missing && one.reason === 'waiting')
     || Object.values(input.sources ?? {}).some((one) => one.ok === false && one.reason === STILL_FETCHING);
-  const drawing = await tileEngine().draw({ source }, input, drawn, format);
+  const drawing = await tileEngine().draw({ source, appearance: tile.appearance, readyMade: tile.program?.readyMade ?? tile.program?.basedOn }, input, drawn, format);
   return { ...drawing, oneView, waiting };
 }
 

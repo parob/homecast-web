@@ -25,6 +25,7 @@
  * and decides where each part goes; the painting below only puts ink there.
  */
 
+import { tilePalette, tileArtwork, type TilePalette } from '@/tile-engine';
 import { describeValue, getRecordableCharacteristics } from '@/components/automations/characteristics';
 import { canonicalHistoryType } from '@/history/keys';
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
@@ -58,6 +59,7 @@ export interface TileSaid {
 
 /** What a tile says, before anything is drawn. */
 export interface TileContent {
+  appearance?: TileDefinition['appearance'];
   title: string;
   parts: TileSaid[];
   /** Nothing could be read: said plainly, not drawn as a zero. */
@@ -260,6 +262,11 @@ function sayPart(part: TilePart, find: (id: string | undefined) => HomeKitAccess
  * home takes no place at all.
  */
 export function tileContent(tile: TileDefinition, accessories: HomeKitAccessory[], now: number = Date.now()): TileContent {
+  const content = partsContent(tile, accessories, now);
+  return tile.appearance ? { ...content, appearance: tile.appearance } : content;
+}
+
+function partsContent(tile: TileDefinition, accessories: HomeKitAccessory[], now: number): TileContent {
   const byId = new Map(accessories.map((accessory) => [accessory.id.toUpperCase(), accessory]));
   const find = (id: string | undefined) => (id ? byId.get(id.toUpperCase()) : undefined);
   const parts = partsOf(tile);
@@ -451,15 +458,37 @@ function layoutRows(count: number, width: number, height: number): Placed[] {
 
 // --- drawing -------------------------------------------------------------
 
-const GROUND = '#0f1217';
-const INK = '#ffffff';
-const MUTED = '#9aa3b2';
-const ACCENT = '#4f8cff';
-const TRACK = '#2a3140';
 const FONT = '-apple-system, "SF Pro Display", "Helvetica Neue", Arial, sans-serif';
 
 type Context = CanvasRenderingContext2D;
 interface Box { x: number; y: number; width: number; height: number }
+
+function paintBackdrop(context: Context, p: TilePalette, width: number, height: number) {
+  context.fillStyle = p.start;
+  if (p.start !== p.end && context.createLinearGradient) {
+    const gradient = context.createLinearGradient(0, 0, width, height);
+    gradient.addColorStop(0, p.start);
+    gradient.addColorStop(1, p.end);
+    context.fillStyle = gradient;
+  }
+  context.fillRect(0, 0, width, height);
+  if (typeof Path2D === 'undefined') return;
+  context.save();
+  context.scale(width / 960, height / 540);
+  for (const { color, d, stroke, opacity } of tileArtwork(p)) {
+    context.globalAlpha = opacity;
+    if (stroke) {
+      context.strokeStyle = color;
+      context.lineWidth = stroke;
+      context.lineCap = 'round';
+      context.stroke(new Path2D(d));
+    } else {
+      context.fillStyle = color;
+      context.fill(new Path2D(d));
+    }
+  }
+  context.restore();
+}
 
 function clip(context: Context, text: string, width: number): string {
   if (context.measureText(text).width <= width) return text;
@@ -481,28 +510,28 @@ function fitFigure(context: Context, figure: string, unit: string, size: number,
   return fitted;
 }
 
-function drawFigure(context: Context, said: TileSaid, x: number, baseline: number, size: number): void {
+function drawFigure(p: TilePalette, context: Context, said: TileSaid, x: number, baseline: number, size: number): void {
   context.textAlign = 'left';
-  context.fillStyle = said.quiet ? MUTED : INK;
-  context.font = `700 ${size}px ${FONT}`;
+  context.fillStyle = said.quiet ? p.muted : p.ink;
+  context.font = `${p.weight} ${size}px ${FONT}`;
   context.fillText(said.figure, x, baseline);
   if (said.unit) {
     const figureWidth = context.measureText(said.figure).width;
-    context.fillStyle = MUTED;
+    context.fillStyle = p.muted;
     context.font = `600 ${Math.round(size * 0.42)}px ${FONT}`;
     context.fillText(said.unit, x + figureWidth + size * 0.06, baseline);
   }
 }
 
 /** Words, as large as lets them fit the box in a few lines; a long message ends in an ellipsis. */
-function drawWords(context: Context, words: string, box: Box, pt: number, most: number): void {
+function drawWords(p: TilePalette, context: Context, words: string, box: Box, pt: number, most: number): void {
   const split = words.split(/\s+/).filter(Boolean);
   const lineLimit = Math.max(1, Math.min(most, Math.floor(box.height / (13 * pt))));
   let size = Math.round(Math.min(box.height * 0.3, 56 * pt));
   const least = Math.round(11 * pt);
   let lines: string[] = [];
   const wrap = () => {
-    context.font = `700 ${size}px ${FONT}`;
+    context.font = `${p.weight} ${size}px ${FONT}`;
     lines = [];
     let line = '';
     for (const word of split) {
@@ -521,26 +550,26 @@ function drawWords(context: Context, words: string, box: Box, pt: number, most: 
   while (!wrap() && size > least) size -= Math.max(1, Math.round(size * 0.08));
   const fits = Math.max(1, Math.min(lineLimit, Math.floor(box.height / (size * 1.18))));
   if (lines.length > fits) lines = [...lines.slice(0, fits - 1), `${lines[fits - 1]}…`];
-  context.fillStyle = INK;
+  context.fillStyle = p.ink;
   context.textAlign = 'left';
-  context.font = `700 ${size}px ${FONT}`;
+  context.font = `${p.weight} ${size}px ${FONT}`;
   const lineHeight = size * 1.18;
   const first = box.y + (box.height - lineHeight * lines.length) / 2 + size * 0.9;
   lines.forEach((line, index) => context.fillText(clip(context, line, box.width), box.x, first + lineHeight * index));
 }
 
-function drawBar(context: Context, progress: number, x: number, y: number, width: number, height: number): void {
-  context.fillStyle = TRACK;
+function drawBar(p: TilePalette, context: Context, progress: number, x: number, y: number, width: number, height: number): void {
+  context.fillStyle = p.track;
   context.fillRect(x, y, width, height);
-  context.fillStyle = ACCENT;
+  context.fillStyle = p.accent;
   context.fillRect(x, y, width * progress, height);
 }
 
 /** One part with the space to itself: the figure large, and beneath it what it is. */
-function drawSolo(context: Context, said: TileSaid, box: Box, pt: number, title: string): void {
+function drawSolo(p: TilePalette, context: Context, said: TileSaid, box: Box, pt: number, title: string): void {
   const { x, y, width, height } = box;
   if (said.words !== undefined) {
-    drawWords(context, said.words, box, pt, 4);
+    drawWords(p, context, said.words, box, pt, 4);
     return;
   }
   // What the tile is called is already written, on the picture or on its card.
@@ -554,15 +583,15 @@ function drawSolo(context: Context, said: TileSaid, box: Box, pt: number, title:
   const size = fitFigure(context, said.figure, said.unit, Math.round(space * 0.86), width, Math.round(12 * pt));
   // The figure sits on the words beneath it, not floating above them.
   const baseline = y + space - Math.max(0, (space * 0.86 - size) * 0.35) - size * 0.06;
-  drawFigure(context, said, x, baseline, size);
+  drawFigure(p, context, said, x, baseline, size);
   let top = y + space + lineSize * 0.25;
   if (barHeight) {
-    drawBar(context, said.progress ?? 0, x, top, width, barHeight);
+    drawBar(p, context, said.progress ?? 0, x, top, width, barHeight);
     top += barHeight + lineSize * 0.45;
   }
   context.textAlign = 'left';
   lines.forEach((line, index) => {
-    context.fillStyle = MUTED;
+    context.fillStyle = p.muted;
     context.font = `${index === 0 ? 600 : 500} ${lineSize}px ${FONT}`;
     context.fillText(clip(context, line, width), x, top + lineSize * (0.85 + index * 1.3));
   });
@@ -609,21 +638,21 @@ function measureCells(context: Context, cells: Array<{ said: TileSaid; box: Box 
 }
 
 /** A cell: the figure, and under it what it is. */
-function drawCell(context: Context, said: TileSaid, box: Box, pt: number, metrics: CellMetrics): void {
+function drawCell(p: TilePalette, context: Context, said: TileSaid, box: Box, pt: number, metrics: CellMetrics): void {
   const { y, height } = box;
   const { labelSize } = metrics;
   const { x, width, barHeight, space } = cellGeometry(box, pt, metrics);
   // Every figure in the grid sits on the same line; a long word is drawn smaller on it.
   const size = isShort(said) ? metrics.size : fitFigure(context, said.figure, said.unit, metrics.size, width, Math.round(10 * pt));
   const baseline = y + height * 0.06 + space - Math.max(0, (space - metrics.size) * (metrics.under ?? 0.3));
-  drawFigure(context, said, x, baseline, size);
+  drawFigure(p, context, said, x, baseline, size);
   let top = baseline + labelSize * 0.45;
   if (barHeight) {
-    if (said.progress !== undefined) drawBar(context, said.progress, x, top, width, barHeight);
+    if (said.progress !== undefined) drawBar(p, context, said.progress, x, top, width, barHeight);
     top += barHeight + labelSize * 0.2;
   }
   context.textAlign = 'left';
-  context.fillStyle = MUTED;
+  context.fillStyle = p.muted;
   context.font = `600 ${labelSize}px ${FONT}`;
   // A timer's own word ("left", "Paused") rides with its name.
   const label = said.progress !== undefined && said.detail ? [said.label, said.detail].filter(Boolean).join(' · ') : said.label;
@@ -635,13 +664,13 @@ function drawCell(context: Context, said: TileSaid, box: Box, pt: number, metric
 }
 
 /** A row: what it is on the left, what it says on the right. */
-function drawRow(context: Context, said: TileSaid, box: Box, pt: number): void {
+function drawRow(p: TilePalette, context: Context, said: TileSaid, box: Box, pt: number): void {
   const { x, y, width, height } = box;
   // No larger than lets a name of ordinary length be said whole beside its value.
   const size = Math.round(Math.max(10 * pt, Math.min(height * 0.48, 30 * pt, width / 11)));
   const baseline = y + height / 2 + size * 0.36;
   if (said.words !== undefined) {
-    context.fillStyle = INK;
+    context.fillStyle = p.ink;
     context.textAlign = 'left';
     context.font = `600 ${size}px ${FONT}`;
     context.fillText(clip(context, said.words, width), x, baseline);
@@ -650,7 +679,7 @@ function drawRow(context: Context, said: TileSaid, box: Box, pt: number): void {
   let left = x;
   if (said.on !== undefined) {
     const radius = size * 0.28;
-    context.fillStyle = said.on ? ACCENT : '#3a4252';
+    context.fillStyle = said.on ? p.accent : p.track;
     context.beginPath();
     context.arc(x + radius, baseline - size * 0.33, radius, 0, Math.PI * 2);
     context.fill();
@@ -660,16 +689,16 @@ function drawRow(context: Context, said: TileSaid, box: Box, pt: number): void {
   const value = `${said.figure}${said.unit}`;
   const valueWidth = Math.min(context.measureText(value).width, width * 0.5);
   context.textAlign = 'right';
-  context.fillStyle = said.quiet || said.on === false ? MUTED : INK;
+  context.fillStyle = said.quiet || said.on === false ? p.muted : p.ink;
   context.fillText(clip(context, value, width * 0.5), x + width, baseline);
   context.textAlign = 'left';
-  context.fillStyle = INK;
+  context.fillStyle = p.ink;
   const name = said.label || said.detail || '';
   context.fillText(clip(context, name, x + width - valueWidth - size * 0.6 - left), left, baseline);
 }
 
-function drawMore(context: Context, placed: Placed, box: Box, pt: number): void {
-  context.fillStyle = MUTED;
+function drawMore(p: TilePalette, context: Context, placed: Placed, box: Box, pt: number): void {
+  context.fillStyle = p.muted;
   if (placed.as === 'row') {
     const size = Math.round(Math.max(10 * pt, Math.min(box.height * 0.48, 30 * pt, box.width / 11)));
     context.font = `600 ${size}px ${FONT}`;
@@ -678,7 +707,7 @@ function drawMore(context: Context, placed: Placed, box: Box, pt: number): void 
     return;
   }
   const size = Math.round(Math.max(10 * pt, Math.min(box.width * 0.5, 15 * pt)));
-  context.font = `700 ${size}px ${FONT}`;
+  context.font = `${p.weight} ${size}px ${FONT}`;
   context.textAlign = 'right';
   context.fillText(`+${placed.more}`, box.x + box.width, box.y + box.height * 0.5 + size * 0.36);
 }
@@ -688,12 +717,12 @@ function drawMore(context: Context, placed: Placed, box: Box, pt: number): void 
  * the picture and the glance are drawn large and shown small, so theirs is
  * well above one; a card's is the screen's own pixel ratio.
  */
-function paintParts(context: Context, content: TileContent, box: Box, pt: number, middle = false): void {
+function paintParts(p: TilePalette, context: Context, content: TileContent, box: Box, pt: number, middle = false): void {
   context.textBaseline = 'alphabetic';
   if (content.empty || content.parts.length === 0) {
     const words = content.empty ?? 'Nothing to show';
     const size = fitFigure(context, words, '', Math.round(Math.min(box.height * 0.24, 44 * pt)), box.width, Math.round(10 * pt));
-    context.fillStyle = MUTED;
+    context.fillStyle = p.muted;
     context.font = `600 ${size}px ${FONT}`;
     context.textAlign = 'center';
     context.fillText(words, box.x + box.width / 2, box.y + box.height / 2 + size * 0.36);
@@ -709,16 +738,16 @@ function paintParts(context: Context, content: TileContent, box: Box, pt: number
   for (const placed of placement) {
     const inside = boxOf(placed);
     if (placed.index < 0) {
-      drawMore(context, placed, inside, pt);
+      drawMore(p, context, placed, inside, pt);
       continue;
     }
     const said = content.parts[placed.index];
-    if (placed.as === 'solo') drawSolo(context, said, inside, pt, content.title);
-    else if (placed.as === 'row') drawRow(context, said, inside, pt);
+    if (placed.as === 'solo') drawSolo(p, context, said, inside, pt, content.title);
+    else if (placed.as === 'row') drawRow(p, context, said, inside, pt);
     else if (placed.as === 'band') {
       const pad = Math.min(inside.width * 0.03, 8 * pt);
-      drawWords(context, said.words ?? '', { x: inside.x + pad, y: inside.y, width: inside.width - pad * 2, height: inside.height }, pt, 3);
-    } else if (metrics) drawCell(context, said, inside, pt, metrics);
+      drawWords(p, context, said.words ?? '', { x: inside.x + pad, y: inside.y, width: inside.width - pad * 2, height: inside.height }, pt, 3);
+    } else if (metrics) drawCell(p, context, said, inside, pt, metrics);
   }
 }
 
@@ -750,11 +779,11 @@ export function paintTile(
 ): void {
   const box = variant === 'glance' ? GLANCE_BOX : PICTURE_BOX;
   const pt = variant === 'glance' ? GLANCE_PT : PICTURE_PT;
-  context.fillStyle = GROUND;
-  context.fillRect(0, 0, TILE_WIDTH, TILE_HEIGHT);
+  const p = tilePalette(content.appearance);
+  paintBackdrop(context, p, TILE_WIDTH, TILE_HEIGHT);
   context.textBaseline = 'alphabetic';
   const titleSize = Math.round(box.height * 0.085);
-  context.fillStyle = MUTED;
+  context.fillStyle = p.muted;
   context.font = `600 ${titleSize}px ${FONT}`;
   context.textAlign = 'left';
   context.fillText(clip(context, content.title, box.width * 0.7), box.x, box.y + box.height * 0.1);
@@ -764,7 +793,7 @@ export function paintTile(
     context.fillText(stamp, box.x + box.width, box.y + box.height * 0.1);
   }
   const top = box.y + box.height * 0.17;
-  paintParts(context, content, { x: box.x, y: top, width: box.width, height: box.y + box.height - top }, pt);
+  paintParts(p, context, content, { x: box.x, y: top, width: box.width, height: box.y + box.height - top }, pt);
 }
 
 export interface CardInset { top?: number; right?: number; bottom?: number; left?: number }
@@ -785,8 +814,8 @@ export function paintTileCard(
 ): void {
   const scale = size.scale ?? 1;
   const { width, height, inset = {} } = size;
-  context.fillStyle = GROUND;
-  context.fillRect(0, 0, width * scale, height * scale);
+  const p = tilePalette(content.appearance);
+  paintBackdrop(context, p, width * scale, height * scale);
   // A margin of its own, so nothing touches the card's edge even with no inset.
   const margin = Math.max(8, Math.min(width, height) * 0.07);
   const left = Math.max(inset.left ?? 0, margin);
@@ -797,7 +826,7 @@ export function paintTileCard(
   if (box.width <= 0 || box.height <= 0) return;
   // A large card is looked at from further off: its ink grows with it, to a point.
   const grown = Math.min(2.6, Math.max(1, Math.min(width / 380, height / 215)));
-  paintParts(context, content, box, scale * grown, size.middle === true);
+  paintParts(p, context, content, box, scale * grown, size.middle === true);
 }
 
 function jpeg(canvas: HTMLCanvasElement): string {

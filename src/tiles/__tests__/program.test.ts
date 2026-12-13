@@ -55,6 +55,16 @@ describe('a program tile, handed to the engine', () => {
     expect(when).toBe(at);
   });
 
+  it('forwards the chosen appearance to every renderer, separately from the program settings', async () => {
+    const appearance = { theme: 'blue', chart: 'dial' } as const;
+    const styled = { ...tile, appearance, program: { ...tile.program, readyMade: 'home-temperature' } };
+    for (const view of ['picture', 'glance', 'card'] as const) {
+      await drawProgramTile(styled, { accessories: [lamp] }, { width: 640, height: 360, view }, 'jpeg');
+      expect(engine.draw).toHaveBeenLastCalledWith({ ...styled.program, appearance },
+        expect.objectContaining({ settings: { rooms: 2, title: 'Hi' } }), expect.objectContaining({ view: 'glance' }), 'jpeg');
+    }
+  });
+
   it('draws through the engine, and says so when a tile has no program', async () => {
     await drawProgramTile(tile, { accessories: [lamp] }, { width: 640, height: 360 }, 'jpeg');
     // Whatever is asked for, the tile's one picture is what is drawn.
