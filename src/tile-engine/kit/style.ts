@@ -222,8 +222,20 @@ export function paletteCss(p: import('../appearance').TilePalette): string {
   const weight = `.hc-figure, .hc-cell-value, .hc-words, .hc-bar-text { font-weight: ${p.weight}; }`;
   if (p.classic) return weight;
   const background = p.start === p.end ? p.start : `linear-gradient(140deg, ${p.start}, ${p.end})`;
-  const area = p.background === 'art' && p.artwork === 'sunrise' && p.theme === 'daybreak' ? `.hc-calm .hc-area .hc-axis { color: ${p.start}; }` : '';
-  return weight + area + (['calm', 'active', 'done'] as const).map(tone => {
+  const area = `
+    .hc-sunset .hc-head { color: ${p.ink}; font-size: 5.1em; letter-spacing: -.035em; gap: .6em; }
+    .hc-sunset .hc-right { color: ${p.ink}; font-size: .73em; letter-spacing: -.02em; }
+    .hc-sunset .hc-reading { gap: 0; }
+    .hc-sunset .hc-axis { margin-top: .45em; }
+    .hc-sunset .hc-measure { margin-top: -1.2em; }
+    .hc-sunset .hc-aside { gap: 1.7em; }
+    .hc-sunset .hc-number { display: flex; align-items: flex-start; line-height: 1; font-weight: ${p.weight}; letter-spacing: -1.45em; }
+    .hc-sunset .hc-degrees { font-size: 6.9em; font-weight: 600; letter-spacing: -.05em; margin-top: .25em; margin-left: .29em; }
+    .hc-sunset .hc-trend { display: flex; align-items: center; gap: .41em; font-size: 4.2em; font-weight: 600; letter-spacing: -.026em; white-space: nowrap; }
+    .hc-sunset .hc-reading-note { color: ${p.muted}; letter-spacing: -.02em; }
+    .hc-sunset .hc-area .hc-axis { color: #fffaed; }
+  `;
+  return weight + (['calm', 'active', 'done'] as const).map(tone => {
     const t = '.hc-' + tone;
     return toneRules(tone, { ground: background, ...p }) + `
       ${t} .hc-bar-track, ${t} .hc-dot { background: ${p.track}; }
@@ -231,5 +243,5 @@ export function paletteCss(p: import('../appearance').TilePalette): string {
       ${t} .hc-row-state.hc-ok { color: ${p.accent}; }
       ${t} .hc-row-state.hc-warn { color: ${p.ink}; font-weight: 700; }
     `;
-  }).join('');
+  }).join('') + area;
 }
