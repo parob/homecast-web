@@ -6,6 +6,8 @@
 // lights").
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
+import { TileWidget } from '../TileWidget';
+import { tilesAsAccessories } from '@/lib/apple-home/tile-rooms';
 import { CameraRoomRows } from '../CameraRoomRows';
 import { HomeAccessoriesProvider, type HomeAccessories } from '@/contexts/HomeAccessoriesContext';
 import type { HomeKitAccessory, HomeKitServiceGroup } from '@/lib/graphql/types';
@@ -39,17 +41,17 @@ const camera = {
 const group = (id: string, name: string, accessoryIds: string[], homeId = 'home-1'): HomeKitServiceGroup =>
   ({ id, name, homeId, serviceIds: [], accessoryIds });
 
-function renderRows(value: Partial<HomeAccessories>, writers = { onToggle: vi.fn(), onSlider: vi.fn() }, compact = true, disabled = false) {
+function renderRows(value: Partial<HomeAccessories>, writers = { onToggle: vi.fn(), onSlider: vi.fn() }, disabled = false) {
   render(
     <HomeAccessoriesProvider value={{ accessories: [], groups: [], ...value }}>
-      <CameraRoomRows compact={compact} disabled={disabled} camera={camera} onToggle={writers.onToggle} onSlider={writers.onSlider} />
+      <CameraRoomRows getEffectiveValue={(_id, _type, value) => value} disabled={disabled} camera={camera} onToggle={writers.onToggle} onSlider={writers.onSlider} />
     </HomeAccessoriesProvider>,
   );
   return writers;
 }
 
 describe('the rows under a camera', () => {
-  afterEach(cleanup);
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
   it('show a group as one row, in place of its lights', () => {
     renderRows({
@@ -139,17 +141,33 @@ describe('the rows under a camera', () => {
     expect(onToggle).not.toHaveBeenCalled();
   });
 
-  it('keeps the non-camera tile panel in list mode', () => {
-    renderRows({ accessories: [camera, bulb('a', 'Porch', true)] }, undefined, false);
-    expect(document.querySelector('[data-camera-room-row]')).toBeTruthy();
-    expect(document.querySelector('[data-tile-reading]')).toBeNull();
+  it('shows compact controls under an open Homecast tile and keeps the picture open on a write', () => {
+    // The browser test checks the drawing. jsdom has no canvas renderer.
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const [tile] = tilesAsAccessories(
+      [{ id: 'tile', name: 'Weather', homeId: 'home-1', roomId: 'garden', kind: 'parts', parts: [] }],
+      [], [{ id: 'garden', name: 'Garden' }], 'home-1',
+    );
+    const onToggle = vi.fn();
+    const onExpandToggle = vi.fn();
+    render(
+      <HomeAccessoriesProvider value={{ accessories: [bulb('a', 'Porch', true), bulb('b', 'Hall', true, 'Hall')], groups: [] }}>
+        <TileWidget accessory={tile} expanded onExpandToggle={onExpandToggle} onToggle={onToggle}
+          onSlider={vi.fn()} getEffectiveValue={(_id, _type, value) => value} />
+      </HomeAccessoriesProvider>,
+    );
+    expect(document.querySelector('[data-tile-opened]')).toBeTruthy();
+    expect(document.querySelectorAll('[data-camera-room-grid] [data-tile-reading]')).toHaveLength(1);
+    fireEvent.click(within(screen.getByRole('group', { name: 'Porch' })).getByRole('button', { name: 'Off' }));
+    expect(onToggle).toHaveBeenCalledWith('a', 'power_state', true);
+    expect(onExpandToggle).not.toHaveBeenCalled();
   });
 
   it('blocks a disabled camera panel and offline widgets from writing', () => {
     for (const disabled of [true, false]) {
       const { onToggle } = renderRows({
         accessories: [camera, { ...bulb('a', 'Porch', true), isReachable: disabled }],
-      }, undefined, true, disabled);
+      }, undefined, disabled);
       fireEvent.click(screen.getByRole('button', { name: 'Off' }));
       expect(onToggle).not.toHaveBeenCalled();
       cleanup();
