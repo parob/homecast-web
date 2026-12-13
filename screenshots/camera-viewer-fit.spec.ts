@@ -282,7 +282,16 @@ for (const [shape, size] of [['a doorbell’s tall frame', 'w=720&h=1280'], ['a 
       await expectFitted(page, height);
       // The door's lock and light, under the picture, each with its own control.
       await expect(page.getByRole('button', { name: 'Lock Front Door Lock' })).toBeVisible();
-      await expect(page.getByRole('group', { name: 'Porch Light' })).toBeVisible();
+      const nearby = page.locator('[data-camera-room-grid]');
+      await expect(nearby.locator('[data-tile-reading]')).toHaveCount(2);
+      await expect.poll(() => nearby.evaluate(grid => {
+        const [lock, light] = grid.querySelectorAll('[data-camera-room-row]');
+        const a = lock.getBoundingClientRect();
+        const b = light.getBoundingClientRect();
+        return a.top === b.top && b.left > a.right && grid.scrollWidth <= grid.clientWidth + 1;
+      })).toBe(true);
+      await page.getByRole('group', { name: 'Porch Light' }).getByRole('button', { name: 'Off' }).click();
+      await expect(page.getByAltText('Front Door live view')).toBeVisible();
       // The name, ⋯ and ✕ never sit off the card.
       const chrome = await page.locator('[data-expanded-overlay-scroll]').evaluate(card => {
         const c = card.getBoundingClientRect();
