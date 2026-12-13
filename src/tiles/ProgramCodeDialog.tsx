@@ -11,7 +11,7 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The tile whose program is shown. Its settings are what the program is tried with. */
-  tile: Pick<TileDefinition, 'name' | 'program' | 'settings'> & { homeId?: string };
+  tile: Pick<TileDefinition, 'name' | 'program' | 'settings' | 'appearance'> & { homeId?: string };
   accessories: HomeKitAccessory[];
   /** Keep the changed program. Absent for someone who may look and not change. */
   onKeep?: (source: string) => void;
@@ -59,7 +59,7 @@ export function ProgramCodeDialog({ open, onOpenChange, tile, accessories, onKee
     return () => clearTimeout(timer);
   }, [open, source, tried]);
 
-  const trial = useMemo(() => ({ kind: 'program' as const, name: tile.name, homeId: tile.homeId, program: { source: tried }, settings }), [tried, tile.name, tile.homeId, settings]);
+  const trial = useMemo(() => ({ kind: 'program' as const, name: tile.name, homeId: tile.homeId, program: { ...tile.program, source: tried }, appearance: tile.appearance, settings }), [tile.program, tile.appearance, tried, tile.name, tile.homeId, settings]);
 
   useEffect(() => {
     if (!open || !tried) return;

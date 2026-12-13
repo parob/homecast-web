@@ -109,6 +109,7 @@ export const TILE_PART_LIMIT = 8;
  * It is Homecast's own, like a virtual accessory, and stored the same way.
  */
 export interface TileDefinition {
+  appearance?: import('@/tile-engine').TileAppearance;
   /** Original server version. Sent as a precondition, never as part of the tile JSON. */
   updatedAt?: string;
   id: string;

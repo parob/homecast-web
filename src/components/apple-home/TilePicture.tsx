@@ -1,3 +1,4 @@
+import { tilePalette } from '@/tile-engine';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   GLANCE_SAFE, TILE_HEIGHT, TILE_WIDTH, describeContent, paintTile, ticksEvery, tileContent,
@@ -122,7 +123,7 @@ function PartsTilePicture({ content: given, tile, accessories, view = 'picture',
 
   if (card) {
     return (
-      <div ref={frame} data-tile-picture={view} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} className={cn('pointer-events-none overflow-hidden bg-[#0f1217]', className)}>
+      <div ref={frame} data-tile-picture={view} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', background: tilePalette(content.appearance).end }} className={cn('pointer-events-none overflow-hidden bg-[#0f1217]', className)}>
         <canvas
           ref={canvas}
           role="img"

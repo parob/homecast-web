@@ -10,7 +10,7 @@
  * Nothing is saved and nothing is shown. Pure but for the engine: the home is
  * handed in.
  */
-import { KIT_VERSION, tileEngine, type TileManifest, type TileProblem, type TileSize } from '@/tile-engine';
+import { KIT_VERSION, tileEngine, type TileManifest, type TileProgram, type TileProblem, type TileSize } from '@/tile-engine';
 import { drawProgramTile, programInput, wordsOf, type TileHome } from './program';
 import { STILL_FETCHING } from './sources';
 
@@ -76,7 +76,11 @@ async function settled(tile: Parameters<typeof programInput>[0], home: TileHome,
   }
 }
 
-export async function tryProgram(source: unknown, settings: unknown, home: TileHome, at: Date = new Date()): Promise<TileTry> {
+export type TrialStyle = Pick<TileProgram, 'appearance' | 'readyMade'>;
+
+export async function tryProgram(
+  source: unknown, settings: unknown, home: TileHome, at: Date = new Date(), style: TrialStyle = {},
+): Promise<TileTry> {
   if (typeof source !== 'string' || !source.trim()) {
     return { ok: false, problems: [{ kind: 'error', message: 'There is no program to try.' }], words: '', kit: KIT_VERSION };
   }
@@ -87,7 +91,7 @@ export async function tryProgram(source: unknown, settings: unknown, home: TileH
   if (!checked.manifest) return { ok: false, problems: checked.problems, words: '', kit: KIT_VERSION };
 
   const chosen = settings && typeof settings === 'object' && !Array.isArray(settings) ? settings as Record<string, unknown> : {};
-  const tile = { kind: 'program' as const, program: { source }, settings: chosen };
+  const tile = { kind: 'program' as const, program: { source, readyMade: style.readyMade }, appearance: style.appearance, settings: chosen };
   // Only a program that asks for history or an address has anything to wait for.
   if (Object.keys(checked.manifest.history ?? {}).length || Object.keys(checked.manifest.sources ?? {}).length) {
     try { await settled(tile, home, at); } catch { /* the drawing says what went wrong */ }

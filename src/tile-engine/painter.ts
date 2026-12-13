@@ -9,7 +9,7 @@
  */
 import initTakumi, { Renderer, type MeasuredNode } from '@takumi-rs/wasm';
 import { fontFamilyOf, fontPartsFor, type FontPart } from './kit/fonts';
-import { KIT_CSS, LEAN_CSS, cardSpace, emFor, frameCss, framed, roomForWords, smallestCardEm } from './kit/style';
+import { paletteCss, KIT_CSS, LEAN_CSS, cardSpace, emFor, frameCss, framed, roomForWords, smallestCardEm } from './kit/style';
 import type { EngineAssets, TileFormat, TilePicture, TileProblem, TileSize } from './types';
 
 /** The smallest text, in em, a tile should carry: under it, words stop being readable at a glance. */
@@ -65,12 +65,13 @@ export class Painter {
     return available.some(Boolean);
   }
 
-  async paint(html: string, size: TileSize, format: TileFormat): Promise<{ picture: TilePicture; problems: TileProblem[] }> {
+  async paint(html: string, size: TileSize, format: TileFormat, palette?: import('./appearance').TilePalette): Promise<{ picture: TilePicture; problems: TileProblem[] }> {
     const source = framed(html);
+    const theme = palette ? paletteCss(palette) : '';
     // Characters no font here can draw are found while the picture is readied.
     const missing = new Set<string>();
     const ready = (em: number, lean = false) => this.renderer.prepare(source, {
-      width: size.width, height: size.height, css: [KIT_CSS, frameCss(size, em, [...this.families]), ...(lean ? [LEAN_CSS] : [])],
+      width: size.width, height: size.height, css: [KIT_CSS, theme, frameCss(size, em, [...this.families]), ...(lean ? [LEAN_CSS] : [])],
       loadFallbackFonts: (characters) => { for (const character of characters) missing.add(character); return undefined; },
     });
     let em = emFor(size);

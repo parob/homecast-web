@@ -1,5 +1,6 @@
 import React, { memo, useEffect, useRef } from 'react';
 import { LayoutDashboard } from 'lucide-react';
+import { defaultTheme, tilePalette } from '@/tile-engine';
 import { WidgetCard } from './WidgetCard';
 import type { WidgetProps } from './types';
 import { CameraTileFrame } from './CameraTileFrame';
@@ -41,11 +42,13 @@ interface Drawn {
  * so keep a custom name below its drawing. Both pictures include it in their alt text.
  */
 function TileCardPicture({ tile, accessories }: Drawn) {
-  const caption = tile.kind === 'program' && !tile.nameIsAutomatic;
+  const p = tilePalette(tile.appearance, defaultTheme(tile.program?.readyMade ?? tile.program?.basedOn));
+  const preference = tile.appearance?.caption;
+  const caption = tile.kind === 'program' && (preference === 'show' || (preference !== 'hide' && !tile.nameIsAutomatic));
   return (
-    <div data-tile-card-picture className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl bg-[#0f1217]">
+    <div data-tile-card-picture style={{ background: p.end, color: p.ink }} className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
       {caption && (
-        <span aria-hidden="true" className="absolute inset-x-3 bottom-1 truncate text-xs font-semibold text-white">
+        <span aria-hidden="true" className="absolute inset-x-3 bottom-1 truncate text-xs font-semibold">
           {tile.name}
         </span>
       )}

@@ -10,6 +10,27 @@ check(program)              ->  { manifest, problems }
 input = { home, history, sources, settings, now }   // plain data only
 ```
 
+## Appearance
+
+The optional `appearance` object on a tile travels with its source to the
+renderer. It is independent of the program's settings and has no effect on
+what data the program can request. `appearance.ts` defines the built-in
+palettes, artwork and validated overrides. Without a saved choice, the
+ready-made tile ID selects a theme. Other tiles start with Daybreak.
+
+A single `graph` returned as the body of `tile` can show an area, bars or a
+dial. The two ready-made reading layouts also support this when the source
+still matches the preset. Explicit bounds, bands, zones, multiple series
+and custom compositions keep their own graph layout. Use `chart: 'original'`
+to keep the program's layout in any theme. The Classic theme defaults to
+that layout and the original dark colours.
+
+Changes use the nearest sample within five minutes of an hour ago. Target
+ranges are optional and use the reading's units. The room, opened picture
+and card use the same rendering path unless the program declares separate
+views. Alerts, notices and night mode retain their own backgrounds unless
+automatic colours are disabled. The note preset uses the selected theme.
+
 ## How a tile is drawn
 
 1. **The program runs sealed** (`runner.ts`). It is JavaScript, run in QuickJS

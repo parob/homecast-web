@@ -10,6 +10,7 @@
  */
 import { newQuickJSWASMModuleFromVariant, newVariant, shouldInterruptAfterDeadline, type QuickJSContext, type QuickJSWASMModule } from 'quickjs-emscripten-core';
 import RELEASE_SYNC from '@jitl/quickjs-wasmfile-release-sync';
+import type { TilePalette, tileArtwork } from './appearance';
 import PRELUDE from './kit/prelude.js?raw';
 import { HISTORY_LIMITS } from './manifest';
 import { DEFAULT_LIMITS, type EngineLimits, type OtherView, type TileHistoryAs, type TileHistoryAsk, type TileHistoryOf, type TileInput, type TileManifest, type TileProblem, type TileSetting, type TileSource } from './types';
@@ -42,9 +43,9 @@ export class ProgramRunner {
   }
 
   /** The HTML the program draws for this input. */
-  draw(source: string, input: TileInput): Ran<string> {
+  draw(source: string, input: TileInput, palette?: TilePalette & { preset?: string; art: ReturnType<typeof tileArtwork> }): Ran<string> {
     return this.run(source, (vm) => {
-      const given = vm.newString(JSON.stringify(input));
+      const given = vm.newString(JSON.stringify({ input, palette }));
       vm.setProp(vm.global, '__in', given);
       given.dispose();
       const result = vm.unwrapResult(vm.evalCode(`__tile.text(__mod.draw(__tile.prepare(JSON.parse(__in), __mod.history)))`, 'draw.js'));

@@ -322,3 +322,20 @@ describe('the glance', () => {
     expect(GLANCE_SAFE.y + GLANCE_SAFE.height).toBeLessThanOrEqual((TILE_HEIGHT * 5) / 6);
   });
 });
+
+it('includes parts styling in the relay signature and paints the selected background and reading', () => {
+  const original = tile('Home', [reading('BBBB', 'current_temperature')]);
+  const appearance = { background: 'solid' as const, start: '#fafafa', ink: '#313131', weight: 400 as const };
+  const styled = tileContent({ ...original, appearance }, [hall]);
+  expect(styled).toEqual({ ...tileContent(original, [hall]), appearance });
+  const painted: string[] = [];
+  const context = {
+    fillStyle: '', font: '',
+    fillRect() { painted.push(this.fillStyle); },
+    fillText(text: string) { painted.push([this.fillStyle, this.font, text].join(' ')); },
+    measureText(text: string) { return { width: text.length * 8 }; },
+  };
+  paintTileCard(context as unknown as CanvasRenderingContext2D, styled, { width: 340, height: 180 });
+  expect(painted[0]).toBe('#fafafa');
+  expect(painted.some(entry => /^#313131 400 .*20.5/.test(entry))).toBe(true);
+});

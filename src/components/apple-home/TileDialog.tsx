@@ -18,12 +18,13 @@ import {
 } from '@/lib/apple-home/tiles';
 import { TILE_PART_LIMIT, type TileDefinition, type TilePart } from '@/lib/apple-home/types';
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
+import { TileAppearanceEditor } from './TileAppearanceEditor';
 import { TilePicture } from './TilePicture';
-import { KIT_VERSION, READY_MADE_TILES, readyMadeTile, type TileManifest } from '@/tile-engine';
+import { KIT_VERSION, READY_MADE_TILES, readyMadeTile, type TileAppearance, type TileManifest } from '@/tile-engine';
 import { chosenSettings, isProgramTile, manifestOf, storedSetting } from '@/tiles/program';
 import { ProgramCodeDialog } from '@/tiles/ProgramCodeDialog';
 import { launchAgent, useAgentAvailable, type AgentLaunch } from '@/lib/agent-launch';
-import { askAgentForTile, changeReadyMadeWithAgent, changeTileWithAgent } from '@/lib/apple-home/tile-agent';
+import { askAgentForTile, changePartsWithAgent, changeReadyMadeWithAgent, changeTileWithAgent } from '@/lib/apple-home/tile-agent';
 
 interface Props {
   open: boolean;
@@ -181,6 +182,7 @@ export function TileDialog({
   /** A tile drawn by its own program: the program, and what was chosen for the things it asks. */
   const [program, setProgram] = useState<TileDefinition['program'] | null>(null);
   const [settings, setSettings] = useState<Record<string, unknown>>({});
+  const [appearance, setAppearance] = useState<TileAppearance>();
   const [manifest, setManifest] = useState<TileManifest | null>(null);
   const [codeOpen, setCodeOpen] = useState(false);
   const agentAvailable = useAgentAvailable();
@@ -216,6 +218,7 @@ export function TileDialog({
     setStep('edit');
     setHeld(tile ? partsOf(tile).map(hold) : []);
     setProgram(tile && isProgramTile(tile) ? tile.program ?? null : null);
+    setAppearance(tile?.appearance);
     setSettings(tile?.settings ?? {});
     setTypedName(tile && !tile.nameIsAutomatic ? tile.name : '');
     setRoomId(tile ? tile.roomId : defaultRoomId);
@@ -245,6 +248,7 @@ export function TileDialog({
     const kept = {
       ...(tile ?? { homeId, kind: 'parts' as const }),
       name,
+      appearance,
       homeId: tile?.homeId ?? homeId,
       nameIsAutomatic: nameFromAppleHome || typedName.trim() ? undefined : true,
       roomId: roomId || undefined,
@@ -253,8 +257,10 @@ export function TileDialog({
     // A program tile keeps its program and what was chosen for it, and none of a parts tile's fields.
     if (program) return { ...kept, kind: 'program' as const, program, settings, parts: undefined };
     return asPartsTile({ ...kept, program: undefined, settings: undefined }, parts);
-  }, [tile, homeId, name, nameFromAppleHome, typedName, roomId, appleHomeOffered, shown, parts, program, settings]);
+  }, [tile, homeId, name, nameFromAppleHome, typedName, roomId, appleHomeOffered, shown, parts, program, settings, appearance]);
   const preview = useMemo(() => ({ ...draft, id: draft.id ?? 'draft' }) as TileDefinition, [draft]);
+  const asks = Object.values(manifest?.history ?? {});
+  const chart = program?.readyMade === 'reading-with-its-day' || (asks.length === 1 && asks[0].as !== 'each');
   const opensApart = !!program && !!manifest?.views?.includes('opened');
   const content = useMemo(() => tileContent({ ...draft, id: draft.id ?? 'draft' }, accessories), [draft, accessories]);
   const notSaveable = whyNotSaveable(draft);
@@ -299,11 +305,13 @@ export function TileDialog({
     const ready = readyMadeTile(id);
     if (!ready) return;
     setHeld([]);
+    setAppearance(undefined);
     setSettings({});
     setProgram({ source: ready.source, readyMade: ready.id, kit: KIT_VERSION });
   };
 
   const startFrom = (suggested: TileDraft) => {
+    setAppearance(suggested.appearance);
     const suggestedParts = partsOf(suggested);
     setHeld(suggestedParts.map(hold));
     setOpened(null);
@@ -342,10 +350,10 @@ export function TileDialog({
 
   // What the person has changed here since the tile was opened, as one comparison.
   const edited = !!tile && JSON.stringify({
-    name: typedName.trim(), roomId: roomId || null, shown, parts, program: program ?? null, settings,
+    name: typedName.trim(), roomId: roomId || null, shown, parts, program: program ?? null, settings, appearance,
   }) !== JSON.stringify({
     name: tile.nameIsAutomatic ? '' : tile.name.trim(), roomId: tile.roomId || null, shown: tile.appleHome === true,
-    parts: partsOf(tile), program: isProgramTile(tile) ? tile.program ?? null : null, settings: tile.settings ?? {},
+    parts: partsOf(tile), program: isProgramTile(tile) ? tile.program ?? null : null, settings: tile.settings ?? {}, appearance: tile.appearance,
   });
   /**
    * Hand an existing tile to Agent. What was changed here is kept first: Agent
@@ -395,8 +403,8 @@ export function TileDialog({
             {held.length > 0 || program ? (
               // A tile is one picture: the one a room in Apple Home shows, and the one it opens to.
               // Two are shown only for a program that draws its opened view apart.
-              <div className="flex items-end justify-center gap-3" data-testid="tile-previews">
-                <figure className={`flex flex-col gap-1.5 ${opensApart ? 'w-[46%]' : 'w-[62%]'}`}>
+              <div className="sticky top-0 z-10 flex items-end justify-center gap-3 bg-background py-1 [@media(max-height:540px)]:static" data-testid="tile-previews">
+                <figure className={`flex flex-col gap-1.5 ${opensApart ? 'w-[46%]' : 'w-[80%]'}`}>
                   {program ? <TilePicture tile={preview} accessories={accessories} view="room" /> : <TilePicture content={content} view="room" />}
                   {opensApart && <figcaption className="text-xs font-medium text-muted-foreground">In a room</figcaption>}
                 </figure>
@@ -418,7 +426,7 @@ export function TileDialog({
                 >
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-medium">Ask Agent</span>
-                    <span className="block text-xs text-muted-foreground">Describe what the tile should show</span>
+                    <span className="block text-xs text-muted-foreground">Describe what to show and how it should look</span>
                   </span>
                   <ChevronRight className="h-4 w-4 flex-none text-muted-foreground" aria-hidden="true" />
                 </button>
@@ -462,6 +470,10 @@ export function TileDialog({
               </>
             )}
 
+            {(program || held.length > 0) && (
+              <TileAppearanceEditor key={tile?.id ?? 'new'} appearance={appearance} preset={program?.readyMade ?? program?.basedOn} program={!!program} chart={chart} onChange={setAppearance} />
+            )}
+
             {program && (
               <section className="space-y-2" data-testid="tile-settings">
                 <div className="flex items-baseline px-0.5">
@@ -473,7 +485,7 @@ export function TileDialog({
                       </button>
                     )}
                     {!tile && (
-                      <button type="button" className="text-xs font-medium text-primary" onClick={() => { setProgram(null); setSettings({}); }} data-testid="tile-choose-another">
+                      <button type="button" className="text-xs font-medium text-primary" onClick={() => { setProgram(null); setSettings({}); setAppearance(undefined); }} data-testid="tile-choose-another">
                         Choose another
                       </button>
                     )}
@@ -612,7 +624,7 @@ export function TileDialog({
                   <Switch className="ml-auto" checked={shown} onCheckedChange={setShown} aria-label="Show in Apple Home" />
                 </div>
               )}
-              {agentAvailable && (tile || readyMadeTile(program?.readyMade ?? '')) && (
+              {agentAvailable && (tile || held.length > 0 || readyMadeTile(program?.readyMade ?? '')) && (
                 <button
                   type="button"
                   data-testid="tile-change-with-agent"
@@ -620,9 +632,14 @@ export function TileDialog({
                   disabled={saving}
                   onClick={() => (tile
                     ? void changeWithAgent()
-                    : handToAgent(changeReadyMadeWithAgent(readyMadeTile(program?.readyMade ?? '')!, roomName(roomId), settings)))}
+                    : handToAgent(program
+                      ? changeReadyMadeWithAgent(readyMadeTile(program.readyMade ?? '')!, roomName(roomId), settings, appearance)
+                      : changePartsWithAgent(parts, roomName(roomId), appearance, typedName.trim())))}
                 >
-                  <span className="font-medium">Change with Agent</span>
+                  <span>
+                    <span className="block font-medium">Change with Agent</span>
+                    <span className="block text-xs text-muted-foreground">Describe any layout, colour, label or custom drawing.</span>
+                  </span>
                   <ChevronRight className="ml-auto h-4 w-4 flex-none text-muted-foreground" aria-hidden="true" />
                 </button>
               )}

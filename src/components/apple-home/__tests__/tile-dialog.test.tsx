@@ -467,3 +467,40 @@ it('recovers a deleted draft without restoring its publication or Apple Home ide
   expect(copy.id ?? copy.updatedAt ?? copy.appleHomeRoomId ?? copy.nameFromAppleHome).toBeUndefined();
   expect(copy.name).toBe('Clock');
 });
+
+describe('styling a tile', () => {
+  it('keeps the program, identity and settings when the look is changed', async () => {
+    const tile: TileDefinition = {
+      id: 'a', homeId: HOME, kind: 'program', name: 'Hall', appleHome: true,
+      program: { readyMade: 'reading-with-its-day', source: 'export function draw() {}', kit: 4 },
+      settings: { accessory: 'S1' },
+    };
+    const { onSave } = open({ tile });
+    const editor = within(screen.getByTestId('tile-appearance'));
+    fireEvent.click(editor.getByText('Blue hour'));
+    fireEvent.click(editor.getByText('Dial'));
+    fireEvent.click(editor.getByText('Customise'));
+    fireEvent.click(editor.getByText('Solid'));
+    fireEvent.change(editor.getByLabelText('Fill'), { target: { value: '#203040' } });
+    fireEvent.click(editor.getByText('Regular'));
+    fireEvent.change(editor.getByLabelText('Target low'), { target: { value: '18.5' } });
+    fireEvent.change(editor.getByLabelText('Target high'), { target: { value: '23' } });
+    expect(await save(onSave)).toMatchObject({
+      ...tile, appearance: { theme: 'blue', chart: 'dial', background: 'solid', start: '#203040', weight: 400, target: [18.5,23] },
+    });
+  });
+
+  it('saves styles with parts and can return to defaults', async () => {
+    const tile: TileDefinition = { id: 'b', kind: 'parts', name: 'Timer', homeId: HOME, parts: [{ type: 'clock' }] };
+    const first = open({ tile });
+    fireEvent.click(screen.getByText('Garden'));
+    expect(screen.queryByText('Chart')).toBeNull();
+    const edited = await save(first.onSave);
+    expect(edited).toMatchObject({ ...tile, appearance: { theme: 'garden' } });
+    cleanup();
+    const second = open({ tile: { ...tile, appearance: edited.appearance } });
+    expect(screen.getByText('Garden').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByText('Reset appearance'));
+    expect((await save(second.onSave)).appearance).toBeUndefined();
+  });
+});

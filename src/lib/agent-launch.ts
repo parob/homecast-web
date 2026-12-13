@@ -26,6 +26,8 @@ export interface AgentAbout {
   room?: string;
   /** What was already filled in for a ready-made tile, as a tile stores it. */
   settings?: Record<string, unknown>;
+  appearance?: import('@/tile-engine').TileAppearance;
+  parts?: Record<string, unknown>[];
 }
 
 export interface AgentLaunch {

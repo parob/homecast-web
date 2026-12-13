@@ -28,11 +28,12 @@ describe('a ready-made tile handed to Agent', () => {
     fireEvent.click(screen.getAllByTestId('tile-ready-made-choice').find((choice) => choice.textContent === 'Room now')!);
     const fields = await waitFor(() => { const found = screen.getAllByTestId('tile-setting'); expect(found).toHaveLength(2); return found; });
     fireEvent.change(within(fields[0]).getByRole('combobox'), { target: { value: 'R-KITCHEN' } });
+    fireEvent.click(screen.getByText('Lagoon'));
     fireEvent.change(within(fields[1]).getByRole('spinbutton'), { target: { value: '28' } });
     fireEvent.click(screen.getByTestId('tile-change-with-agent'));
     expect(launched).toEqual([{
       text: 'Make a tile like the ready-made "Room now", but ',
-      about: { kind: 'ready_made', id: 'room-now', name: 'Room now', settings: { room: { roomId: 'R-KITCHEN' }, limit: 28 } },
+      about: { kind: 'ready_made', id: 'room-now', name: 'Room now', appearance: { theme: 'lagoon' }, settings: { room: { roomId: 'R-KITCHEN' }, limit: 28 } },
     }]);
   });
 

@@ -1,11 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { askAgentForTile, changeReadyMadeWithAgent, changeTileWithAgent } from '../tile-agent';
+import { askAgentForTile, changePartsWithAgent, changeReadyMadeWithAgent, changeTileWithAgent } from '../tile-agent';
 
 describe('opening Agent about a tile', () => {
   it('hands over a tile that exists, and words that name it for where it cannot be handed over', () => {
     expect(changeTileWithAgent({ id: 't1', name: 'Doors and locks' })).toEqual({
       text: 'About the tile "Doors and locks": ',
       about: { kind: 'tile', id: 't1', name: 'Doors and locks' },
+    });
+  });
+
+  it('carries unsaved parts and styling into a design request without publishing a tile', () => {
+    const draft = changePartsWithAgent([
+      { type: 'reading', accessoryId: 'sensor1', characteristicType: 'current_temperature', label: 'Loft' },
+      { type: 'summary', of: 'motion', roomId: 'room1' },
+    ], 'Bedroom', { theme: 'blue' }, 'My tile');
+    expect(draft.about).toEqual({
+      kind: 'new_tile', room: 'Bedroom', name: 'My tile', appearance: { theme: 'blue' },
+      parts: [{ type: 'reading', accessory: 'sensor1', characteristic: 'current_temperature', label: 'Loft' },
+        { type: 'summary', of: 'motion', room: 'room1' }],
     });
   });
 
