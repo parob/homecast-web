@@ -141,6 +141,22 @@ describe('the rows under a camera', () => {
     expect(onToggle).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [undefined, undefined, false],
+    [undefined, 'show', true],
+    ['clock', 'auto', true],
+    ['clock', 'hide', false],
+  ] as const)('handles a program caption for preset %s and preference %s', (readyMade, caption, visible) => {
+    const [tile] = tilesAsAccessories([{
+      id: 'custom', name: 'Study time', homeId: 'home-1', kind: 'program',
+      program: { source: 'export function draw() {}', readyMade }, appearance: { caption },
+    }], [], [], 'home-1');
+    render(<TileWidget accessory={tile} onToggle={vi.fn()} onSlider={vi.fn()} getEffectiveValue={(_id, _type, value) => value} />);
+    const card = document.querySelector<HTMLElement>('[data-tile-card-picture]')!;
+    expect(!!within(card).queryByText('Study time')).toBe(visible);
+    if (!visible) expect((card.firstElementChild as HTMLElement).style.bottom).toBe('0px');
+  });
+
   it('shows compact controls under an open Homecast tile and keeps the picture open on a write', () => {
     // The browser test checks the drawing. jsdom has no canvas renderer.
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);

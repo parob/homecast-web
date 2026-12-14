@@ -20,7 +20,7 @@ import { TILE_PART_LIMIT, type TileDefinition, type TilePart } from '@/lib/apple
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import { TileAppearanceEditor } from './TileAppearanceEditor';
 import { TilePicture } from './TilePicture';
-import { KIT_VERSION, READY_MADE_TILES, readyMadeTile, type TileAppearance, type TileManifest } from '@/tile-engine';
+import { KIT_VERSION, NEW_TILE_APPEARANCE, READY_MADE_TILES, readyMadeTile, type TileAppearance, type TileManifest } from '@/tile-engine';
 import { chosenSettings, isProgramTile, manifestOf, storedSetting } from '@/tiles/program';
 import { ProgramCodeDialog } from '@/tiles/ProgramCodeDialog';
 import { launchAgent, useAgentAvailable, type AgentLaunch } from '@/lib/agent-launch';
@@ -182,7 +182,9 @@ export function TileDialog({
   /** A tile drawn by its own program: the program, and what was chosen for the things it asks. */
   const [program, setProgram] = useState<TileDefinition['program'] | null>(null);
   const [settings, setSettings] = useState<Record<string, unknown>>({});
-  const [appearance, setAppearance] = useState<TileAppearance>();
+  const [chosenAppearance, setAppearance] = useState<TileAppearance>();
+  // A starting point for the preview and save, not an instruction to Agent.
+  const appearance = chosenAppearance ?? (tile ? undefined : NEW_TILE_APPEARANCE);
   const [manifest, setManifest] = useState<TileManifest | null>(null);
   const [codeOpen, setCodeOpen] = useState(false);
   const agentAvailable = useAgentAvailable();
@@ -442,7 +444,7 @@ export function TileDialog({
                       onClick={() => startFromReadyMade(ready.id)}
                       className="flex flex-col gap-1 rounded-xl text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <TilePicture tile={{ id: ready.id, name: ready.name, homeId, kind: 'program', program: { source: ready.source, readyMade: ready.id } }} accessories={accessories} />
+                      <TilePicture tile={{ appearance: NEW_TILE_APPEARANCE, id: ready.id, name: ready.name, homeId, kind: 'program', program: { source: ready.source, readyMade: ready.id } }} accessories={accessories} />
                       <span className="truncate text-sm font-semibold">{ready.name}</span>
                     </button>
                   ))}
@@ -460,7 +462,7 @@ export function TileDialog({
                       onClick={() => startFrom(suggested)}
                       className="flex flex-col gap-1 rounded-xl text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <TilePicture content={tileContent({ ...suggested, id: key }, accessories)} />
+                      <TilePicture content={tileContent({ appearance: NEW_TILE_APPEARANCE, ...suggested, id: key }, accessories)} />
                       <span className="truncate text-sm font-semibold">{suggested.name}</span>
                     </button>
                   ))}
@@ -471,7 +473,7 @@ export function TileDialog({
             )}
 
             {(program || held.length > 0) && (
-              <TileAppearanceEditor key={tile?.id ?? 'new'} appearance={appearance} preset={program?.readyMade ?? program?.basedOn} program={!!program} chart={chart} onChange={setAppearance} />
+              <TileAppearanceEditor key={tile?.id ?? 'new'} appearance={appearance} canReset={!!chosenAppearance} preset={program?.readyMade ?? program?.basedOn} program={!!program} chart={chart} onChange={setAppearance} />
             )}
 
             {program && (
@@ -633,8 +635,8 @@ export function TileDialog({
                   onClick={() => (tile
                     ? void changeWithAgent()
                     : handToAgent(program
-                      ? changeReadyMadeWithAgent(readyMadeTile(program.readyMade ?? '')!, roomName(roomId), settings, appearance)
-                      : changePartsWithAgent(parts, roomName(roomId), appearance, typedName.trim())))}
+                      ? changeReadyMadeWithAgent(readyMadeTile(program.readyMade ?? '')!, roomName(roomId), settings, chosenAppearance)
+                      : changePartsWithAgent(parts, roomName(roomId), chosenAppearance, typedName.trim())))}
                 >
                   <span>
                     <span className="block font-medium">Change with Agent</span>

@@ -3,7 +3,7 @@ export type ChartLayout = 'area' | 'bars' | 'dial' | 'original';
 export type TileAppearance = {
   theme?: keyof typeof TILE_THEMES;
   background?: 'art' | 'gradient' | 'solid';
-  artwork?: 'sunrise' | 'dots' | 'contours';
+  artwork?: 'hills' | 'sunrise' | 'dots' | 'contours';
   automaticTones?: boolean;
   /** The separate dashboard caption under a program's drawing. */
   caption?: 'auto' | 'show' | 'hide';
@@ -18,6 +18,7 @@ export type TileAppearance = {
 };
 
 export const TILE_THEMES = {
+  ember: { name: 'Ember', start: '#706d69', end: '#514e50', ink: '#ffffff', accent: '#ffc584', chart: 'area' },
   daybreak: { name: 'Daybreak', start: '#ffe8bc', end: '#ff997d', ink: '#542336', accent: '#a22d52', chart: 'area' },
   blue: { name: 'Blue hour', start: '#332fa1', end: '#07558f', ink: '#f3fbff', accent: '#82f5ec', chart: 'bars' },
   garden: { name: 'Garden', start: '#f9f5dc', end: '#b1dbb5', ink: '#143d32', accent: '#19684e', chart: 'dial' },
@@ -28,7 +29,10 @@ export const TILE_THEMES = {
 
 export type ThemeId = keyof typeof TILE_THEMES;
 
-/** Deliberately choose defaults by preset ID, independent of the user's words. */
+/** Save on creation only. Tiles without a saved style keep their original colours. */
+export const NEW_TILE_APPEARANCE = { theme: 'ember' } as const satisfies TileAppearance;
+
+/** Original fallback for saved tiles and imported programs. */
 export function defaultTheme(preset?: string): ThemeId {
   switch (preset) {
     case 'clock': case 'rooms-compared': return 'blue';
@@ -53,8 +57,8 @@ export function tilePalette(style?: TileAppearance, fallback: ThemeId = 'daybrea
   const ink = colour(style?.ink, base.ink), accent = colour(style?.accent, base.accent);
   const background: TileAppearance['background'] = style?.background === 'solid' || style?.background === 'gradient' ? style.background : 'art';
   const art = style?.artwork;
-  const artwork: TileAppearance['artwork'] = art === 'dots' || art === 'contours' || art === 'sunrise' ? art
-    : theme === 'blue' || theme === 'lagoon' ? 'dots' : theme === 'garden' || theme === 'iris' ? 'contours' : 'sunrise';
+  const artwork: TileAppearance['artwork'] = art === 'hills' || art === 'dots' || art === 'contours' || art === 'sunrise' ? art
+    : theme === 'ember' ? 'hills' : theme === 'blue' || theme === 'lagoon' ? 'dots' : theme === 'garden' || theme === 'iris' ? 'contours' : 'sunrise';
   const chart = style?.chart && ['area', 'bars', 'dial', 'original'].includes(style.chart) ? style.chart : base.chart;
   const detail: TileAppearance['detail'] = style?.detail === 'simple' || style?.detail === 'range' ? style.detail : 'all';
   const target = style?.target;
@@ -64,7 +68,7 @@ export function tilePalette(style?: TileAppearance, fallback: ThemeId = 'daybrea
     muted: blend(ink, start, .18), track: blend(ink, start, .82),
     detail, artwork, automaticTones: style?.automaticTones !== false,
     target: Array.isArray(target) && target.length === 2 && target.every(Number.isFinite) && target[0] < target[1] ? target : undefined,
-    weight: style?.weight === 400 || style?.weight === 600 ? style.weight : 700,
+    weight: style?.weight === 400 || style?.weight === 600 || style?.weight === 700 ? style.weight : theme === 'ember' ? 600 : 700,
   };
 }
 export type TilePalette = ReturnType<typeof tilePalette>;
@@ -74,6 +78,12 @@ export function tileArtwork(p: TilePalette) {
   if (p.background !== 'art' || p.classic) return [];
   const layer = (d: string, color: string, opacity: number, stroke = 0) => ({ d, color, opacity, stroke });
   switch (p.artwork) {
+    case 'hills':
+      return [
+        layer('M665 262a76 76 0 1 0 152 0a76 76 0 1 0 -152 0', p.accent, .11),
+        layer('M0 312Q89 222 190 250T438 302T664 290T960 220V540H0Z', p.accent, .09),
+        layer('M0 390Q182 225 328 322T523 341T709 300T960 264V540H0Z', '#ae555b', .17),
+      ];
     case 'dots':
       return [layer(Array.from({ length: 15 }, (_, row) =>
         Array.from({ length: 27 }, (_, col) => 'M' + (12 + col * 36) + ' ' + (14 + row * 36) + 'v.1').join('')).join(''), p.accent, .19, 2.6)];

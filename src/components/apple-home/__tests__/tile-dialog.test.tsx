@@ -102,7 +102,7 @@ describe('a new tile', () => {
     expect(rows()).toHaveLength(3);
     expect(screen.getByTestId('tile-previews')).toBeTruthy();
     const tile = await save(onSave);
-    expect(tile).toMatchObject({ kind: 'parts', homeId: HOME, name: 'Hall', nameIsAutomatic: true, appleHome: true });
+    expect(tile).toMatchObject({ kind: 'parts', homeId: HOME, name: 'Hall', nameIsAutomatic: true, appleHome: true, appearance: { theme: 'ember' } });
     expect(tile.parts?.map((part: TilePart) => part.type)).toEqual(['reading', 'reading', 'summary']);
   });
 });
@@ -294,7 +294,7 @@ describe('a ready-made tile', () => {
     fireEvent.click(screen.getByTestId('tile-save'));
     await waitFor(() => expect(onSave).toHaveBeenCalled());
     const saved = onSave.mock.calls[0][0];
-    expect(saved).toMatchObject({ kind: 'program', name: 'Clock', nameIsAutomatic: true, homeId: 'H1', program: { readyMade: 'clock' } });
+    expect(saved).toMatchObject({ kind: 'program', name: 'Clock', nameIsAutomatic: true, homeId: 'H1', program: { readyMade: 'clock' }, appearance: { theme: 'ember' } });
     // The kit it was made with goes with it, so a device with an older one can say it is behind.
     expect(saved.program.kit).toBeGreaterThanOrEqual(2);
     expect(saved.program.source).toContain('export function draw');

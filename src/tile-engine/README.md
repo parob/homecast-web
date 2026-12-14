@@ -15,8 +15,11 @@ input = { home, history, sources, settings, now }   // plain data only
 The optional `appearance` object on a tile travels with its source to the
 renderer. It is independent of the program's settings and has no effect on
 what data the program can request. `appearance.ts` defines the built-in
-palettes, artwork and validated overrides. Without a saved choice, the
-ready-made tile ID selects a theme. Other tiles start with Daybreak.
+palettes, artwork and validated overrides. The builder and Agent save Ember
+on new tiles unless another style is chosen. Existing tiles without a saved
+choice still use their ready-made theme or Daybreak. On the dashboard, Auto
+shows a caption for a renamed preset. Custom programs can opt in with
+`caption: 'show'` and always keep the tile name in accessible text.
 
 A single `graph` returned as the body of `tile` can show an area, bars or a
 dial. The two ready-made reading layouts also support this when the source

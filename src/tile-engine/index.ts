@@ -17,4 +17,4 @@ export { READY_MADE_TILES, readyMadeTile, type ReadyMadeTile } from './presets';
 export { TONES } from './kit/style';
 export { KIT_VERSION, kitIsNewer } from './kit/version';
 export { tileEngine } from './browser';
-export { TILE_THEMES, tileArtwork, defaultTheme, tilePalette, type ThemeId, type TileAppearance, type TilePalette, type ChartLayout } from './appearance';
+export { NEW_TILE_APPEARANCE, TILE_THEMES, tileArtwork, defaultTheme, tilePalette, type ThemeId, type TileAppearance, type TilePalette, type ChartLayout } from './appearance';

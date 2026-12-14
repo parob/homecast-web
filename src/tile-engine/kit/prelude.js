@@ -28,13 +28,14 @@
     const plot = plots.get(body) ?? builtInPlot;
     const styled = tone === 'calm' ? detailed(plot) : null;
     const sunset = styled && isDaybreak();
+    const landscape = styled && usesLandscape();
     const backdrop = sunset ? daybreakSky() : palette?.art?.length && ['calm','active','done'].includes(tone)
       ? html`<svg viewBox="0 0 960 540" preserveAspectRatio="none" style="position:absolute;left:0;top:0;width:100%;height:100%">${palette.art.map(({ d, color, opacity, stroke }) => stroke
         ? html`<path d="${d}" fill="none" stroke="${color}" stroke-opacity="${opacity}" stroke-width="${stroke}" stroke-linecap="round"></path>`
         : html`<path d="${d}" fill="${color}" fill-opacity="${opacity}"></path>`)}</svg>` : '';
     const hours = styled && (plot.to - plot.from) / 3600000;
     const duration = hours && Number.isInteger(hours) && hours <= 48 ? 'Last ' + hours + (hours === 1 ? ' hour' : ' hours') : '';
-    return html`<div class="hc-tile hc-${TONES.includes(tone) ? tone : 'calm'}${sunset ? ' hc-sunset' : ''}">${backdrop}<div class="hc-head"><span class="hc-title">${styled && averageCaption ? averageCaption : title}</span><span class="hc-right">${right === '' ? duration : right}</span></div><div class="hc-body">${styled ?? body}</div></div>`;
+    return html`<div class="hc-tile hc-${TONES.includes(tone) ? tone : 'calm'}${landscape ? ' hc-landscape' : ''}">${backdrop}<div class="hc-head"><span class="hc-title">${styled && averageCaption ? averageCaption : title}</span><span class="hc-right">${right === '' ? duration : right}</span></div><div class="hc-body">${styled ?? body}</div></div>`;
   };
   // A figure and a few words are the largest things on a tile, so they are sized to what they
   // say: a long reading or a long name is drawn smaller, never off the edge.
@@ -183,6 +184,7 @@
   const temperatures = new WeakSet();
   let palette, liveValue, liveUnit, builtInPlot, averageCaption;
   const isDaybreak = () => palette.theme === 'daybreak' && palette.background === 'art' && palette.artwork === 'sunrise' && palette.chart === 'area';
+  const usesLandscape = () => isDaybreak() || (palette.theme === 'ember' && palette.chart === 'area');
   // The sky covers the frame. The measured ridge below it follows the width
   // available to the words so the whole line survives Apple Home's crop.
   const daybreakSky = () => html`<svg viewBox="0 0 960 540" preserveAspectRatio="none" style="position:absolute;left:0;top:0;width:100%;height:100%">
@@ -216,7 +218,8 @@
     return { ticks, y, left: 77 + (length - 3) * 16 };
   };
 
-  const daybreakChart = (points, x, fraction, guides, scale) => {
+  const landscapeChart = (points, x, fraction, guides, scale) => {
+    const ember = palette.theme === 'ember';
     const left = scale?.left ?? 8;
     const px = p => left + x(p.t) * (638 - left);
     const py = p => scale ? scale.y(p.v) : 91 - fraction(p.v) * 83;
@@ -238,9 +241,18 @@
     // The 646-unit plot sits inside a wider landscape. HTML labels use
     // the same vertical scale as its SVG (54 em / 400 units).
     const labels = scale?.ticks.map(({ label, y }, i) => html`<div class="hc-degree-tick" style="position:absolute;display:flex;justify-content:center;align-items:center;left:0;top:${(y-16)*.135}em;width:${(left-23)*100/646}%;height:4.32em">
-      <span style="line-height:1;font-size:3.51em;font-weight:600;letter-spacing:-.035em;color:${i ? '#fff9e6' : palette.ink}">${label}</span></div>`);
+      <span style="line-height:1;font-size:3.51em;font-weight:600;letter-spacing:-.035em;color:${!ember && i ? '#fff9e6' : palette.ink}">${label}</span></div>`);
     return html`<div style="position:relative;width:100%;height:15em;flex:none">
       <svg viewBox="-204 0 1054 400" preserveAspectRatio="none" style="position:absolute;left:-31.58%;top:0;width:163.16%;height:54em">
+        ${ember ? html`
+        <defs><linearGradient id="wash" x1="0" y1="0" x2="0" y2="1">
+          <stop stop-color="${palette.accent}" stop-opacity=".27"/><stop offset="1" stop-color="${palette.accent}" stop-opacity="0"/>
+        </linearGradient></defs>
+        ${scale?.ticks.map(({ y }) => html`<path d="M${left-14} ${y}H638" stroke="${palette.ink}" stroke-width="1.55" stroke-opacity=".3"/>`)}
+        <path d="${trace} V116 H${px(first)} Z" fill="url(#wash)"/>
+        <path d="${trace}" fill="none" stroke="${palette.accent}" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+        <circle cx="${px(last)}" cy="${py(last)}" r="15" fill="${palette.accent}" opacity=".3"/>
+        <circle cx="${px(last)}" cy="${py(last)}" r="8" fill="${palette.accent}" stroke="${palette.ink}" stroke-width="3"/>` : html`
         <defs><linearGradient id="ridge" x1="0" y1="0" x2="0" y2="264" gradientUnits="userSpaceOnUse">
           <stop stop-color="#c34854"/><stop offset=".5" stop-color="${palette.accent}"/><stop offset="1" stop-color="#59244e"/>
         </linearGradient></defs>
@@ -251,7 +263,7 @@
         <path d="${trace}" fill="none" stroke="#fff9de" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
         <circle cx="${px(last)}" cy="${py(last)}" r="19" fill="#fffaed" opacity=".36"/>
         <circle cx="${px(last)}" cy="${py(last)}" r="10" fill="#fffaed"/>
-        <circle cx="${px(last)}" cy="${py(last)}" r="5.5" fill="${palette.accent}"/>
+        <circle cx="${px(last)}" cy="${py(last)}" r="5.5" fill="${palette.accent}"/>`}
       </svg>${labels}</div>`;
   };
 
@@ -292,18 +304,19 @@
     if (chart === 'area') {
       // Carry the landscape through to the bottom of the frame. The line itself
       // starts and ends at measured points, inside the room's safe crop.
-      if (isDaybreak()) {
+      if (usesLandscape()) {
         const suffix = unit === '°' && plot.temperature ? (plot.historyUnit === '°F' ? '°F' : '°C') : unit;
         const digits = round(current, places);
         const large = /^(°[CF]|%)$/.test(suffix) && digits.length <= 5;
         const hero = large ? html`<div class="hc-number"><span style="font-size:${digits.length > 4 ? 13 : 16.3}em">${digits}</span><span class="hc-degrees">${suffix}</span></div>` : value;
         const change = detail === 'all' && !target && delta != null && trend.length <= 14;
         const arrow = Number(delta) === 0 ? 'M2 10H18 M11 3L18 10L11 17' : Number(delta) > 0 ? 'M3 17L17 3 M3 3H17V17' : 'M3 3L17 17 M3 17H17V3';
-        const trendLine = change ? html`<div class="hc-trend"><svg viewBox="0 0 20 20" style="height:.76em;width:.76em"><path d="${arrow}" stroke="${palette.muted}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg><span>${signed} in 1 hour</span></div>` : note(focus);
+        const icon = palette.theme === 'ember' ? '' : html`<svg viewBox="0 0 20 20" style="height:.76em;width:.76em"><path d="${arrow}" stroke="${palette.muted}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`;
+        const trendLine = change ? html`<div class="hc-trend">${icon}<span>${signed} in 1 hour</span></div>` : note(focus);
         const labels = detail === 'simple' ? '' : axisLabels;
         const scale = labels && /^°[CF]?$/.test(suffix) ? degreeScale(minimum, maximum) : null;
         const inset = scale ? (scale.left - 8) * 100 / 646 : 0;
-        return html`<div class="hc-reading hc-area"><div class="hc-measure">${hero}<div class="hc-aside">${trendLine}${note(targetLabel || range)}</div></div>${daybreakChart(points,x,fraction,labels && plot.guides,scale)}<div style="position:relative;margin-left:${inset}%">${labels}</div></div>`;
+        return html`<div class="hc-reading hc-area"><div class="hc-measure">${hero}<div class="hc-aside">${trendLine}${note(targetLabel || range)}</div></div>${landscapeChart(points,x,fraction,labels && plot.guides,scale)}<div style="position:relative;margin-left:${inset}%">${labels}</div></div>`;
       }
       const area = html`<path d="${trace} V100 H${(x(points[0].t)*98+1).toFixed(2)} Z" fill="${accent}" fill-opacity="0.25"></path>`;
       return html`<div class="hc-reading hc-area"><div class="hc-measure">${value}<div class="hc-aside">${note(focus)}${note(targetLabel || range)}</div></div>${marks([area,spark],12)}${detail === 'simple' ? '' : axisLabels}</div>`;

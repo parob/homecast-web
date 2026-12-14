@@ -15,6 +15,7 @@
 import {
   getRecordableCharacteristics, sortByHistoryImportance, type WritableChar,
 } from '@/components/automations/characteristics';
+import { NEW_TILE_APPEARANCE } from '@/tile-engine';
 import { canonicalHistoryType } from '@/history/keys';
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import { SUMMARY_WORDS, summarise } from './summaries';
@@ -357,6 +358,7 @@ export function findReadingTile(
 export function readingDraft(homeId: string, choice: ReadingChoice): TileDraft {
   return {
     name: choice.roomName || choice.accessoryName,
+    appearance: NEW_TILE_APPEARANCE,
     nameIsAutomatic: true,
     homeId,
     kind: 'parts',

@@ -122,10 +122,14 @@ export function ProgramTilePicture({ tile, accessories, view = 'picture', inset,
 
   const ground = drawn ? tilePalette(tile.appearance, defaultTheme(tile.program?.readyMade ?? tile.program?.basedOn)).end : GROUND;
   const label = [tile.name, drawn?.words].filter(Boolean).join(' · ') || 'Tile';
+  const placement = boxed && drawn?.oneView && size ? placeOnePicture(size) : null;
+  // Very tall and wide cards leave space outside the safe crop. A custom
+  // drawing may use completely different colours from the saved palette.
+  const extend = card && placement && (placement.top > 0.5 || placement.left > 0.5);
   const picture = drawn
     ? boxed && drawn.oneView
       // The one picture in a box of any shape: placed as Apple Home places a still in a tile, the middle kept whole.
-      ? <img src={drawn.url} alt={label} draggable={false} data-one-picture="" className="absolute max-w-none" style={size ? placeOnePicture(size) : { visibility: 'hidden' }} />
+      ? <img src={drawn.url} alt={label} draggable={false} data-one-picture="" className="absolute max-w-none" style={placement ?? { visibility: 'hidden' }} />
       : <img src={drawn.url} alt={label} draggable={false} className={boxed ? 'absolute inset-0 h-full w-full' : view === 'room' ? 'absolute left-1/2 top-0 h-full max-w-none -translate-x-1/2' : 'block h-auto w-full'} />
     : behind
       // Not a fault in the tile: this device has an older engine than the one it was made with.
@@ -138,6 +142,9 @@ export function ProgramTilePicture({ tile, accessories, view = 'picture', inset,
     return (
       <div ref={box} data-tile-picture={view} data-tile-program={failed ? 'failed' : drawn ? 'drawn' : 'waiting'}
         style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', background: ground }} className={cn('pointer-events-none overflow-hidden', className)}>
+        {extend && drawn && <div aria-hidden="true" data-tile-backdrop=""
+          className="absolute -inset-1/4 bg-cover bg-center blur-xl"
+          style={{ backgroundImage: `url("${drawn.url}")` }} />}
         {picture}
       </div>
     );

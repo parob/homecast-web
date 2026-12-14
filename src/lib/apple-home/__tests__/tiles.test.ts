@@ -201,7 +201,7 @@ describe('what a tile is called when nobody has named it', () => {
 describe('"Show in Apple Home" on an accessory', () => {
   it('makes a tile of the one reading, named for where it is until someone names it', () => {
     expect(readingDraft(HOME, mainReading(sensor)!)).toEqual({
-      name: 'Bedroom 2', nameIsAutomatic: true, homeId: HOME, kind: 'parts',
+      name: 'Bedroom 2', nameIsAutomatic: true, homeId: HOME, kind: 'parts', appearance: { theme: 'ember' },
       parts: [{ type: 'reading', accessoryId: 'AAAA', characteristicType: 'current_temperature', unit: '°' }],
     });
   });
