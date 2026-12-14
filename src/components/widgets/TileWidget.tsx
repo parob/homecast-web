@@ -25,8 +25,6 @@ const ANY_SIZE: WidgetSizeCapability = { large: true, tall: true };
 const ASPECT = TILE_WIDTH / TILE_HEIGHT;
 /** The widest an opened tile is drawn. */
 const OPEN_WIDTH = 960;
-/** The name and ⋯ and ✕ sit above the drawing on the open panel, on its own dark. */
-const OPEN_BAND = 64;
 /** For a program that draws its card apart: the card's own edge, kept clear. */
 const CARD_EDGE = { top: 10, right: 10, bottom: 10, left: 10 };
 
@@ -60,7 +58,7 @@ function TileCardPicture({ tile, accessories }: Drawn) {
 }
 
 /**
- * The drawing, opened: as wide as the panel, under the band the name sits on.
+ * The frame height hook measures the space left after the header and controls.
  * Sized like a camera's picture, so a phone held sideways gives it the screen.
  */
 function TileOpened({ tile, accessories, expanded }: Drawn & { expanded: boolean }) {
@@ -68,12 +66,12 @@ function TileOpened({ tile, accessories, expanded }: Drawn & { expanded: boolean
   const frameWidth = maxHeight === undefined ? undefined : maxHeight * ASPECT;
   useExpandedOverlayWidth(expanded ? Math.round(Math.max(300, Math.min(OPEN_WIDTH, frameWidth ?? OPEN_WIDTH))) : undefined);
   return (
-    <div data-tile-opened className="flex w-full flex-col items-center bg-[#0f1217]" style={{ paddingTop: OPEN_BAND }}>
+    <div data-tile-opened className="flex w-full flex-col items-center bg-[#0f1217]">
       <div
         ref={frameRef}
         className="relative max-w-full shrink-0 overflow-hidden"
         style={{
-          width: `min(100%, calc(${maxHeight === undefined ? `max(0px, 100dvh - ${180 + OPEN_BAND}px)` : `${maxHeight}px`} * ${ASPECT}))`,
+          width: maxHeight === undefined ? '100%' : `min(100%, ${maxHeight * ASPECT}px)`,
           aspectRatio: ASPECT,
         }}
       >
@@ -135,8 +133,7 @@ export const TileWidget: React.FC<WidgetProps> = memo(({
     <CameraTileFrame preview={preview} fill={!!size && size !== 'regular'}>
       <WidgetCard
         title={tile?.name ?? accessory.name}
-        // The card says where else it is; the open view says where it is.
-        subtitle={preview.expanded ? accessory.roomName : tile?.appleHome ? 'In Apple Home' : undefined}
+        subtitle={tile?.appleHome ? 'In Apple Home' : undefined}
         icon={<LayoutDashboard className="h-4 w-4" />}
         serviceType="camera"
         iconStyle={iconStyle}

@@ -642,7 +642,8 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   const showEditActions = editMode || (isHidden && !!onHide);
   // A tile is not pinned: a pinned tab is found again among the home's
   // accessories, and a tile's stand-in is only ever in its room's grid.
-  const pinnable = !!accessory && !isTileAccessory(accessory);
+  const isHomecastTile = isTileAccessory(accessory);
+  const pinnable = !!accessory && !isHomecastTile;
   const editTab: PinnedTab | null = editMode && accessory && pinnable
     ? { type: 'accessory', id: accessory.id, name: accessory.name, homeId: accessory.homeId }
     : null;
@@ -798,7 +799,7 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   }
   // Tiles manage publication in Edit Tile. Keep the shortcut in both menus
   // for accessories, where it creates a reading tile or shares a virtual one.
-  const appleHomeState = appleHomeShow.offered && accessory && !isTileAccessory(accessory)
+  const appleHomeState = appleHomeShow.offered && accessory && !isHomecastTile
     ? appleHomeShow.stateOf(accessory) : null;
   if (appleHomeState && accessory) {
     expandedActions.push({
@@ -881,11 +882,18 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
     });
   }
 
-  // The whole card is the hero, with its chrome floating on top. Deliberately
-  // not a variant of the stacked branch below: that one's job is to give the
-  // header, the hero and the actions each their own band, and every rule in it
-  // is about sharing height between them. Here there is nothing to share.
+  // Camera controls float over the feed. A tile can draw right up to its
+  // edges, so its header takes its natural height above the drawing.
   const immersive = showHero && heroImmersive;
+  const roomLine = locationSubtitle ?? accessory?.roomName ?? null;
+  const immersiveActions = (
+    <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
+      {expandedActions.length > 0 && (
+        <ExpandedActionMenu actions={expandedActions} title={displayTitle} onDark />
+      )}
+      {effectiveHeaderAction}
+    </div>
+  );
 
   const immersiveInner = (
     // Keep the picture and its letterboxing dark. Room controls have their own surface.
@@ -895,19 +903,22 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div className={`relative ${noResponseClass} ${hiddenClass}`}>
-        {hero}
-        {/* One bar, top-aligned: name on the left, ⋯ and the close control on
-            the right. The gradient is what keeps a white name legible over a
-            daylit doorway — the image underneath is not ours to choose. */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-2 bg-gradient-to-b from-black/75 via-black/40 to-transparent px-3 pb-10 pt-2 [&_.text-muted-foreground]:!text-white/80 [&_h3]:!text-[18px] [&_h3]:!font-semibold [&_h3]:!text-white [&_p]:!text-white/80">
-          <div className="pointer-events-auto min-w-0 flex-1 pl-1 pt-1">{renderHeaderContent(false)}</div>
-          <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
-            {expandedActions.length > 0 && (
-              <ExpandedActionMenu actions={expandedActions} title={displayTitle} onDark />
-            )}
-            {effectiveHeaderAction}
+        {isHomecastTile && (
+          <div data-tile-header className="flex items-center justify-between gap-2 py-3 pl-4 pr-3 text-white">
+            <div className="min-w-0">
+              <CardTitle className="line-clamp-2 break-words text-[18px] leading-tight">{displayTitle}</CardTitle>
+              {roomLine && <p className="mt-0.5 break-words text-xs leading-tight text-white/70">{roomLine}</p>}
+            </div>
+            {immersiveActions}
           </div>
-        </div>
+        )}
+        {hero}
+        {!isHomecastTile && (
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-2 bg-gradient-to-b from-black/75 via-black/40 to-transparent px-3 pb-10 pt-2 [&_.text-muted-foreground]:!text-white/80 [&_h3]:!text-[18px] [&_h3]:!font-semibold [&_h3]:!text-white [&_p]:!text-white/80">
+            <div className="pointer-events-auto min-w-0 flex-1 pl-1 pt-1">{renderHeaderContent(false)}</div>
+            {immersiveActions}
+          </div>
+        )}
       </div>
       {/* What sits under the picture: a camera's room. White ink on the dark
           card, whatever the tile around it would have chosen. */}
@@ -928,7 +939,6 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   // thumb already is, instead of crowding the name until it was cut off
   // ("Ceiling L…", Rob's screenshot of 2026-12-04).
   const tallReading = panelReading ?? reading;
-  const roomLine = locationSubtitle ?? accessory?.roomName ?? null;
   const tallInner = (
     <div
       data-tall-panel=""

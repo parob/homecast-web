@@ -76,6 +76,16 @@ test.describe('tiles in their rooms', () => {
     await expect(opened).toBeVisible();
     // Opened, it is the same picture the card showed.
     await expect(opened.locator('canvas[role="img"][data-one-picture]')).toBeVisible();
+    const header = page.locator('[data-tile-header]');
+    await expect(header.locator('p')).toHaveText('Living Room');
+    // A fixed 64px spacer let the room name spill onto the drawing at larger text sizes.
+    const textSize = await page.addStyleTag({ content: 'html { font-size: 22px !important; }' });
+    await expect.poll(() => opened.evaluate((picture) => {
+      const top = picture.getBoundingClientRect().top;
+      const controls = picture.parentElement!.querySelectorAll('[data-tile-header] :is(h3, p, button)');
+      return controls.length ? Math.min(...Array.from(controls, el => top - el.getBoundingClientRect().bottom)) : 0;
+    })).toBeGreaterThanOrEqual(8);
+    await textSize.evaluate(el => el.remove());
     // As a camera's view has: the same room, each with its own control.
     const grid = page.locator('[data-camera-room-grid]');
     const light = grid.locator('[data-camera-room-row]').filter({ hasText: 'Ceiling Light' });
