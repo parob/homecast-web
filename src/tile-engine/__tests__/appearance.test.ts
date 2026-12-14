@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { defaultTheme, tilePalette, type TileAppearance } from '../appearance';
+import { NEW_TILE_APPEARANCE, defaultTheme, tilePalette, type TileAppearance } from '../appearance';
 import { createCoreEngine } from '../core';
 import { READY_MADE_TILES, readyMadeTile } from '../presets';
 import { AT, TEST_ASSETS, input, stretch } from './assets';
@@ -34,6 +34,30 @@ describe('tile appearance', () => {
     expect(svg.html).toContain('+0.6° in 1 hour');
     expect(svg.html).toContain('Low 19.1° · High 22.4°');
     expect(svg.html).not.toContain('°C');
+  });
+
+  it('uses quiet artwork and a labelled trace without icons for new tiles', async () => {
+    const appearance = NEW_TILE_APPEARANCE;
+    expect(tilePalette(appearance)).toMatchObject({ theme: 'ember', weight: 600, artwork: 'hills' });
+    const drawing = await engine.draw({ source, appearance }, data, size);
+    const live = await engine.draw({ source, appearance }, data, { ...size, width: 1280, height: 720 }, 'jpeg');
+    expect(live.problems).toEqual([]);
+    expect(live.html).toBe(drawing.html);
+    expect(drawing.html).toContain('stroke="#ffc584"');
+    expect(drawing.html).toContain('+0.6° in 1 hour');
+    expect(drawing.html).not.toMatch(/hc-trend"><svg|url\(#ridge\)/);
+    expect(drawing.html?.match(/class="hc-degree-tick"/g)).toHaveLength(3);
+    const plain = await engine.draw({ source, appearance: { ...appearance, background: 'solid', accent: '#89beff', detail: 'simple' } }, data, size);
+    expect(plain.html).toContain('stroke="#89beff"');
+    expect(plain.html).not.toMatch(/960 540|hc-degree-tick|hc-axis|hc-trend/);
+  });
+
+  it('can draw every preset in Ember', async () => {
+    for (const ready of READY_MADE_TILES) {
+      const drawing = await engine.draw({ source: ready.source, readyMade: ready.id, appearance: NEW_TILE_APPEARANCE }, data, size);
+      expect(drawing.problems, ready.id).toEqual([]);
+      expect(drawing.picture, ready.id).toBeDefined();
+    }
   });
 
   it('keeps the sunset chart tied to the readings and only expands known temperature units', async () => {

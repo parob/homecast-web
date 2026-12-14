@@ -3,6 +3,7 @@ import { TILE_THEMES, defaultTheme, tilePalette, type TileAppearance, type Theme
 
 interface Props {
   appearance?: TileAppearance;
+  canReset: boolean;
   preset?: string;
   program: boolean;
   chart: boolean;
@@ -60,7 +61,7 @@ function TargetRange({ target, change }: { target?: [number, number]; change: (r
   );
 }
 
-export function TileAppearanceEditor({ appearance, preset, chart, program, onChange }: Props) {
+export function TileAppearanceEditor({ appearance, canReset, preset, chart, program, onChange }: Props) {
   const [reset, setReset] = useState(0);
   const p = tilePalette(appearance, defaultTheme(preset));
   const patch = (edits: TileAppearance) => onChange({ ...appearance, ...edits });
@@ -72,7 +73,7 @@ export function TileAppearanceEditor({ appearance, preset, chart, program, onCha
     <section className="space-y-3" data-testid="tile-appearance">
       <div className="flex items-baseline justify-between">
         <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Appearance</h3>
-        {appearance && <button type="button" className="text-xs font-medium text-primary" onClick={() => { setReset(reset + 1); onChange(); }}>Reset appearance</button>}
+        {canReset && <button type="button" className="text-xs font-medium text-primary" onClick={() => { setReset(reset + 1); onChange(); }}>Reset appearance</button>}
       </div>
       <div className="grid grid-cols-3 gap-2">
         {(Object.keys(TILE_THEMES) as ThemeId[]).map(theme => {
@@ -93,7 +94,7 @@ export function TileAppearanceEditor({ appearance, preset, chart, program, onCha
         <div className="space-y-4 pb-3">
           <Choices label="Background" selected={p.background} options={{ art: 'Artwork', gradient: 'Gradient', solid: 'Solid' }} choose={value => patch({ background: value })} />
           {p.background === 'art' && !p.classic && (
-            <Choices label="Artwork" selected={p.artwork} options={{ sunrise: 'Sunrise', dots: 'Dots', contours: 'Contours' }} choose={value => patch({ artwork: value })} />
+            <Choices label="Artwork" selected={p.artwork} options={{ hills: 'Hills', sunrise: 'Sunrise', dots: 'Dots', contours: 'Contours' }} choose={value => patch({ artwork: value })} />
           )}
           <div className="flex justify-around gap-1">
             {(['start','end','ink','accent'] as const).map(key => key === 'end' && p.background === 'solid' ? null : (

@@ -38,13 +38,13 @@ interface Drawn {
 
 /**
  * The tile's picture as the whole card: the same picture Apple Home shows in
- * a room. Parts already draw their name. A program may have its own title,
- * so keep a custom name below its drawing. Both pictures include it in their alt text.
+ * a room. Custom programs own the entire frame. Renamed presets can need
+ * a visible name to tell them apart. The full name stays in the alt text.
  */
 function TileCardPicture({ tile, accessories }: Drawn) {
   const p = tilePalette(tile.appearance, defaultTheme(tile.program?.readyMade ?? tile.program?.basedOn));
   const preference = tile.appearance?.caption;
-  const caption = tile.kind === 'program' && (preference === 'show' || (preference !== 'hide' && !tile.nameIsAutomatic));
+  const caption = tile.kind === 'program' && (preference === 'show' || (preference !== 'hide' && !!tile.program?.readyMade && !tile.nameIsAutomatic));
   return (
     <div data-tile-card-picture style={{ background: p.end, color: p.ink }} className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
       {caption && (
@@ -85,7 +85,7 @@ function TileOpened({ tile, accessories, expanded }: Drawn & { expanded: boolean
 
 /**
  * A Homecast tile in a room's grid, drawn the way a camera is: the picture is
- * the card, its name at the foot, and opening it gives the picture the panel
+ * the card, and opening it gives the picture the panel
  * with the room's accessories under it.
  *
  * It is the same drawing the relay hands to Apple Home, laid out again for the

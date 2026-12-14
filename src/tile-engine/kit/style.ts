@@ -223,17 +223,17 @@ export function paletteCss(p: import('../appearance').TilePalette): string {
   if (p.classic) return weight;
   const background = p.start === p.end ? p.start : `linear-gradient(140deg, ${p.start}, ${p.end})`;
   const area = `
-    .hc-sunset .hc-head { color: ${p.ink}; font-size: 5.1em; letter-spacing: -.035em; gap: .6em; }
-    .hc-sunset .hc-right { color: ${p.ink}; font-size: .73em; letter-spacing: -.02em; }
-    .hc-sunset .hc-reading { gap: 0; }
-    .hc-sunset .hc-axis { margin-top: .45em; }
-    .hc-sunset .hc-measure { margin-top: -1.2em; }
-    .hc-sunset .hc-aside { gap: 1.7em; }
-    .hc-sunset .hc-number { display: flex; align-items: flex-start; line-height: 1; font-weight: ${p.weight}; letter-spacing: -1.45em; }
-    .hc-sunset .hc-degrees { font-size: 6.9em; font-weight: 600; letter-spacing: -.05em; margin-top: .25em; margin-left: .29em; }
-    .hc-sunset .hc-trend { display: flex; align-items: center; gap: .41em; font-size: 4.2em; font-weight: 600; letter-spacing: -.026em; white-space: nowrap; }
-    .hc-sunset .hc-reading-note { color: ${p.muted}; letter-spacing: -.02em; }
-    .hc-sunset .hc-area .hc-axis { color: #fffaed; }
+    .hc-landscape .hc-head { color: ${p.ink}; font-size: 5.1em; letter-spacing: -.035em; gap: .6em; }
+    .hc-landscape .hc-right { color: ${p.ink}; font-size: .73em; letter-spacing: -.02em; }
+    .hc-landscape .hc-reading { gap: 0; }
+    .hc-landscape .hc-axis { margin-top: .45em; }
+    .hc-landscape .hc-measure { margin-top: -1.2em; }
+    .hc-landscape .hc-aside { gap: 1.7em; }
+    .hc-landscape .hc-number { display: flex; align-items: flex-start; line-height: 1; font-weight: ${p.weight}; letter-spacing: -1.45em; }
+    .hc-landscape .hc-degrees { font-size: 6.9em; font-weight: 600; letter-spacing: -.05em; margin-top: .25em; margin-left: .29em; }
+    .hc-landscape .hc-trend { display: flex; align-items: center; gap: .41em; font-size: 4.2em; font-weight: 600; letter-spacing: -.026em; white-space: nowrap; }
+    .hc-landscape .hc-reading-note { color: ${p.muted}; letter-spacing: -.02em; }
+    .hc-landscape .hc-area .hc-axis { color: ${p.theme === 'ember' ? p.ink : '#fffaed'}; }
   `;
   return weight + (['calm', 'active', 'done'] as const).map(tone => {
     const t = '.hc-' + tone;
