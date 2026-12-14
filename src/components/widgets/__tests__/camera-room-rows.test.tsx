@@ -6,6 +6,8 @@
 // lights").
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
+import { AppleHomeShowContextProvider } from '@/contexts/AppleHomeShowContext';
+import { HomeTilesContextProvider } from '@/contexts/HomeTilesContext';
 import { TileWidget } from '../TileWidget';
 import { tilesAsAccessories } from '@/lib/apple-home/tile-rooms';
 import { CameraRoomRows } from '../CameraRoomRows';
@@ -52,6 +54,16 @@ function renderRows(value: Partial<HomeAccessories>, writers = { onToggle: vi.fn
 
 describe('the rows under a camera', () => {
   afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+  it('gives off devices and groups a visible surface over the dark room panel', () => {
+    renderRows({
+      accessories: [camera, bulb('a', 'Porch', false), bulb('b', 'Wall', false), bulb('c', 'Deck', false)],
+      groups: [group('g', 'Garden Lights', ['b', 'c'])],
+    });
+    const glasses = document.querySelectorAll<HTMLElement>('[data-camera-room-row] .backdrop-blur-xl');
+    expect(glasses).toHaveLength(2);
+    for (const glass of glasses) expect(glass.style.backgroundColor).toBe('rgba(255, 255, 255, 0.14)');
+  });
 
   it('show a group as one row, in place of its lights', () => {
     renderRows({
@@ -155,6 +167,26 @@ describe('the rows under a camera', () => {
     const card = document.querySelector<HTMLElement>('[data-tile-card-picture]')!;
     expect(!!within(card).queryByText('Study time')).toBe(visible);
     if (!visible) expect((card.firstElementChild as HTMLElement).style.bottom).toBe('0px');
+  });
+
+  it('keeps publication in Edit Tile and out of the expanded menu', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const def = { id: 'tile', name: 'Clock', kind: 'parts' as const, parts: [], homeId: 'home-1' };
+    const [tile] = tilesAsAccessories([def], [], [], 'home-1');
+    const edit = vi.fn();
+    render(
+      <AppleHomeShowContextProvider value={{ offered: true, stateOf: () => ({ shown: true }), flip: vi.fn() }}>
+        <HomeTilesContextProvider value={{ tiles: [def], accessories: [], edit }}>
+          <TileWidget accessory={tile} expanded onExpandToggle={vi.fn()} onToggle={vi.fn()}
+            onSlider={vi.fn()} getEffectiveValue={(_id, _type, value) => value} />
+        </HomeTilesContextProvider>
+      </AppleHomeShowContextProvider>,
+    );
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'More for Clock' }), { button: 0, ctrlKey: false });
+    const menu = within(await screen.findByRole('menu'));
+    expect(menu.queryByText(/Apple Home/)).toBeNull();
+    fireEvent.click(menu.getByRole('menuitem', { name: 'Edit Tile' }));
+    expect(edit).toHaveBeenCalledWith(def);
   });
 
   it('shows compact controls under an open Homecast tile and keeps the picture open on a write', () => {

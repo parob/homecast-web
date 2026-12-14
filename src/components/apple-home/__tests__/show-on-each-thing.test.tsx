@@ -194,22 +194,12 @@ describe('a tile, standing in its room as a card', () => {
   const tile: TileDefinition = { id: 'tile-1', name: 'Kitchen', homeId: HOME, kind: 'parts', parts: [{ type: 'clock' }] };
   const card = (given: TileDefinition) => tilesAsAccessories([given], [], [], HOME)[0];
 
-  it('has the tile\'s own switch, which changes that tile and makes no other', async () => {
-    store.tiles = [tile];
+  it.each([false, true])('reserves publication for the editor when appleHome is %s', async (appleHome) => {
+    store.tiles = [{ ...tile, appleHome }];
     mount(card(tile));
-    expect(screen.getByRole('button').textContent).toBe('not shown');
+    expect(screen.getByRole('button').textContent).toBe('no switch');
     await act(async () => { fireEvent.click(screen.getByRole('button')); });
-    await waitFor(() => expect(store.saveTile).toHaveBeenCalledTimes(1));
-    expect(store.saveTile).toHaveBeenCalledWith({ ...tile, appleHome: true });
-  });
-
-  it('reads the tile as it is now, not as it was when its card was laid out', async () => {
-    // The card was made while the tile was not shown; the tile has been shown since.
-    store.tiles = [{ ...tile, appleHome: true }];
-    mount(card(tile));
-    expect(screen.getByRole('button').textContent).toBe('shown');
-    await act(async () => { fireEvent.click(screen.getByRole('button')); });
-    await waitFor(() => expect(store.saveTile).toHaveBeenCalledWith({ ...tile, appleHome: false }));
+    expect(store.saveTile).not.toHaveBeenCalled();
   });
 
   it('is drawn for someone who may only look, with nothing to change it by', () => {

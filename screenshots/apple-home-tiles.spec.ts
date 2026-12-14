@@ -166,8 +166,11 @@ test.describe('the switch on each accessory', () => {
     await openDemo(page);
     const living = room(page, 'Living Room');
     await living.locator(CARD).click({ button: 'right', force: true });
+    await expect(page.getByRole('menuitem', { name: 'Edit Tile' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: /(?:Show in|Remove from) Apple Home/ })).toHaveCount(0);
     await page.getByRole('menuitem', { name: 'Edit Tile' }).click();
     const dialog = page.getByTestId('tile-dialog');
+    await expect(dialog.getByRole('switch', { name: 'Show in Apple Home' })).toBeVisible();
     await expect(dialog.getByTestId('tile-part')).toHaveCount(2);
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);

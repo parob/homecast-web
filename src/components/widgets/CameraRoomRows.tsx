@@ -14,11 +14,13 @@ import { getDisplayName, type HomeKitAccessory } from '@/lib/graphql/types';
 import { getIconColor } from './iconColors';
 import { getAccessoryDisplayName, getPrimaryServiceType, type WidgetProps } from './types';
 import { powerCountDescription, triState } from './shared/powerState';
+import { getLuminance } from '@/lib/colorUtils';
 import { cn } from '@/lib/utils';
 
 type CameraControls = Pick<WidgetProps, 'onToggle' | 'onSlider' | 'onSetValue' | 'getEffectiveValue' | 'disabled' | 'iconStyle'>;
 
-const cameraBackground = { hasBackground: true, isDarkBackground: true, effectiveLuminance: 0.005 };
+const panelRgb = [34, 36, 40] as const;
+const cameraBackground = { hasBackground: true, isDarkBackground: true, panelRgb, effectiveLuminance: getLuminance(...panelRgb) };
 // The width of the camera panel, not the viewport, determines how many fit.
 // At the 300px minimum, two 130px tiles still fit inside the panel padding.
 const GRID = 'grid items-start gap-[10px] grid-cols-[repeat(auto-fill,minmax(min(100%,max(130px,calc(25%_-_8px))),1fr))]';
@@ -191,7 +193,7 @@ export function CameraRoomRows({ camera, ...controls }: CameraControls & { camer
     <NearbyAccessory key={row.accessory.id} accessory={row.accessory} controls={shared} />
   ));
   return (
-    <div data-camera-room className="flex flex-col gap-1.5 px-3 pb-3 pt-3">
+    <div data-camera-room style={{ backgroundColor: `rgb(${panelRgb.join(',')})` }} className="flex flex-col gap-1.5 border-t border-white/10 p-3">
       {camera.roomName && (
         <div className="tile-ink-secondary px-1 pb-1 text-[11px] font-bold uppercase tracking-wider">{camera.roomName}</div>
       )}

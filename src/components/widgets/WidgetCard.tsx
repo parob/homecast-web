@@ -796,9 +796,10 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   if (onShare) {
     expandedActions.push({ key: 'share', icon: 'share', label: 'Share', onClick: onShare });
   }
-  // The switch on each thing. Worked out only where it is offered at all, and
-  // the same for the open panel and the right-click menu below.
-  const appleHomeState = appleHomeShow.offered && accessory ? appleHomeShow.stateOf(accessory) : null;
+  // Tiles manage publication in Edit Tile. Keep the shortcut in both menus
+  // for accessories, where it creates a reading tile or shares a virtual one.
+  const appleHomeState = appleHomeShow.offered && accessory && !isTileAccessory(accessory)
+    ? appleHomeShow.stateOf(accessory) : null;
   if (appleHomeState && accessory) {
     expandedActions.push({
       key: 'apple-home',
@@ -887,9 +888,7 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   const immersive = showHero && heroImmersive;
 
   const immersiveInner = (
-    // Dark: the picture's own black runs on into the rows under it, so a
-    // portrait doorbell's side bars and the room below read as one surface
-    // (Rob, 2026-12-04, camera view A: "the picture is the panel").
+    // Keep the picture and its letterboxing dark. Room controls have their own surface.
     <div
       className="relative overflow-hidden rounded-[inherit] bg-[#0b0f14]"
       onClick={(e) => e.stopPropagation()}

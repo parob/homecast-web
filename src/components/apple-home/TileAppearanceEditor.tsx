@@ -4,6 +4,7 @@ import { TILE_THEMES, defaultTheme, tilePalette, type TileAppearance, type Theme
 interface Props {
   appearance?: TileAppearance;
   canReset: boolean;
+  custom?: { active: boolean; select: (active: boolean) => void };
   preset?: string;
   program: boolean;
   chart: boolean;
@@ -61,8 +62,12 @@ function TargetRange({ target, change }: { target?: [number, number]; change: (r
   );
 }
 
-export function TileAppearanceEditor({ appearance, canReset, preset, chart, program, onChange }: Props) {
+export function TileAppearanceEditor({ appearance, canReset, custom, preset, chart, program, onChange }: Props) {
   const [reset, setReset] = useState(0);
+  const selectPreset = (value?: TileAppearance) => {
+    if (custom?.active) custom.select(false);
+    onChange(value);
+  };
   const p = tilePalette(appearance, defaultTheme(preset));
   const patch = (edits: TileAppearance) => onChange({ ...appearance, ...edits });
   const faded = [p.start, p.end].some(bg => {
@@ -73,14 +78,20 @@ export function TileAppearanceEditor({ appearance, canReset, preset, chart, prog
     <section className="space-y-3" data-testid="tile-appearance">
       <div className="flex items-baseline justify-between">
         <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Appearance</h3>
-        {canReset && <button type="button" className="text-xs font-medium text-primary" onClick={() => { setReset(reset + 1); onChange(); }}>Reset appearance</button>}
+        {canReset && !custom?.active && <button type="button" className="text-xs font-medium text-primary" onClick={() => { setReset(reset + 1); selectPreset(); }}>Reset appearance</button>}
       </div>
       <div className="grid grid-cols-3 gap-2">
+        {custom && (
+          <button type="button" aria-pressed={custom.active} onClick={() => custom.select(true)}
+            className="min-h-11 rounded-xl border bg-muted text-xs font-semibold aria-pressed:ring-2 aria-pressed:ring-primary aria-pressed:ring-offset-2 aria-pressed:ring-offset-background">
+            Custom
+          </button>
+        )}
         {(Object.keys(TILE_THEMES) as ThemeId[]).map(theme => {
           const t = TILE_THEMES[theme];
           return (
-            <button key={theme} type="button" aria-pressed={p.theme === theme}
-              onClick={() => onChange({ theme, target: p.target, detail: appearance?.detail, weight: appearance?.weight, automaticTones: appearance?.automaticTones, caption: appearance?.caption })}
+            <button key={theme} type="button" aria-pressed={!custom?.active && p.theme === theme}
+              onClick={() => selectPreset({ theme, target: p.target, detail: appearance?.detail, weight: appearance?.weight, automaticTones: appearance?.automaticTones, caption: appearance?.caption })}
               style={{ background: 'linear-gradient(140deg,' + t.start + ',' + t.end + ')', color: t.ink }}
               className="min-h-11 rounded-xl border border-black/5 text-xs font-semibold aria-pressed:ring-2 aria-pressed:ring-primary aria-pressed:ring-offset-2 aria-pressed:ring-offset-background">
               {t.name}
@@ -88,34 +99,38 @@ export function TileAppearanceEditor({ appearance, canReset, preset, chart, prog
           );
         })}
       </div>
-      {chart && <Choices label="Chart" selected={p.chart} options={{ area: 'Area', bars: 'Bars', dial: 'Dial', original: 'Original' }} choose={value => patch({ chart: value })} />}
+      {custom?.active ? (
+        <p className="text-xs text-muted-foreground">Choose a preset to preview it. Select Custom to return to your drawing.</p>
+      ) : chart && <Choices label="Chart" selected={p.chart} options={{ area: 'Area', bars: 'Bars', dial: 'Dial', original: 'Original' }} choose={value => patch({ chart: value })} />}
       <details className="rounded-xl border px-3">
         <summary className="cursor-pointer py-3 text-sm font-medium">Customise</summary>
         <div className="space-y-4 pb-3">
-          <Choices label="Background" selected={p.background} options={{ art: 'Artwork', gradient: 'Gradient', solid: 'Solid' }} choose={value => patch({ background: value })} />
-          {p.background === 'art' && !p.classic && (
-            <Choices label="Artwork" selected={p.artwork} options={{ hills: 'Hills', sunrise: 'Sunrise', dots: 'Dots', contours: 'Contours' }} choose={value => patch({ artwork: value })} />
-          )}
-          <div className="flex justify-around gap-1">
-            {(['start','end','ink','accent'] as const).map(key => key === 'end' && p.background === 'solid' ? null : (
-              <label key={key} className="flex flex-col items-center gap-1 text-xs">
-                <input type="color" className="h-10 w-12 cursor-pointer rounded-lg bg-transparent" value={p[key]} onChange={e => patch({ [key]: e.target.value })} />
-                {{ start: p.background === 'solid' ? 'Fill' : 'Start', end: 'End', ink: 'Text', accent: 'Accent' }[key]}
-              </label>
-            ))}
-          </div>
-          {faded && <p role="status" className="text-xs text-muted-foreground">Text may be hard to read against this background.</p>}
-          <Choices label="Reading weight" selected={String(p.weight)} options={{ '400': 'Regular', '600': 'Semibold', '700': 'Bold' }} choose={value => patch({ weight: Number(value) as TileAppearance['weight'] })} />
+          {!custom?.active && <>
+            <Choices label="Background" selected={p.background} options={{ art: 'Artwork', gradient: 'Gradient', solid: 'Solid' }} choose={value => patch({ background: value })} />
+            {p.background === 'art' && !p.classic && (
+              <Choices label="Artwork" selected={p.artwork} options={{ hills: 'Hills', sunrise: 'Sunrise', dots: 'Dots', contours: 'Contours' }} choose={value => patch({ artwork: value })} />
+            )}
+            <div className="flex justify-around gap-1">
+              {(['start','end','ink','accent'] as const).map(key => key === 'end' && p.background === 'solid' ? null : (
+                <label key={key} className="flex flex-col items-center gap-1 text-xs">
+                  <input type="color" className="h-10 w-12 cursor-pointer rounded-lg bg-transparent" value={p[key]} onChange={e => patch({ [key]: e.target.value })} />
+                  {{ start: p.background === 'solid' ? 'Fill' : 'Start', end: 'End', ink: 'Text', accent: 'Accent' }[key]}
+                </label>
+              ))}
+            </div>
+            {faded && <p role="status" className="text-xs text-muted-foreground">Text may be hard to read against this background.</p>}
+            <Choices label="Reading weight" selected={String(p.weight)} options={{ '400': 'Regular', '600': 'Semibold', '700': 'Bold' }} choose={value => patch({ weight: Number(value) as TileAppearance['weight'] })} />
+          </>}
           {program && (
             <Choices label="Dashboard caption" selected={appearance?.caption ?? 'auto'} options={{ auto: 'Auto', show: 'Show', hide: 'Hide' }} choose={caption => patch({ caption })} />
           )}
-          {program && preset !== 'note' && (
+          {!custom?.active && program && preset !== 'note' && (
             <label className="flex items-center gap-2 text-xs">
               <input type="checkbox" checked={p.automaticTones} onChange={e => patch({ automaticTones: e.target.checked })} />
               Use automatic colours for alerts and night mode
             </label>
           )}
-          {chart && p.chart !== 'original' && <>
+          {!custom?.active && chart && p.chart !== 'original' && <>
             <Choices label="Chart details" selected={p.detail} options={{ all: 'Full', range: 'High & low', simple: 'Minimal' }} choose={value => patch({ detail: value })} />
             {p.detail === 'all' && <TargetRange key={reset} target={p.target} change={target => patch({ target })} />}
             {!preset && <p className="text-xs text-muted-foreground">Chart options apply to a single graph. Programs that combine graphs with other elements keep their own layout.</p>}
