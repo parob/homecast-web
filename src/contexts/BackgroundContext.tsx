@@ -1,6 +1,8 @@
 import { createContext, useContext } from 'react';
 
 interface BackgroundContextType {
+  /** Known solid surface under controls inside a dark panel. */
+  panelRgb?: readonly [number, number, number];
   /** Decoded wallpaper for sampling the area behind an individual tile. */
   wallpaperImage?: HTMLImageElement | null;
   wallpaperBrightness?: number;

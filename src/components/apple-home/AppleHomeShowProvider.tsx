@@ -7,7 +7,7 @@ import {
 import { AppleHomeShowContextProvider, type AppleHomeShow } from '@/contexts/AppleHomeShowContext';
 import { HomeTilesContextProvider, type HomeTiles } from '@/contexts/HomeTilesContext';
 import { tileContent } from '@/lib/apple-home/tile-render';
-import { tileOf, type TileRoom } from '@/lib/apple-home/tile-rooms';
+import { isTileAccessory, type TileRoom } from '@/lib/apple-home/tile-rooms';
 import { findReadingTile, mainReading, readingDraft, type TileDraft } from '@/lib/apple-home/tiles';
 import type { AppleHomeInfo, TileDefinition } from '@/lib/apple-home/types';
 import type { HomeKitAccessory as ShownAccessory } from '@/lib/graphql/types';
@@ -65,13 +65,8 @@ export function AppleHomeShowProvider({ homeId, homeName, info, begin, accessori
   const notAdded = info.state === 'not_added' || info.state === 'adding';
 
   const stateOf = useCallback((accessory: ShownAccessory): { shown: boolean } | null => {
-    if (!offered) return null;
-    const stood = tileOf(accessory);
-    if (stood) {
-      // The tile as it is now, not as it was when its card was laid out.
-      const tile = things.tiles.find((entry) => entry.id === stood.id) ?? stood;
-      return { shown: tile.appleHome === true };
-    }
+    // Tiles manage publication in Edit Tile, including removal from Apple Home.
+    if (!offered || isTileAccessory(accessory)) return null;
     if ((accessory as { isVirtual?: boolean }).isVirtual) {
       // Only the kinds Apple Home has an accessory for are in this list.
       const definition = things.accessories.find((entry) => sameId(entry.id, accessory.id));
@@ -83,26 +78,13 @@ export function AppleHomeShowProvider({ homeId, homeName, info, begin, accessori
   }, [offered, things.accessories, things.tiles]);
 
   const flip = useCallback((accessory: ShownAccessory) => {
-    if (!offered || !homeId) return;
+    if (!offered || !homeId || isTileAccessory(accessory)) return;
     void (async () => {
       const said = (shown: boolean) => {
         if (!shown) toast.success('Saved. Removing from Apple Home…');
         else if (!notAdded) toast.success('Saved for Apple Home');
       };
       try {
-        const stood = tileOf(accessory);
-        if (stood) {
-          const tile = things.tiles.find((entry) => entry.id === stood.id) ?? stood;
-          const shown = tile.appleHome !== true;
-          const whyNot = await things.saveTile({ ...tile, appleHome: shown });
-          if (whyNot) {
-            toast.error(whyNot);
-            return;
-          }
-          said(shown);
-          if (shown && notAdded) setFirstShown({ name: tile.name, tile });
-          return;
-        }
         if ((accessory as { isVirtual?: boolean }).isVirtual) {
           const definition = things.accessories.find((entry) => sameId(entry.id, accessory.id));
           if (!definition) return;

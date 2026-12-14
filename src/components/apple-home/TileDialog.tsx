@@ -185,7 +185,7 @@ export function TileDialog({
   const [chosenAppearance, setAppearance] = useState<TileAppearance>();
   // A starting point for the preview and save, not an instruction to Agent.
   const appearance = chosenAppearance ?? (tile ? undefined : NEW_TILE_APPEARANCE);
-  const [manifest, setManifest] = useState<TileManifest | null>(null);
+  const [manifest, setManifest] = useState<TileManifest | null>();
   const [codeOpen, setCodeOpen] = useState(false);
   const agentAvailable = useAgentAvailable();
   // Agent's pane sits under this sheet, so the sheet goes first.
@@ -230,7 +230,7 @@ export function TileDialog({
   const parts = useMemo(() => held.map((entry) => entry.part), [held]);
   // What the program asks to be told, read from the program itself.
   useEffect(() => {
-    setManifest(null);
+    setManifest(undefined);
     if (!program?.source) return;
     let stale = false;
     void manifestOf(program.source).then((read) => { if (!stale) setManifest(read); });
@@ -263,6 +263,19 @@ export function TileDialog({
   const preview = useMemo(() => ({ ...draft, id: draft.id ?? 'draft' }) as TileDefinition, [draft]);
   const asks = Object.values(manifest?.history ?? {});
   const chart = program?.readyMade === 'reading-with-its-day' || (asks.length === 1 && asks[0].as !== 'each');
+  // A custom drawing can opt into the picker with a customDesign switch.
+  // The original Ember programs predate the built-in theme and already
+  // provide this exact fallback. Leave unrelated program settings alone.
+  const options = manifest?.settings;
+  const legacyEmber = options?.ember?.kind === 'switch' && options.ember.label === 'Use Ember'
+    && options.lineColour?.label === 'Ember line colour';
+  const designKey = options?.customDesign?.kind === 'switch' ? 'customDesign' : legacyEmber ? 'ember' : undefined;
+  const custom = designKey ? {
+    active: (settings[designKey] ?? options?.[designKey].default) === true,
+    select: (active: boolean) => setSettings(was => ({ ...was, [designKey]: active })),
+  } : undefined;
+  const fields = Object.entries(options ?? {}).filter(([key]) =>
+    key !== designKey && !(legacyEmber && key === 'lineColour' && !custom?.active));
   const opensApart = !!program && !!manifest?.views?.includes('opened');
   const content = useMemo(() => tileContent({ ...draft, id: draft.id ?? 'draft' }, accessories), [draft, accessories]);
   const notSaveable = whyNotSaveable(draft);
@@ -472,8 +485,8 @@ export function TileDialog({
               </>
             )}
 
-            {(program || held.length > 0) && (
-              <TileAppearanceEditor key={tile?.id ?? 'new'} appearance={appearance} canReset={!!chosenAppearance} preset={program?.readyMade ?? program?.basedOn} program={!!program} chart={chart} onChange={setAppearance} />
+            {(program ? !!program.readyMade || manifest !== undefined : held.length > 0) && (
+              <TileAppearanceEditor key={tile?.id ?? 'new'} appearance={appearance} canReset={!!chosenAppearance} custom={custom} preset={program?.readyMade ?? program?.basedOn} program={!!program} chart={chart} onChange={setAppearance} />
             )}
 
             {program && (
@@ -499,9 +512,9 @@ export function TileDialog({
                     {readyMadeTile(program.basedOn ?? '') ? `Started as ${readyMadeTile(program.basedOn ?? '')!.name}` : 'Drawn by a program'}
                   </p>
                 )}
-                {manifest && Object.keys(manifest.settings).length > 0 && (
+                {fields.length > 0 && (
                   <div className={CARD}>
-                    {Object.entries(manifest.settings).map(([key, setting]) => {
+                    {fields.map(([key, setting]) => {
                       const value = chosenSettings(settings)[key] ?? setting.default ?? '';
                       // A room or an accessory is stored under a key the server knows to rewrite for the relay.
                       const set = (next: unknown) => setSettings((was) => ({ ...was, [key]: typeof next === 'string' ? storedSetting(setting.kind, next) ?? next : next }));

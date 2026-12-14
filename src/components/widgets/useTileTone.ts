@@ -39,13 +39,14 @@ export function useTileTone({
   intensity,
   isOn,
 }: TileToneInput): TileTone {
-  const { isDarkBackground, effectiveLuminance } = useBackgroundContext();
+  const { panelRgb, isDarkBackground, effectiveLuminance } = useBackgroundContext();
   const colourful = iconStyle === 'colourful';
   const tint = resolveWidgetTint({
     tint: colourful ? colors?.tint : STANDARD_TINT,
     intensity,
     isOn,
     isDarkWallpaper: isDarkBackground,
+    panelRgb,
     wallpaperLuminance: effectiveLuminance,
     alpha: colourful ? colors?.tintAlpha : undefined,
   });

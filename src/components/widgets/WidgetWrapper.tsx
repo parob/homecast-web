@@ -91,7 +91,7 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
   hiddenItem = false,
   fill = false,
 }) => {
-  const { isDarkBackground, effectiveLuminance, wallpaperImage, wallpaperBrightness } = useBackgroundContext();
+  const { panelRgb, isDarkBackground, effectiveLuminance, wallpaperImage, wallpaperBrightness } = useBackgroundContext();
   // A hidden thing is only on screen while editing, and there it is drawn as
   // the mockups draw it: an empty slot. See `hiddenEdge` below.
   const { editMode } = useLayoutEdit();
@@ -109,6 +109,7 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
     // louder than anything said "this is hidden", and the two read alike.
     isOn: isOn && !hiddenInEdit,
     isDarkWallpaper: isDarkBackground,
+    panelRgb,
     // If CORS prevents sampling, retain the dark/light fallback instead of
     // mistaking the unavailable image average for a measured local patch.
     wallpaperLuminance: wallpaperImage && !wallpaperRgb ? null : effectiveLuminance,

@@ -199,6 +199,8 @@ export interface TintInput {
   isDarkWallpaper: boolean;
   /** The wallpaper's luminance 0-1, or null while it is unknown. */
   wallpaperLuminance: number | null | undefined;
+  /** A dark controls panel has a known fill. Use lighter cards over it. */
+  panelRgb?: readonly [number, number, number];
   /** Local sampled image colour when available; includes brightness adjustment. */
   wallpaperRgb?: readonly number[] | null;
   /** The alpha this accent paints at when full. Defaults to {@link TINT_ALPHA}. */
@@ -261,9 +263,12 @@ export function resolveWidgetTint({
   isDarkWallpaper,
   wallpaperLuminance,
   wallpaperRgb,
+  panelRgb,
   alpha = TINT_ALPHA,
 }: TintInput): TintResult {
-  const off = isDarkWallpaper ? OFF_TINT_DARK : OFF_TINT_LIGHT;
+  const off = panelRgb
+    ? { r: 255, g: 255, b: 255, a: 0.14 }
+    : isDarkWallpaper ? OFF_TINT_DARK : OFF_TINT_LIGHT;
   const accentRgb = parseColor(tint || STANDARD_TINT) ?? parseColor(STANDARD_TINT)!;
   const on: Rgba = { ...accentRgb, a: alpha };
 
@@ -278,17 +283,20 @@ export function resolveWidgetTint({
     wallpaperLuminance ??
     (isDarkWallpaper ? ASSUMED_LUMINANCE_DARK : ASSUMED_LUMINANCE_LIGHT);
 
-  const surface = compositeSurface(fill, backdrop, wallpaperRgb);
-  const tone = inkTone(level, on, backdrop, wallpaperRgb, isDarkWallpaper);
+  const surface = compositeSurface(fill, backdrop, panelRgb ?? wallpaperRgb);
+  // The panel is uniform, so use the actual painted colour even for a dim light.
+  const tone = panelRgb
+    ? (surfaceLuminance(surface) < INK_CROSSOVER ? 'light' : 'dark')
+    : inkTone(level, on, backdrop, wallpaperRgb, isDarkWallpaper);
   const channel = tone === 'light' ? 255 : 0;
 
   // The ring marks an off tile's edge. Dropping it at the on/off boundary made
   // it pop, so it fades out as the fill comes up. Over a dark wallpaper it was
   // always transparent and stays that way — the class has to stay applied
   // either way, because an inset box-shadow cannot interpolate to `none`.
-  const ringColor = isDarkWallpaper
-    ? 'transparent'
-    : rgbaToCss({ ...OFF_RING, a: 1 - level });
+  const ringColor = panelRgb
+    ? 'rgba(255, 255, 255, 0.12)'
+    : isDarkWallpaper ? 'transparent' : rgbaToCss({ ...OFF_RING, a: 1 - level });
 
   return {
     backgroundColor: rgbaToCss(fill),
