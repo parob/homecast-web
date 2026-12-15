@@ -185,6 +185,7 @@ export default defineConfig(({ mode }) => ({
     }
   },
   define: {
+    "import.meta.env.VITE_INTERACTIVE_HOME": JSON.stringify(fs.existsSync(path.resolve(__dirname, "src/cloud/index.ts"))),
     'import.meta.env.VITE_COMMIT_SHA': JSON.stringify(commitSha),
     // The same value versionPlugin writes into /version.json, baked into the
     // bundle so a running tab can name the build it is *itself* running.
