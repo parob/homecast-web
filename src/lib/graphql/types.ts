@@ -402,6 +402,7 @@ export interface HomeKitServiceGroup {
 
 // HomeKit query responses
 export interface CachedHome {
+  hcId?: string | null;
   mqttEnabled?: boolean;
   id: string;
   name: string;

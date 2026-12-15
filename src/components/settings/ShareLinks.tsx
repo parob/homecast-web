@@ -11,7 +11,7 @@ import type {
 import { isCommunity } from '@/lib/config';
 import { buildMemberRows, summariseMembers } from '@/lib/home-members';
 import { HOME_PAGE_LABEL, canManageHome } from '@/lib/home-settings-sections';
-import { SETTINGS_PAGE_META } from '@/lib/settings-nav';
+import { SETTINGS_PAGE_META, type CrossHomeLinksTab } from '@/lib/settings-nav';
 import { cn } from '@/lib/utils';
 import {
   ChevronRight,
@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { useHomeMembers } from '@/components/home-members/useHomeMembers';
 import { ShareEditor, type ShareScope } from '@/components/shared/ShareDialog';
+import { matchesHomeId } from './shared-entity-groups';
 import { SettingsGroup, SettingsPageHeader, SettingsRow, useSettingsLayout } from './kit';
 import {
   SHARED_TYPE_LABELS,
@@ -41,9 +42,8 @@ import {
 /**
  * Share links, where they belong.
  *
- * Each home lists its own links under People. Collection links and links
- * without a known home are available as separate groups on every Sharing
- * page. The page where a link was opened never determines access.
+ * Each home lists its own links under People. Collections and unmatched
+ * links have independent entries in the Settings menu.
  *
  * A link opens its own page, as a home does from the rail: the Share dialog's
  * editor, drawn as Settings groups, under a breadcrumb back to where it came
@@ -72,7 +72,7 @@ export function useShareLinks({ skip = false }: { skip?: boolean } = {}) {
     GET_MY_SHARED_ENTITIES,
     { fetchPolicy: 'cache-and-network', skip },
   );
-  const { data: homesData } = useQuery<GetCachedHomesResponse>(
+  const { data: homesData, loading: homesLoading, error: homesError } = useQuery<GetCachedHomesResponse>(
     GET_CACHED_HOMES,
     { fetchPolicy: 'cache-first', skip },
   );
@@ -84,7 +84,10 @@ export function useShareLinks({ skip = false }: { skip?: boolean } = {}) {
     () => buildSharingGroups(items, homes, home => !isCommunity && canManageHome(home.role)),
     [items, homes],
   );
-  return { groups, homes, loading: loading && !data, refetch };
+  // Wait for the identity map before treating any link as unmatched.
+  const collections = groups.find(g => g.key === 'collections')?.items ?? [];
+  const unmatched = homesData && !homesError ? groups.find(g => g.key === 'other')?.items ?? [] : [];
+  return { groups, homes, collections, unmatched, loading: (loading && !data) || (homesLoading && !homesData), refetch };
 }
 
 /** A link found in the list, with the home it is listed under. */
@@ -132,13 +135,11 @@ function IconTile({ icon: Icon }: { icon: typeof Folder }) {
 const Chevron = () => <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />;
 
 /** One group of link rows; each row opens that link's page. */
-function LinkGroup({ title, id, description, links, showMembers, onOpen, inHome = false }: {
-  title: string;
+function LinkGroup({ title, id, description, links, onOpen, inHome = false }: {
+  title?: string;
   id: string;
   description?: string;
   links: FoundLink[];
-  /** Count members on a row — only where no People group beside it already says who they are. */
-  showMembers: (link: FoundLink) => boolean;
   onOpen: (key: string, title: string) => void;
   /** Listed on a home's own page, where a link to the home is "Share link" in the bar. */
   inHome?: boolean;
@@ -166,7 +167,7 @@ function LinkGroup({ title, id, description, links, showMembers, onOpen, inHome 
               description={(
                 <>
                   {phone && <span className="mb-1 mt-0.5 block">{accessPill}</span>}
-                  {shareRowDetail(item, { homeName, includeMembers: showMembers(link) })}
+                  {shareRowDetail(item, { homeName })}
                 </>
               )}
               control={phone ? <Chevron /> : <>{accessPill}<Chevron /></>}
@@ -201,46 +202,30 @@ export function HomeShareLinks({ home, onOpen }: {
       id="links"
       description={LINKS_INFO}
       links={links}
-      // The People group above lists the members; a row need not count them.
-      showMembers={() => !group.peopleHome && !isCommunity}
       onOpen={onOpen}
       inHome
     />
   );
 }
 
-/**
- * The links that are not one home's: collections, which can hold accessories
- * from several homes, and any share whose home cannot be told. Each home's Sharing page shows these separately.
- */
-export function CrossHomeShareLinks({ onOpen }: { onOpen: (key: string, title: string) => void }) {
-  const { groups } = useShareLinks();
-  const collections = groups.find(g => g.key === 'collections')?.items ?? [];
-  const other = groups.find(g => g.key === 'other')?.items ?? [];
-  const asLinks = (items: SharedItem[]) => items.map(item => ({ item, homeName: null, peopleHome: null }));
+/** A stand-alone list, never nested beneath a particular home. */
+export function CrossHomeShareLinks({ tab, items, onOpen }: {
+  tab: CrossHomeLinksTab;
+  items: SharedItem[];
+  onOpen: (key: string, title: string) => void;
+}) {
+  const { label, description } = SETTINGS_PAGE_META[tab];
   return (
-    <>
-      {collections.length > 0 && (
+    <div className="space-y-5">
+      <SettingsPageHeader title={label} subtitle={description} />
+      {items.length > 0 ? (
         <LinkGroup
-          title="Collection links"
-          id="collection-links"
-          description="Collections can include accessories from several homes."
-          links={asLinks(collections)}
-          showMembers={() => !isCommunity}
+          id={tab}
+          links={items.map(item => ({ item, homeName: null, peopleHome: null }))}
           onOpen={onOpen}
         />
-      )}
-      {other.length > 0 && (
-        <LinkGroup
-          title="Other links"
-          id="other-links"
-          description="Homecast couldn’t match these links to a home."
-          links={asLinks(other)}
-          showMembers={() => !isCommunity}
-          onOpen={onOpen}
-        />
-      )}
-    </>
+      ) : <p className="text-sm text-muted-foreground">No links remaining.</p>}
+    </div>
   );
 }
 
@@ -286,9 +271,10 @@ function HomePeopleGroup({ peopleHome, entityType, onOpen }: {
  * One link's page: the Share dialog's editor, as Settings groups.
  *
  * `home` is the home it was opened from, for the breadcrumb and the way back;
- * null when it was opened from Account.
+ * null for a stand-alone list.
  */
-export function ShareLinkPage({ linkKey, home, developerMode, onUnresolved }: {
+export function ShareLinkPage({ linkKey, home, parentTab = 'homes', developerMode, onUnresolved }: {
+  parentTab?: CrossHomeLinksTab | 'homes';
   linkKey: string;
   home: { id: string; name: string } | null;
   developerMode?: boolean;
@@ -325,7 +311,7 @@ export function ShareLinkPage({ linkKey, home, developerMode, onUnresolved }: {
   // Only a home share has a role of its own to answer to; for anything inside
   // a home the server decides, as it does from the dashboard.
   const itemHome = item.entityType === 'home'
-    ? homes.find(h => h.id.toUpperCase() === item.entityId.toUpperCase()) ?? null
+    ? homes.find(h => matchesHomeId(h, item.entityId)) ?? null
     : null;
   const name = linkName(item, homeName);
   const what = item.entityType === 'home'
@@ -343,7 +329,7 @@ export function ShareLinkPage({ linkKey, home, developerMode, onUnresolved }: {
             {crumb(home.name, () => navigate('homes', { homeId: home.id }))}{sep}
             {crumb(HOME_PAGE_LABEL.sharing, () => navigate('homes', { homeId: home.id, homePage: 'sharing' }))}{sep}
           </>
-        : <>{crumb(SETTINGS_PAGE_META.homes.label, () => navigate('homes'))}{sep}</>}
+        : <>{crumb(SETTINGS_PAGE_META[parentTab].label, () => navigate(parentTab))}{sep}</>}
       <span className="min-w-0 break-words">{home && item.entityType === 'home' ? LINK_TO_HOME : name}</span>
     </span>
   );

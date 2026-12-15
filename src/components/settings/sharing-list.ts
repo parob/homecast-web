@@ -5,12 +5,11 @@
  * Pure and apart from the component for the same reason
  * `shared-entity-groups.ts` is: the rules are easy to state and easy to get
  * wrong in JSX. A share is several access rows (a public link, each passcode,
- * each member), the page shows one row per *thing shared*, and a home has a
+ * direct account access), folded into one row per shared item. A home has a
  * People row whether or not anything in it has a link.
  */
 
 import type { SharedEntityType } from '@/lib/graphql/types';
-import { summariseOutstandingInvites } from '@/lib/home-members';
 import { groupSharedEntitiesByHome, type HomeLike } from './shared-entity-groups';
 
 export interface SharedAccessEntry {
@@ -44,6 +43,9 @@ interface AccessRowLike extends SharedAccessEntry {
 export function collectSharedItems(rows: AccessRowLike[]): SharedItem[] {
   const byKey = new Map<string, SharedItem>();
   for (const row of rows) {
+    // mySharedEntities also synthesizes one row per home invitation. Those
+    // are managed in People and do not imply a link, even for a missing home.
+    if (row.accessType === 'member') continue;
     const key = `${row.entityType}-${row.entityId}`;
     let item = byKey.get(key);
     if (!item) {
@@ -115,12 +117,11 @@ export function shareAccessLabel(item: Pick<SharedItem, 'accessEntries'>): strin
 /**
  * The line under a share's name: what it is and where, then any other way in
  * — passcodes by count (their names and schedules are on the share's page),
- * people it was shared with by account, and members where no People row says
- * so.
+ * and people it was shared with directly by account.
  */
 export function shareRowDetail(
   item: Pick<SharedItem, 'entityType' | 'accessEntries'>,
-  { homeName, includeMembers }: { homeName: string | null; includeMembers: boolean },
+  { homeName }: { homeName: string | null },
 ): string {
   const parts: string[] = [];
   if (item.entityType === 'home') parts.push('Whole home');
@@ -128,14 +129,8 @@ export function shareRowDetail(
 
   const passcodes = item.accessEntries.filter(a => a.accessType === 'passcode').length;
   const users = item.accessEntries.filter(a => a.accessType === 'user').length;
-  const members = item.accessEntries.filter(a => a.accessType === 'member');
   if (passcodes > 0) parts.push(count(passcodes, 'passcode', 'passcodes'));
   if (users > 0) parts.push(`Shared with ${count(users, 'person', 'people')}`);
-  if (includeMembers && members.length > 0) {
-    parts.push(count(members.length, 'member', 'members'));
-    const outstanding = summariseOutstandingInvites(members);
-    if (outstanding) parts.push(`${outstanding.count} pending`);
-  }
   return parts.join(' · ');
 }
 
@@ -211,10 +206,7 @@ export function buildSharingGroups(
   return groups;
 }
 
-/** Include account-wide links without assigning them to a particular home. */
+/** Only links shown on this home's Sharing page belong in its count. */
 export function sharingLinkCount(groups: SharingGroup[], name: string): number {
-  return groups.reduce((count, group) => (
-    group.key === `home:${name}` || group.key === 'collections' || group.key === 'other'
-      ? count + group.items.length : count
-  ), 0);
+  return groups.find(group => group.key === `home:${name}`)?.items.length ?? 0;
 }

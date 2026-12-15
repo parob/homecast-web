@@ -2,7 +2,7 @@ import {
   useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode,
 } from 'react';
 import {
-  Bell, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Cloud, CreditCard, Home as HomeIcon, Laptop,
+  Bell, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Cloud, CreditCard, Folder, Home as HomeIcon, Laptop, Link2,
   Palette, Plug, Plus, Router, User, X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -50,7 +50,8 @@ import { HomesSection } from './HomesSection';
 import { IntegrationsSection } from './IntegrationsSection';
 import { NotificationsSection } from './NotificationsSection';
 import { SettingsSearch } from './SettingsSearch';
-import { ShareLinkPage } from './ShareLinks';
+import { CrossHomeShareLinks, ShareLinkPage, useShareLinks } from './ShareLinks';
+import { sharingLinkCount } from './sharing-list';
 import {
   GROUPED_HEADING, SettingsCard, SettingsGroup, SettingsIconTile, SettingsLayoutProvider, SettingsNavRow, SettingsPageHeader,
   SettingsSwitchRow, type SettingsLayout,
@@ -231,9 +232,14 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const relayPage = isCommunity ? true : relayMac && !!SelfHostedRelaySection;
   const agentAvailable = !isCommunity && !!props.agentAvailable && !!AgentSection;
   const planPage = !!PlanSection;
+  const [sel, setSel] = useState<Selection>({ tab: DEFAULT_SETTINGS_TAB, homeId: null, homePage: null, item: null, nonce: 0 });
+  const shares = useShareLinks({ skip: !open });
+  // Keep the editor and its way back in place if the last link is revoked.
+  const collectionLinks = shares.collections.length > 0 || sel.tab === 'collection-links';
+  const unmatchedLinks = shares.unmatched.length > 0 || sel.tab === 'unmatched-links';
   const flags = useMemo<SettingsNavFlags>(
-    () => ({ isCommunity, developerMode, agentAvailable, relayPage, planPage, relayMac }),
-    [developerMode, agentAvailable, relayPage, planPage, relayMac],
+    () => ({ isCommunity, developerMode, agentAvailable, relayPage, planPage, relayMac, collectionLinks, unmatchedLinks }),
+    [developerMode, agentAvailable, relayPage, planPage, relayMac, collectionLinks, unmatchedLinks],
   );
   const flagsRef = useRef(flags);
   flagsRef.current = flags;
@@ -246,7 +252,6 @@ export function SettingsDialog(props: SettingsDialogProps) {
 
   const isMobile = useIsMobile();
   const phone = !!isMobile;
-  const [sel, setSel] = useState<Selection>({ tab: DEFAULT_SETTINGS_TAB, homeId: null, homePage: null, item: null, nonce: 0 });
   // Counts presses of "Add a home". Above zero the pop-ups are mounted, and
   // each change opens them again.
   const [addHome, setAddHome] = useState(0);
@@ -386,7 +391,8 @@ export function SettingsDialog(props: SettingsDialogProps) {
     }),
     [developerMode, selectedHomeRole],
   );
-  const homePages = useHomePages(selectedHome, homeSections);
+  const hasHomeLinks = !!selectedHome && sharingLinkCount(shares.groups, selectedHome.name) > 0;
+  const homePages = useHomePages(selectedHome, homeSections, hasHomeLinks);
   const homePage: HomePageId | null = !selectedHome
     ? null
     : resolveHomePage(sel.homePage, homePages);
@@ -415,6 +421,8 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const iconFor = (tab: SettingsPage): IconType => {
     switch (tab) {
       case 'homes': return HomeIcon;
+      case 'collection-links': return Folder;
+      case 'unmatched-links': return Link2;
       case 'appearance': return Palette;
       case 'notifications': return Bell;
       case 'account': return User;
@@ -435,7 +443,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
 
   const backFromLink = () => (selectedHome
     ? navigate('homes', { homeId: selectedHome.id, homePage: 'sharing' })
-    : navigate('homes'));
+    : navigate(sel.tab));
 
   // What the Plan page and the Account page's summary of it are both given.
   const planProps = {
@@ -458,15 +466,27 @@ export function SettingsDialog(props: SettingsDialogProps) {
 
   const renderPage = (): ReactNode => {
     switch (sel.tab) {
+      case 'collection-links':
+      case 'unmatched-links':
       case 'homes':
         if (sel.item) {
           return (
             <ShareLinkPage
               key={sel.item.key}
+              parentTab={sel.tab}
               linkKey={sel.item.key}
               home={selectedHome ? { id: selectedHome.id, name: selectedHome.name } : null}
               developerMode={developerMode}
               onUnresolved={backFromLink}
+            />
+          );
+        }
+        if (sel.tab !== 'homes') {
+          return (
+            <CrossHomeShareLinks
+              tab={sel.tab}
+              items={sel.tab === 'collection-links' ? shares.collections : shares.unmatched}
+              onOpen={(key, title) => navigate(sel.tab, { item: { key, title } })}
             />
           );
         }
@@ -506,7 +526,6 @@ export function SettingsDialog(props: SettingsDialogProps) {
             cloudSignupsAvailable={props.cloudSignupsAvailable}
             developerMode={developerMode}
             onSelectHome={homeId => navigate('homes', { homeId })}
-            onOpenShare={(key, title) => navigate('homes', { item: { key, title } })}
           />
         );
       case 'appearance':
@@ -832,7 +851,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const phoneBack = appItem
     ? { label: SETTINGS_PAGE_META.integrations.label, go: () => navigate('integrations') }
     : sel.item
-    ? { label: selectedHome ? HOME_PAGE_LABEL.sharing : SETTINGS_PAGE_META.homes.label, go: backFromLink }
+    ? { label: selectedHome ? HOME_PAGE_LABEL.sharing : pageLabel(sel.tab), go: backFromLink }
     : selectedHome && homePage && homePage !== 'overview'
       ? { label: selectedHome.name, go: () => navigate('homes', { homeId: selectedHome.id }) }
       // Plan opens from Account when the index is headed by the account card.

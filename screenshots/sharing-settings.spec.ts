@@ -11,8 +11,54 @@
  */
 
 import { test, expect, Page } from '@playwright/test';
-import { setupMocks } from './mocks';
-import { HOME_ID } from './fixtures';
+import { setupMocks, waitForDashboard } from './mocks';
+import { CACHED_HOMES, HOME_ID, MOCK_ENTITY_ACCESS } from './fixtures';
+
+test('memberships stay in People and cross-home links have their own navigation', async ({ page }, testInfo) => {
+  const phone = testInfo.project.name === 'iphone-screenshots';
+  await setupMocks(page);
+  // Cloud returns a stable ID for invitations and some links, but the cached
+  // home also has the relay's distinct live UUID. Never join by display text.
+  const row = { ...MOCK_ENTITY_ACCESS[0], entityName: 'My Home', userEmail: null, hasPasscode: false };
+  await page.route(/^https?:\/\/(api\.homecast\.cloud|localhost:8080)\/?$/, async route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const { operationName } = route.request().postDataJSON();
+    if (operationName === 'GetCachedHomes') return route.fulfill({ json: { data: {
+      cachedHomes: [{ ...CACHED_HOMES[0], hcId: 'STABLE' }, CACHED_HOMES[1]],
+    } } });
+    if (operationName !== 'GetMySharedEntities') return route.fallback();
+    return route.fulfill({ json: { data: { mySharedEntities: [
+      { ...row, id: 'invite', entityId: 'stable', homeId: 'stable', accessType: 'member' },
+      { ...row, id: 'room', entityType: 'room', entityId: 'r1', homeId: 'stable', entityName: 'Study' },
+      { ...row, id: 'collection', entityType: 'collection', entityId: 'c1', homeId: null, entityName: 'All lights' },
+      { ...row, id: 'old', entityId: 'unknown', homeId: null, entityName: 'Previous home' },
+    ] } } });
+  });
+  await page.goto(`/portal?home=${HOME_ID}`);
+  await waitForDashboard(page);
+  await page.locator('[data-tour="header-menu"]').first().click({ force: true });
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  const dialog = page.getByRole('dialog').first();
+  const menu = dialog.getByTestId(phone ? 'settings-index' : 'settings-rail');
+  await menu.getByText('Collection links', { exact: true }).click();
+  const links = dialog.getByTestId('share-link-row');
+  await expect(links).toHaveCount(1);
+  await links.getByText('All lights').click();
+  await expect(dialog.getByTestId('share-editor')).toBeVisible();
+  const back = phone ? dialog : dialog.getByTestId('settings-page-header');
+  await back.getByRole('button', { name: 'Collection links', exact: true }).click();
+  await expect(links).toContainText('All lights');
+  if (phone) await dialog.getByRole('button', { name: 'Settings', exact: true }).click();
+  await menu.getByText('Unmatched links', { exact: true }).click();
+  await expect(links).toHaveCount(1);
+  await expect(links).toContainText('Previous home');
+  if (phone) await dialog.getByRole('button', { name: 'Settings', exact: true }).click();
+  await menu.getByText('My Home', { exact: true }).click();
+  await dialog.getByTestId(phone ? 'home-menu-sharing' : 'settings-home-page-sharing').click();
+  await expect(dialog.locator('[data-settings-group="people"]')).toBeVisible();
+  await expect(links).toHaveCount(1);
+  await expect(links).toContainText('Study');
+});
 
 async function gotoMyHome(page: Page) {
   await page.goto(`/portal?home=${HOME_ID}`);

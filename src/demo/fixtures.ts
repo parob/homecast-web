@@ -303,6 +303,7 @@ export const HOMES = [
 export const CACHED_HOMES = [
   {
     id: HOME_ID,
+    hcId: HOME_ID,
     name: 'My Home',
     updatedAt: '2025-08-01T09:00:00Z',
     role: 'owner',
@@ -313,6 +314,7 @@ export const CACHED_HOMES = [
   },
   {
     id: SHARED_HOME_ID,
+    hcId: SHARED_HOME_ID,
     name: 'Beach House',
     updatedAt: '2025-07-20T18:30:00Z',
     role: 'control',

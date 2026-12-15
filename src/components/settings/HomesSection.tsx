@@ -46,7 +46,6 @@ import {
 import { SETTINGS_PAGE_META } from '@/lib/settings-nav';
 import { cn } from '@/lib/utils';
 import { SettingsCard, SettingsGroup, SettingsPageHeader, SettingsRow, useSettingsLayout } from './kit';
-import { CrossHomeShareLinks } from './ShareLinks';
 
 interface HomesSectionProps {
   homes: HomeKitHome[];
@@ -64,11 +63,6 @@ interface HomesSectionProps {
    * a level in the settings nav, reachable from the rail as well as from here.
    */
   onSelectHome: (homeId: string) => void;
-  /**
-   * Open a link that is not one home's — a collection's. The host holds which
-   * link is open, as it holds which home is.
-   */
-  onOpenShare?: (key: string, title: string) => void;
   /**
    * Changes each time "Add a home" is chosen in the menu, and is 0 otherwise:
    * the ways to add one open at once, not waiting for a second tap.
@@ -288,7 +282,7 @@ function HomeListProblem({ home }: { home: HomeKitHome }) {
   return <p className="mt-1 text-xs text-amber-700 dark:text-amber-400" data-testid="home-list-problem">{problem}</p>;
 }
 
-export function HomesSection({ homes: homesProp, autoOpenEnroll, accountType, handleUpgradeForCloudRelay, cloudSignupsAvailable = true, developerMode, onSelectHome, onOpenShare, openChooser = 0, dialogsOnly = false }: HomesSectionProps) {
+export function HomesSection({ homes: homesProp, autoOpenEnroll, accountType, handleUpgradeForCloudRelay, cloudSignupsAvailable = true, developerMode, onSelectHome, openChooser = 0, dialogsOnly = false }: HomesSectionProps) {
   // Keep the list fresh so each row's status reflects the live server state
   // rather than the snapshot captured at dialog-open time.
   const { data: liveHomes, refetch: refetchHomes } = useHomes();
@@ -548,11 +542,6 @@ export function HomesSection({ homes: homesProp, autoOpenEnroll, accountType, ha
             <p className="px-4 py-6 text-center text-sm text-muted-foreground">No homes connected yet.</p>
           </SettingsCard>
         )}
-
-        {/* A home's links are on its own page. A collection's, which can hold
-            accessories from several homes, are on Account; a host that still
-            asks for them here gets them. */}
-        {onOpenShare && <CrossHomeShareLinks onOpen={onOpenShare} />}
 
         {/* Basic runs on your own Mac. The cloud relay is the reason to move up,
             so it is offered here, under the homes it would serve. */}

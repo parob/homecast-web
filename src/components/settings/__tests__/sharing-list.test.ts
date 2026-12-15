@@ -5,6 +5,7 @@ import {
   shareAccessLabel,
   shareRowDetail,
   shareRowTitle,
+  sharingLinkCount,
   type SharedItem,
   type SharingHome,
 } from '../sharing-list';
@@ -30,6 +31,15 @@ const item = (over: Partial<SharedItem>): SharedItem => ({
 const canManage = (home: SharingHome) => home.role === 'owner' || home.role === 'admin';
 
 describe('collectSharedItems', () => {
+  it('leaves accepted and pending invitations to People, even with a different stable ID', () => {
+    const invite = row({ entityType: 'home', entityId: 'stable-id', homeId: 'stable-id', accessType: 'member' });
+    expect(collectSharedItems([invite, { ...invite, id: 'pending', accessSchedule: 'awaiting_signup' }])).toEqual([]);
+    const link = row({ ...invite, id: 'link', accessType: 'public' });
+    const items = collectSharedItems([invite, link]);
+    expect(items).toHaveLength(1);
+    expect(items[0].accessEntries.map(entry => entry.id)).toEqual(['link']);
+  });
+
   it('folds every way into one thing into one item', () => {
     const items = collectSharedItems([
       row({ id: 'a1', accessType: 'public' }),
@@ -80,35 +90,37 @@ describe('shareRowDetail', () => {
   it('says what a share is and where, then counts its passcodes', () => {
     expect(shareRowDetail(
       item({ accessEntries: entries(['passcode', 'view', 'A'], ['passcode', 'control', 'B']) }),
-      { homeName: 'County Hall', includeMembers: false },
+      { homeName: 'County Hall' },
     )).toBe('Room in County Hall · 2 passcodes');
     expect(shareRowDetail(
       item({ entityType: 'home', accessEntries: entries(['public', 'view']) }),
-      { homeName: 'County Hall', includeMembers: false },
+      { homeName: 'County Hall' },
     )).toBe('Whole home');
   });
 
   it('says what a share is when its home is not known', () => {
     expect(shareRowDetail(
       item({ entityType: 'collection', accessEntries: entries(['user', 'view']) }),
-      { homeName: null, includeMembers: false },
+      { homeName: null },
     )).toBe('Collection · Shared with 1 person');
   });
 
-  it('counts members only where there is no People row to say it', () => {
-    const home = item({
-      entityType: 'home',
-      accessEntries: [
-        { id: 'm1', accessType: 'member', role: 'control', accessSchedule: null },
-        { id: 'm2', accessType: 'member', role: 'view', accessSchedule: 'awaiting_signup' },
-      ],
-    });
-    expect(shareRowDetail(home, { homeName: 'County Hall', includeMembers: true })).toBe('Whole home · 2 members · 1 pending');
-    expect(shareRowDetail(home, { homeName: 'County Hall', includeMembers: false })).toBe('Whole home');
-  });
 });
 
 describe('buildSharingGroups', () => {
+  it('counts only actual links to this home, including ones using its stable Homecast ID', () => {
+    const homes = [{ ...HOMES[0], hcId: 'Stable' }, HOMES[1]];
+    const groups = buildSharingGroups([
+      item({ entityType: 'home', key: 'home-STABLE', entityId: 'STABLE', homeId: null }),
+      item({ homeId: 'stable' }),
+      item({ entityType: 'collection', homeId: null }),
+      item({ homeId: 'unknown' }),
+    ], homes, canManage);
+    expect(groups[0].items.map(i => i.entityType)).toEqual(['home', 'room']);
+    expect(sharingLinkCount(groups, 'County Hall')).toBe(2);
+    expect(sharingLinkCount(groups, 'Beach House')).toBe(0);
+  });
+
   it('lists a home whose people can be managed even when nothing in it is shared', () => {
     const groups = buildSharingGroups([item({})], HOMES, canManage);
     expect(groups.map(g => g.heading)).toEqual(['County Hall', 'Beach House']);

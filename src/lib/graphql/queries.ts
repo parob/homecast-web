@@ -242,6 +242,7 @@ export const GET_CACHED_HOMES = gql`
   query GetCachedHomes {
     cachedHomes {
       id
+      hcId
       name
       updatedAt
       role
