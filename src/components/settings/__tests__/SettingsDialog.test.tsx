@@ -205,8 +205,11 @@ describe('SettingsDialog on a desktop', () => {
     // Each home in orange, then the pages in their own colours.
     expect(tones.filter(tone => tone === 'orange').length).toBeGreaterThan(0);
     for (const tone of ['blue', 'red', 'grey', 'mint', 'cyan']) expect(tones, tone).toContain(tone);
-    // Still the dashboard's own status for each home, after its name.
-    expect(within(rail()).getAllByTestId('home-status-dot').length).toBeGreaterThan(0);
+    // Names stay uncluttered; the home's connection and access are on its page.
+    expect(within(rail()).queryByTestId('home-status-dot')).toBeNull();
+    for (const row of within(rail()).getAllByTestId('settings-home-row')) {
+      expect(within(row).queryByText('Shared')).toBeNull();
+    }
   });
 
   it("names the plan beside Plan, as the phone's card does", () => {
@@ -553,9 +556,10 @@ describe('SettingsDialog on a phone', () => {
   const index = () => within(screen.getByTestId('settings-index'));
   const back = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 
-  it('opens on the index, with a row per home carrying its status', () => {
+  it('opens on the index, with a row per home and no status beside its name', () => {
     open();
-    expect(index().getByText('County Hall is online')).toBeTruthy();
+    expect(index().queryByTestId('home-status-dot')).toBeNull();
+    expect(index().getByText('County Hall')).toBeTruthy();
     expect(index().getByText("Mum's Flat")).toBeTruthy();
     expect(showing('homes')).toBe(false);
   });

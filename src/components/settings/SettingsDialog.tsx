@@ -13,7 +13,6 @@ import {
   Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle,
 } from '@/components/ui/dialog';
 import { AgentIcon } from '@/components/icons/AgentIcon';
-import { HomeStatusDot } from '@/components/layout/status/HomeConnectionSummary';
 import { GET_MY_ENROLLMENTS } from '@/lib/graphql/queries';
 import type {
   HomeKitHome, UserSettingsData, GetSettingsResponse, MyCloudManagedEnrollmentsResponse,
@@ -733,8 +732,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 if (item.id === 'homes') {
                   return (
                     <div key={item.id}>
-                      {/* Every home, always. The dot is the dashboard's own
-                          status for that home. */}
+                      {/* Every home, always. */}
                       {props.homes.map(home => {
                         const selected = selectedHome?.id === home.id;
                         const open = selected && collapsedHome !== home.id;
@@ -755,13 +753,6 @@ export function SettingsDialog(props: SettingsDialogProps) {
                             >
                               <SettingsIconTile tone={SETTINGS_PAGE_TONE.homes} size="rail"><HomeIcon /></SettingsIconTile>
                               <span className="min-w-0 flex-1 truncate">{home.name}</span>
-                              {/* The dashboard's own status for the home, after its name. */}
-                              <span className="flex h-4 w-2 shrink-0 items-center justify-center">
-                                <HomeStatusDot home={home} />
-                              </span>
-                              {home.role && home.role !== 'owner' && (
-                                <span className="shrink-0 text-[11px] font-normal text-muted-foreground">Shared</span>
-                              )}
                               <Chevron className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" aria-hidden="true" />
                             </button>
                             {/* The open home's pages, under its name. Only the
@@ -941,7 +932,6 @@ export function SettingsDialog(props: SettingsDialogProps) {
                         tone={SETTINGS_PAGE_TONE.homes}
                         icon={<HomeIcon />}
                         label={home.name}
-                        value={<HomeStatusDot home={home} withLabel />}
                         onClick={() => navigate('homes', { homeId: home.id })}
                       />
                     )),
