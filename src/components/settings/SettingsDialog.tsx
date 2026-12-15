@@ -170,8 +170,7 @@ interface Selection {
   /** Within Homes: the home that is open. Null is the page for adding one. */
   homeId: string | null;
   /**
-   * Within a home: which of its pages. Null is "not said" — its Overview on a
-   * desktop, and on a phone the home's own menu, which lists them.
+   * A home opens on its overview by default, including on a phone.
    */
   homePage: HomePageId | null;
   /**
@@ -252,6 +251,8 @@ export function SettingsDialog(props: SettingsDialogProps) {
   // each change opens them again.
   const [addHome, setAddHome] = useState(0);
   // Phone only: whether the index is showing rather than a page.
+  // A collapsed home still owns the overview on the right.
+  const [collapsedHome, setCollapsedHome] = useState<string | null>(null);
   const [phoneIndex, setPhoneIndex] = useState(true);
   const [indexSearching, setIndexSearching] = useState(false);
   const searchActive = useRef(false);
@@ -278,13 +279,12 @@ export function SettingsDialog(props: SettingsDialogProps) {
     setSel(prev => ({
       tab: target.tab,
       homeId: target.tab === 'homes' && initialHomeId ? initialHomeId : null,
-      // A home asked for by name is asked about: is it working. On a phone
-      // that is its Overview rather than the menu that leads there.
       homePage: target.tab === 'homes' && initialHomeId ? 'overview' : null,
       item: null,
       anchor: target.anchor,
       nonce: prev.nonce + 1,
     }));
+    setCollapsedHome(null);
     setPhoneIndex(!initialTab);
     setIndexSearching(false);
     searchActive.current = false;
@@ -313,6 +313,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
       return;
     }
     pendingTab.current = null;
+    setCollapsedHome(null);
     const resolved = resolveSettingsTab(tab, flagsRef.current);
     setSel(prev => ({
       tab: resolved.tab,
@@ -385,12 +386,8 @@ export function SettingsDialog(props: SettingsDialogProps) {
     }),
     [developerMode, selectedHomeRole],
   );
-  // The open home's pages: the menu lists them and the page shows one, so
-  // both are told by the same answer. A desktop always shows a page — the
-  // home's Overview when none was asked for. A phone with none asked for
-  // shows the home's menu.
   const homePages = useHomePages(selectedHome, homeSections);
-  const homePage: HomePageId | null = !selectedHome || (phone && !sel.homePage)
+  const homePage: HomePageId | null = !selectedHome
     ? null
     : resolveHomePage(sel.homePage, homePages);
 
@@ -436,15 +433,13 @@ export function SettingsDialog(props: SettingsDialogProps) {
     ? <StartupGroup launchAtLogin={props.launchAtLogin} setLaunchAtLogin={props.setLaunchAtLogin} />
     : null;
 
-  // Back from a share link: to the Sharing page of the home it is one of, or,
-  // for a collection's, to Account, where the links that are no one home's are
-  // listed.
   const backFromLink = () => (selectedHome
     ? navigate('homes', { homeId: selectedHome.id, homePage: 'sharing' })
-    : navigate('account'));
+    : navigate('homes'));
 
   // What the Plan page and the Account page's summary of it are both given.
   const planProps = {
+    developerMode,
     accountType: props.accountType,
     usedAccessorySlots: props.usedAccessorySlots,
     accessoryLimit: props.accessoryLimit,
@@ -511,6 +506,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
             cloudSignupsAvailable={props.cloudSignupsAvailable}
             developerMode={developerMode}
             onSelectHome={homeId => navigate('homes', { homeId })}
+            onOpenShare={(key, title) => navigate('homes', { item: { key, title } })}
           />
         );
       case 'appearance':
@@ -721,19 +717,22 @@ export function SettingsDialog(props: SettingsDialogProps) {
                       {/* Every home, always. The dot is the dashboard's own
                           status for that home. */}
                       {props.homes.map(home => {
-                        const open = selectedHome?.id === home.id;
+                        const selected = selectedHome?.id === home.id;
+                        const open = selected && collapsedHome !== home.id;
+                        const activeHome = selected && railHomePage === 'overview';
                         const Chevron = open ? ChevronDown : ChevronRight;
                         return (
                           <div key={home.id}>
-                            {/* The home's name opens it, on its Overview. It is
-                                not itself the page: the row under it that is
-                                showing carries that. */}
                             <button
                               type="button"
-                              onClick={() => navigate('homes', { homeId: home.id })}
+                              onClick={() => {
+                                navigate('homes', { homeId: home.id });
+                                if (open) setCollapsedHome(home.id);
+                              }}
+                              aria-current={activeHome ? 'page' : undefined}
                               aria-expanded={open}
                               data-testid="settings-home-row"
-                              className={cn(railRow(false), open && 'font-medium text-foreground')}
+                              className={cn(railRow(activeHome), open && !activeHome && 'font-medium text-foreground')}
                             >
                               <SettingsIconTile tone={SETTINGS_PAGE_TONE.homes} size="rail"><HomeIcon /></SettingsIconTile>
                               <span className="min-w-0 flex-1 truncate">{home.name}</span>
@@ -751,7 +750,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                                 list this replaced. */}
                             {open && (
                               <div role="group" aria-label={`${home.name} settings`} data-testid="settings-home-pages">
-                                {homePages.map(page => {
+                                {homePages.filter(page => page !== 'overview').map(page => {
                                   const active = railHomePage === page;
                                   return (
                                     <button
@@ -825,20 +824,16 @@ export function SettingsDialog(props: SettingsDialogProps) {
     </>
   );
 
-  // ---- Phone: index → page, or → a home's menu → one of its pages → (a link) --
-
-  // Back always steps up exactly one: a link to its home's Sharing page (or to
-  // Account, for a collection's), one of a home's pages to the home's menu,
-  // and a home's menu or any other page to the index.
+  // Phone navigation goes from the home overview to its pages and then individual links.
   const phoneTitle = sel.item?.title
-    || (selectedHome ? (homePage ? HOME_PAGE_LABEL[homePage] : selectedHome.name) : pageLabel(sel.tab));
+    || (selectedHome ? (homePage && homePage !== 'overview' ? HOME_PAGE_LABEL[homePage] : selectedHome.name) : pageLabel(sel.tab));
   // A connected app's own page, which the app itself heads.
   const appItem = sel.tab === 'integrations' && !!sel.item;
   const phoneBack = appItem
     ? { label: SETTINGS_PAGE_META.integrations.label, go: () => navigate('integrations') }
     : sel.item
-    ? { label: selectedHome ? HOME_PAGE_LABEL.sharing : SETTINGS_PAGE_META.account.label, go: backFromLink }
-    : selectedHome && homePage
+    ? { label: selectedHome ? HOME_PAGE_LABEL.sharing : SETTINGS_PAGE_META.homes.label, go: backFromLink }
+    : selectedHome && homePage && homePage !== 'overview'
       ? { label: selectedHome.name, go: () => navigate('homes', { homeId: selectedHome.id }) }
       // Plan opens from Account when the index is headed by the account card.
       : sel.tab === 'plan' && accountCard
@@ -847,7 +842,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
         : { label: 'Settings', go: () => setPhoneIndex(true) };
 
   // A home's own menu: the home, before any one of its pages.
-  const phoneHomeMenu = phone && !!selectedHome && !homePage && !sel.item;
+  const phoneHomeMenu = phone && !!selectedHome && homePage === 'overview' && !sel.item;
 
   const indexValue = (tab: SettingsPage): ReactNode => {
     switch (tab) {

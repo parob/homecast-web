@@ -156,7 +156,7 @@ describe('searchSettings', () => {
     expect(searchSettings('developer mode', cloud)[0]).toMatchObject({ tab: 'help', anchor: 'developer' });
     expect(searchSettings('app tutorial', cloud)[0]).toMatchObject({ tab: 'help', anchor: 'help' });
     expect(searchSettings('your plan', cloud)[0]).toMatchObject({ tab: 'plan' });
-    expect(searchSettings('collection links', cloud)[0]).toMatchObject({ tab: 'account', anchor: 'collection-links' });
+    expect(searchSettings('collection links', cloud)[0]).toMatchObject({ tab: 'homes', homePage: 'sharing' });
     expect(searchSettings('room pictures', cloud)[0]).toMatchObject({ tab: 'appearance' });
   });
 

@@ -46,7 +46,7 @@ export function tiers(p: PricingShape): Tier[] {
     { id: 'basic', name: 'Basic', price: 'Free',
       lines: ['Control your home from iPhone and iPad, at home or away', 'Add a Mac left on at home for Agent, automations, sharing, integrations, and Android, Windows and web access', '10 accessories', 'Ad-supported'] },
     { id: 'standard', name: 'Standard', price: p.standard.formatted, per: '/month',
-      lines: ['Control your home from any device, at home or away', 'Agent, automations, sharing and integrations included, with no Mac needed', 'Unlimited accessories', 'No ads'],
+      lines: ['Control your home from any device, at home or away', 'Agent, automations, sharing and integrations included, with no Mac needed', 'Unlimited accessories', 'No ads. Get 5× the daily Agent allowance of Basic and over 3× the monthly allowance.'],
       footnote: 'Going without a Mac needs an Apple TV or HomePod at home, and homes connected this way are subject to fair use. You can use your own Mac instead.' },
   ];
 }

@@ -314,6 +314,8 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
   // A home's own pages
   { label: 'Connection and reliability', tab: 'homes', group: 'A home', homePage: 'overview' },
   { label: 'Remove from Homecast Cloud', tab: 'homes', group: 'A home', homePage: 'overview', when: cloudOnly },
+  { label: 'Collection links', tab: 'homes', homePage: 'sharing', group: 'A home' },
+  { label: 'Other links', tab: 'homes', homePage: 'sharing', group: 'A home' },
   { label: 'People', tab: 'homes', group: 'A home', homePage: 'sharing', when: cloudOnly },
   { label: 'Share links and passcodes', tab: 'homes', group: 'A home', homePage: 'sharing' },
   { label: 'Analytics', tab: 'homes', group: 'A home', homePage: 'analytics' },
@@ -355,7 +357,6 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
   // Account
   { label: 'Name', tab: 'account', anchor: 'profile', when: cloudOnly },
   { label: 'Password', tab: 'account', anchor: 'profile', when: cloudOnly },
-  { label: 'Collection links', tab: 'account', anchor: 'collection-links', group: 'Collection links' },
   { label: 'Sign out', tab: 'account', when: cloudOnly },
   { label: 'Delete account', tab: 'account', anchor: 'delete', when: cloudOnly },
   { label: 'Require Authentication', tab: 'account', anchor: 'relay-sign-in', group: 'Sign-in for this relay', when: communityOnly },

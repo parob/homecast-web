@@ -210,3 +210,11 @@ export function buildSharingGroups(
   }
   return groups;
 }
+
+/** Include account-wide links without assigning them to a particular home. */
+export function sharingLinkCount(groups: SharingGroup[], name: string): number {
+  return groups.reduce((count, group) => (
+    group.key === `home:${name}` || group.key === 'collections' || group.key === 'other'
+      ? count + group.items.length : count
+  ), 0);
+}

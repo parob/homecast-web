@@ -195,6 +195,7 @@ describe('what a visitor makes on the demo', () => {
     ask('SetHomeHistoryEnabled', { homeId: HOME_ID, enabled: true });
 
     ask('SetHomeMqttEnabled', { homeId: HOME_ID, enabled: true });
+    expect(ask('GetCachedHomes', {}).cachedHomes).toContainEqual(expect.objectContaining({ id: HOME_ID, mqttEnabled: true }));
     expect(ask('GetHomeMqttStatus', { homeId: HOME_ID }).homeMqttStatus).toMatchObject({ enabled: true, brokerConnected: true });
     ask('AddHomeMqttBroker', { homeId: HOME_ID, name: 'Mine', host: 'broker.example.com', password: 'secret' });
     const [broker] = ask('GetHomeMqttBrokers', { homeId: HOME_ID }).homeMqttBrokers;

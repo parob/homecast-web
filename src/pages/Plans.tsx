@@ -66,7 +66,9 @@ const Plans = () => {
                 No. The Apple Home app, Siri and your automations keep working exactly as they do now.
               </FAQItem>
               <FAQItem question="What do I pay for on Standard if Homecast runs on my own Mac?">
-                Unlimited accessories and no ads. You can also move a home to our cloud relay
+                Unlimited accessories, no ads and a larger Agent allowance. Standard includes
+                5× the daily allowance of Basic and over 3× the monthly allowance.
+                You can also move a home to our cloud relay
                 at any time, at no extra cost.
               </FAQItem>
               <FAQItem question="How many homes can I put on the cloud relay?">

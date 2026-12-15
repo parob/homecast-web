@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useAppleHome } from '@/components/apple-home/useAppleHome';
 import { homeSettingsPages, type HomePageId } from '@/lib/home-settings-sections';
 import { useShareLinks } from '../ShareLinks';
+import { sharingLinkCount } from '../sharing-list';
 
 /**
  * The pages one home has, for the menu that lists them and the page that
@@ -21,7 +22,7 @@ export function useHomePages(
   const { info } = useAppleHome(home?.id, { skip: !home || !appleHomeListed });
   // No home open (another page of Settings is showing): nothing to ask.
   const { groups } = useShareLinks({ skip: !home });
-  const hasShareLinks = !!home && (groups.find(g => g.key === `home:${home.name}`)?.items.length ?? 0) > 0;
+  const hasShareLinks = !!home && sharingLinkCount(groups, home.name) > 0;
   const appleHomeOffered = appleHomeListed && info.available;
   return useMemo(
     () => homeSettingsPages(sections, { appleHomeOffered, hasShareLinks }),

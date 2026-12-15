@@ -586,7 +586,7 @@ export function demoGraphQL(opName: string | null | undefined, variables?: Json)
     case 'GetHomeMembers':
       return { homeMembers: members.filter((member) => !variables?.homeId || sameId(member.homeId, variables.homeId)) };
     case 'GetCachedHomes':
-      return { cachedHomes: CACHED_HOMES.map(named) };
+      return { cachedHomes: CACHED_HOMES.map(home => ({ ...named(home), mqttEnabled: flags(home.id).mqtt })) };
     case 'GetUserBackgrounds':
       return { userBackgrounds: [] };
     case 'GetBackgroundPresets':

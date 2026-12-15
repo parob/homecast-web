@@ -66,7 +66,6 @@ vi.mock('../AccountSection', async () => {
       return (
         <div data-testid="page-account" data-plan={plan ?? ''}>
           {planSummary}
-          <button onClick={() => navigate('homes', { item: { key: 'collection-C1', title: 'Evening Lights' } })}>open evening lights</button>
           <button onClick={() => navigate('plan')}>open plan</button>
         </div>
       );
@@ -106,6 +105,7 @@ vi.mock('../HomeDetailView', () => ({
   }) => (
     <div data-testid="page-home" data-page={showingPage ?? 'menu'}>
       {home.name}
+      <button onClick={() => onOpenShare?.('collection-C1', 'Evening Lights')}>open evening lights</button>
       <button onClick={() => onOpenPage('analytics')}>open analytics</button>
       <button onClick={() => onOpenShare?.('room-KITCHEN', 'Kitchen')}>open kitchen</button>
     </div>
@@ -218,10 +218,21 @@ describe('SettingsDialog on a desktop', () => {
     expect(within(rail()).queryByRole('button', { name: 'All homes' })).toBeNull();
     expect(homeRow(/County Hall/).getAttribute('aria-expanded')).toBe('true');
     const pages = within(screen.getByTestId('settings-home-pages')).getAllByRole('button').map(b => b.textContent);
-    expect(pages).toEqual(['Overview', 'Sharing', 'Analytics', 'Cameras', 'Notifications']);
-    // The page that is showing is the one lit, not the home's name above it.
-    expect(pageRow('overview').getAttribute('aria-current')).toBe('page');
-    expect(homeRow(/County Hall/).getAttribute('aria-current')).toBeNull();
+    expect(pages).toEqual(['Sharing', 'Analytics', 'Cameras', 'Notifications']);
+    expect(within(rail()).queryByText('Overview')).toBeNull();
+    expect(homeRow(/County Hall/).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('toggles the list under a home and always opens its overview', () => {
+    open();
+    fireEvent.click(pageRow('analytics'));
+    fireEvent.click(homeRow(/County Hall/));
+    expect(homePage()).toBe('overview');
+    expect(homeRow(/County Hall/).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByTestId('settings-home-pages')).toBeNull();
+    fireEvent.click(homeRow(/County Hall/));
+    expect(homeRow(/County Hall/).getAttribute('aria-expanded')).toBe('true');
+    expect(pageRow('analytics')).toBeTruthy();
   });
 
   it("lists only the open home's pages: every home's at once is the long list this replaced", () => {
@@ -235,7 +246,7 @@ describe('SettingsDialog on a desktop', () => {
     fireEvent.click(pageRow('analytics'));
     expect(homePage()).toBe('analytics');
     expect(pageRow('analytics').getAttribute('aria-current')).toBe('page');
-    expect(pageRow('overview').getAttribute('aria-current')).toBeNull();
+    expect(homeRow(/County Hall/).getAttribute('aria-current')).toBeNull();
   });
 
   it('opens another home on its Overview, and closes the one that was open', () => {
@@ -272,7 +283,7 @@ describe('SettingsDialog on a desktop', () => {
     // Last in the Homes group: after every home and the open home's pages,
     // before the other pages.
     const buttons = Array.from(rail().querySelectorAll('button')).map(b => b.textContent ?? '');
-    expect(buttons.indexOf('Add a home')).toBe(HOMES.length + DEFAULT_HOME_PAGES.length);
+    expect(buttons.indexOf('Add a home')).toBe(HOMES.length + DEFAULT_HOME_PAGES.filter(page => page !== 'overview').length);
     expect(buttons[buttons.indexOf('Add a home') + 1]).toBe('Appearance');
     // Nothing is asked of the server about adding until it is pressed.
     expect(screen.queryByTestId('add-home-popups')).toBeNull();
@@ -317,18 +328,18 @@ describe('SettingsDialog on a desktop', () => {
     expect(homePage()).toBe('sharing');
   });
 
-  it('opens a collection link from Account, where the links of no one home are', () => {
+  it('keeps the current home selected when opening a collection link', () => {
     open();
-    fireEvent.click(within(rail()).getByRole('button', { name: 'Account' }));
+    fireEvent.click(pageRow('sharing'));
     fireEvent.click(screen.getByText('open evening lights'));
-    expect(screen.getByTestId('page-link').getAttribute('data-home')).toBe('');
+    expect(pageRow('sharing').getAttribute('aria-current')).toBe('page');
     fireEvent.click(within(rail()).getByRole('button', { name: 'Account' }));
     expect(showing('account')).toBe(true);
   });
 
   it('does not carry an open link to another page', () => {
     open();
-    fireEvent.click(within(rail()).getByRole('button', { name: 'Account' }));
+    fireEvent.click(pageRow('sharing'));
     fireEvent.click(screen.getByText('open evening lights'));
     fireEvent.click(within(rail()).getByRole('button', { name: 'Appearance' }));
     fireEvent.click(within(rail()).getByText('Beach House'));
@@ -684,18 +695,18 @@ describe('SettingsDialog on a phone', () => {
     expect(screen.getByTestId('settings-index')).toBeTruthy();
   });
 
-  it("opens a home on its menu, a row of it on that page, and steps back through both", () => {
+  it("opens a home on its overview, then steps back through it", () => {
     open();
     fireEvent.click(index().getByText('Beach House'));
     // No side menu on a phone, so the home's pages are a page of their own.
-    expect(homePage()).toBe('menu');
+    expect(homePage()).toBe('overview');
     expect(screen.getByRole('heading', { name: 'Beach House' })).toBeTruthy();
     fireEvent.click(screen.getByText('open analytics'));
     expect(homePage()).toBe('analytics');
     // The bar names the page, and the way back is the home.
     expect(screen.getByRole('heading', { name: 'Analytics' })).toBeTruthy();
     back('Beach House');
-    expect(homePage()).toBe('menu');
+    expect(homePage()).toBe('overview');
     back('Settings');
     expect(screen.getByTestId('settings-index')).toBeTruthy();
   });
@@ -710,15 +721,15 @@ describe('SettingsDialog on a phone', () => {
     expect(screen.getByTestId('page-home').textContent).toContain('Beach House');
     expect(homePage()).toBe('sharing');
     back('Beach House');
-    expect(homePage()).toBe('menu');
+    expect(homePage()).toBe('overview');
   });
 
-  it("opens a home that was asked for by name on its Overview, one step from its menu", () => {
+  it("opens a named home on its overview, one step from Settings", () => {
     // The connection popover's "Details": the question is whether it is working.
     open({ initialTab: 'homes', initialHomeId: 'h2' });
     expect(homePage()).toBe('overview');
-    back('Beach House');
-    expect(homePage()).toBe('menu');
+    back('Settings');
+    expect(screen.getByTestId('settings-index')).toBeTruthy();
   });
 
   it('offers Add a home in the index, and opens it over the index', () => {

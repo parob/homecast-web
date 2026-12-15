@@ -15,7 +15,7 @@ import { HomeAppleHomeSection } from './home/HomeAppleHomeSection';
 import { HomeMenu } from './home/HomeMenu';
 import { RemoveFromCloudRelay } from './home/RemoveFromCloudRelay';
 import { HomeMembers } from '@/components/home-members/HomeMembers';
-import { HomeShareLinks } from './ShareLinks';
+import { CrossHomeShareLinks, HomeShareLinks } from './ShareLinks';
 import { useAuth } from '@/contexts/AuthContext';
 import { DevBadge, SettingsCard, SettingsPageHeader, useSettingsLayout } from './kit';
 
@@ -26,8 +26,7 @@ import { DevBadge, SettingsCard, SettingsPageHeader, useSettingsLayout } from '.
  * Overview (is it working, and the way out), Sharing (who has it, and the
  * links handed out to it), then a page per feature. On a desktop the menu is
  * in Settings' own side menu, under the home's name, and this draws the page.
- * On a phone there is no side menu, so with no page asked for this draws the
- * home's menu itself — the same rows, each saying how things stand.
+ * A phone lists the same pages in the overview, above the connection details.
  *
  * The container keeps what every page shares: one live `home` object, polled
  * here rather than in each of them so the poll can't be duplicated.
@@ -43,8 +42,7 @@ interface HomeDetailViewProps {
   /** The pages this home has, from `useHomePages`: the same list the menu shows. */
   pages: readonly HomePageId[];
   /**
-   * Which of the home's pages to show. Null is the home's own menu, which is
-   * the phone's first stop; a desktop always asks for a page.
+   * Which page to show. A null selection opens the overview.
    */
   page: HomePageId | null;
   /** Go to one of this home's pages. */
@@ -95,23 +93,22 @@ export function HomeDetailView({
     </>
   ) : undefined;
 
-  if (page === null) {
-    return (
-      <div className="space-y-5" data-testid="home-settings" data-home-id={home.id} data-home-page="menu">
-        {badges && <div className="flex flex-wrap items-center gap-1.5">{badges}</div>}
-        <HomeMenu home={home} pages={pages} cloudManaged={cloudManaged} onOpen={onOpenPage} />
-        {/* The way out is the last thing in the home's menu, after everything
-            the home has — where it was on the page this replaces. */}
-        <RemoveFromCloudRelay home={home} onRemoved={onCloudRelayRemoved} />
-      </div>
-    );
-  }
-
   // A page that is not offered for this home shows the Overview instead: a
   // search result is about "a home", and Apple Home can be switched off for
   // one while its page is open.
   const current = resolveHomePage(page, pages);
   const overview = current === 'overview';
+
+  if (phone && overview) {
+    return (
+      <div className="space-y-5" data-testid="home-settings" data-home-id={home.id} data-home-page="overview">
+        {badges && <div className="flex flex-wrap items-center gap-1.5">{badges}</div>}
+        <HomeMenu home={home} pages={pages} cloudManaged={cloudManaged} onOpen={onOpenPage} />
+        <HomeOverviewSection home={home} developerMode={developerMode} />
+        <RemoveFromCloudRelay home={home} onRemoved={onCloudRelayRemoved} />
+      </div>
+    );
+  }
 
   // "Maple Road › Sharing": the home is the way back to its Overview. The
   // Overview is titled with the home's own name and needs no way back.
@@ -131,8 +128,7 @@ export function HomeDetailView({
         return (
           <>
             <HomeOverviewSection home={home} developerMode={developerMode} />
-            {/* On a phone the way out is at the foot of the home's menu. */}
-            {!phone && <RemoveFromCloudRelay home={home} onRemoved={onCloudRelayRemoved} />}
+            <RemoveFromCloudRelay home={home} onRemoved={onCloudRelayRemoved} />
           </>
         );
       case 'sharing':
@@ -145,6 +141,7 @@ export function HomeDetailView({
             )}
             {/* The links into this home, right under the people in it. */}
             {onOpenShare && <HomeShareLinks home={home} onOpen={onOpenShare} />}
+            {onOpenShare && <CrossHomeShareLinks onOpen={onOpenShare} />}
           </>
         );
       // A feature's page is that feature: its rows in one card, under the

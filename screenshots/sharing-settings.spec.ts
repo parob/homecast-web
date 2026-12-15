@@ -2,7 +2,7 @@
  * Share links must actually render under the harness, where they live now.
  *
  * There is no Sharing page any more. A home's links are on that home's page,
- * under its People, on its Sharing page; a collection's are on Account; and each opens its own
+ * under its People, with collections grouped separately. Each opens its own
  * page with the Share dialog's editor. The apps you have signed in to are on
  * Connected apps. These assert unconditionally: a crash into the
  * error boundary takes the dialog away and fails them.
@@ -30,8 +30,9 @@ async function openSettings(page: Page, railLabel: string) {
   await page.waitForTimeout(300);
   await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
   await page.waitForTimeout(500);
-  await page.locator('[role="dialog"] nav button', { hasText: railLabel }).first().click({ force: true });
-  await page.waitForTimeout(600);
+  const row = page.locator('[role="dialog"] nav button', { hasText: railLabel }).first();
+  await expect(row).toBeVisible();
+  if (await row.getAttribute('aria-expanded') !== 'true') await row.click();
 }
 
 test.describe('Settings → share links', () => {
