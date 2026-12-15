@@ -30,7 +30,7 @@ describe('settingsNav', () => {
   it('has every page in the menu: nothing opens from inside another', () => {
     // Plan was inside Account, and Agent, Integrations and the relay page
     // inside Advanced: four destinations the menu did not mention.
-    const inMenu = new Set(settingsNav({ ...cloud, developerMode: true }).flatMap(g => g.items.map(i => i.id)));
+    const inMenu = new Set(settingsNav({ ...cloud, collectionLinks: true, unmatchedLinks: true, developerMode: true }).flatMap(g => g.items.map(i => i.id)));
     expect(inMenu).toEqual(new Set(Object.keys(SETTINGS_PAGE_META)));
     expect(Object.keys(SETTINGS_PAGE_META)).not.toContain('advanced');
   });
@@ -156,7 +156,10 @@ describe('searchSettings', () => {
     expect(searchSettings('developer mode', cloud)[0]).toMatchObject({ tab: 'help', anchor: 'developer' });
     expect(searchSettings('app tutorial', cloud)[0]).toMatchObject({ tab: 'help', anchor: 'help' });
     expect(searchSettings('your plan', cloud)[0]).toMatchObject({ tab: 'plan' });
-    expect(searchSettings('collection links', cloud)[0]).toMatchObject({ tab: 'homes', homePage: 'sharing' });
+    expect(searchSettings('collection links', cloud)).toEqual([]);
+    expect(searchSettings('unmatched links', cloud)).toEqual([]);
+    expect(searchSettings('collection links', { ...cloud, collectionLinks: true })[0].tab).toBe('collection-links');
+    expect(searchSettings('unmatched links', { ...cloud, unmatchedLinks: true })[0].tab).toBe('unmatched-links');
     expect(searchSettings('room pictures', cloud)[0]).toMatchObject({ tab: 'appearance' });
   });
 

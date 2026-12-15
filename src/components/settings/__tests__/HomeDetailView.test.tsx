@@ -209,6 +209,16 @@ describe('a home: Sharing', () => {
     expect(people.getByRole('button', { name: 'Remove Sam Carter' })).toBeTruthy();
   });
 
+  it('keeps invitations, cross-home collections and unmatched links out of this home’s links', () => {
+    state.shares = [
+      { ...KITCHEN, entityType: 'home', accessType: 'member', entityId: 'stable' },
+      { ...KITCHEN, entityType: 'collection', entityId: 'collection' },
+      { ...KITCHEN, homeId: 'unknown' },
+    ];
+    renderHome({ page: 'sharing' });
+    expect(groupIds()).toEqual(['people']);
+  });
+
   it('opens a link as its own page', () => {
     state.shares = [KITCHEN];
     renderHome({ page: 'sharing' });

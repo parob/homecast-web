@@ -115,19 +115,37 @@ describe('a home\'s share links', () => {
 });
 
 describe('links that span homes', () => {
+  function CrossList({ unmatched = false, onOpen = vi.fn() }: { unmatched?: boolean; onOpen?: () => void }) {
+    const shares = useShareLinks();
+    return <CrossHomeShareLinks tab={unmatched ? 'unmatched-links' : 'collection-links'}
+      items={unmatched ? shares.unmatched : shares.collections} onOpen={onOpen} />;
+  }
+
   it('lists a collection\'s links apart from any home\'s', () => {
     const onOpen = vi.fn();
-    inShell(<CrossHomeShareLinks onOpen={onOpen} />);
+    inShell(<CrossList onOpen={onOpen} />);
     expect(screen.getByRole('heading', { name: 'Collection links' })).toBeTruthy();
     expect(screen.getAllByTestId('share-link-row').map(r => r.textContent)).toEqual(['Evening LightsCollectionAnyone can view']);
     fireEvent.click(screen.getByText('Evening Lights'));
     expect(onOpen).toHaveBeenCalledWith('collection-C1', 'Evening Lights');
   });
 
-  it('draws nothing when no link spans homes', () => {
-    seed([...KITCHEN, HALL_LINK]);
-    const { container } = inShell(<CrossHomeShareLinks onOpen={vi.fn()} />);
-    expect(container.textContent).toBe('');
+  it('does not misclassify rooms while the list of homes loads', () => {
+    state.data.delete(GET_CACHED_HOMES);
+    state.loading = true;
+    inShell(<CrossList unmatched />);
+    expect(screen.queryByTestId('share-link-row')).toBeNull();
+  });
+
+  it('separates unknown home IDs without listing member-only rows', () => {
+    seed([...KITCHEN, access({ entityName: 'Old lamp', entityType: 'accessory', entityId: 'OLD', homeId: null }),
+      { ...HALL_LINK, entityId: 'stable', accessType: 'member' }]);
+    const onOpen = vi.fn();
+    inShell(<CrossList unmatched onOpen={onOpen} />);
+    expect(screen.getByRole('heading', { name: 'Unmatched links' })).toBeTruthy();
+    expect(screen.getAllByTestId('share-link-row')).toHaveLength(1);
+    fireEvent.click(screen.getByText('Old lamp'));
+    expect(onOpen).toHaveBeenCalledWith('accessory-OLD', 'Old lamp');
   });
 });
 
@@ -187,23 +205,13 @@ describe('a link\'s page', () => {
     expect(state.navigate).toHaveBeenLastCalledWith('homes', { homeId: 'HALL', homePage: 'sharing' });
   });
 
-  it('returns to Homes when a collection was opened without a home', () => {
-    open('collection-C1', null);
+  it('returns to Collection links without selecting a home', () => {
+    inShell(<ShareLinkPage linkKey="collection-C1" home={null} parentTab="collection-links" onUnresolved={vi.fn()} />);
     expect(screen.getByRole('heading', { name: 'Evening Lights' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'County Hall' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Sharing' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Homes' }));
-    expect(state.navigate).toHaveBeenLastCalledWith('homes');
-  });
-
-  it('keeps unresolved links separate from links assigned to another home', () => {
-    seed([...KITCHEN, access({ entityName: 'Old lamp', entityType: 'accessory', entityId: 'OLD', homeId: null })]);
-    const onOpen = vi.fn();
-    inShell(<><HomeShareLinks home={BEACH} onOpen={onOpen} /><CrossHomeShareLinks onOpen={onOpen} /></>);
-    expect(screen.queryByText('Kitchen')).toBeNull();
-    expect(screen.getByText('Other links')).toBeTruthy();
-    fireEvent.click(screen.getByText('Old lamp'));
-    expect(onOpen).toHaveBeenCalledWith('accessory-OLD', 'Old lamp');
+    fireEvent.click(screen.getByRole('button', { name: 'Collection links' }));
+    expect(state.navigate).toHaveBeenLastCalledWith('collection-links');
   });
 
   it('titles a home share after its home, never the bare word "Home"', () => {

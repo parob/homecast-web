@@ -21,7 +21,9 @@ import type { SettingsTone } from './settings-tones';
 import type { HomePageId } from './home-settings-sections';
 
 /** Every page Settings can show. All of them are in the menu. */
+export type CrossHomeLinksTab = 'collection-links' | 'unmatched-links';
 export type SettingsTab =
+  | CrossHomeLinksTab
   | 'homes'
   | 'appearance'
   | 'notifications'
@@ -45,6 +47,9 @@ export type AnySettingsTab = SettingsTab | LegacySettingsTab;
 export type SettingsGroupId = 'homes' | 'everyday' | 'account' | 'more';
 
 export interface SettingsNavFlags {
+  /** Only surface the independent lists when the account has links in them. */
+  collectionLinks?: boolean;
+  unmatchedLinks?: boolean;
   /** Community edition — everything is on the relay Mac, nothing is billed. */
   isCommunity: boolean;
   developerMode: boolean;
@@ -88,6 +93,8 @@ export const DEFAULT_SETTINGS_TAB: SettingsTab = 'homes';
  */
 export const SETTINGS_PAGE_TONE: Record<SettingsTab, SettingsTone> = {
   homes: 'orange',
+  'collection-links': 'blue',
+  'unmatched-links': 'grey',
   appearance: 'blue',
   notifications: 'red',
   agent: 'purple',
@@ -99,6 +106,14 @@ export const SETTINGS_PAGE_TONE: Record<SettingsTab, SettingsTone> = {
 };
 
 export const SETTINGS_PAGE_META: Record<SettingsTab, { label: string; description: string }> = {
+  'collection-links': {
+    label: 'Collection links',
+    description: 'Collections can include rooms and accessories from several homes.',
+  },
+  'unmatched-links': {
+    label: 'Unmatched links',
+    description: 'Homecast couldn’t match these links to a current home. You can still review or remove access here.',
+  },
   homes: {
     label: 'Homes',
     description: 'Every home you can use in Homecast, how it is connected, and who else has it.',
@@ -168,6 +183,9 @@ function item(id: SettingsTab): SettingsNavItem {
  *    a relay to talk about, and Help & About.
  */
 export function settingsNav(flags: SettingsNavFlags): SettingsNavGroup[] {
+  const homes = [item('homes')];
+  if (flags.collectionLinks) homes.push(item('collection-links'));
+  if (flags.unmatchedLinks) homes.push(item('unmatched-links'));
   const everyday: SettingsNavItem[] = [item('appearance')];
   if (!flags.isCommunity) everyday.push(item('notifications'));
   if (!flags.isCommunity && flags.agentAvailable) everyday.push(item('agent'));
@@ -181,7 +199,7 @@ export function settingsNav(flags: SettingsNavFlags): SettingsNavGroup[] {
   more.push(item('help'));
 
   return [
-    { id: 'homes', label: 'Homes', items: [item('homes')] },
+    { id: 'homes', label: 'Homes', items: homes },
     { id: 'everyday', items: everyday },
     { id: 'account', items: account },
     { id: 'more', items: more },
@@ -224,7 +242,7 @@ export interface ResolvedSettingsTarget {
 const LEGACY_TARGETS: Record<LegacySettingsTab, ResolvedSettingsTarget> = {
   display: { tab: 'appearance' },
   // Sharing listed every home's people and links; each home's Sharing page
-  // holds its own now, and the links that are no one home's are on Account.
+  // holds its own now. Cross-home links have their own entries in Homes.
   sharing: { tab: 'homes' },
   app: { tab: 'help' },
   // Advanced held the developer tools, startup, help and the version. Its
@@ -314,8 +332,8 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
   // A home's own pages
   { label: 'Connection and reliability', tab: 'homes', group: 'A home', homePage: 'overview' },
   { label: 'Remove from Homecast Cloud', tab: 'homes', group: 'A home', homePage: 'overview', when: cloudOnly },
-  { label: 'Collection links', tab: 'homes', homePage: 'sharing', group: 'A home' },
-  { label: 'Other links', tab: 'homes', homePage: 'sharing', group: 'A home' },
+  { label: 'Collection links', tab: 'collection-links' },
+  { label: 'Unmatched links', tab: 'unmatched-links' },
   { label: 'People', tab: 'homes', group: 'A home', homePage: 'sharing', when: cloudOnly },
   { label: 'Share links and passcodes', tab: 'homes', group: 'A home', homePage: 'sharing' },
   { label: 'Analytics', tab: 'homes', group: 'A home', homePage: 'analytics' },

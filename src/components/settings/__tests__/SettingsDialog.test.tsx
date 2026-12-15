@@ -12,6 +12,8 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 const state = vi.hoisted(() => ({
   mobile: false, community: false, relayCapable: false, cloud: true, planSummary: false,
   enrollments: [] as { id: string; homeName: string; status: string; codeEntryAvailable?: boolean }[],
+  collections: [] as unknown[],
+  unmatched: [] as unknown[],
   homePages: ['overview', 'sharing', 'analytics', 'cameras', 'notifications'] as string[],
   userName: 'Alex Morgan' as string | null,
 }));
@@ -59,8 +61,7 @@ vi.mock('@/lib/cloud', () => {
 vi.mock('../AccountSection', async () => {
   const { useSettingsLayout } = await import('../kit');
   return {
-    // The links that are no one home's are listed here, as on the real page.
-    // And, on a phone, the plan: the row that opens the Plan page.
+    // The row on a phone that opens the Plan page.
     AccountSection: ({ plan, planSummary }: { plan?: string | null; planSummary?: ReactNode }) => {
       const { navigate } = useSettingsLayout();
       return (
@@ -105,7 +106,6 @@ vi.mock('../HomeDetailView', () => ({
   }) => (
     <div data-testid="page-home" data-page={showingPage ?? 'menu'}>
       {home.name}
-      <button onClick={() => onOpenShare?.('collection-C1', 'Evening Lights')}>open evening lights</button>
       <button onClick={() => onOpenPage('analytics')}>open analytics</button>
       <button onClick={() => onOpenShare?.('room-KITCHEN', 'Kitchen')}>open kitchen</button>
     </div>
@@ -116,6 +116,10 @@ vi.mock('../IntegrationsSection', () => ({
 }));
 vi.mock('../NotificationsSection', () => ({ NotificationsSection: page('notifications') }));
 vi.mock('../ShareLinks', () => ({
+  useShareLinks: () => ({ groups: [], collections: state.collections, unmatched: state.unmatched }),
+  CrossHomeShareLinks: ({ tab, onOpen }: { tab: string; onOpen: (key: string, title: string) => void }) => (
+    <button data-testid={tab} onClick={() => onOpen('collection-C1', 'Evening Lights')}>open evening lights</button>
+  ),
   ShareLinkPage: ({ linkKey, home }: { linkKey: string; home: { name: string } | null }) => (
     <div data-testid="page-link" data-key={linkKey} data-home={home?.name ?? ''} />
   ),
@@ -188,7 +192,7 @@ const DEFAULT_HOME_PAGES = ['overview', 'sharing', 'analytics', 'cameras', 'noti
 beforeEach(() => {
   Object.assign(state, {
     mobile: false, community: false, relayCapable: false, cloud: true, planSummary: false, enrollments: [], homePages: DEFAULT_HOME_PAGES,
-    userName: 'Alex Morgan',
+    userName: 'Alex Morgan', collections: [], unmatched: [],
   });
 });
 afterEach(cleanup);
@@ -328,19 +332,24 @@ describe('SettingsDialog on a desktop', () => {
     expect(homePage()).toBe('sharing');
   });
 
-  it('keeps the current home selected when opening a collection link', () => {
+  it('opens collection links independently of any home', () => {
+    state.collections = [{}];
     open();
-    fireEvent.click(pageRow('sharing'));
+    const collectionLinks = within(rail()).getByRole('button', { name: 'Collection links' });
+    fireEvent.click(collectionLinks);
     fireEvent.click(screen.getByText('open evening lights'));
-    expect(pageRow('sharing').getAttribute('aria-current')).toBe('page');
-    fireEvent.click(within(rail()).getByRole('button', { name: 'Account' }));
-    expect(showing('account')).toBe(true);
+    expect(screen.getByTestId('page-link').dataset.home).toBe('');
+    expect(collectionLinks.getAttribute('aria-current')).toBe('page');
+    expect(screen.queryByTestId('settings-home-pages')).toBeNull();
+    expect(within(rail()).queryByText('Unmatched links')).toBeNull();
+    fireEvent.click(collectionLinks);
+    expect(screen.getByTestId('collection-links')).toBeTruthy();
   });
 
   it('does not carry an open link to another page', () => {
     open();
     fireEvent.click(pageRow('sharing'));
-    fireEvent.click(screen.getByText('open evening lights'));
+    fireEvent.click(screen.getByText('open kitchen'));
     fireEvent.click(within(rail()).getByRole('button', { name: 'Appearance' }));
     fireEvent.click(within(rail()).getByText('Beach House'));
     expect(screen.getByTestId('page-home').textContent).toContain('Beach House');
@@ -707,6 +716,18 @@ describe('SettingsDialog on a phone', () => {
     expect(screen.getByRole('heading', { name: 'Analytics' })).toBeTruthy();
     back('Beach House');
     expect(homePage()).toBe('overview');
+    back('Settings');
+    expect(screen.getByTestId('settings-index')).toBeTruthy();
+  });
+
+  it('steps back from a collection to its own list and then the Settings index', () => {
+    state.collections = [{}];
+    open();
+    fireEvent.click(index().getByText('Collection links'));
+    fireEvent.click(screen.getByText('open evening lights'));
+    expect(screen.getByTestId('page-link').dataset.home).toBe('');
+    back('Collection links');
+    expect(screen.getByTestId('collection-links')).toBeTruthy();
     back('Settings');
     expect(screen.getByTestId('settings-index')).toBeTruthy();
   });

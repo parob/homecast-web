@@ -1726,9 +1726,9 @@ function featureGuide(key,section,selection={}){
  }
  if(key==='dashboard'){
   apple.room='Living Room';
-  return pair(explain('Android and web','Homecast brings your Apple Home rooms, accessories and scenes to Android and the web. Changes stay in sync across devices.','tabs'),{
+  return pair(explain('Android and web','Access your Apple Home rooms, accessories and scenes in Homecast’s native Android app or on the web. Changes stay in sync across devices.','tabs'),{
    focus:'dashboard',
-   mobile:{title:'Homecast on Android',text:'Use Homecast on an Android phone or tablet to control Apple Home accessories, run scenes and check sensor history.'},
+   mobile:{title:'Homecast on Android',text:'Use Homecast’s native Android app on your phone or tablet to control Apple Home accessories, run scenes and check sensor history.'},
    desktop:{title:'Homecast on the web',text:'Control your Apple Home accessories and run scenes in a browser on Windows, Mac or Linux. No installation needed.'}
   });
  }

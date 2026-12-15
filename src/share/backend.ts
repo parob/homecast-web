@@ -342,7 +342,7 @@ export function shareGraphQL(opName: string | null | undefined, variables?: Json
       return { session: null };
     case 'GetCachedHomes':
       return { cachedHomes: [{
-        id: homeId, name, updatedAt: new Date().toISOString(), role: open.household.role, ownerEmail: null,
+        id: homeId, hcId: homeId, name, updatedAt: new Date().toISOString(), role: open.household.role, ownerEmail: null,
         mqttEnabled: false, relayConnected: true, relayLastSeenAt: new Date().toISOString(),
       }] };
 

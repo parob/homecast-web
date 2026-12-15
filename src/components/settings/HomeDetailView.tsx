@@ -15,7 +15,7 @@ import { HomeAppleHomeSection } from './home/HomeAppleHomeSection';
 import { HomeMenu } from './home/HomeMenu';
 import { RemoveFromCloudRelay } from './home/RemoveFromCloudRelay';
 import { HomeMembers } from '@/components/home-members/HomeMembers';
-import { CrossHomeShareLinks, HomeShareLinks } from './ShareLinks';
+import { HomeShareLinks } from './ShareLinks';
 import { useAuth } from '@/contexts/AuthContext';
 import { DevBadge, SettingsCard, SettingsPageHeader, useSettingsLayout } from './kit';
 
@@ -141,7 +141,6 @@ export function HomeDetailView({
             )}
             {/* The links into this home, right under the people in it. */}
             {onOpenShare && <HomeShareLinks home={home} onOpen={onOpenShare} />}
-            {onOpenShare && <CrossHomeShareLinks onOpen={onOpenShare} />}
           </>
         );
       // A feature's page is that feature: its rows in one card, under the

@@ -1109,7 +1109,7 @@ async function resolveOperation(
       try {
         const homesResult = await executeHomeKitAction('homes.list', {}) as any;
         const homes = homesResult?.homes || [];
-        return { cachedHomes: homes.map((h: any) => ({ id: h.id, name: h.name, updatedAt: new Date().toISOString(), __typename: 'CachedHome' })) };
+        return { cachedHomes: homes.map((h: any) => ({ id: h.id, hcId: h.id, name: h.name, updatedAt: new Date().toISOString(), __typename: 'CachedHome' })) };
       } catch {
         return { cachedHomes: [] };
       }
