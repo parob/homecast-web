@@ -246,7 +246,9 @@ export function ShareEditor({
   const shareUrl = sharingInfo?.shareUrl || '';
 
   // Base API URL for share endpoints (control + state)
-  const shareApiUrl = shareUrl ? `${config.apiUrl}${new URL(shareUrl, window.location.origin).pathname}` : '';
+  // A sandboxed srcdoc demo has an opaque origin. Even an absolute link
+  // throws if URL is given "null" as its base.
+  const shareApiUrl = shareUrl ? `${config.apiUrl}${new URL(shareUrl, config.apiUrl || window.location.origin).pathname}` : '';
 
   // Generate available HTTP control endpoints based on entity type and characteristics
   const getControlEndpoints = () => {
@@ -320,7 +322,16 @@ export function ShareEditor({
     if (w.webkit?.messageHandlers?.homecast) {
       w.webkit.messageHandlers.homecast.postMessage({ action: 'copy', text: shareUrl });
     } else {
-      await navigator.clipboard.writeText(shareUrl);
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+      } catch {
+        const field = document.querySelector<HTMLInputElement>('input[aria-label="Share link"]');
+        field?.select();
+        if (!field || !document.execCommand?.('copy')) {
+          toast.info('Select and copy the link manually');
+          return;
+        }
+      }
     }
     setCopied(true);
     toast.success('Link copied');

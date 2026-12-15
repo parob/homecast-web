@@ -1,16 +1,16 @@
-/**
- * The home page.
- *
- * "The app is the site": the real app, with Agent open, running on a demo
- * home, is the whole pitch. Under it there are only the plans and four
- * questions. Nothing on the page is a screenshot or a drawing of the app; see
- * components/marketing/home, and src/demo for the sandbox the app runs on.
- */
+import { lazy } from 'react';
+
 import MarketingHeader from '@/components/marketing/MarketingHeader';
 import MarketingFooter from '@/components/marketing/MarketingFooter';
 import { AppWithAgent, HeroWords, Plans, Questions } from '@/components/marketing/home/parts';
 
+// The signed-in dashboard, /demo and Community releases keep their own routes.
+const Showcase = import.meta.env.VITE_INTERACTIVE_HOME
+  ? lazy(() => import('@/components/marketing/showcase/Showcase'))
+  : null;
+
 export default function Index() {
+  if (Showcase) return <Showcase />;
   return (
     <div className="min-h-screen max-w-[100vw] overflow-x-hidden bg-background">
       <MarketingHeader />

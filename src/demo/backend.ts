@@ -611,7 +611,9 @@ export function demoGraphQL(opName: string | null | undefined, variables?: Json)
     case 'GetMySharedHomes':
       return { mySharedHomes: [] };
     case 'GetEntityAccess':
-      return { entityAccess };
+      return { entityAccess: entityAccess.filter(access =>
+        access.entityType === variables?.entityType && sameId(access.entityId, variables?.entityId)
+      ) };
     case 'GetSharingInfo':
     {
       // Worked out from what is shared now, so a link made or removed here shows at once.
