@@ -82,10 +82,10 @@ async function goHomePage(page: Page, mobile: boolean, home: string, homePage: s
   const dialog = page.locator('[role="dialog"]').first();
   if (mobile) {
     if (await dialog.getByTestId('settings-index').count()) await go(page, true, home);
-    await dialog.getByTestId(`home-menu-${homePage}`).click();
+    if (homePage !== 'overview') await dialog.getByTestId(`home-menu-${homePage}`).click();
   } else {
     // Settings opens on the first home, with its pages already under it.
-    await dialog.getByTestId(`settings-home-page-${homePage}`).click();
+    if (homePage !== 'overview') await dialog.getByTestId(`settings-home-page-${homePage}`).click();
   }
   await expect(dialog.getByTestId('home-settings')).toHaveAttribute('data-home-page', homePage);
 }
@@ -101,21 +101,26 @@ test.describe('Settings: the homes, then every page by name', () => {
 
     if (mobile) {
       await go(page, true, 'My Home');
-      // The home's menu: a row per page, and no page's contents yet.
+      // The home's menu: the overview and a row per additional page.
       const menu = dialog.getByTestId('home-menu');
       // (MQTT because this harness has Developer Mode on.)
-      await expect(menu.getByRole('button')).toHaveText([/^Overview/, /^Sharing/, /^Analytics/, /^Cameras/, /^Notifications/, /^MQTT/]);
+      await expect(menu.getByRole('button')).toHaveText([/^Sharing/, /^Analytics/, /^Cameras/, /^Notifications/, /^MQTT/]);
       await expect(dialog.getByTestId('home-menu-verdict')).toContainText('14 accessories');
-      await expect(dialog.locator('[data-settings-group="connection"]')).toHaveCount(0);
+      await expect(dialog.locator('[data-settings-group="connection"]')).toBeVisible();
       // A row says how things stand, so most visits end here.
-      await expect(dialog.getByTestId('home-menu-overview-value')).toContainText('Online');
+      await expect(dialog.getByTestId('home-connection-status')).toContainText('Online');
       await expect(dialog.getByTestId('home-menu-sharing-value')).not.toBeEmpty();
     } else {
       const pages = dialog.getByTestId('settings-home-pages');
       // (MQTT because this harness has Developer Mode on.)
-      await expect(pages.getByRole('button')).toHaveText(['Overview', 'Sharing', 'Analytics', 'Cameras', 'Notifications', 'MQTT']);
-      // It opens on the Overview, which is the row lit — not the home's name.
-      await expect(dialog.getByTestId('settings-home-page-overview')).toHaveAttribute('aria-current', 'page');
+      await expect(pages.getByRole('button')).toHaveText(['Sharing', 'Analytics', 'Cameras', 'Notifications', 'MQTT']);
+      const home = dialog.getByTestId('settings-home-row').first();
+      await expect(home).toHaveAttribute('aria-current', 'page');
+      await expect(dialog.getByTestId('settings-home-page-overview')).toHaveCount(0);
+      await home.click();
+      await expect(pages).toHaveCount(0);
+      await home.click();
+      await expect(pages).toBeVisible();
       await expect(dialog.getByTestId('home-settings')).toHaveAttribute('data-home-page', 'overview');
     }
     await page.waitForTimeout(300);
@@ -347,7 +352,7 @@ test.describe('Settings: the homes, then every page by name', () => {
     // A home is headed by itself, and the bar leaves its name to that card.
     await index.getByTestId('settings-index-home').first().click();
     await expect(dialog.getByTestId('home-menu-name')).toBeVisible();
-    await expect(dialog.getByTestId('home-menu-overview').locator('[data-tone="green"]')).toBeVisible();
+    await expect(dialog.getByTestId('home-menu-overview')).toHaveCount(0);
 
     await page.waitForTimeout(200);
     await page.screenshot({ path: path.join(OUT, 'phone-11-look-home.png') });

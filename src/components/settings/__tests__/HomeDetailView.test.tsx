@@ -406,10 +406,10 @@ describe("a home's menu, on a phone", () => {
     state.appleHome = CONNECTED;
     state.virtualAccessories = [stored('v1', { name: 'Test', type: 'input_boolean', appleHome: true })];
     renderHome({ page: null, phone: true });
-    expect(pageShown()).toBe('menu');
+    expect(pageShown()).toBe('overview');
     const menu = within(screen.getByTestId('home-menu'));
     expect(menu.getAllByRole('button').map(b => b.getAttribute('data-testid'))).toEqual([
-      'home-menu-overview', 'home-menu-sharing', 'home-menu-analytics', 'home-menu-cameras',
+      'home-menu-sharing', 'home-menu-analytics', 'home-menu-cameras',
       'home-menu-appleHome', 'home-menu-notifications',
     ]);
     // Sam, and Alex whose home it is; one link.
@@ -418,7 +418,8 @@ describe("a home's menu, on a phone", () => {
     expect(value('cameras')).toBe('On');
     expect(value('appleHome')).toBe('Connected · 1 shown');
     expect(value('notifications')).toMatch(/^On for this /);
-    expect(value('overview')).toBeTruthy();
+    expect(screen.queryByTestId('home-menu-overview')).toBeNull();
+    expect(groupIds()).toContain('connection');
   });
 
   it('opens a page from its row', () => {
@@ -442,8 +443,8 @@ describe("a home's menu, on a phone", () => {
   it('gives each of its pages a tile of its own colour', () => {
     renderHome({ page: null, phone: true });
     const tone = (page: string) => row(page).querySelector('[data-tone]')?.getAttribute('data-tone');
-    expect(['overview', 'sharing', 'analytics', 'cameras', 'notifications'].map(tone))
-      .toEqual(['green', 'blue', 'indigo', 'graphite', 'red']);
+    expect(['sharing', 'analytics', 'cameras', 'notifications'].map(tone))
+      .toEqual(['blue', 'indigo', 'graphite', 'red']);
   });
 
   it('has no row for a page the home does not have', () => {
@@ -452,10 +453,10 @@ describe("a home's menu, on a phone", () => {
     expect(screen.queryByTestId('home-menu-mqtt')).toBeNull();
   });
 
-  it('ends with the way out, which is then not on the Overview as well', () => {
+  it('shows the connection and one removal action for either overview entry point', () => {
     state.enrollments = [ACTIVE];
     renderHome({ page: null, phone: true });
-    expect(groupIds()).toEqual(['remove']);
+    expect(groupIds()).toEqual(['connection', 'remove']);
     // One row, in red, that asks before it does anything.
     const remove = screen.getByTestId('remove-from-cloud-row');
     expect(remove.textContent).toBe('Remove from Homecast Cloud');
@@ -464,7 +465,7 @@ describe("a home's menu, on a phone", () => {
     expect(screen.getByText('Remove "County Hall" from Homecast Cloud?')).toBeTruthy();
     cleanup();
     renderHome({ page: 'overview', phone: true });
-    expect(groupIds()).toEqual(['connection']);
+    expect(groupIds()).toEqual(['connection', 'remove']);
   });
 
   it("leaves a page's name and the way back to the dialog's own bar", () => {

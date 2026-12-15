@@ -1,12 +1,12 @@
 import type { ComponentType } from 'react';
 import { useQuery } from '@apollo/client/react';
 import {
-  Activity, Bell, Cctv, ChartLine, Home as HomeIcon, House, Radio, Users,
+  Bell, Cctv, ChartLine, Home as HomeIcon, House, Radio, Users,
 } from 'lucide-react';
 import { useAppleHome, useAppleHomeThings } from '@/components/apple-home/useAppleHome';
 import { useHomeMembers } from '@/components/home-members/useHomeMembers';
 import {
-  HomeStatusDot, TONE_TEXT, useHomeConnectionWords,
+  HomeStatusDot, useHomeConnectionWords,
 } from '@/components/layout/status/HomeConnectionSummary';
 import { useAuth } from '@/contexts/AuthContext';
 import { useNotificationMutes } from '@/hooks/useNotificationMutes';
@@ -18,11 +18,9 @@ import { buildMemberRows } from '@/lib/home-members';
 import { HOME_PAGE_LABEL, HOME_PAGE_TONE, type HomePageId } from '@/lib/home-settings-sections';
 import { homeMenuSharingValue } from '@/lib/home-menu-values';
 import { thisDeviceNoun } from '@/lib/platform';
-import { reliabilityPercent } from '@/lib/reliability';
-import { cn } from '@/lib/utils';
 import { SettingsCard, SettingsIconTile, SettingsNavRow } from '../kit';
 import { useShareLinks } from '../ShareLinks';
-import { useHomeUptime } from '../UptimeSection';
+import { sharingLinkCount } from '../sharing-list';
 
 /**
  * A home's menu, as a page: the phone's first stop for a home.
@@ -39,8 +37,7 @@ import { useHomeUptime } from '../UptimeSection';
 
 type IconType = ComponentType<{ className?: string }>;
 
-const HOME_PAGE_ICON: Record<HomePageId, IconType> = {
-  overview: Activity,
+const HOME_PAGE_ICON: Record<Exclude<HomePageId, 'overview'>, IconType> = {
   sharing: Users,
   analytics: ChartLine,
   cameras: Cctv,
@@ -54,20 +51,6 @@ interface RowProps {
   cloudManaged: boolean;
 }
 
-/** "Online · 99.8% this week": the live word, and the week where it has been measured. */
-function OverviewValue({ home }: RowProps) {
-  const { words, tone } = useHomeConnectionWords(home);
-  // Reliability is recorded server-side, so Community has none.
-  const { summary } = useHomeUptime(home.id, isCommunity);
-  const week = summary?.reliability?.windows.find(w => w.label === '7d');
-  return (
-    <>
-      <span className={cn('font-medium', TONE_TEXT[tone])}>{words.status}</span>
-      {week?.availabilityPercent != null && <> · {reliabilityPercent(week.availabilityPercent)} this week</>}
-    </>
-  );
-}
-
 function SharingValue({ home }: RowProps) {
   // The member list is given to owners and admins only; for anyone else the
   // row counts the links, which is all its page shows them.
@@ -75,7 +58,7 @@ function SharingValue({ home }: RowProps) {
   const { user } = useAuth();
   const { members, loading } = useHomeMembers(home.id, { skip: !canSeePeople });
   const { groups } = useShareLinks();
-  const links = groups.find(g => g.key === `home:${home.name}`)?.items.length ?? 0;
+  const links = sharingLinkCount(groups, home.name);
   // Everyone with the home, the owner and the signed-in person included: the
   // rows its People group lists.
   const isOwner = !home.role || home.role === 'owner';
@@ -125,7 +108,6 @@ function NotificationsValue({ home }: RowProps) {
 }
 
 const VALUE: Partial<Record<HomePageId, ComponentType<RowProps>>> = {
-  overview: OverviewValue,
   sharing: SharingValue,
   analytics: AnalyticsValue,
   cameras: CamerasValue,
@@ -170,7 +152,7 @@ export function HomeMenu({ home, pages, cloudManaged, onOpen }: {
       <HomeVerdict home={home} />
       <SettingsCard>
         <nav aria-label={`${home.name} settings`} className="divide-y divide-border" data-testid="home-menu">
-          {pages.map(page => {
+          {pages.filter(page => page !== 'overview').map(page => {
             const Icon = HOME_PAGE_ICON[page];
             const Value = VALUE[page];
             return (

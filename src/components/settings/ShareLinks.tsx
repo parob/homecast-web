@@ -41,11 +41,9 @@ import {
 /**
  * Share links, where they belong.
  *
- * There used to be a Sharing page that listed every home's people and every
- * link in one place. Both are a home's: its people are the People group on its
- * page, and its links are listed right under them. What spans homes — a link
- * to a collection, or one whose home cannot be told — is listed on Account,
- * the one page that is about every home at once.
+ * Each home lists its own links under People. Collection links and links
+ * without a known home are available as separate groups on every Sharing
+ * page. The page where a link was opened never determines access.
  *
  * A link opens its own page, as a home does from the rail: the Share dialog's
  * editor, drawn as Settings groups, under a breadcrumb back to where it came
@@ -213,8 +211,7 @@ export function HomeShareLinks({ home, onOpen }: {
 
 /**
  * The links that are not one home's: collections, which can hold accessories
- * from several homes, and any share whose home cannot be told. They are on
- * Account: they are the person's, not any one home's.
+ * from several homes, and any share whose home cannot be told. Each home's Sharing page shows these separately.
  */
 export function CrossHomeShareLinks({ onOpen }: { onOpen: (key: string, title: string) => void }) {
   const { groups } = useShareLinks();
@@ -227,7 +224,7 @@ export function CrossHomeShareLinks({ onOpen }: { onOpen: (key: string, title: s
         <LinkGroup
           title="Collection links"
           id="collection-links"
-          description="Links to collections, which can hold accessories from more than one home. Anyone with a link can open it without an account."
+          description="Collections can include accessories from several homes."
           links={asLinks(collections)}
           showMembers={() => !isCommunity}
           onOpen={onOpen}
@@ -237,7 +234,7 @@ export function CrossHomeShareLinks({ onOpen }: { onOpen: (key: string, title: s
         <LinkGroup
           title="Other links"
           id="other-links"
-          description="Links whose home Homecast can no longer find."
+          description="Homecast couldn’t match these links to a home."
           links={asLinks(other)}
           showMembers={() => !isCommunity}
           onOpen={onOpen}
@@ -346,7 +343,7 @@ export function ShareLinkPage({ linkKey, home, developerMode, onUnresolved }: {
             {crumb(home.name, () => navigate('homes', { homeId: home.id }))}{sep}
             {crumb(HOME_PAGE_LABEL.sharing, () => navigate('homes', { homeId: home.id, homePage: 'sharing' }))}{sep}
           </>
-        : <>{crumb(SETTINGS_PAGE_META.account.label, () => navigate('account'))}{sep}</>}
+        : <>{crumb(SETTINGS_PAGE_META.homes.label, () => navigate('homes'))}{sep}</>}
       <span className="min-w-0 break-words">{home && item.entityType === 'home' ? LINK_TO_HOME : name}</span>
     </span>
   );

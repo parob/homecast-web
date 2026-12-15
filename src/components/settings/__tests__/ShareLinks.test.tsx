@@ -46,7 +46,7 @@ import {
 
 /**
  * Share links live where they belong: a home's on that home's Sharing page,
- * under its people; a collection's on Account; and each opens its own page —
+ * under its people; a collection's in a separate group; and each opens its own page —
  * the Share dialog's editor, drawn as Settings groups, under a breadcrumb back
  * to where it was opened from. There is no one Sharing page for every home.
  */
@@ -187,15 +187,23 @@ describe('a link\'s page', () => {
     expect(state.navigate).toHaveBeenLastCalledWith('homes', { homeId: 'HALL', homePage: 'sharing' });
   });
 
-  it('goes back to Account for a collection, which is no one home\'s', () => {
+  it('returns to Homes when a collection was opened without a home', () => {
     open('collection-C1', null);
     expect(screen.getByRole('heading', { name: 'Evening Lights' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'County Hall' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Sharing' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Homes' })).toBeNull();
-    // Account is where the links that are no one home's are listed.
-    fireEvent.click(screen.getByRole('button', { name: 'Account' }));
-    expect(state.navigate).toHaveBeenLastCalledWith('account');
+    fireEvent.click(screen.getByRole('button', { name: 'Homes' }));
+    expect(state.navigate).toHaveBeenLastCalledWith('homes');
+  });
+
+  it('keeps unresolved links separate from links assigned to another home', () => {
+    seed([...KITCHEN, access({ entityName: 'Old lamp', entityType: 'accessory', entityId: 'OLD', homeId: null })]);
+    const onOpen = vi.fn();
+    inShell(<><HomeShareLinks home={BEACH} onOpen={onOpen} /><CrossHomeShareLinks onOpen={onOpen} /></>);
+    expect(screen.queryByText('Kitchen')).toBeNull();
+    expect(screen.getByText('Other links')).toBeTruthy();
+    fireEvent.click(screen.getByText('Old lamp'));
+    expect(onOpen).toHaveBeenCalledWith('accessory-OLD', 'Old lamp');
   });
 
   it('titles a home share after its home, never the bare word "Home"', () => {
