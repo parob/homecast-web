@@ -376,7 +376,9 @@ describe('the ways to Agent from the tile editor', () => {
     for (const tile of [parts, program]) {
       launched.length = 0;
       const view = render(<TileDialog open onOpenChange={() => undefined} homeId="H1" accessories={[]} tile={tile} appleHomeOffered={false} onSave={vi.fn()} />);
-      fireEvent.click(screen.getByTestId('tile-change-with-agent'));
+      const header = within(screen.getByTestId('tile-editor-header'));
+      expect(header.getByTestId('tile-previews')).toBeTruthy();
+      fireEvent.click(header.getByRole('button', { name: 'Edit with Agent' }));
       expect(launched).toEqual([{ text: `About the tile "${tile.name}": `, about: { kind: 'tile', id: tile.id, name: tile.name } }]);
       view.unmount();
     }
@@ -420,7 +422,7 @@ describe('handing an edited tile to Agent', () => {
     const onSave = vi.fn().mockResolvedValue(null);
     render(<TileDialog open onOpenChange={() => undefined} homeId="H1" accessories={[]} tile={stored} appleHomeOffered={false} onSave={onSave} />);
     fireEvent.change(screen.getByTestId('tile-name'), { target: { value: 'Front doors' } });
-    fireEvent.click(screen.getByTestId('tile-change-with-agent'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save and edit with Agent' }));
     await waitFor(() => expect(launched).toHaveLength(1));
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(onSave.mock.calls[0][0]).toMatchObject({ id: 'T9', name: 'Front doors', kind: 'program' });

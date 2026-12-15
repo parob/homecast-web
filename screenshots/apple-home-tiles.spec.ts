@@ -99,6 +99,28 @@ test.describe('tiles in their rooms', () => {
 });
 
 test.describe('making a tile', () => {
+  test('scrolling appearance keeps the entire preview clear of the controls', async ({ page }) => {
+    await openDemo(page);
+    const dialog = await openNewTile(page);
+    await dialog.getByTestId('tile-ready-made-choice').filter({ hasText: 'Home temperature' }).click();
+    const preview = dialog.getByTestId('tile-previews');
+    await expect(preview.locator('img').first()).toBeVisible({ timeout: 40_000 });
+    await dialog.getByText('Customise', { exact: true }).click();
+    const body = dialog.getByTestId('tile-editor-body');
+    const before = await preview.boundingBox();
+    await body.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await expect(dialog.getByTestId('tile-save')).toBeInViewport();
+    expect(await body.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    const after = await preview.boundingBox();
+    expect(after!.y).toBeCloseTo(before!.y, 0);
+    expect((await body.boundingBox())!.y).toBeGreaterThan(after!.y + after!.height);
+    // In landscape the preview must also scroll away to leave room to edit.
+    await page.setViewportSize({ width: 844, height: 390 });
+    await dialog.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await expect(dialog.getByTestId('tile-save')).toBeInViewport();
+    await expect(preview).not.toBeInViewport();
+  });
+
   test('Create offers a tile, put together from what the home has with no kind to choose', async ({ page }) => {
     await openDemo(page);
     const dialog = await openNewTile(page);

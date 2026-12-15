@@ -3,6 +3,7 @@ import { DndContext, PointerSensor, TouchSensor, closestCenter, useSensor, useSe
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, GripVertical, MoreHorizontal, Plus, X } from 'lucide-react';
+import { AgentIcon } from '@/components/icons/AgentIcon';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import {
@@ -196,6 +197,11 @@ export function TileDialog({
   const [search, setSearch] = useState('');
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    // A save can now be requested from the preview, far above the error.
+    if (problem) errorRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [problem]);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 5 } }),
@@ -381,6 +387,8 @@ export function TileDialog({
     handToAgent(changeTileWithAgent({ ...tile, name: draft.name }));
   };
 
+  const hasPreview = !!program || held.length > 0;
+  const ready = readyMadeTile(program?.readyMade ?? '');
   const wanted = search.trim().toLowerCase();
   const listed = addable.filter((option) => !wanted || `${option.title} ${option.detail ?? ''} ${option.group}`.toLowerCase().includes(wanted));
   const groups = [...new Set(listed.map((option) => option.group))];
@@ -389,9 +397,13 @@ export function TileDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90dvh] max-w-sm gap-4 overflow-y-auto" data-testid="tile-dialog">
+      <DialogContent
+        className={`max-h-[90dvh] max-w-sm overflow-y-auto ${step === 'edit' ? 'flex flex-col gap-0 p-0' : ''}`}
+        data-testid="tile-dialog"
+      >
+        {/* Only the settings scroll. On short screens the whole sheet scrolls together. */}
         {step === 'edit' && (
-          <>
+          <div className="shrink-0 border-b border-border/60 px-6 pb-3 pt-5" data-testid="tile-editor-header">
             <div className="flex items-center gap-1.5 pr-8">
               <DialogTitle>{tile ? 'Tile' : 'New tile'}</DialogTitle>
               <InfoButton label="About tiles">
@@ -415,11 +427,11 @@ export function TileDialog({
             </div>
             <DialogDescription className="sr-only">What the tile shows, its name, its room, and whether it is in Apple Home.</DialogDescription>
 
-            {held.length > 0 || program ? (
+            {hasPreview && (
               // A tile is one picture: the one a room in Apple Home shows, and the one it opens to.
               // Two are shown only for a program that draws its opened view apart.
-              <div className="sticky top-0 z-10 flex items-end justify-center gap-3 bg-background py-1 [@media(max-height:540px)]:static" data-testid="tile-previews">
-                <figure className={`flex flex-col gap-1.5 ${opensApart ? 'w-[46%]' : 'w-[80%]'}`}>
+              <div className="mt-3 flex items-end justify-center gap-3" data-testid="tile-previews">
+                <figure className={`flex flex-col gap-1.5 ${opensApart ? 'w-[46%]' : 'w-[80%] max-w-[32dvh]'}`}>
                   {program ? <TilePicture tile={preview} accessories={accessories} view="room" /> : <TilePicture content={content} view="room" />}
                   {opensApart && <figcaption className="text-xs font-medium text-muted-foreground">In a room</figcaption>}
                 </figure>
@@ -430,7 +442,32 @@ export function TileDialog({
                   </figure>
                 )}
               </div>
-            ) : (
+            )}
+            {agentAvailable && (tile || held.length > 0 || ready) && (
+              <button
+                type="button"
+                data-testid="tile-change-with-agent"
+                className="mx-auto mt-1 flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-3 text-sm font-medium text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                disabled={saving}
+                onClick={() => tile
+                  ? void changeWithAgent()
+                  : handToAgent(ready
+                    ? changeReadyMadeWithAgent(ready, roomName(roomId), settings, chosenAppearance)
+                    : changePartsWithAgent(parts, roomName(roomId), chosenAppearance, typedName.trim()))}
+              >
+                <AgentIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {edited ? 'Save and edit with Agent' : 'Edit with Agent'}
+              </button>
+            )}
+          </div>
+        )}
+        {step === 'edit' && (
+          <div
+            key={hasPreview ? 'settings' : 'gallery'}
+            className="grid min-h-0 auto-rows-max grid-cols-[minmax(0,1fr)] gap-4 overflow-y-auto px-6 pb-6 pt-4 [@media(max-height:540px)]:shrink-0 [@media(max-height:540px)]:overflow-visible"
+            data-testid="tile-editor-body"
+          >
+            {!hasPreview && (
               <>
               {agentAvailable && !tile && (
                 <button
@@ -491,9 +528,9 @@ export function TileDialog({
 
             {program && (
               <section className="space-y-2" data-testid="tile-settings">
-                <div className="flex items-baseline px-0.5">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{readyMadeTile(program.readyMade ?? '')?.name ?? 'This tile'}</h3>
-                  <span className="ml-auto flex gap-3">
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-0.5">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{ready?.name ?? 'This tile'}</h3>
+                  <span className="ml-auto flex flex-wrap gap-x-3 gap-y-1">
                     {developer && (
                       <button type="button" className="text-xs font-medium text-primary" onClick={() => setCodeOpen(true)} data-testid="tile-view-code">
                         View code
@@ -506,7 +543,7 @@ export function TileDialog({
                     )}
                   </span>
                 </div>
-                {!readyMadeTile(program.readyMade ?? '') && (
+                {!ready && (
                   // A tile nobody picked from the gallery: Agent wrote it, or changed a ready-made one.
                   <p className="px-0.5 text-xs text-muted-foreground" data-testid="tile-program-origin">
                     {readyMadeTile(program.basedOn ?? '') ? `Started as ${readyMadeTile(program.basedOn ?? '')!.name}` : 'Drawn by a program'}
@@ -639,28 +676,9 @@ export function TileDialog({
                   <Switch className="ml-auto" checked={shown} onCheckedChange={setShown} aria-label="Show in Apple Home" />
                 </div>
               )}
-              {agentAvailable && (tile || held.length > 0 || readyMadeTile(program?.readyMade ?? '')) && (
-                <button
-                  type="button"
-                  data-testid="tile-change-with-agent"
-                  className={`${ROW} w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-                  disabled={saving}
-                  onClick={() => (tile
-                    ? void changeWithAgent()
-                    : handToAgent(program
-                      ? changeReadyMadeWithAgent(readyMadeTile(program.readyMade ?? '')!, roomName(roomId), settings, chosenAppearance)
-                      : changePartsWithAgent(parts, roomName(roomId), chosenAppearance, typedName.trim())))}
-                >
-                  <span>
-                    <span className="block font-medium">Change with Agent</span>
-                    <span className="block text-xs text-muted-foreground">Describe any layout, colour, label or custom drawing.</span>
-                  </span>
-                  <ChevronRight className="ml-auto h-4 w-4 flex-none text-muted-foreground" aria-hidden="true" />
-                </button>
-              )}
             </div>
 
-            {problem && <p className="text-xs text-red-500" role="alert">{problem}</p>}
+            {problem && <p ref={errorRef} className="text-xs text-red-500" role="alert">{problem}</p>}
             {tile && problem && /This tile has (changed|been deleted)/.test(problem) && (
               <Button className="w-full" variant="outline" disabled={saving || !!notSaveable}
                 onClick={async () => { if (await persist(true)) onOpenChange(false); }}>
@@ -670,7 +688,7 @@ export function TileDialog({
             <Button className="w-full" disabled={saving || !!notSaveable} onClick={() => void save()} data-testid="tile-save">
               {saving ? 'Saving…' : notSaveable ?? 'Save'}
             </Button>
-          </>
+          </div>
         )}
 
         {program && (
