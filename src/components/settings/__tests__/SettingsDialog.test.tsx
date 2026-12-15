@@ -209,6 +209,13 @@ describe('SettingsDialog on a desktop', () => {
     expect(within(rail()).getAllByTestId('home-status-dot').length).toBeGreaterThan(0);
   });
 
+  it('keeps the connection dot without adding a Shared label beside the home name', () => {
+    open();
+    const shared = within(homeRow(/Mum's Flat/));
+    expect(shared.getByTestId('home-status-dot')).toBeTruthy();
+    expect(shared.queryByText('Shared')).toBeNull();
+  });
+
   it("names the plan beside Plan, as the phone's card does", () => {
     open();
     expect(within(rail()).getByTestId('settings-rail-plan').textContent).toBe('Standard');
