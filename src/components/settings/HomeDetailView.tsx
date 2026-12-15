@@ -80,18 +80,14 @@ export function HomeDetailView({
   // actually go stale, which are the relay's.
   const home: HomeKitHome = live ? { ...homeProp, ...live, role: homeProp.role } : homeProp;
   const isOwner = !home.role || home.role === 'owner';
-  const isShared = !isOwner;
   const isAdmin = !home.role || home.role === 'owner' || home.role === 'admin';
   const { user } = useAuth();
   // A shared home names its owner; your own does not, because it is you.
   const ownerEmail = home.ownerEmail || (isOwner ? user?.email : undefined);
 
-  const badges = (home.isPrimary || isShared) ? (
-    <>
-      {home.isPrimary && <Badge variant="secondary" className="px-1.5 py-0 text-[10px] font-medium">Primary</Badge>}
-      {isShared && <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-medium">Shared</Badge>}
-    </>
-  ) : undefined;
+  const badges = home.isPrimary
+    ? <Badge variant="secondary" className="px-1.5 py-0 text-[10px] font-medium">Primary</Badge>
+    : undefined;
 
   // A page that is not offered for this home shows the Overview instead: a
   // search result is about "a home", and Apple Home can be switched off for

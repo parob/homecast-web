@@ -154,9 +154,9 @@ describe('a home: Overview', () => {
     expect(screen.queryByRole('navigation', { name: 'On this page' })).toBeNull();
   });
 
-  it('says a shared home is shared, and whose it is', () => {
+  it('keeps the owner and access details in Connection rather than beside the home name', () => {
     renderHome({ over: { role: 'control', ownerEmail: 'mum@example.com' } });
-    expect(header().getByText('Shared')).toBeTruthy();
+    expect(header().queryByText('Shared')).toBeNull();
     expect(within(group('connection')).getByText('mum@example.com')).toBeTruthy();
     expect(within(group('connection')).getByText('Control')).toBeTruthy();
   });
