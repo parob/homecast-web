@@ -752,7 +752,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                               className={cn(railRow(activeHome), open && !activeHome && 'font-medium text-foreground')}
                             >
                               <SettingsIconTile tone={SETTINGS_PAGE_TONE.homes} size="rail"><HomeIcon /></SettingsIconTile>
-                              <span className="min-w-0 flex-1 truncate">{home.name}</span>
+                              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{home.name}</span>
                               <Chevron className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" aria-hidden="true" />
                             </button>
                             {/* The open home's pages, under its name. Only the

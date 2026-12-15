@@ -205,11 +205,15 @@ describe('SettingsDialog on a desktop', () => {
     // Each home in orange, then the pages in their own colours.
     expect(tones.filter(tone => tone === 'orange').length).toBeGreaterThan(0);
     for (const tone of ['blue', 'red', 'grey', 'mint', 'cyan']) expect(tones, tone).toContain(tone);
-    // Names stay uncluttered; the home's connection and access are on its page.
+    // Connection and access remain in the home overview.
     expect(within(rail()).queryByTestId('home-status-dot')).toBeNull();
-    for (const row of within(rail()).getAllByTestId('settings-home-row')) {
-      expect(within(row).queryByText('Shared')).toBeNull();
-    }
+  });
+
+  it('shows the shared home name without a status dot or Shared label', () => {
+    open();
+    const shared = within(homeRow(/Mum's Flat/));
+    expect(shared.queryByTestId('home-status-dot')).toBeNull();
+    expect(shared.queryByText('Shared')).toBeNull();
   });
 
   it("names the plan beside Plan, as the phone's card does", () => {
