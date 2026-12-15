@@ -116,6 +116,9 @@ test.describe('making a tile', () => {
     expect((await body.boundingBox())!.y).toBeGreaterThan(after!.y + after!.height);
     // In landscape the preview must also scroll away to leave room to edit.
     await page.setViewportSize({ width: 844, height: 390 });
+    // The media query can switch the scroll container a frame before dvh
+    // settles. Scrolling the old, taller box stops short of the new bottom.
+    await expect.poll(() => dialog.evaluate(el => el.clientHeight)).toBeLessThanOrEqual(390);
     await dialog.evaluate(el => { el.scrollTop = el.scrollHeight; });
     await expect(dialog.getByTestId('tile-save')).toBeInViewport();
     await expect(preview).not.toBeInViewport();
@@ -204,6 +207,9 @@ test.describe('the switch on each accessory', () => {
     const dialog = page.getByTestId('tile-dialog');
     await expect(dialog.getByRole('switch', { name: 'Show in Apple Home' })).toBeVisible();
     await expect(dialog.getByTestId('tile-part')).toHaveCount(2);
+    // The context menu and the new dialog briefly coexist during handoff.
+    // Send Escape once the dialog is the only remaining dismissible layer.
+    await expect(page.locator('[role="menu"]')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
     await living.locator(CARD).click({ button: 'right', force: true });
