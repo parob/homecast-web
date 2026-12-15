@@ -1202,15 +1202,14 @@ function createStage(){
  addEventListener('popstate',event=>{
   if(event.state?.hcFeature){
    hasVisit=true;
-   const id=event.state.hcFeature;
-   if(id==='finish')go('appleOverview',$('.finish [data-open=appleOverview]'));
-   else openFeature(id);
+   openFeature(event.state.hcFeature);
   }else if(hasVisit){
    hasVisit=false;
    close();
   }
  });
- let current='apple',device='',liveEditorTile=null,pendingEditor=null,editing=false;
+ let current=designQuery.get('app')==='apple'?'apple':'cast';
+ let device='',liveEditorTile=null,pendingEditor=null,editing=false;
  const sizer=$('#demoSizer'),surface=$('#demoSurface');
  const hint=$('#demoHint');
  const screenButtons=all('[data-screen]');
@@ -1288,7 +1287,8 @@ function createStage(){
   else hideTimer=setTimeout(finish,390);
  }
  function report(source,key){
-  if(!source||typeof key!=='string'||screens.get(source)===key)return;
+  const previous=screens.get(source);
+  if(!source||typeof key!=='string'||previous===key)return;
   screens.set(source,key);
   if(front()!==source)return;
   // A guided screen can arrive after its asynchronous editor has mounted.
@@ -1300,6 +1300,9 @@ function createStage(){
     if(tour.key==='native'&&key==='sunset')return refreshGuide();
     if(requested==='card'&&key==='other-'+tour.apple.id)return;
    }else{
+    // Presets mount the gallery before the editor. Going back to the
+    // gallery from an open editor is a real change of screen.
+    if(requested==='widget'&&key==='gallery'&&previous!=='widget')return;
     // A hidden dashboard can still report the previous visit's reset just
     // before it enters the requested room. Keep the paired guide through it.
     if(requested==='dashboard'&&key===''){
@@ -1624,9 +1627,11 @@ function createStage(){
   if(current==='apple'&&app.escape())return;
   if(returnTo||!preview.hidden)close();
  }
- choose(designQuery.get('app')==='cast'?'cast':'apple');
+ choose(current);
  return {go,close,focus,receive,report,custom,escape,loaded:refreshGuide,refresh:app.refresh,showingLights:()=>!!device};
 }
+
+const pushIntro='Homecast Cloud automations can send custom push notifications to your devices.';
 
 // Each visit owns its selection. Switching apps or changing size never
 // reads a different example from the page or repeats an Agent action.
@@ -1639,101 +1644,136 @@ function featureGuide(key,section,selection={}){
  const guide={key,section,apple,theme,tile,api,choice};
  const explain=(title,text,focus)=>({title,text,focus});
  const pair=(home,cast)=>Object.assign(guide,{home,cast});
- const historyNote='The full history is only available in Homecast. Custom widgets bring graphs of those readings into Apple Home.';
+ // Lead with the capability, then illustrate it with the selected example.
+ // Either app can be a visitor’s first encounter with the feature.
  if(key==='helper'){
-  const [id,concept,home,cast]={
-   switch:['guest-demo',
-    'A Homecast virtual switch remembers an on/off setting that several automations can check.',
-    'Turn on Guest Mode in Apple Home and a bedtime routine can skip the guest room lights.',
-    'For example, lighting and blind schedules can both skip the guest room while Guest Mode is on.'],
-   mode:['mode-demo',
-    'Define a list of modes in Homecast so several routines can adapt to the same choice.',
-    'Choosing Away in Apple Home can lower the heating and turn off the lights together.',
-    'Add Night or Vacation alongside Home and Away, with different routines for each.'],
-   slider:['target-demo',
-    'A Homecast virtual slider gives several automations one number to use as a target or limit.',
-    'Set it to 20°C in Apple Home and heating routines in several rooms can use that target.',
-    'Choose the range and step size, then use the same temperature target in several rooms.']
+  const [id,title,home,cast]={
+   switch:['guest-demo','Virtual switches',
+    'Homecast lets you add virtual switches to Apple Home. Create a Guest Mode switch so bedtime routines can leave the guest room lights alone.',
+    'Create virtual switches in Homecast and use them in Apple Home. One Guest Mode switch can pause both lighting and blind schedules for visitors.'],
+   mode:['mode-demo','Custom modes',
+    'Homecast lets you add custom modes to Apple Home. Switch to Away and several routines can respond, lowering the heat and turning off lights.',
+    'Create modes in Homecast that several automations can use. Add Home and Away to Apple Home so one choice can change both lighting and heating.'],
+   slider:['target-demo','Virtual sliders',
+    'Homecast adds virtual sliders to Apple Home so several automations can share one setting. Adjust the temperature for two rooms with one slider.',
+    'Create virtual sliders in Homecast and set their range. Let heating routines in several rooms use the temperature you choose in Apple Home.']
   }[choice];
-  const name=controls[choice].name;
   apple.id=id;apple.detail=true;
-  return pair(explain(name,concept+' '+home,'control'),explain(name,concept+' '+cast,choice));
+  return pair(explain(title,home,'control'),explain(title,cast,choice));
  }
  if(key==='home'||key==='weekRoom'){
-  const [name,description]={
-   day:['Living Room','Homecast can turn recorded sensor readings into a graph in Apple Home. This one shows how the living room temperature changed over 24 hours.'],
-   week:['Seven days','Homecast widgets can show longer trends in Apple Home. A week of temperatures makes it easier to spot a pattern that repeats each day.'],
-   lights:['Lights on','A Homecast widget can count devices across rooms. Here you can see how many lights are on in Apple Home without checking each room.'],
-   roomNow:['Room summary','A Homecast widget can combine different readings in Apple Home. This one shows the room temperature and which lights are on.'],
-   doors:['Doors and locks','Group accessories in a Homecast widget to check them at a glance in Apple Home. Here you can see which doors are open or unlocked.']
+  const graphs='Homecast records device history and lets you add custom widgets to Apple Home.';
+  const graphEditor='Homecast can turn recorded device history into custom widgets for Apple Home.';
+  const [home,cast]={
+   day:[
+    graphs+' This graph shows how the living room temperature changed over 24 hours.',
+    graphEditor+' Choose a sensor to graph its readings over the last 24 hours.'],
+   week:[
+    graphs+' A week of temperatures shows when the living room warms up each day.',
+    graphEditor+' Plot a week of temperatures to spot daily patterns.'],
+   lights:[
+    'Homecast lets you add custom widgets to Apple Home. Count the lights left on across several rooms and see the total update as you switch them off.',
+    'Build a custom Apple Home widget in Homecast. Choose which lights to count and see how many are on across the house.'],
+   roomNow:[
+    'Homecast lets you combine live readings in a custom Apple Home widget. See the living room temperature and lights together.',
+    'Create a custom widget in Homecast using several accessories. Show the temperature and lights side by side in Apple Home.'],
+   doors:[
+    'Homecast lets you group accessories in a custom Apple Home widget. Check whether any doors are open or unlocked before you leave.',
+    'Build a custom Apple Home widget in Homecast. Choose which doors and locks to include so you can check them all at once.']
   }[tile];
   apple.tile=tile;
-  const editor=key==='weekRoom'?'Choose a time range for recorded readings and turn them into a graph. This widget brings a week of temperature history into Apple Home.':
-   'Combine live readings, device counts or history graphs in a widget. Choose a layout and style, then switch to Apple Home to see it.';
-  return pair(explain(name,key==='weekRoom'?historyNote:description,'picture'),explain('Widget editor',editor,'widget'));
+  if(key==='weekRoom'){
+   return pair(
+    explain('History in Apple Home','Only Homecast shows the full device history. Add a custom widget to Apple Home to see a graph of the past week’s temperatures.','picture'),
+    explain('History widgets',graphEditor+' Choose a sensor to graph the past week’s temperatures.','widget'));
+  }
+  return pair(explain('Custom widgets',home,'picture'),explain('Custom widgets',cast,'widget'));
  }
  if(key==='native'){
   apple.room='Automation';apple.id='sunset';
-  const note=section==='agent'?'Describe a routine to Agent in Homecast and review it in Apple Home. This one closes the blinds at sunset.':
-   'Homecast can create simple routines that run on your Apple home hub. You can edit this sunset schedule in Apple Home too.';
-  return pair(explain('Sunset automation',note,'card'),
-   explain('HomeKit automation','Set the trigger and choose what happens. Your Apple home hub runs the routine, even when Homecast is closed.','routines'));
+  return pair(
+   explain('HomeKit automations','Homecast Agent turns your requests into automations. Ask it to close the blinds at sunset, then manage the HomeKit routine in Apple Home.','card'),
+   explain('HomeKit automations','Homecast Agent builds HomeKit automations from your instructions. Ask it to close the blinds at sunset. Once you approve, your Apple home hub runs the routine.','routines'));
  }
  if(key==='advanced'){
   apple.room='Bedroom';apple.id='acc-br-blinds';
-  return pair(explain('Bedroom blinds','Homecast can check conditions, wait and send alerts. Apple Home shows the result here when the blinds close ten minutes after sunset, unless Guest Mode is on.','card'),
-   explain('Homecast automation','Combine conditions, delays and alerts in one routine. If Guest Mode is off, wait ten minutes after sunset, close the blinds and send a notification.','advanced'));
+  return pair(
+   explain('Homecast automations','Homecast runs advanced automations alongside HomeKit on the same accessories. These blinds stay open in Guest Mode. Otherwise, you get an alert when they close.','card'),
+   explain('Homecast automations','Homecast runs advanced automations alongside your HomeKit routines. If Guest Mode is off at sunset, it waits 10 minutes, closes the blinds and sends a custom alert.','advanced'));
  }
  if(['outline','motion','heat'].includes(key)){
-  const [room,id,name,watch,description]={
-   outline:['Bedroom','acc-br-light','Bedside Lamp','the lamp it checks at 11 pm','Schedule a check and get a message only if a condition is met. Here, the lamp has to be on at 11 pm.'],
-   motion:['Front Door','acc-fd-motion','Motion Sensor','the motion sensor that triggers it','Use a sensor event to trigger your own message. Here, motion at the front door sends an alert. Open the highlighted step to edit it.'],
-   heat:['Living Room','acc-lr-thermo','Thermostat','the thermostat it checks for readings above 24°C','Get an alert when a reading crosses a limit you choose. Here, Homecast sends a message when the room warms past 24°C.']
+  const [room,id,home,cast]={
+   outline:['Bedroom','acc-br-light',
+    'Get a reminder at 11 pm only if this Apple Home light is still on.',
+    'Get a reminder at 11 pm only if the bedside lamp is still on.'],
+   motion:['Front Door','acc-fd-motion',
+    'Get an alert when this Apple Home sensor detects motion at the front door.',
+    'Choose what the alert says when the front door sensor detects motion.'],
+   heat:['Living Room','acc-lr-thermo',
+    'Get an alert when this Apple Home thermostat reports a temperature above 24°C.',
+    'Set a limit and get an alert when the living room temperature rises above 24°C.']
   }[key];
   apple.room=room;apple.id=id;
-  return pair(explain(name,'Homecast can send custom alerts based on schedules or sensor changes. Apple Home shows '+watch+'.','card'),
-   explain('Send a notification',description,'message'));
+  const notification=(example,focus)=>explain('Push notifications',pushIntro+' '+example,focus);
+  return pair(notification(home,'card'),notification(cast,'message'));
  }
  if(key==='history'||key==='chart'){
   apple.tile='day';
-  const note=key==='chart'?'Ask Agent about the full history in Homecast. A custom widget can show the graph in Apple Home.':historyNote;
-  return pair(explain('Living Room history',note,'picture'),
-   key==='chart'?explain('Ask about history','Agent can read recorded measurements and explain how the room temperature changed.','agent'):
-   explain('Recorded temperature','Compare readings and device changes over time. Open the temperature chart to explore the data behind the Apple Home graph.','history'));
+  if(key==='chart'){
+   return pair(
+    explain('Ask about history','Homecast Agent can answer questions about recorded device history. Ask when the room was warmest or show the same readings in an Apple Home widget.','picture'),
+    explain('Ask about history','Homecast Agent can analyse recorded device history. Ask how the temperature changed today to see a graph and the warmest and coolest times.','agent'));
+  }
+  return pair(
+   explain('History in Apple Home','Only Homecast shows the full device history. A custom widget in Apple Home can show how the temperature changed over the last 24 hours.','picture'),
+   explain('Accessory history','Homecast records sensor readings and accessory changes. Compare temperature and lighting over time, or open a chart to inspect individual readings.','history'));
  }
  if(['bed','checked','night'].includes(key)){
-  const [title,note,description]={
-   bed:['Bedtime','Agent in Homecast can control several accessories with one request. Apple Home shows the lights it turned off for bedtime.','Ask Agent to control several devices at once. Here it turns off the lights and closes the blinds. Review or undo the changes together.'],
-   checked:['Check the house','Agent in Homecast can check several rooms for you. Apple Home shows the front door lock it checks for this request.','Ask about several accessories in one question. Agent checks the locks and sensors so you can see what’s open or unlocked.'],
-   night:['Nightly check','Homecast Agent can build a routine that checks accessories on a schedule. This Apple Home lock is one of the devices it can check.','Describe a routine and review it before Agent creates it. This one checks your home at 11 pm and sends an alert if anything needs attention.']
+  const [home,cast]={
+   bed:[
+    'Homecast Agent can control several Apple Home accessories in one request. Ask it to turn off the lights and close the blinds at bedtime.',
+    'Homecast Agent can control several devices in one request. Ask it to turn off the lights and close the blinds, then review or undo the changes.'],
+   checked:[
+    'Homecast Agent can check Apple Home accessories across rooms. Ask what’s open or unlocked and it checks this lock alongside other doors and sensors.',
+    'Homecast Agent can check devices across your home in one go. Ask what’s open or unlocked to get one answer for all your doors and locks.'],
+   night:[
+    'Homecast Agent can build automations that check Apple Home accessories. Ask it to check for unlocked doors and lights left on every night at 11 pm.',
+    'Homecast Agent can build automations for you to review and approve. Ask for an 11 pm check that sends you a report on lights, doors and locks.']
   }[key];
   const bedtime=key==='bed';
   apple.room=bedtime?'Living Room':'Front Door';
   apple.id=bedtime?'acc-lr-ceiling':'acc-fd-lock';
-  return pair(explain(bedtime?'Living Room lights':'Front Door',note,'card'),
-   explain(title,description,'agent'));
+  return pair(explain('Homecast Agent',home,'card'),explain('Homecast Agent',cast,'agent'));
  }
  if(key==='api'){
-  const [name,description]={
-   mcp:['MCP','Copy the MCP address to connect an AI assistant to Homecast. It can then check devices and run scenes.'],
-   rest:['REST','Use this base URL with an access token to read and change accessory states.'],
-   graphql:['GraphQL','Send queries to this endpoint to fetch just the rooms and accessories your app needs.'],
-   mqtt:['MQTT','Connect to this broker to follow accessory changes as they happen.']
+  const [name,home,cast]={
+   mcp:['MCP',
+    'Homecast connects AI assistants to Apple Home through MCP. Ask which lights are on or tell your assistant to switch them off.',
+    'Homecast’s MCP endpoint lets AI assistants read and control Apple Home accessories. Connect an assistant to check lights or run a scene.'],
+   rest:['REST',
+    'Homecast’s REST API lets scripts read and control Apple Home accessories. A script can check which lights are on and switch them off.',
+    'Homecast’s REST API lets apps and scripts control Apple Home accessories. Use an access token to check which lights are on.'],
+   graphql:['GraphQL',
+    'Homecast’s GraphQL API lets apps request just the Apple Home data they need. A dashboard can show the brightness of these living room lights.',
+    'Homecast’s GraphQL API lets you choose which Apple Home data to fetch. Request rooms, accessories and their readings in one query.'],
+   mqtt:['MQTT',
+    'Homecast connects Apple Home to other systems over MQTT. A connected app can follow this light’s state and send a command to turn it off.',
+    'Homecast’s MQTT broker lets other systems monitor and control Apple Home accessories. Subscribe to a light’s state or publish a command.']
   }[api];
   apple.room='Living Room';apple.id='acc-lr-ceiling';
-  return pair(explain('Living Room lights','Set up '+name+' access in Homecast. Apple Home shows the same lights your integration can monitor and control.','card'),
-   explain(name+' endpoint',description,'api'));
+  return pair(explain(name+' integration',home,'card'),explain(name+(api==='mqtt'?' broker':' endpoint'),cast,'api'));
  }
  if(key==='dashboard'){
   apple.room='Living Room';
-  return pair(explain('Android and web','Access your Apple Home rooms, accessories and scenes in Homecast’s native Android app or on the web. Changes stay in sync across devices.','tabs'),{
+  return pair(explain('Android and web','Homecast brings your Apple Home accessories and scenes to Android and the web. Changes in the native Android app or a browser appear in Apple Home.','tabs'),{
    focus:'dashboard',
-   mobile:{title:'Homecast on Android',text:'Use Homecast’s native Android app on your phone or tablet to control Apple Home accessories, run scenes and check sensor history.'},
-   desktop:{title:'Homecast on the web',text:'Control your Apple Home accessories and run scenes in a browser on Windows, Mac or Linux. No installation needed.'}
+   mobile:{title:'Homecast on Android',text:'Homecast’s native Android app lets you control Apple Home from a phone or tablet. Run scenes, adjust accessories or check sensor history.'},
+   desktop:{title:'Homecast on the web',text:'Homecast lets you control Apple Home in a browser on Windows, Mac or Linux. Open a room, adjust accessories or run a scene.'}
   });
  }
- return pair(explain('One shared home','Open a widget or change an accessory. Switch to Homecast to see the same home.','tabs'),
-  explain('One shared home','Control a device in Homecast, then switch to Apple Home to see the change.','tabs'));
+ return pair(
+  explain('One home, two apps','Homecast adds custom widgets and virtual accessories to Apple Home. Switch apps to see the same lights, sensors and controls in both.','tabs'),
+  explain('One home, two apps','Homecast connects to your existing Apple Home. Turn a light on here, then switch to Apple Home to see the change.','tabs'));
 }
 
 // A sheet opened by hand has no connection to the last selected example below.
@@ -1750,28 +1790,28 @@ function discoveredFeature(key,apple){
  if(key.startsWith('picture-')){
   const tile=key.slice(8);
   if(['day','week','roomNow','doors','lights'].includes(tile))return featureGuide('home','tiles',{tile});
-  return explain('Custom widget','Edit this widget in Homecast. Apple Home shows the readings you choose.','picture');
+  return explain('Custom widgets','Design a widget in Homecast and publish it to Apple Home. Combine live readings, counts and graphs from different accessories.','picture');
  }
  if(key.startsWith('api-')){
   const api=key.slice(4).toLowerCase();
   if(Object.hasOwn(apiSamples,api))return featureGuide('api','developers',{api});
  }
  switch(key){
-  case 'sharing':return explain('Sharing','Share a home, a room or just one accessory. Choose who can see it, who can control it and when. Demo links only open the sample home.');
+  case 'sharing':return explain('Share access','Homecast lets you share just a room or accessory, set visiting hours and choose who can control it. Demo links only open the sample home.');
+  case 'sunset':return featureGuide('native','automations');
   case 'native':case 'advanced':return featureGuide(key,'automations');
-  case 'sunset':return explain('Sunset automation','Try closing the bedroom blinds now, or open the schedule in Homecast to change when it runs.');
-  case 'widgets':return explain('Custom widgets','Create widgets in Homecast. Open one in Apple Home to see live readings or a graph of past readings.','picture');
-  case 'control-virtual':case 'card-virtual':case 'virtual':return explain('Virtual accessories','Homecast adds controls to Apple Home without extra hardware. Several routines can share a setting, such as whether guests are staying.',apple?'control':null);
-  case 'helperEditor':return explain('Virtual accessories','Create a setting that several automations can read and change. Pick a switch, a list of modes or a numeric range, then choose where it appears.','helperEditor');
-  case 'gallery':return explain('Custom widgets','Pick a starting point or choose readings from your own accessories. Homecast can show the result in Apple Home.');
-  case 'widget':return featureGuide('home','tiles',{tile:'day'});
-  case 'widgetCard':return explain('Custom widgets','Open the editor to choose the readings, style and room for this Apple Home widget.');
-  case 'routines':return explain('HomeKit automation','Choose when it should run and what it should control. Your Apple home hub runs this automation.','routines');
-  case 'automations':return explain('Automations','HomeKit runs simple routines on your home hub. Homecast can branch on conditions, wait and send alerts.');
-  case 'automationEditor':return explain('Homecast automation','Combine triggers and conditions, then choose a different sequence of actions for each outcome.');
-  case 'message':case 'notifyEdit':case 'notifications':return explain('Notifications','Homecast can send you a message when a sensor changes or a scheduled check finds something that needs attention.',key==='message'?'message':null);
-  case 'history':case 'historyDetail':return explain('Accessory history','Explore recorded readings and changes over time. Agent and Apple Home widgets can use the same history.',key==='history'?'history':null);
-  case 'agent':return explain('Homecast Agent','Ask about your home, control accessories or create an automation. Pick a suggested request to try it.','agent');
+  case 'widgets':return explain('Custom widgets','Homecast lets you add custom widgets to Apple Home. Graph recorded device history or check a live summary of lights, doors and locks.','picture');
+  case 'control-virtual':case 'card-virtual':case 'virtual':return explain('Virtual accessories','Homecast adds controls to Apple Home without extra hardware. Several automations can share one setting, like whether guests are staying.',apple?'control':null);
+  case 'helperEditor':return explain('Virtual accessories','Homecast lets you add virtual switches, modes and sliders to Apple Home. Create one setting that several automations can use.','helperEditor');
+  case 'gallery':return explain('Widget gallery','Homecast lets you create custom widgets for Apple Home. Start with a template or ask Homecast Agent to design a widget for you.');
+  case 'widget':case 'widgetCard':return explain('Custom widgets','Homecast lets you add custom widgets to Apple Home. Show live readings, count devices or graph the device history Homecast records.',key==='widget'?'widget':null);
+  case 'routines':return explain('HomeKit automations','Homecast Agent can build HomeKit automations from your instructions. Review the triggers and actions, then let your Apple home hub run the routine.','routines');
+  case 'automations':return explain('Automations','Homecast automations run alongside existing HomeKit routines and use the same Apple Home accessories. Add branches, delays and custom notifications.');
+  case 'automationEditor':return explain('Homecast automations','Build advanced Homecast automations alongside your HomeKit routines. Branch on a sensor reading, wait, then check again before sending a custom alert.');
+  case 'message':case 'notifyEdit':return explain('Push notifications',pushIntro+' Choose a schedule or an Apple Home event, add conditions and write the message.',key==='message'?'message':null);
+  case 'notifications':return explain('Notification settings','Homecast Cloud lets you choose which push notifications you receive on each device. Mute a home or automation here and keep alerts on other devices.');
+  case 'history':case 'historyDetail':return explain('Accessory history','Homecast records readings and accessory changes over time. Ask Homecast Agent about a trend or publish a graph as an Apple Home widget.',key==='history'?'history':null);
+  case 'agent':return explain('Homecast Agent','Homecast Agent lets you control Apple Home in your own words. Ask about past readings, adjust several devices or build a routine you can review.','agent');
   case 'livingRoom':return featureGuide('dashboard','devices');
   default:return null;
  }

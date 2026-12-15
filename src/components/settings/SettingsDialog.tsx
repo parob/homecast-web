@@ -754,15 +754,11 @@ export function SettingsDialog(props: SettingsDialogProps) {
                               className={cn(railRow(activeHome), open && !activeHome && 'font-medium text-foreground')}
                             >
                               <SettingsIconTile tone={SETTINGS_PAGE_TONE.homes} size="rail"><HomeIcon /></SettingsIconTile>
-                              <span className="min-w-0 flex-1 truncate">{home.name}</span>
-                              {/* The dashboard's own status for the home, after its name. */}
-                              <span className="flex h-4 w-2 shrink-0 items-center justify-center">
+                              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{home.name}</span>
+                              <span className="flex shrink-0 items-center gap-1">
                                 <HomeStatusDot home={home} />
+                                <Chevron className="h-3.5 w-3.5 text-muted-foreground/70" aria-hidden="true" />
                               </span>
-                              {home.role && home.role !== 'owner' && (
-                                <span className="shrink-0 text-[11px] font-normal text-muted-foreground">Shared</span>
-                              )}
-                              <Chevron className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" aria-hidden="true" />
                             </button>
                             {/* The open home's pages, under its name. Only the
                                 open one: every home's at once would be the long
