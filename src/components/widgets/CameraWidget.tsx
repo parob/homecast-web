@@ -11,6 +11,7 @@ import { useHomeCamerasEnabled } from '@/hooks/useHomeCamerasEnabled';
 import { useCameraTileExpansion } from '@/hooks/useCameraTileExpansion';
 import { useExpandedOverlayClose, useExpandedOverlayWidth } from '@/components/shared/ExpandedOverlay';
 import { useOverlayViewport } from '@/hooks/useOverlayViewport';
+import { NATIVE_HEADER_COVER_ATTR } from '@/native/native-header';
 import { prefersImmersiveCamera } from '@/lib/camera-viewer';
 import { CameraTileFrame } from './CameraTileFrame';
 import { CameraTilePreview } from './CameraTilePreview';
@@ -216,9 +217,12 @@ function CameraFullScreen({ image, name, label, live, width, height, onClose }: 
   return createPortal(
     <>
     {/* Black to the edges, so Safari's bars are told so too. */}
-    <EdgeSampleSlivers dim={1} zIndex={10081} />
+    <EdgeSampleSlivers dim={1} zIndex={10080} />
+    {/* This custom portal has no Radix open state. Tell iOS to move its
+        native header out of the way of the camera name and exit control. */}
     <div role="dialog" aria-label={`${name}, full screen`} data-camera-full-screen-view
-      className="fixed inset-0 z-[10080] flex items-center justify-center bg-black"
+      {...{ [NATIVE_HEADER_COVER_ATTR]: 'true' }}
+      className="fixed inset-0 z-[10080] flex items-center justify-center bg-black pointer-events-auto"
       onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
       <img src={image} alt={`${name} ${live ? 'live view' : 'snapshot'}`} width={width} height={height}
         className="h-full w-full object-contain" draggable={false} />
@@ -228,7 +232,7 @@ function CameraFullScreen({ image, name, label, live, width, height, onClose }: 
           title bar is hidden — the name was drawn through them (Rob,
           2026-12-05). */}
       <div data-camera-full-screen-name className="absolute left-[calc(var(--safe-area-left,0px)+16px)] top-[calc(var(--safe-area-top,0px)+var(--mac-app-inset,0px)+12px)] text-[17px] font-semibold text-white drop-shadow">{name}</div>
-      <button type="button" aria-label="Close full screen" onClick={onClose}
+      <button type="button" aria-label="Close full screen" onClick={onClose} autoFocus
         className="absolute right-[calc(var(--safe-area-right,0px)+12px)] top-[calc(var(--safe-area-top,0px)+var(--mac-app-inset,0px)+4px)] flex h-11 w-11 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md">
         <X className="h-5 w-5" aria-hidden="true" />
       </button>

@@ -436,6 +436,12 @@ describe('SettingsDialog on a desktop', () => {
     expect(screen.getByTestId('page-home').textContent).toContain('County Hall');
   });
 
+  it('opens Sharing for the home of the shared accessory', () => {
+    open({ initialTab: 'sharing', initialHomeId: 'h2' });
+    expect(screen.getByTestId('page-home').textContent).toContain('Beach House');
+    expect(homePage()).toBe('sharing');
+  });
+
   it('lands the old App and Advanced links on Help & About, where what was left of them is', () => {
     open({ initialTab: 'app' });
     expect(showing('help')).toBe(true);

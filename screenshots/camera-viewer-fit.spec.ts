@@ -1,4 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
+import { overrideSettings, setupMocks, waitForDashboard } from './mocks';
+import { HOME_ID } from './fixtures';
 
 async function expectFitted(page: Page, height: number, inset = 0) {
   await expect.poll(() => page.locator('[data-expanded-overlay="open"]').evaluate(panel => {
@@ -366,4 +368,53 @@ test('opens the picture full screen, and closes it again', async ({ page }) => {
   await expect(full).toHaveCount(0);
   // Still the camera view underneath, not closed with it.
   await expect(page.getByAltText('Front Door live view')).toBeVisible();
+});
+
+test('full screen covers the native header until the exit button or Escape closes it', async ({ page }) => {
+  await page.setViewportSize({ width: 440, height: 956 });
+  await page.goto('/screenshots/fixtures/camera-live.html?overlay&w=1280&h=960');
+  await page.evaluate(async () => {
+    // The iOS header is above the entire web view. A viewport-sized DOM
+    // rectangle alone cannot prove the exit button is accessible.
+    const { watchNativeHeaderCover } = await import(new URL('/src/native/native-header.ts', location.href).href);
+    const root = document.documentElement;
+    root.style.setProperty('--safe-area-top', '62px');
+    Object.assign(window, {
+      homecastNativeHeaderAvailable: true,
+      webkit: { messageHandlers: { homecast: { postMessage(message: { covered?: boolean }) {
+        if (message.covered !== undefined) root.dataset.covered = String(message.covered);
+      } } } },
+    });
+    watchNativeHeaderCover();
+  });
+  await page.getByRole('button', { name: 'Open camera' }).click();
+  const enter = page.getByRole('button', { name: 'Full screen', exact: true });
+  const exit = page.getByRole('button', { name: 'Close full screen' });
+  for (const method of ['button', 'keyboard']) {
+    await enter.click();
+    await expect(page.locator('html')).toHaveAttribute('data-covered', 'true');
+    await expect(exit).toBeInViewport();
+    expect((await exit.boundingBox())!.y).toBeGreaterThanOrEqual(62);
+    if (method === 'button' && await page.evaluate(() => navigator.maxTouchPoints > 0)) await exit.tap();
+    else if (method === 'button') await exit.click();
+    else await page.keyboard.press('Escape');
+    await expect(exit).toHaveCount(0);
+    await expect(page.locator('html')).toHaveAttribute('data-covered', 'false');
+    await expect(enter).toBeVisible();
+  }
+});
+
+test('viewing shared items from a camera leaves the sharing page on top', async ({ page }) => {
+  overrideSettings({ compactMode: false });
+  await setupMocks(page);
+  await page.goto(`/portal?home=${HOME_ID}&cameras=1`);
+  await waitForDashboard(page);
+  await page.getByRole('heading', { name: 'Camera', exact: true }).first().click();
+  const camera = page.locator('[data-expanded-overlay]').filter({ has: page.locator('[data-camera-preview]') });
+  await camera.locator('[data-panel-menu]').click();
+  await page.getByRole('menuitem', { name: 'Share', exact: true }).click();
+  await page.getByRole('button', { name: 'View All Shared Items' }).click();
+  await expect(page.getByTestId('settings-page')).toBeVisible();
+  await expect(page.locator('[data-expanded-overlay]')).toHaveCount(0);
+  await expect(page.locator('[data-settings-group="people"]')).toBeVisible();
 });
