@@ -1,8 +1,5 @@
 import type { ComponentType } from 'react';
 import { useQuery } from '@apollo/client/react';
-import {
-  Bell, Cctv, ChartLine, Home as HomeIcon, House, Radio, Users,
-} from 'lucide-react';
 import { useAppleHome, useAppleHomeThings } from '@/components/apple-home/useAppleHome';
 import { useHomeMembers } from '@/components/home-members/useHomeMembers';
 import {
@@ -15,7 +12,7 @@ import { isCommunity } from '@/lib/config';
 import { GET_HISTORY_STORAGE_STATS, GET_HOME_CAMERAS_ENABLED } from '@/lib/graphql/queries';
 import type { HistoryStorageStatsData, HomeKitHome } from '@/lib/graphql/types';
 import { buildMemberRows } from '@/lib/home-members';
-import { HOME_PAGE_LABEL, HOME_PAGE_TONE, type HomePageId } from '@/lib/home-settings-sections';
+import { HOME_PAGE_LABEL, type HomePageId } from '@/lib/home-settings-sections';
 import { homeMenuSharingValue } from '@/lib/home-menu-values';
 import { thisDeviceNoun } from '@/lib/platform';
 import { SettingsCard, SettingsIconTile, SettingsNavRow } from '../kit';
@@ -34,17 +31,6 @@ import { sharingLinkCount } from '../sharing-list';
  * Every value is read from the cache its own page fills, with the page's own
  * query, so opening the menu and then a page asks the server once.
  */
-
-type IconType = ComponentType<{ className?: string }>;
-
-const HOME_PAGE_ICON: Record<Exclude<HomePageId, 'overview'>, IconType> = {
-  sharing: Users,
-  analytics: ChartLine,
-  cameras: Cctv,
-  appleHome: House,
-  notifications: Bell,
-  mqtt: Radio,
-};
 
 interface RowProps {
   home: HomeKitHome;
@@ -129,7 +115,7 @@ function HomeVerdict({ home }: { home: HomeKitHome }) {
   return (
     <SettingsCard>
       <div className="flex flex-col items-center px-4 pb-5 pt-6 text-center" data-testid="home-menu-verdict">
-        <SettingsIconTile tone="orange" size="hero"><HomeIcon /></SettingsIconTile>
+        <SettingsIconTile icon="homes" size="hero" />
         <h2 className="mt-3 max-w-full break-words text-[1.375rem] font-bold leading-tight tracking-tight" data-testid="home-menu-name">{home.name}</h2>
         <p className="mt-1.5 max-w-full text-balance text-sm text-muted-foreground" data-testid="home-menu-facts">
           <span className="mr-1.5 inline-flex align-middle"><HomeStatusDot home={home} /></span>
@@ -153,15 +139,13 @@ export function HomeMenu({ home, pages, cloudManaged, onOpen }: {
       <SettingsCard>
         <nav aria-label={`${home.name} settings`} className="divide-y divide-border" data-testid="home-menu">
           {pages.filter(page => page !== 'overview').map(page => {
-            const Icon = HOME_PAGE_ICON[page];
             const Value = VALUE[page];
             return (
               <SettingsNavRow
                 key={page}
                 testId={`home-menu-${page}`}
                 valueTestId={`home-menu-${page}-value`}
-                tone={HOME_PAGE_TONE[page]}
-                icon={<Icon />}
+                icon={page}
                 label={HOME_PAGE_LABEL[page]}
                 value={Value && <span className="truncate"><Value home={home} cloudManaged={cloudManaged} /></span>}
                 onClick={() => onOpen(page)}

@@ -17,7 +17,6 @@
  * that home's, and `lib/home-settings-sections` decides them.
  */
 
-import type { SettingsTone } from './settings-tones';
 import type { HomePageId } from './home-settings-sections';
 
 /** Every page Settings can show. All of them are in the menu. */
@@ -86,24 +85,6 @@ export interface SettingsNavGroup {
 }
 
 export const DEFAULT_SETTINGS_TAB: SettingsTab = 'homes';
-
-/**
- * Each page's colour, for its icon tile on a phone. Homes are orange as the
- * Home app is; the rest follow what iOS gives the nearest thing of its own.
- */
-export const SETTINGS_PAGE_TONE: Record<SettingsTab, SettingsTone> = {
-  homes: 'orange',
-  'collection-links': 'blue',
-  'unmatched-links': 'grey',
-  appearance: 'blue',
-  notifications: 'red',
-  agent: 'purple',
-  plan: 'green',
-  account: 'grey',
-  integrations: 'mint',
-  'self-hosted-relay': 'graphite',
-  help: 'cyan',
-};
 
 export const SETTINGS_PAGE_META: Record<SettingsTab, { label: string; description: string }> = {
   'collection-links': {

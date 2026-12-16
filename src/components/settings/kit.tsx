@@ -5,7 +5,7 @@ import { Switch } from '@/components/ui/switch';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type { HomePageId } from '@/lib/home-settings-sections';
 import type { AnySettingsTab } from '@/lib/settings-nav';
-import { toneGradient, type SettingsTone } from '@/lib/settings-tones';
+import { SettingsIcon, type SettingsIconName } from './SettingsIcon';
 
 /**
  * The parts every Settings page is built from.
@@ -262,45 +262,43 @@ export const GROUPED_HEADING = 'text-[0.6875rem] font-semibold uppercase trackin
 export const INSET_RULE = "before:pointer-events-none before:absolute before:-top-px before:-ml-[100vw] before:h-px before:w-[100vw] before:bg-card before:content-['']";
 export const INSET_RULE_ROW = 'relative overflow-x-clip';
 
-/**
- * The coloured tile at the head of a row, with a page's icon in white on
- * it. `hero` is the large one at the head of a home's menu, and `rail` the
- * small one in a desktop's side menu.
- */
-export function SettingsIconTile({ tone, size = 'row', children }: {
-  tone: SettingsTone;
+/** Reserve the same space in each row regardless of the shape of its outline. */
+export function SettingsIconTile({ icon, children, tone, size = 'row', active }: {
+  icon?: SettingsIconName;
+  // The Cloud plan header supplies its own card icon and plan status.
+  children?: ReactNode;
+  tone?: 'green' | 'grey';
   size?: 'row' | 'hero' | 'rail';
-  children: ReactNode;
+  active?: boolean;
 }) {
   return (
     <span
       aria-hidden="true"
       data-tone={tone}
-      style={{ backgroundImage: toneGradient(tone) }}
       className={cn(
-        'flex shrink-0 items-center justify-center text-white',
+        'flex shrink-0 items-center justify-center [&>svg]:h-5/6 [&>svg]:w-5/6',
+        active ? 'text-[#1369ea]' : 'text-[#425064]',
         size === 'hero'
-          ? 'h-[3.75rem] w-[3.75rem] rounded-2xl [&>svg]:h-8 [&>svg]:w-8'
+          ? 'h-[3.75rem] w-[3.75rem]'
           : size === 'rail'
-            ? 'h-[1.375rem] w-[1.375rem] rounded-md [&>svg]:h-3 [&>svg]:w-3'
-            : 'h-[1.875rem] w-[1.875rem] rounded-lg [&>svg]:h-[1.0625rem] [&>svg]:w-[1.0625rem]',
+            ? 'h-[1.375rem] w-[1.375rem]'
+            : 'h-[1.875rem] w-[1.875rem]',
       )}
     >
-      {children}
+      {icon ? <SettingsIcon name={icon} /> : children}
     </span>
   );
 }
 
 /**
- * A row that opens a page, on a phone: its tile, its name, how things stand
+ * A row that opens a page, on a phone: its icon, its name, how things stand
  * there, and the arrow. The index and a home's menu are both lists of these.
  *
- * `leading` replaces the tile for the one row that is an action and not a
+ * `leading` replaces the icon for the one row that is an action and not a
  * page (Add a home), which is then written in the accent colour with no arrow.
  */
-export function SettingsNavRow({ icon, tone, leading, label, value, onClick, testId, valueTestId, action }: {
-  icon?: ReactNode;
-  tone?: SettingsTone;
+export function SettingsNavRow({ icon, leading, label, value, onClick, testId, valueTestId, action }: {
+  icon?: SettingsIconName;
   leading?: ReactNode;
   label: ReactNode;
   /** A few words or a changing value; gives way to the name when the row is tight. */
@@ -317,7 +315,7 @@ export function SettingsNavRow({ icon, tone, leading, label, value, onClick, tes
       data-testid={testId}
       className={cn(INSET_RULE_ROW, 'flex min-h-[3.125rem] w-full items-center gap-3 px-4 py-2 text-left text-[0.9375rem] transition-colors active:bg-muted/60')}
     >
-      {leading ?? (tone && <SettingsIconTile tone={tone}>{icon}</SettingsIconTile>)}
+      {leading ?? (icon && <SettingsIconTile icon={icon} />)}
       <span className={cn(INSET_RULE, 'flex min-w-0 flex-1 items-center gap-2')}>
         {/* The name wins the width; the value takes what is left and gives way first. */}
         <span className={cn('max-w-[70%] shrink-0 truncate', action && 'text-primary')}>{label}</span>

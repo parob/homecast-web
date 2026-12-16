@@ -1141,33 +1141,32 @@ function createAppleDemo(root,bridge){
 function createStage(){
  demo.classList.add('switched');
  demo.insertAdjacentHTML('afterbegin',`
-  <div class="stageBar">
-   <div class="demoSwitch">
-    <div role="group" aria-label="Choose a demo app" class="appTabs">
-     <button data-app="apple" aria-controls="appleWorkspace" aria-label="Apple Home">
-      <span class="appName"><img alt="" src="/interactive/home-macos.png">Apple Home</span>
-     </button>
-     <button data-app="cast" aria-controls="homeDashboard" aria-label="Homecast">
-      <span class="appName"><img alt="" src="${$('.brand img').src}">Homecast</span>
-     </button>
-    </div>
-    <div class="viewModes" role="group" aria-label="Demo layout">
-     <button data-screen="mobile" aria-label="Mobile view" title="Mobile view">${icon('Smartphone')}</button>
-     <button data-screen="desktop" aria-label="Horizontal view" title="Horizontal view">${icon('Monitor')}</button>
-    </div>
-   </div>
-   <div id="appPlatforms" role="status" aria-label="Supported platforms"></div>
-  </div>
   <div id="demoDeck">
    <div id="demoSizer"><div id="demoSurface"></div></div>
    <div id="guideSlot"><aside id="demoHint" hidden aria-live="polite">
     <h3></h3><p></p><div id="hintTools" hidden></div>
    </aside></div>
+   <div class="stageBar">
+    <div class="demoSwitch">
+     <div role="group" aria-label="Choose a demo app" class="appTabs">
+      <button data-app="apple" aria-controls="appleWorkspace" aria-label="Apple Home">
+       <span class="appName"><img alt="" src="/interactive/home-macos.png">Apple Home</span>
+      </button>
+      <button data-app="cast" aria-controls="homeDashboard" aria-label="Homecast">
+       <span class="appName"><img alt="" src="${$('.brand img').src}">Homecast</span>
+      </button>
+     </div>
+     <div class="viewModes" role="group" aria-label="Demo layout">
+      <button data-screen="mobile" aria-label="Mobile view" title="Mobile view">${icon('Smartphone')}</button>
+      <button data-screen="desktop" aria-label="Horizontal view" title="Horizontal view">${icon('Monitor')}</button>
+     </div>
+    </div>
+    <div id="appPlatforms" role="status" aria-label="Supported platforms"></div>
+   </div>
   </div>
   <section id="appleWorkspace" aria-label="Interactive Apple Home preview"></section>
  `);
  const area=$('#appleWorkspace');
- $('#demoSizer').after($('.stageBar'));
  $('#demoSurface').append(area,connection,preview);
  // Guided views use exactly the same app window as the opening dashboard.
 
