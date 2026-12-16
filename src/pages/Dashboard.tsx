@@ -159,7 +159,7 @@ import { LazyWidget } from '@/components/shared/LazyWidget';
 import { HouseFilled } from '@/components/shared/HouseFilled';
 import { AppBootFallback, SidebarRowsSkeleton, AccessoryGridSkeleton } from '@/components/LoadingSkeletons';
 import { DraggableGrid, useDraggableGrid } from '@/components/shared/DraggableGrid';
-import { ExpandedOverlay } from '@/components/shared/ExpandedOverlay';
+import { dismissExpandedOverlays, ExpandedOverlay } from '@/components/shared/ExpandedOverlay';
 import { EdgeSampleSlivers } from '@/components/shared/EdgeSampleSlivers';
 import { AdBanner } from '@/components/ads/AdBanner';
 import { HomeAccessoriesProvider } from '@/contexts/HomeAccessoriesContext';
@@ -4617,6 +4617,14 @@ const Dashboard = () => {
     setSettingsOpen(true);
     updateUrlParams({ settings: tab });
   }, [updateUrlParams]);
+
+  const viewSharedItems = (homeId?: string) => {
+    // Settings sits below expanded panels. Large cameras own their own
+    // expansion, so clearing the dashboard's selected widget alone misses them.
+    dismissExpandedOverlays();
+    setSettingsInitialHome(homeId ? { homeId } : null);
+    openSettingsTo(homeId ? 'sharing' : 'collection-links');
+  };
 
   // Handle widget click to expand/collapse
   const handleWidgetClick = useCallback((widgetId: string) => {
@@ -9870,7 +9878,7 @@ const Dashboard = () => {
           onUpdated={() => {
             // Refresh collections if needed
           }}
-          onViewAllSharedItems={() => openSettingsTo('sharing')}
+          onViewAllSharedItems={() => viewSharedItems()}
           allAccessories={allAccessoriesData && sidebarShareCollection.payload ? (() => {
             // What the link shares: single accessories, and everything in the
             // rooms it holds.
@@ -9892,7 +9900,7 @@ const Dashboard = () => {
           homeId={sidebarShareRoom.homeId}
           open={!!sidebarShareRoom}
           onOpenChange={(open) => !open && setSidebarShareRoom(null)}
-          onViewAllSharedItems={() => openSettingsTo('sharing')}
+          onViewAllSharedItems={() => viewSharedItems(sidebarShareRoom.homeId)}
           accessoryCount={sidebarShareRoom.room.accessoryCount}
           developerMode={developerMode}
         />
@@ -9906,7 +9914,7 @@ const Dashboard = () => {
           entityName={sidebarShareHome.name}
           open={!!sidebarShareHome}
           onOpenChange={(open) => !open && setSidebarShareHome(null)}
-          onViewAllSharedItems={() => openSettingsTo('sharing')}
+          onViewAllSharedItems={() => viewSharedItems(sidebarShareHome.id)}
           roomCount={sidebarShareHome.roomCount}
           accessoryCount={sidebarShareHome.accessoryCount}
           callerRole={(sidebarShareHome.role as any) || 'owner'}
@@ -9924,7 +9932,7 @@ const Dashboard = () => {
           homeId={sidebarShareAccessory.homeId}
           open={!!sidebarShareAccessory}
           onOpenChange={(open) => !open && setSidebarShareAccessory(null)}
-          onViewAllSharedItems={() => openSettingsTo('sharing')}
+          onViewAllSharedItems={() => viewSharedItems(sidebarShareAccessory.homeId)}
           availableCharacteristics={sidebarShareAccessory.accessory.services?.flatMap(s => s.characteristics?.map(c => c.characteristicType) || []) || []}
           developerMode={developerMode}
         />
@@ -9937,7 +9945,7 @@ const Dashboard = () => {
           homeId={sidebarShareServiceGroup.homeId}
           open={!!sidebarShareServiceGroup}
           onOpenChange={(open) => !open && setSidebarShareServiceGroup(null)}
-          onViewAllSharedItems={() => openSettingsTo('sharing')}
+          onViewAllSharedItems={() => viewSharedItems(sidebarShareServiceGroup.homeId)}
           availableCharacteristics={sidebarShareServiceGroup.accessories.flatMap(a => a.services?.flatMap(s => s.characteristics?.map(c => c.characteristicType) || []) || [])}
           developerMode={developerMode}
         />

@@ -276,7 +276,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
     setSel(prev => ({
       tab: target.tab,
       homeId: target.tab === 'homes' && initialHomeId ? initialHomeId : null,
-      homePage: target.tab === 'homes' && initialHomeId ? 'overview' : null,
+      homePage: target.tab === 'homes' && initialHomeId
+        ? initialTab === 'sharing' ? 'sharing' : 'overview'
+        : null,
       item: null,
       anchor: target.anchor,
       nonce: prev.nonce + 1,
