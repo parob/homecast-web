@@ -329,10 +329,10 @@ test.describe('Settings: the homes, then every page by name', () => {
     expect(await card.evaluate(bg)).toBe('rgb(255, 255, 255)');
     expect(await card.evaluate(border)).toBe('0px');
 
-    // Every page has a tile, and a home's is orange.
-    await expect(index.getByTestId('settings-index-home').first().locator('[data-tone="orange"]')).toBeVisible();
-    await expect(index.getByTestId('settings-index-notifications').locator('[data-tone="red"]')).toBeVisible();
-    await expect(index.getByTestId('settings-index-add-home').locator('[data-tone]')).toHaveCount(0);
+    // The navigation icons are standalone outlines. Add a home keeps its own plus.
+    await expect(index.getByTestId('settings-index-home').first().locator('[data-settings-icon="homes"]')).toBeVisible();
+    await expect(index.getByTestId('settings-index-notifications').locator('[data-settings-icon="notifications"]')).toBeVisible();
+    await expect(index.getByTestId('settings-index-add-home').locator('[data-settings-icon]')).toHaveCount(0);
 
     // A line between two rows starts at the words, not at the card's edge:
     // the row's own cover hides it as far as the name.

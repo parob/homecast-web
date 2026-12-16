@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SETTINGS_TAB, SETTINGS_PAGE_META, SETTINGS_SEARCH_ENTRIES,
-  SETTINGS_PAGE_TONE, resolveSettingsTab, searchSettings, settingsNav, settingsPageLabel, settingsPhoneIndex,
+  resolveSettingsTab, searchSettings, settingsNav, settingsPageLabel, settingsPhoneIndex,
   startupOnRelayPage, visibleSettingsTabs,
   type SettingsNavFlags,
 } from '../settings-nav';
@@ -283,14 +283,5 @@ describe('settingsPhoneIndex', () => {
       const after = ids(flags, true).flat().sort();
       expect(after).toEqual(before);
     }
-  });
-});
-
-describe('SETTINGS_PAGE_TONE', () => {
-  it('gives every page a colour, and no two pages in the menu the same one', () => {
-    const pages = settingsNav(cloud).flatMap(g => g.items.map(i => i.id));
-    const tones = pages.map(id => SETTINGS_PAGE_TONE[id]);
-    expect(tones.every(Boolean)).toBe(true);
-    expect(new Set(tones).size).toBe(tones.length);
   });
 });

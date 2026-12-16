@@ -16,7 +16,7 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { LogOut, Trash2, Plus, X, Key, Loader2, CreditCard } from 'lucide-react';
+import { LogOut, Trash2, Plus, X, Key, Loader2 } from 'lucide-react';
 import { config, isCommunity } from '@/lib/config';
 import { thisDeviceNoun } from '@/lib/platform';
 import { SETTINGS_PAGE_META } from '@/lib/settings-nav';
@@ -24,7 +24,6 @@ import { toast } from 'sonner';
 import { isRelayCapable } from '@/native/homekit-bridge';
 import { DeleteAccountSection } from './DeleteAccountSection';
 import { AccountDetailsSection } from './AccountDetailsSection';
-import { SETTINGS_PAGE_TONE } from '@/lib/settings-nav';
 import { SettingsCard, SettingsGroup, SettingsNavRow, SettingsPageHeader, SettingsRow, useSettingsLayout } from './kit';
 
 interface CommunityUser {
@@ -144,8 +143,7 @@ export function AccountSection({ userEmail, logout, resetAndUninstall, plan, pla
           <SettingsCard>
             <SettingsNavRow
               testId="account-plan-row"
-              tone={SETTINGS_PAGE_TONE.plan}
-              icon={<CreditCard />}
+              icon="plan"
               label={SETTINGS_PAGE_META.plan.label}
               value={plan}
               onClick={() => navigate('plan')}

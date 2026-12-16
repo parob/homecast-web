@@ -198,13 +198,19 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('SettingsDialog on a desktop', () => {
-  it("wears the phone's look: the grey page, and a colour tile for every page in the menu", () => {
+  it("shares the phone icons and highlights the selected destination", () => {
     open();
     expect(screen.getByRole('dialog').className).toContain('settings-grouped');
-    const tones = Array.from(rail().querySelectorAll('[data-tone]')).map(tile => tile.getAttribute('data-tone'));
-    // Each home in orange, then the pages in their own colours.
-    expect(tones.filter(tone => tone === 'orange').length).toBeGreaterThan(0);
-    for (const tone of ['blue', 'red', 'grey', 'mint', 'cyan']) expect(tones, tone).toContain(tone);
+    const icon = (name: string) => rail().querySelector(`[data-settings-icon="${name}"]`)?.parentElement;
+    for (const name of ['homes', 'appearance', 'notifications', 'account', 'integrations', 'help']) {
+      expect(icon(name), name).toBeTruthy();
+    }
+    fireEvent.click(within(rail()).getByRole('button', { name: 'Appearance' }));
+    expect(icon('appearance')?.className).toContain('text-[#1369ea]');
+    expect(icon('notifications')?.className).toContain('text-[#425064]');
+    fireEvent.click(within(rail()).getByRole('button', { name: 'Notifications' }));
+    expect(icon('appearance')?.className).toContain('text-[#425064]');
+    expect(icon('notifications')?.className).toContain('text-[#1369ea]');
     // Connection and access remain in the home overview.
     expect(within(rail()).queryByTestId('home-status-dot')).toBeNull();
   });
@@ -600,14 +606,14 @@ describe('SettingsDialog on a phone', () => {
     expect(index().getByTestId('settings-index-account-row')).toBeTruthy();
   });
 
-  it('lists every other page by name, each on a tile of its own colour', () => {
+  it('lists every other page with its name and outline', () => {
     open();
     expect(index().queryByText('You')).toBeNull();
     const rows = ['appearance', 'notifications', 'agent', 'integrations', 'help'];
     expect(rows.map(id => index().getByTestId(`settings-index-${id}`).textContent?.replace(/(Medium text|On · 1 silenced|abc1234)$/, '')))
       .toEqual(['Appearance', 'Notifications', 'Agent', 'Connected apps', 'Help & About']);
-    const tone = (id: string) => index().getByTestId(`settings-index-${id}`).querySelector('[data-tone]')?.getAttribute('data-tone');
-    expect(rows.map(tone)).toEqual(['blue', 'red', 'purple', 'mint', 'cyan']);
+    const icon = (id: string) => index().getByTestId(`settings-index-${id}`).querySelector('[data-settings-icon]')?.getAttribute('data-settings-icon');
+    expect(rows.map(icon)).toEqual(rows);
   });
 
   it('leaves Plan to the account card, which names it, and to Account, which lists it', () => {
@@ -652,11 +658,11 @@ describe('SettingsDialog on a phone', () => {
     expect(screen.getByTestId('settings-index')).toBeTruthy();
   });
 
-  it('writes Add a home as an action: no tile, no arrow', () => {
+  it('writes Add a home as an action: no page icon, no arrow', () => {
     open();
     const add = index().getByTestId('settings-index-add-home');
-    expect(add.querySelector('[data-tone]')).toBeNull();
-    expect(index().getAllByTestId('settings-index-home')[0].querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('orange');
+    expect(add.querySelector('[data-settings-icon]')).toBeNull();
+    expect(index().getAllByTestId('settings-index-home')[0].querySelector('[data-settings-icon]')?.getAttribute('data-settings-icon')).toBe('homes');
     fireEvent.click(add);
     expect(screen.getByTestId('add-home-popups')).toBeTruthy();
     expect(screen.getByTestId('settings-index')).toBeTruthy();

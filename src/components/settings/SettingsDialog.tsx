@@ -1,10 +1,7 @@
 import {
   useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode,
 } from 'react';
-import {
-  Bell, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Cloud, CreditCard, Folder, Home as HomeIcon, Laptop, Link2,
-  Palette, Plug, Plus, Router, User, X,
-} from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useNotificationMutes } from '@/hooks/useNotificationMutes';
@@ -12,7 +9,6 @@ import { useQuery } from '@apollo/client/react';
 import {
   Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle,
 } from '@/components/ui/dialog';
-import { AgentIcon } from '@/components/icons/AgentIcon';
 import { GET_MY_ENROLLMENTS } from '@/lib/graphql/queries';
 import type {
   HomeKitHome, UserSettingsData, GetSettingsResponse, MyCloudManagedEnrollmentsResponse,
@@ -28,12 +24,11 @@ import {
 import { isMQTTAvailable } from '@/lib/mqtt-bridge';
 import { FREE_PLAN_NAME, PAID_PLAN_NAME, isPaidPlan } from '@/lib/plan';
 import {
-  DEFAULT_SETTINGS_TAB, SETTINGS_PAGE_META, SETTINGS_PAGE_TONE, resolveSettingsTab, settingsNav,
+  DEFAULT_SETTINGS_TAB, SETTINGS_PAGE_META, resolveSettingsTab, settingsNav,
   PHONE_PLAN_PARENT, settingsPageLabel, settingsPhoneIndex, startupOnRelayPage, visibleSettingsTabs,
   type AnySettingsTab, type SettingsNavFlags, type SettingsSearchEntry, type SettingsTab as SettingsPage,
 } from '@/lib/settings-nav';
-import { accountInitials } from '@/lib/account-initials';
-import { ACCOUNT_AVATAR_GRADIENT } from '@/lib/settings-tones';
+import { ACCOUNT_AVATAR_GRADIENT, accountInitials } from '@/lib/account-initials';
 import type { TabBarMode } from '@/lib/tab-bar-mode';
 import { useAccountName } from '@/hooks/useAccountName';
 import { invalidateHomeKitCache } from '@/hooks/useHomeKitData';
@@ -161,8 +156,6 @@ type CloudPane = ComponentType<Record<string, unknown>> & {
    *  and (Plan) its own Smart Deals row. Absent on a package older than this. */
   settingsKit?: boolean;
 };
-
-type IconType = ComponentType<{ className?: string }>;
 
 interface Selection {
   /** The page showing. */
@@ -417,21 +410,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
     : null;
 
   const plan = isCommunity ? null : planName(props.accountType);
-  const iconFor = (tab: SettingsPage): IconType => {
-    switch (tab) {
-      case 'homes': return HomeIcon;
-      case 'collection-links': return Folder;
-      case 'unmatched-links': return Link2;
-      case 'appearance': return Palette;
-      case 'notifications': return Bell;
-      case 'account': return User;
-      case 'help': return CircleHelp;
-      case 'plan': return CreditCard;
-      case 'integrations': return Plug;
-      case 'agent': return AgentIcon as IconType;
-      case 'self-hosted-relay': return relayMac ? Laptop : Router;
-    }
-  };
+  const iconFor = (tab: SettingsPage): SettingsPage | 'mac' => tab === 'self-hosted-relay' && relayMac ? 'mac' : tab;
 
   // Open at Login is the Mac's own switch, so it is on the Mac's page where
   // there is one, and with the app's other switches where there is not.
@@ -723,12 +702,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   {group.label}
                 </p>
               ) : (
-                // A group without a heading is set apart by space alone:
-                // the tiles' colours already tell the rows apart.
                 <div aria-hidden="true" className="h-4" />
               )}
               {group.items.map(item => {
-                const Icon = iconFor(item.id);
                 if (item.id === 'homes') {
                   return (
                     <div key={item.id}>
@@ -751,7 +727,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                               data-testid="settings-home-row"
                               className={cn(railRow(activeHome), open && !activeHome && 'font-medium text-foreground')}
                             >
-                              <SettingsIconTile tone={SETTINGS_PAGE_TONE.homes} size="rail"><HomeIcon /></SettingsIconTile>
+                              <SettingsIconTile icon="homes" size="rail" active={activeHome} />
                               <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{home.name}</span>
                               <Chevron className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" aria-hidden="true" />
                             </button>
@@ -784,7 +760,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                         enabled={!isCommunity && isPaidPlan(props.accountType)}
                         row={(key, label, value) => (
                           <button key={key} type="button" title={value} onClick={() => navigate('homes', { anchor: 'setup' })} className={railRow(false)}>
-                            <SettingsIconTile tone={SETTINGS_PAGE_TONE.homes} size="rail"><Cloud /></SettingsIconTile>
+                            <SettingsIconTile icon="setup" size="rail" />
                             <span className="min-w-0 flex-1 truncate">{label}</span>
                             <span className="shrink-0 text-[11px] font-normal text-muted-foreground">Setting up</span>
                           </button>
@@ -813,7 +789,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                     aria-current={active ? 'page' : undefined}
                     className={railRow(active)}
                   >
-                    <SettingsIconTile tone={SETTINGS_PAGE_TONE[item.id]} size="rail"><Icon /></SettingsIconTile>
+                    <SettingsIconTile icon={iconFor(item.id)} size="rail" active={active} />
                     <span className="min-w-0 flex-1 truncate">{item.label}</span>
                     {/* The plan's name beside Plan, as the phone's card says it. */}
                     {item.id === 'plan' && plan && (
@@ -909,15 +885,13 @@ export function SettingsDialog(props: SettingsDialogProps) {
               {group.label && <p className={cn(GROUPED_HEADING, 'px-4 pb-1.5')}>{group.label}</p>}
               <SettingsCard>
                 {group.items.flatMap(item => {
-                  const Icon = iconFor(item.id);
                   if (item.id !== 'homes') {
                     return [
                       <SettingsNavRow
                         key={item.id}
                         // Account's card has the plain id; as a row it is the row.
                         testId={item.id === 'account' ? 'settings-index-account-row' : `settings-index-${item.id}`}
-                        tone={SETTINGS_PAGE_TONE[item.id]}
-                        icon={<Icon />}
+                        icon={iconFor(item.id)}
                         label={item.label}
                         value={indexValue(item.id)}
                         onClick={() => navigate(item.id)}
@@ -929,8 +903,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                       <SettingsNavRow
                         key={home.id}
                         testId="settings-index-home"
-                        tone={SETTINGS_PAGE_TONE.homes}
-                        icon={<HomeIcon />}
+                        icon="homes"
                         label={home.name}
                         onClick={() => navigate('homes', { homeId: home.id })}
                       />
@@ -941,8 +914,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                       row={(key, label, value) => (
                         <SettingsNavRow
                           key={key}
-                          tone="cyan"
-                          icon={<Cloud />}
+                          icon="setup"
                           label={label}
                           value={value}
                           onClick={() => navigate('homes', { anchor: 'setup' })}

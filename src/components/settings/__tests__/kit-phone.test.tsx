@@ -37,26 +37,30 @@ describe.each([['a phone', true], ['a desktop', false]])('the kit on %s', (_wher
 });
 
 describe('SettingsIconTile', () => {
-  it('fills with its tone, behind a glyph that is not read out', () => {
-    render(<SettingsIconTile tone="red"><svg data-testid="glyph" /></SettingsIconTile>);
-    const tile = screen.getByTestId('glyph').parentElement!;
-    expect(tile.getAttribute('data-tone')).toBe('red');
-    expect(tile.getAttribute('aria-hidden')).toBe('true');
-    expect(tile.style.backgroundImage).toContain('linear-gradient');
+  it('uses a decorative outline and keeps the rail compact', () => {
+    const { container } = render(<SettingsIconTile icon="notifications" size="rail" />);
+    const icon = container.querySelector('svg')!;
+    expect(icon.getAttribute('stroke')).toBe('currentColor');
+    expect(icon.getAttribute('fill')).toBe('none');
+    expect(icon.parentElement!.getAttribute('aria-hidden')).toBe('true');
+    expect(icon.parentElement!.className).toContain('h-[1.375rem]');
+    expect(icon.parentElement!.style.backgroundImage).toBe('');
   });
 
-  it("is smaller in a desktop's side menu", () => {
-    render(<SettingsIconTile tone="blue" size="rail"><svg data-testid="glyph" /></SettingsIconTile>);
-    expect(screen.getByTestId('glyph').parentElement!.className).toContain('h-[1.375rem]');
+  it('also accepts a custom plan mark from the Cloud header', () => {
+    render(<SettingsIconTile tone="green" size="hero"><svg data-testid="card" /></SettingsIconTile>);
+    const mark = screen.getByTestId('card').parentElement!;
+    expect(mark.getAttribute('data-tone')).toBe('green');
+    expect(mark.className).toContain('h-[3.75rem]');
   });
 });
 
 describe('SettingsNavRow', () => {
-  it('is its tile, its name, how things stand, and an arrow', () => {
+  it('is its icon, its name, how things stand, and an arrow', () => {
     const onClick = vi.fn();
-    render(<SettingsNavRow testId="row" valueTestId="value" tone="green" icon={<svg />} label="Plan" value="Standard" onClick={onClick} />);
+    render(<SettingsNavRow testId="row" valueTestId="value" icon="plan" label="Plan" value="Standard" onClick={onClick} />);
     const row = screen.getByTestId('row');
-    expect(row.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('green');
+    expect(row.querySelector('[data-settings-icon="plan"]')).toBeTruthy();
     expect(screen.getByTestId('value').textContent).toBe('Standard');
     expect(row.querySelectorAll('svg')).toHaveLength(2);
     fireEvent.click(row);
@@ -66,7 +70,7 @@ describe('SettingsNavRow', () => {
   it('as an action has its own mark, the accent colour and no arrow', () => {
     render(<SettingsNavRow testId="row" action leading={<span data-testid="mark" />} label="Add a home" onClick={() => {}} />);
     const row = screen.getByTestId('row');
-    expect(row.querySelector('[data-tone]')).toBeNull();
+    expect(row.querySelector('[data-settings-icon]')).toBeNull();
     expect(screen.getByText('Add a home').className).toContain('text-primary');
     expect(row.querySelector('svg')).toBeNull();
   });

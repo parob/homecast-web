@@ -442,7 +442,7 @@ describe("a home's menu, on a phone", () => {
     renderHome({ page: null, phone: true });
     const verdict = screen.getByTestId('home-menu-verdict');
     expect(within(verdict).getByTestId('home-menu-name').textContent).toBe(home.name);
-    expect(verdict.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('orange');
+    expect(verdict.querySelector('[data-settings-icon="homes"]')).toBeTruthy();
     const facts = within(verdict).getByTestId('home-menu-facts').textContent ?? '';
     expect(facts).toContain('Homecast Cloud');
     expect(facts).toContain('42 accessories');
@@ -450,11 +450,11 @@ describe("a home's menu, on a phone", () => {
     expect(facts).not.toContain(home.name);
   });
 
-  it('gives each of its pages a tile of its own colour', () => {
+  it('gives each of its pages the matching outline', () => {
     renderHome({ page: null, phone: true });
-    const tone = (page: string) => row(page).querySelector('[data-tone]')?.getAttribute('data-tone');
-    expect(['sharing', 'analytics', 'cameras', 'notifications'].map(tone))
-      .toEqual(['blue', 'indigo', 'graphite', 'red']);
+    for (const page of ['sharing', 'analytics', 'cameras', 'notifications']) {
+      expect(row(page).querySelector(`[data-settings-icon="${page}"]`), page).toBeTruthy();
+    }
   });
 
   it('has no row for a page the home does not have', () => {

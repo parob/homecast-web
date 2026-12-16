@@ -9,9 +9,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { PasswordRequirements, validatePassword } from '@/components/ui/password-requirements';
 import { useAuth } from '@/contexts/AuthContext';
 import { rememberSavedName, useAccountName } from '@/hooks/useAccountName';
-import { accountInitials } from '@/lib/account-initials';
+import { ACCOUNT_AVATAR_GRADIENT, accountInitials } from '@/lib/account-initials';
 import { CHANGE_MY_PASSWORD, UPDATE_MY_NAME } from '@/lib/graphql/mutations';
-import { ACCOUNT_AVATAR_GRADIENT } from '@/lib/settings-tones';
 import { cn } from '@/lib/utils';
 import { ChevronRight } from 'lucide-react';
 import { SettingsCard, SettingsRow, useSettingsLayout } from './kit';
