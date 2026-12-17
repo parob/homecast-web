@@ -172,7 +172,10 @@ function StepRow({ step, ctx, nested, first, last }: { step: OutlineStep; ctx: R
         className={cn(
           'flex w-full items-center text-left transition-colors',
           nested ? 'gap-2.5 px-2.5 py-2' : phone ? 'gap-3 px-3.5 py-3' : 'gap-3 px-3 py-2.5',
-          selected ? 'bg-primary/5 ring-2 ring-inset ring-primary' : 'hover:bg-muted/40',
+          // A fill, as a grouped list selects. An outline on one row of a
+          // rounded plate is square where the plate is round and is cut off
+          // at its corners.
+          selected ? 'bg-primary/10' : 'hover:bg-muted/40',
           (skipped || ranNot) && 'opacity-50',
         )}
       >
