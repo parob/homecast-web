@@ -17,6 +17,7 @@ import type {
 import type { ExecutionTrace, ExecutionEvent, ExecutionStatus, BlockedReason } from '../types/execution';
 import { describeTriggerData, capLarge } from './trace-summaries';
 import type { NotifyDelivery } from '../types/notify';
+import type { AgentStepRequest, AgentStepResult } from '../types/agent';
 import type { HomeKitEvent } from '../../native/homekit-bridge';
 import { describeError } from '../../lib/describe-error';
 import { randomUUID } from '../../lib/uuid';
@@ -44,6 +45,11 @@ export interface AutomationEngineConfig {
   serviceGroupResolver?: ServiceGroupResolver;
   onTraceComplete: (trace: ExecutionTrace) => void;
   onNotify: (message: string, title?: string, data?: Record<string, unknown>, automationId?: string) => Promise<NotifyDelivery | void>;
+  /**
+   * Ask Homecast Agent on behalf of an Agent step. Omitted where there is no
+   * Agent; the step then records itself as skipped.
+   */
+  onAgent?: (request: AgentStepRequest) => Promise<AgentStepResult>;
   /** Optional sandbox for Code action nodes. Defaults to the Worker-based sandbox in production. */
   codeSandbox?: CodeSandbox;
   /**
@@ -95,6 +101,7 @@ export class AutomationEngine {
     const callbacks: EngineCallbacks = {
       fireEvent: (type, data) => this.fireEvent(type, data),
       sendNotification: (msg, title, data, automationId) => this.config.onNotify(msg, title, data, automationId),
+      ...(this.config.onAgent ? { runAgent: (request: AgentStepRequest) => this.config.onAgent!(request) } : {}),
       setAutomationEnabled: (id, enabled) => this.setEnabled(id, enabled),
       triggerAutomation: (id, ancestorIds) => this.manualTrigger(id, { ancestorIds }).then(() => {}),
       executeScript: (id, vars) => this.scriptRunner.execute(id, vars),

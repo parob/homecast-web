@@ -109,7 +109,8 @@ describe('HistoryDialog header', () => {
     await act(async () => { fireEvent.click(analyticsLink()); });
 
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(openAnalytics).toHaveBeenCalledWith({ level: 'accessory', accessory, homeId: 'HOME-1' });
+    // With the range it was showing (24 hours unless changed), so Analytics carries on from there.
+    expect(openAnalytics).toHaveBeenCalledWith({ level: 'accessory', accessory, homeId: 'HOME-1', rangeMs: 24 * 3_600_000 });
   });
 
   it('sends a status target to the scope it was given', async () => {
@@ -126,6 +127,22 @@ describe('HistoryDialog header', () => {
 
     await act(async () => { fireEvent.click(analyticsLink()); });
 
-    expect(openAnalytics).toHaveBeenCalledWith(scope);
+    expect(openAnalytics).toHaveBeenCalledWith({ ...scope, rangeMs: 24 * 3_600_000 });
+  });
+
+  it('carries the range you chose into Analytics, which used to open at its own default', async () => {
+    const onClose = vi.fn();
+    render(<HistoryDialog target={{ accessory, homeId: 'HOME-1' }} onClose={onClose} />);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '7d' })); });
+    await act(async () => { fireEvent.click(analyticsLink()); });
+    expect(openAnalytics).toHaveBeenLastCalledWith({ level: 'accessory', accessory, homeId: 'HOME-1', rangeMs: 7 * 86_400_000 });
+
+    // "All" has no counterpart in Analytics, so nothing is carried and it uses its own.
+    openAnalytics.mockClear();
+    cleanup();
+    render(<HistoryDialog target={{ accessory, homeId: 'HOME-1' }} onClose={onClose} />);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'All' })); });
+    await act(async () => { fireEvent.click(analyticsLink()); });
+    expect(openAnalytics).toHaveBeenLastCalledWith({ level: 'accessory', accessory, homeId: 'HOME-1' });
   });
 });

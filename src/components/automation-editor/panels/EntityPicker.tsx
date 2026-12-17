@@ -82,13 +82,13 @@ export function DevicePicker({
       <PickerButton
         icon={Lightbulb}
         label={selected?.name ?? null}
-        placeholder="Select a device..."
+        placeholder="Choose an accessory…"
         onClick={() => setOpen(true)}
         testId="select-device-button"
       />
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent data-picker-surface className="!max-w-md p-0 gap-0 !z-[10060] !max-h-[70vh] flex flex-col overflow-hidden" hideCloseButton>
-          <DialogTitle className="sr-only">Select Device</DialogTitle>
+          <DialogTitle className="sr-only">Choose an accessory</DialogTitle>
           <AccessoryPicker
             accessories={accessories}
             homes={homes ?? []}
@@ -141,13 +141,13 @@ export function DeviceOrGroupPicker({
       <PickerButton
         icon={Lightbulb}
         label={label}
-        placeholder="Select a device or group..."
+        placeholder="Choose an accessory or group…"
         onClick={() => setOpen(true)}
         testId="select-device-button"
       />
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent data-picker-surface className="!max-w-md p-0 gap-0 !z-[10060] !max-h-[70vh] flex flex-col overflow-hidden" hideCloseButton>
-          <DialogTitle className="sr-only">Select Device or Group</DialogTitle>
+          <DialogTitle className="sr-only">Choose an accessory or group</DialogTitle>
           <AccessoryPicker
             accessories={accessories}
             homes={homes ?? []}

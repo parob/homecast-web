@@ -32,7 +32,7 @@ it('uses stable cloud identity and live serving updates through the main app Apo
     me: { id: 'user', name: 'Owner', email: 'owner@example.test', accountType: 'cloud' },
     cachedHomes: [{ id: 'LIVE-HOME', hcId: 'STABLE-HOME', name: 'George Street', role: 'owner', ownerEmail: null, mqttEnabled: true, serving: fact }],
   } }));
-  const chip = await screen.findByRole('button', { name: /George Street/ });
+  const chip = await screen.findByRole('button', { name: /^George Street:/ });
   expect(chip.title).toBe('Online');
   act(() => ingestHomeServingPush({ homeId: 'STABLE-HOME', serving: { ...fact, state: 'offline', by: null, kind: null } }));
   expect(chip.title).toBe('Relay offline');
@@ -40,7 +40,7 @@ it('uses stable cloud identity and live serving updates through the main app Apo
 
 it('keeps the homes list working through the Community GraphQL resolver', async () => {
   show(operationName => handleGraphQL({ operationName, local: true }));
-  const chip = await screen.findByRole('button', { name: /George Street/ });
+  const chip = await screen.findByRole('button', { name: /^George Street:/ });
   expect(chip.title).toBe('Checking relay…');
-  expect(chip.className).not.toContain('border-green');
+  expect(chip.querySelector('.bg-green-500')).toBeNull();
 });

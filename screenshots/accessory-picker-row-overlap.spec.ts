@@ -26,7 +26,7 @@ const LABEL = process.env.PICKER_OVERLAP_LABEL || 'after';
 const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'output', 'picker-overlap');
 
 /**
- * Open the collection's "Select Accessories" dialog — the same one the report
+ * Open the collection's "Add Rooms & Accessories" dialog — the same one the report
  * was filed from.
  */
 async function openPicker(page: Page) {
@@ -36,13 +36,15 @@ async function openPicker(page: Page) {
     .first();
   await collection.click({ force: true });
   await page.waitForTimeout(600);
-  await collection.click({ button: 'right', force: true });
+  // The collection's actions are in ⋯ for the collection you are on; its row
+  // in the left menu has no menu of its own.
+  await page.locator('[data-tour="header-menu"]').filter({ visible: true }).first().click({ force: true });
   await page.waitForTimeout(500);
-  await page.getByRole('menuitem', { name: 'Select Accessories' }).first().click();
+  await page.getByRole('menuitem', { name: 'Add Rooms & Accessories' }).first().click();
   await page.waitForTimeout(1200);
 
   const dialog = page.locator('[role="dialog"]').last();
-  await expect(dialog.getByPlaceholder('Search accessories...')).toBeVisible();
+  await expect(dialog.getByPlaceholder('Search rooms & accessories...')).toBeVisible();
   return dialog;
 }
 

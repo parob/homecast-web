@@ -10,19 +10,29 @@ function Fixture() {
   const [nested, setNested] = useState(false);
   const [dialog, setDialog] = useState(false);
   const innerScroll = new URLSearchParams(location.search).has('inner');
+  // `?top` opens the widget right under the header, so the panel overlaps it.
+  const atTop = new URLSearchParams(location.search).has('top');
+  // `?short` is a panel that fits under the widget instead of filling the
+  // screen, so the header stays clear of it, as it is above most real panels.
+  const short = new URLSearchParams(location.search).has('short');
   return <>
-    <header data-expanded-overlay-dismiss style={{ position: 'fixed', inset: '0 0 auto', zIndex: 10040, display: 'flex', justifyContent: 'space-between', padding: 16, pointerEvents: 'none' }}>
+    {/* The real header's resting level, AppHeader's z-[10001], set from a
+        stylesheet as a class would be: what raises it over an open widget is
+        index.css's rule, so that is what is tested. An inline z-index would
+        outrank the rule and test nothing. */}
+    <style>{'header[data-fixture-header] { z-index: 10001; }'}</style>
+    <header data-fixture-header data-expanded-overlay-dismiss style={{ position: 'fixed', inset: '0 0 auto', display: 'flex', justifyContent: 'space-between', padding: 16, pointerEvents: 'none' }}>
       {['Home title', 'Header menu'].map(name => <DropdownMenu key={name}>
         <DropdownMenuTrigger asChild><button style={{ pointerEvents: 'auto' }}>{name}</button></DropdownMenuTrigger>
         <DropdownMenuContent><DropdownMenuItem>{name} action</DropdownMenuItem></DropdownMenuContent>
       </DropdownMenu>)}
     </header>
     <main data-page-scroller style={innerScroll ? { position: 'fixed', inset: 0, overflowY: 'auto' } : undefined}>
-      <div style={{ height: 2500, padding: '200px 24px' }}>
+      <div style={{ height: 2500, padding: atTop ? '8px 24px' : '200px 24px' }}>
         <div style={{ width: 200 }}>
           <button onClick={() => setOpened(true)}>Open widget</button>
           <ExpandedOverlay isExpanded={opened} onClose={() => { setOpened(false); setNested(false); }}>
-            <section data-panel-content style={{ height: 1600, padding: '100px 24px' }}>
+            <section data-panel-content style={{ height: short ? 240 : 1600, padding: short ? '24px' : '100px 24px' }}>
               <button onClick={() => setOpened(false)}>Close widget</button>
               <button onClick={() => setDialog(true)}>Open dialog</button>
               <div>

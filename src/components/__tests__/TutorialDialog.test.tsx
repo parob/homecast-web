@@ -113,79 +113,38 @@ describe('TutorialDialog', () => {
     }
   });
 
-  it('opens the home context menu via the contextmenu trigger and spotlights Share', async () => {
-    // Set up a fake sidebar with a home item. When the home receives a
-    // contextmenu event we simulate Radix opening the menu by appending a
-    // Share row to the DOM with the data-tour the tutorial expects.
-    const home = document.createElement('div');
-    home.setAttribute('data-tour', 'sidebar-home-item');
-    withRect(home, { top: 100, left: 0, width: 200, height: 36 });
-    // Inner element so the tutorial's "deepest descendant" dispatch lands here.
-    const homeInner = document.createElement('button');
-    home.appendChild(homeInner);
-    document.body.appendChild(home);
-
-    let contextMenuFired = 0;
-    let lastClientX = -1;
-    let lastClientY = -1;
-    homeInner.addEventListener('contextmenu', (evt) => {
-      contextMenuFired += 1;
-      lastClientX = (evt as MouseEvent).clientX;
-      lastClientY = (evt as MouseEvent).clientY;
-      // Simulate the Radix ContextMenu mounting its content.
-      const share = document.createElement('div');
-      share.setAttribute('data-tour', 'sidebar-home-share-item');
-      withRect(share, { top: 140, left: 220, width: 160, height: 32 });
-      document.body.appendChild(share);
-    });
-
-    // sidebar-collections always exists, just needs a rect for the Collections step.
-    const collections = document.createElement('div');
-    collections.setAttribute('data-tour', 'sidebar-collections');
-    withRect(collections, { top: 200, left: 0, width: 200, height: 100 });
-    document.body.appendChild(collections);
-
-    // widget-area ditto for the Device Widgets / Share device steps.
+  it('uses the same Share menu with a mouse — the left menu has no Share of its own', async () => {
     const widgets = document.createElement('div');
-    widgets.setAttribute('data-tour', 'widget-area');
-    withRect(widgets, { top: 0, left: 220, width: 600, height: 400 });
+    widgets.dataset.tour = 'widget-area';
+    withRect(widgets, { top: 100, left: 200, width: 500, height: 300 });
     document.body.appendChild(widgets);
 
-    // sidebar-homes wrapper.
-    const homesSection = document.createElement('div');
-    homesSection.setAttribute('data-tour', 'sidebar-homes');
-    homesSection.appendChild(home);
-    withRect(homesSection, { top: 80, left: 0, width: 200, height: 400 });
-    document.body.appendChild(homesSection);
+    const homes = document.createElement('div');
+    homes.dataset.tour = 'sidebar-homes';
+    withRect(homes, { top: 80, left: 0, width: 200, height: 400 });
+    document.body.appendChild(homes);
 
-    // header-menu — always in DOM.
-    const headerMenu = document.createElement('button');
-    headerMenu.setAttribute('data-tour', 'header-menu');
-    withRect(headerMenu, { top: 10, left: 800, width: 40, height: 40 });
-    document.body.appendChild(headerMenu);
-
-    const onClose = vi.fn();
-    render(<Wrapper onClose={onClose} />);
-
-    // Step 0 = Welcome (centered). Advance to step 3 (Share home/room stage 1).
-    await advance(3);
-
-    // Stage 1 doesn't need the context menu — only sidebar-home-item should be
-    // spotlit and contextmenu shouldn't have fired yet.
-    expect(contextMenuFired).toBe(0);
-
-    // Advance to step 4 (Share home/room stage 2 — opens the menu).
-    await advance(1);
-
-    // The chain should fire a contextmenu on the home item, which mounts the
-    // Share row, which then becomes the spotlight target.
-    expect(contextMenuFired).toBeGreaterThanOrEqual(1);
-    expect(document.querySelector('[data-tour="sidebar-home-share-item"]')).not.toBeNull();
-
-    // Coordinates should be the centre of the home wrapper (rect 0,100 + 200x36
-    // → centre at clientX=100, clientY=118). Anchor for Radix's ContextMenu
-    // popover positioning — if these are 0/0 the menu lands top-left.
-    expect(lastClientX).toBeCloseTo(100, 0);
-    expect(lastClientY).toBeCloseTo(118, 0);
+    const header = document.createElement('button');
+    header.dataset.tour = 'header-menu';
+    withRect(header, { top: 10, left: 800, width: 40, height: 40 });
+    header.addEventListener('click', () => {
+      const share = document.createElement('div');
+      share.dataset.tour = 'share-menu-item';
+      withRect(share, { top: 70, left: 700, width: 140, height: 40 });
+      document.body.appendChild(share);
+    });
+    document.body.appendChild(header);
+    const contextMenu = vi.fn();
+    document.addEventListener('contextmenu', contextMenu);
+    try {
+      render(<Wrapper onClose={vi.fn()} />);
+      await advance(3);
+      expect(screen.getByText(/Use this menu to share/)).toBeDefined();
+      await advance(1);
+      expect(document.querySelector('[data-tour="share-menu-item"]')).not.toBeNull();
+      expect(contextMenu).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener('contextmenu', contextMenu);
+    }
   });
 });

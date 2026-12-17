@@ -16,6 +16,8 @@ import type {
   ConditionBlock,
   NumericStateCondition,
   StateCondition,
+  SunCondition,
+  TimeCondition,
 } from '@/automation/types/automation';
 import { isConditionBlock, createEmptyConditionBlock } from '@/automation/types/automation';
 import {
@@ -25,6 +27,14 @@ import {
 export type IfRowOperator = 'eq' | 'neq' | 'above' | 'below';
 
 export interface IfConditionRow {
+  /** What the row checks. Absent means an accessory, as rows always did. */
+  kind?: 'accessory' | 'time' | 'sun';
+  /** time: HH:MM. Either or both. */
+  after?: string;
+  before?: string;
+  /** sun: after sunset, before sunrise. Either or both. */
+  sunAfter?: 'sunrise' | 'sunset';
+  sunBefore?: 'sunrise' | 'sunset';
   accessoryId: string;
   /** Captured at pick time; display falls back to it before HomeKit data loads. */
   accessoryName?: string;
@@ -46,6 +56,8 @@ export interface IfConditionConfig {
 
 /** A row the serializer can act on — matches the config panel's completeness check. */
 export function isCompleteRow(row: IfConditionRow): boolean {
+  if (row.kind === 'time') return !!(row.after || row.before);
+  if (row.kind === 'sun') return !!(row.sunAfter || row.sunBefore);
   if (!row.accessoryId || !row.characteristicType) return false;
   if (row.operator === 'above' || row.operator === 'below') return typeof row.threshold === 'number';
   return row.value !== undefined && row.value !== null && row.value !== '';
@@ -54,6 +66,12 @@ export function isCompleteRow(row: IfConditionRow): boolean {
 export function rowsToConditionBlock(rows: IfConditionRow[], logic: 'and' | 'or', idBase: string): ConditionBlock {
   const conditions: (Condition | ConditionBlock)[] = rows.filter(isCompleteRow).map((row, i) => {
     const id = `${idBase}-c${i}`;
+    if (row.kind === 'time') {
+      return { type: 'time', id, ...(row.after ? { after: row.after } : {}), ...(row.before ? { before: row.before } : {}) } satisfies TimeCondition;
+    }
+    if (row.kind === 'sun') {
+      return { type: 'sun', id, ...(row.sunAfter ? { after: row.sunAfter } : {}), ...(row.sunBefore ? { before: row.sunBefore } : {}) } satisfies SunCondition;
+    }
     switch (row.operator) {
       case 'above':
         return { type: 'numeric_state', id, accessoryId: row.accessoryId, characteristicType: row.characteristicType, above: row.threshold } satisfies NumericStateCondition;
@@ -114,6 +132,13 @@ function leafToRow(node: Condition | ConditionBlock): IfConditionRow | null {
   if (node.type === 'state') {
     return { accessoryId: node.accessoryId, characteristicType: node.characteristicType, operator: 'eq', value: node.value };
   }
+  // Times and the sun, as long as the row can show all of it (no days, no offsets).
+  if (node.type === 'time' && !node.weekdays?.length) {
+    return { kind: 'time', accessoryId: '', characteristicType: '', operator: 'eq', ...(node.after ? { after: node.after } : {}), ...(node.before ? { before: node.before } : {}) };
+  }
+  if (node.type === 'sun' && !node.afterOffset && !node.beforeOffset) {
+    return { kind: 'sun', accessoryId: '', characteristicType: '', operator: 'eq', ...(node.after ? { sunAfter: node.after } : {}), ...(node.before ? { sunBefore: node.before } : {}) };
+  }
   if (node.type === 'numeric_state') {
     const hasAbove = node.above !== undefined;
     const hasBelow = node.below !== undefined;
@@ -156,6 +181,13 @@ const OPERATOR_WORDS: Record<IfRowOperator, string> = {
 
 /** Human line for one row: "Reading Lamp · Power is On". */
 export function describeIfRow(row: IfConditionRow, names?: EntityNameSource): string {
+  if (row.kind === 'time') {
+    if (row.after && row.before) return `It's between ${row.after} and ${row.before}`;
+    return row.after ? `It's after ${row.after}` : `It's before ${row.before}`;
+  }
+  if (row.kind === 'sun') {
+    return `It's ${[row.sunAfter && `after ${row.sunAfter}`, row.sunBefore && `before ${row.sunBefore}`].filter(Boolean).join(' and ')}`;
+  }
   const device = resolveEntityName(names, { accessoryId: row.accessoryId, fallbackName: row.accessoryName });
   const char = characteristicLabel(row.characteristicType);
   const value = row.operator === 'above' || row.operator === 'below'
@@ -167,7 +199,7 @@ export function describeIfRow(row: IfConditionRow, names?: EntityNameSource): st
 /** Node-subtitle summary for an IF's condition config. */
 export function summarizeIfConfig(config: IfConditionConfig, names?: EntityNameSource): string {
   const mode = config.conditionMode ?? (config.expression ? 'expression' : 'simple');
-  if (mode === 'custom') return 'Custom condition';
+  if (mode === 'custom') return 'a condition set up elsewhere';
   if (mode === 'expression') return (config.expression ?? '').slice(0, 30);
   const rows = (config.conditions ?? []).filter(isCompleteRow);
   if (rows.length === 0) return '';

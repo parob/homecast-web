@@ -61,9 +61,9 @@ export function CreateCollectionDialog({
       <DialogContent className="sm:max-w-[400px]">
         <form onSubmit={handleSubmit}>
           <DialogHeader>
-            <DialogTitle>Create Collection</DialogTitle>
+            <DialogTitle>New Collection</DialogTitle>
             <DialogDescription>
-              Create a new collection to group and share your accessories.
+              Add whole rooms, or single accessories, from any home.
             </DialogDescription>
           </DialogHeader>
           <div className="py-4">

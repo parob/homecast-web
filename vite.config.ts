@@ -185,6 +185,7 @@ export default defineConfig(({ mode }) => ({
     }
   },
   define: {
+    "import.meta.env.VITE_INTERACTIVE_HOME": JSON.stringify(fs.existsSync(path.resolve(__dirname, "src/cloud/index.ts"))),
     'import.meta.env.VITE_COMMIT_SHA': JSON.stringify(commitSha),
     // The same value versionPlugin writes into /version.json, baked into the
     // bundle so a running tab can name the build it is *itself* running.
@@ -202,6 +203,13 @@ export default defineConfig(({ mode }) => ({
     serviceWorkerPlugin(commitSha),
     blogPlugin(),
   ].filter(Boolean),
+  // The tile engine's worker (src/tile-engine) loads its WebAssembly on demand,
+  // which splits it into chunks, and only a module worker can be split.
+  worker: { format: 'es' },
+  // Named here so the dev server prepares them when it starts. Found later (the
+  // first time a tile is drawn), it prepares them then and reloads every page
+  // that is open, which broke whatever browser test was running beside it.
+  optimizeDeps: { include: ['quickjs-emscripten-core', '@jitl/quickjs-wasmfile-release-sync', '@takumi-rs/wasm'] },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

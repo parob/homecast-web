@@ -1,17 +1,17 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useQuery, useMutation } from '@apollo/client/react';
 import { AnimatedCollapse } from '@/components/ui/animated-collapse';
-import { Plus, ChevronRight, Check } from 'lucide-react';
+import { ChevronRight, Check } from 'lucide-react';
 import { useLayoutEdit } from '@/contexts/LayoutEditContext';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { AutomationCard } from './AutomationCard';
-import { AutomationDetailDialog } from './AutomationDetailDialog';
 import { AutomationFormDialog } from './AutomationFormDialog';
+import { AutomationDetailDialog } from './AutomationDetailDialog';
 // Lazy: pulls in the whole flow editor (@xyflow/react) — only load once the user opens it
 const AutomationEditorDialog = lazy(() => import('@/components/automation-editor/AutomationEditorDialog'));
-import { GET_AUTOMATIONS, HC_AUTOMATIONS } from '@/lib/graphql/queries';
+import { GET_ACCESSORIES, GET_AUTOMATIONS, GET_SCENES, GET_SERVICE_GROUPS, HC_AUTOMATIONS } from '@/lib/graphql/queries';
 import { useRelayCannotEdit } from '@/hooks/useRelayCannotEdit';
 import { DraggableGrid } from '@/components/shared/DraggableGrid';
 import { SortableItem } from '@/components/shared/SortableItem';
@@ -24,6 +24,7 @@ import {
 import { SAVE_HC_AUTOMATION, DELETE_HC_AUTOMATION } from '@/lib/graphql/mutations';
 import type { HomeKitAutomation, GetAutomationsResponse, HomeLayoutData } from '@/lib/graphql/types';
 import type { Automation } from '@/automation/types/automation';
+import type { EntityNameSource } from '@/components/automation-editor/entity-labels';
 
 /** StoredEntityInfo rows as the HC_AUTOMATIONS document selects them. */
 interface HcEntity {
@@ -53,6 +54,26 @@ interface AutomationsSectionProps {
    * screen to be right-clicked.
    */
   showHidden?: boolean;
+  /**
+   * Open straight onto the "which kind?" picker — the dashboard's Create
+   * chooser sets this when Automation is picked there. `onCreateStarted` hands
+   * the request back so it is not replayed the next time the dialog opens.
+   */
+  startCreating?: boolean;
+  onCreateStarted?: () => void;
+  /**
+   * The home's accessories and service groups, so a Homecast automation's row
+   * can name what its trigger watches. Optional: the list draws without it and
+   * says "an accessory" until it arrives.
+   */
+  entityNames?: EntityNameSource;
+  /**
+   * To look at, not to run: a share link's page. No Create, no switches, and a
+   * Homecast automation does not open — what a link is sent of one is its
+   * card and nothing more (the server reduces it). An Apple Home automation
+   * still opens its details, without Edit or Delete.
+   */
+  readOnly?: boolean;
 }
 
 /**
@@ -117,6 +138,7 @@ const cardKey = (c: AutomationCard) => automationCardKey(c.kind, c.id);
 export function AutomationsSection({
   homeId, compact, isDarkBackground, open: expanded, demoAutomations,
   homeLayout, onReorderCards, onToggleAutomationHidden, showHidden,
+  startCreating, onCreateStarted, entityNames, readOnly,
 }: AutomationsSectionProps) {
   const { editMode, touchMode } = useLayoutEdit();
   /**
@@ -126,16 +148,22 @@ export function AutomationsSection({
    * animation lands in the wrong place without it.
    */
   const [optimisticOrder, setOptimisticOrder] = useState<string[] | null>(null);
-  const [selectedAutomation, setSelectedAutomation] = useState<HomeKitAutomation | null>(null);
-  const [detailOpen, setDetailOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [editingAutomation, setEditingAutomation] = useState<HomeKitAutomation | null>(null);
+  // A share link's read-only details; see the dialog at the bottom.
+  const [selectedAutomation, setSelectedAutomation] = useState<HomeKitAutomation | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   // Once opened, stays mounted so the close animation still plays
   const [editorMounted, setEditorMounted] = useState(false);
   const openEditor = () => { setEditorMounted(true); setEditorOpen(true); };
   const [editingHcAutomation, setEditingHcAutomation] = useState<Automation | undefined>(undefined);
   const [newTypeOpen, setNewTypeOpen] = useState(false);
+  useEffect(() => {
+    if (!startCreating) return;
+    setNewTypeOpen(true);
+    onCreateStarted?.();
+  }, [startCreating, onCreateStarted]);
 
   const [saveHcAutomation] = useMutation(SAVE_HC_AUTOMATION);
   const [deleteHcAutomation] = useMutation(DELETE_HC_AUTOMATION);
@@ -158,6 +186,30 @@ export function AutomationsSection({
     fetchPolicy: 'cache-first',
     errorPolicy: 'all',
   });
+
+  // Ready before the first tap. Opening either editor used to start two waits
+  // at the tap: the Homecast editor's code (lazy, and React Flow is big) and
+  // the home's accessories, groups and scenes, which both editors write every
+  // row with. So a row opened on a blank, then a generic "An accessory…", then
+  // the real names a relay round trip later. The lists are fetched while the
+  // page is being read — the same documents and variables the editors ask
+  // for, so they answer from the cache — and the editor is mounted, closed,
+  // once the browser is idle.
+  const warm = expanded && !!homeId && !demoAutomations && !readOnly;
+  useQuery(GET_ACCESSORIES, { variables: { homeId }, skip: !warm, fetchPolicy: 'cache-first', errorPolicy: 'ignore' });
+  useQuery(GET_SERVICE_GROUPS, { variables: { homeId }, skip: !warm, fetchPolicy: 'cache-first', errorPolicy: 'ignore' });
+  useQuery(GET_SCENES, { variables: { homeId }, skip: !warm, fetchPolicy: 'cache-first', errorPolicy: 'ignore' });
+  useEffect(() => {
+    if (!warm || editorMounted) return;
+    // Safari has no requestIdleCallback; a short timeout keeps it off the
+    // page's own first paint all the same.
+    if (typeof window.requestIdleCallback === 'function') {
+      const handle = window.requestIdleCallback(() => setEditorMounted(true), { timeout: 2000 });
+      return () => window.cancelIdleCallback(handle);
+    }
+    const timer = window.setTimeout(() => setEditorMounted(true), 300);
+    return () => window.clearTimeout(timer);
+  }, [warm, editorMounted]);
 
   const rawAutomations = demoAutomations ?? (data?.automations || []);
   const relayNeedsUpdate = rawAutomations.some(a => a.id === '__relay_update_required__');
@@ -212,8 +264,8 @@ export function AutomationsSection({
 
   const isLoading = loading || hcLoading;
   const totalCount = automations.length + hcAutomations.length;
-  // Note: deliberately NOT hidden when empty. The section holds the only "Create"
-  // button, so collapsing it at zero left no way to create a first automation.
+  // Note: deliberately NOT hidden when empty: "No automations yet." says why
+  // the page is blank. Creating starts from ⋯ → Create → Automation.
   const isEmpty = !isLoading && totalCount === 0 && !relayNeedsUpdate;
 
   const renderCard = (card: AutomationCard) => {
@@ -227,48 +279,48 @@ export function AutomationsSection({
         automation={card.automation}
         onClick={() => handleCardClick(card.automation)}
         onUpdated={() => refetch()}
+        readOnly={readOnly}
         editMode={editMode}
         touchMode={touchMode}
-        compact={compact}
         isDarkBackground={isDarkBackground}
         isHidden={hidden}
         onToggleHidden={onToggleHidden}
+        demo={!!demoAutomations}
       />
     ) : (
       <AutomationCard
         hcAutomation={card.hc}
-        onClick={() => handleHcAutomationClick(card.hc)}
-        onToggle={() => handleToggleHcAutomation(card.hc)}
+        onClick={readOnly ? undefined : () => handleHcAutomationClick(card.hc)}
+        onToggle={readOnly ? undefined : () => handleToggleHcAutomation(card.hc)}
+        readOnly={readOnly}
         editMode={editMode}
         touchMode={touchMode}
-        compact={compact}
         isDarkBackground={isDarkBackground}
         isHidden={hidden}
         onToggleHidden={onToggleHidden}
+        entityNames={entityNames}
       />
     );
   };
 
+  // A row opens the editor. There was a read-only dialog in between, whose
+  // only jobs were the on/off switch, Delete and an Edit button; the editor
+  // has all three now, so the stop on the way to it is gone.
   const handleCardClick = (automation: HomeKitAutomation) => {
-    setSelectedAutomation(automation);
-    setDetailOpen(true);
+    if (readOnly) {
+      setSelectedAutomation(automation);
+      setDetailOpen(true);
+      return;
+    }
+    setEditingAutomation(automation);
+    setFormOpen(true);
   };
 
-  const handleEdit = () => {
-    setDetailOpen(false);
-    setEditingAutomation(selectedAutomation);
-    setTimeout(() => setFormOpen(true), 150);
-  };
-
-  const handleSaved = () => {
+  const handleSaved = (options?: { keepOpen?: boolean }) => {
     refetch();
+    if (options?.keepOpen) return;
     setFormOpen(false);
     setEditingAutomation(null);
-  };
-
-  const handleDeleted = () => {
-    refetch();
-    setSelectedAutomation(null);
   };
 
   const handleHcAutomationClick = (automation: Automation) => {
@@ -294,73 +346,71 @@ export function AutomationsSection({
         <div className={compact ? 'mb-3' : 'mb-6'}>
           {relayNeedsUpdate && (
             <p className={`text-xs mb-2 ${isDarkBackground ? 'text-white/40' : 'text-muted-foreground/50'}`}>
-              HomeKit automations require a relay update. Homecast automations are unaffected.
+              HomeKit automations need a relay update
             </p>
           )}
           {/* No notice here: the HomeKit option below is already disabled and
               labelled "View-only", so a paragraph restating it is noise. The
               fix lives in Settings → the home, where you can act on it. */}
-          {isEmpty && (
-            <p className={`text-xs mb-2 ${isDarkBackground ? 'text-white/40' : 'text-muted-foreground/50'}`}>
-              No automations yet. Automations run your home for you — on a schedule, when a device
-              changes, or on logic Apple Home can't express.
-            </p>
-          )}
-          {/* Wider minimum track than the scenes grid: automation names are
-              descriptive sentences, and the card also carries a trigger summary,
-              a toggle and a delete button on the same row. */}
-          <DraggableGrid
-            itemIds={itemIds}
-            onReorder={(order) => { setOptimisticOrder(order); onReorderCards?.(order); }}
-            enabled={canReorder}
-            touchMode={touchMode}
-            renderDragOverlay={(activeId) => {
-              const card = cards.find(c => cardKey(c) === activeId);
-              return card ? <div className="w-full opacity-90">{renderCard(card)}</div> : null;
-            }}
+          {/* One plate, one backdrop blur. The rows on it paint nothing of
+              their own: a blur layer per row is what used to cover names and
+              switches in iOS WebKit after the opening animation. */}
+          <div
+            className={`automation-list rounded-[1.6rem] p-1 backdrop-blur-xl ring-1 ring-inset ${
+              isDarkBackground
+                ? 'bg-neutral-900/60 ring-white/10 [--automation-rule:rgb(255_255_255/0.09)]'
+                : 'bg-white/75 ring-black/5 [--automation-rule:rgb(0_0_0/0.08)]'
+            }`}
+            data-testid="automation-list"
           >
-          <div className={
-            compact
-              ? 'grid items-start gap-2 grid-cols-[repeat(auto-fill,minmax(210px,1fr))]'
-              : 'grid items-start gap-4 grid-cols-[repeat(auto-fill,minmax(360px,1fr))]'
-          }>
-            {cards.map(card => (
-              <SortableItem key={cardKey(card)} id={cardKey(card)} disabled={!canReorder}>
-                <DragHandleArea>{renderCard(card)}</DragHandleArea>
-              </SortableItem>
-            ))}
-
-            {/* New automation button — same height as cards. Creating is not
-                arranging: it would add a card to the grid you are rearranging.
-                Outside the SortableItems, and last in an auto-fill grid, so
-                removing it moves nothing that is being dragged. */}
-            {!editMode && <button
-              type="button"
-              data-testid="new-automation-button"
-              onClick={() => setNewTypeOpen(true)}
-              className={`w-full flex items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed transition-colors ${compact ? 'p-2.5' : 'p-4'} ${
-                isDarkBackground
-                  ? 'border-white/15 text-white/40 hover:border-white/30 hover:text-white/60'
-                  : 'border-muted-foreground/20 text-muted-foreground/50 hover:border-muted-foreground/40 hover:text-muted-foreground'
-              }`}
+            {isEmpty && (
+              <p className={`px-4 pb-2 pt-3 text-xs ${isDarkBackground ? 'text-white/70' : 'text-muted-foreground'}`}>
+                {readOnly ? 'This home has no automations.' : 'No automations yet.'}
+              </p>
+            )}
+            <DraggableGrid
+              itemIds={itemIds}
+              onReorder={(order) => { setOptimisticOrder(order); onReorderCards?.(order); }}
+              enabled={canReorder}
+              touchMode={touchMode}
+              renderDragOverlay={(activeId) => {
+                const card = cards.find(c => cardKey(c) === activeId);
+                // Lifted out of the plate, a row has nothing behind it, so the
+                // copy under the finger carries a plate of its own.
+                return card ? (
+                  <div className={`automation-list w-full rounded-[1.3rem] opacity-95 shadow-lg backdrop-blur-xl ${isDarkBackground ? 'bg-neutral-900/80' : 'bg-white/90'}`}>
+                    {renderCard(card)}
+                  </div>
+                ) : null;
+              }}
             >
-              <Plus className={`${compact ? 'h-3.5 w-3.5' : 'h-4 w-4'}`} />
-              <span className={`${compact ? 'text-xs' : 'text-sm'}`}>Create</span>
-            </button>}
+              <div className="automation-list__items flex flex-col">
+                {cards.map(card => (
+                  <SortableItem key={cardKey(card)} id={cardKey(card)} disabled={!canReorder}>
+                    <DragHandleArea>{renderCard(card)}</DragHandleArea>
+                  </SortableItem>
+                ))}
+
+                {/* No "New Automation" row: a new automation starts from ⋯ →
+                    Create → Automation, which opens the same Apple Home /
+                    Homecast choice over this page (Rob, 2026-12-03). */}
+              </div>
+            </DraggableGrid>
           </div>
-          </DraggableGrid>
         </div>
       </AnimatedCollapse>
 
-      {/* Detail dialog */}
-      {selectedAutomation && (
+      {/* A share link's page cannot edit, so an Apple Home row opens its
+          read-only details there. Everywhere else a row opens the editor. */}
+      {readOnly && selectedAutomation && (
         <AutomationDetailDialog
           open={detailOpen}
           onOpenChange={setDetailOpen}
           automation={selectedAutomation}
-          onEdit={handleEdit}
-          onDeleted={handleDeleted}
+          onEdit={() => {}}
+          onDeleted={() => {}}
           onUpdated={() => refetch()}
+          readOnly
         />
       )}
 
@@ -412,14 +462,11 @@ export function AutomationsSection({
               }`}
             >
               <img src="/homekit_logo.png" alt="HomeKit" className="h-10 w-10 mb-3" />
-              <div className="text-sm font-semibold mb-1">HomeKit</div>
-              <p className="text-[11px] text-muted-foreground mb-3">
-                Simple trigger and action rules that run natively on your Apple Home hub.
-              </p>
+              <div className="text-sm font-semibold mb-3">HomeKit</div>
               <ul className="text-[11px] text-muted-foreground space-y-1 text-left w-full">
                 <li className="flex items-start gap-1.5"><Check className="h-3 w-3 mt-0.5 shrink-0 text-muted-foreground/60" /> Runs on Apple Home hub</li>
                 <li className="flex items-start gap-1.5"><Check className="h-3 w-3 mt-0.5 shrink-0 text-muted-foreground/60" /> Single trigger and action</li>
-                <li className="flex items-start gap-1.5"><Check className="h-3 w-3 mt-0.5 shrink-0 text-muted-foreground/60" /> Time and device triggers</li>
+                <li className="flex items-start gap-1.5"><Check className="h-3 w-3 mt-0.5 shrink-0 text-muted-foreground/60" /> Time and accessory triggers</li>
                 <li className="flex items-start gap-1.5"><Check className="h-3 w-3 mt-0.5 shrink-0 text-muted-foreground/60" /> Works without relay</li>
               </ul>
               <Button variant="outline" size="sm" className="mt-4 w-full" disabled={relayNeedsUpdate || relayCannotEdit}>
@@ -435,10 +482,7 @@ export function AutomationsSection({
               className="flex flex-col items-center text-center rounded-xl border p-4 transition-all hover:border-primary/40 hover:shadow-sm"
             >
               <img src="/icon-192.png" alt="Homecast" className="h-10 w-10 rounded-lg mb-3" />
-              <div className="text-sm font-semibold mb-1">Homecast</div>
-              <p className="text-[11px] text-muted-foreground mb-3">
-                Visual flow editor with multiple triggers, conditions, logic, and actions.
-              </p>
+              <div className="text-sm font-semibold mb-3">Homecast</div>
               <ul className="text-[11px] text-muted-foreground space-y-1 text-left w-full">
                 <li className="flex items-start gap-1.5"><Check className="h-3 w-3 mt-0.5 shrink-0 text-muted-foreground/60" /> Runs on Homecast Relay</li>
                 <li className="flex items-start gap-1.5"><Check className="h-3 w-3 mt-0.5 shrink-0 text-muted-foreground/60" /> Multiple triggers and actions</li>

@@ -29,7 +29,7 @@ describe('apple-app-site-association', () => {
     // Every one of these is a page with a reader. A banner on any of them is
     // the bug: it moves the viewport out from under the fixed wallpaper.
     const readable = [
-      '/', '/portal', '/portal/*', '/pricing', '/how-it-works',
+      '/', '/portal', '/portal/*', '/plans', '/pricing', '/how-it-works',
       '/terms', '/privacy', '/cookies', '/login', '/signup', '/delete-account',
     ];
     for (const path of readable) {

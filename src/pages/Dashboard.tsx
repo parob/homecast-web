@@ -12,6 +12,7 @@ import { useQuery, useLazyQuery, useMutation, useApolloClient } from '@apollo/cl
 import {
   DndContext,
   closestCenter,
+  type CollisionDetection,
   pointerWithin,
   rectIntersection,
   KeyboardSensor,
@@ -38,15 +39,20 @@ import {
 // `window.CSS.escape` resolve to this object and fail to type-check.
 import { CSS as DndCSS } from '@dnd-kit/utilities';
 import { useAuth } from '@/contexts/AuthContext';
-import { GET_SESSIONS, SET_SERVICE_GROUP, GET_SETTINGS, UPDATE_SETTINGS, GET_COLLECTIONS, GET_CONNECTION_DEBUG_INFO, GET_ROOM_GROUPS, GET_STORED_ENTITY_LAYOUT, GET_STORED_ENTITIES, GET_ACCOUNT, GET_PENDING_INVITATIONS, GET_VERSION, GET_MY_ENROLLMENTS } from '@/lib/graphql/queries';
-import { SET_CHARACTERISTIC, UPDATE_COLLECTION, DELETE_COLLECTION, DELETE_ROOM_GROUP, UPDATE_ROOM_GROUP, CREATE_CHECKOUT_SESSION, CREATE_PORTAL_SESSION, DOWNGRADE_TO_STANDARD, ACCEPT_HOME_INVITATION, REJECT_HOME_INVITATION, DISMISS_HOME, EXECUTE_SCENE } from '@/lib/graphql/mutations';
-import type { GetSessionsResponse, Session, HomeKitHome, HomeKitAccessory, HomeKitAutomation, HomeKitRoom, HomeKitServiceGroup, GetServiceGroupsResponse, SetServiceGroupResponse, SetCharacteristicResponse, GetSettingsResponse, UpdateSettingsResponse, UserSettingsData, PinnedTab, Collection, CollectionGroup, CollectionPayload, GetConnectionDebugInfoResponse, StoredEntity, RoomGroupData, GetCollectionsResponse, GetStoredEntitiesResponse, UpdateCollectionResponse, BackgroundSettings, GetStoredEntityLayoutResponse, GetAccountResponse, CreateCheckoutSessionResponse, CreatePortalSessionResponse, DowngradeToStandardResponse, GetPendingInvitationsResponse, AcceptHomeInvitationResponse, RejectHomeInvitationResponse, MyCloudManagedEnrollmentsResponse } from '@/lib/graphql/types';
+import { GET_SESSIONS, SET_SERVICE_GROUP, GET_SETTINGS, UPDATE_SETTINGS, GET_COLLECTIONS, GET_CONNECTION_DEBUG_INFO, GET_STORED_ENTITY_LAYOUT, GET_STORED_ENTITIES, GET_ACCOUNT, GET_PENDING_INVITATIONS, GET_VERSION, GET_MY_ENROLLMENTS } from '@/lib/graphql/queries';
+import { SET_CHARACTERISTIC, UPDATE_COLLECTION, DELETE_COLLECTION, CREATE_CHECKOUT_SESSION, CREATE_PORTAL_SESSION, ACCEPT_HOME_INVITATION, REJECT_HOME_INVITATION, DISMISS_HOME, EXECUTE_SCENE } from '@/lib/graphql/mutations';
+import type { GetSessionsResponse, Session, HomeKitHome, HomeKitAccessory, HomeKitAutomation, HomeKitRoom, HomeKitServiceGroup, GetServiceGroupsResponse, SetServiceGroupResponse, SetCharacteristicResponse, GetSettingsResponse, UpdateSettingsResponse, UserSettingsData, PinnedTab, Collection, CollectionPayload, GetConnectionDebugInfoResponse, GetCollectionsResponse, GetStoredEntitiesResponse, UpdateCollectionResponse, BackgroundSettings, GetStoredEntityLayoutResponse, GetAccountResponse, CreateCheckoutSessionResponse, CreatePortalSessionResponse, GetPendingInvitationsResponse, AcceptHomeInvitationResponse, RejectHomeInvitationResponse, MyCloudManagedEnrollmentsResponse } from '@/lib/graphql/types';
 import { getDisplayName, parseCollectionPayload, DEVICE_SETTING_KEYS, getDeviceSettings } from '@/lib/graphql/types';
 import { useAccessoryUpdates } from '@/hooks/useAccessoryUpdates';
 import { useNativeHeaderActive } from '@/hooks/useNativeHeader';
 import { useDebugDockHeight } from '@/lib/debug-dock';
 import { sidebarWidthCss } from '@/lib/sidebar-width';
-import { activateHeaderControl, publishRefreshDone, type NativeHeaderRefreshKind, type NativeHeaderMenuSection, type NativeHeaderNavItem, type NativeHeaderNavSection, NATIVE_HEADER_COVER_ATTR } from '@/native/native-header';
+import { roomContainerAttributes, roomContainerSelector } from '@/lib/room-container';
+import { pointAt } from '@/lib/agent-point';
+import { captureForAgent } from '@/lib/agent-screen';
+import { localServingForAgent } from '@/lib/agent-local';
+import { activateHeaderControl, nativeHeaderDrawsAgent, publishRefreshDone, type NativeHeaderRefreshKind, type NativeHeaderMenuSection, type NativeHeaderNavItem, type NativeHeaderNavSection, NATIVE_HEADER_COVER_ATTR } from '@/native/native-header';
+import { claimStatusBarPage } from '@/native/status-bar';
 import { getRoomSymbol } from '@/components/widgets/roomIcons';
 import { serverConnection, getDeviceId } from '@/server/connection';
 import { trackWrite, accessoryKey, groupKey } from '@/lib/pending-writes';
@@ -64,7 +70,8 @@ import { markBoot, reportColdStart } from '@/lib/boot-timing';
 import { buildRelayOfflineSnapshot, logRelayOfflineBanner } from '@/lib/relay-diagnostics';
 import { browserLogger } from '@/lib/browser-logger';
 import { useEntitySync } from '@/hooks/useEntitySync';
-import { useHomeLayout, useRoomLayout, useCollectionLayout, useCollectionGroupLayout, useRoomGroupLayout } from '@/hooks/useEntityLayout';
+import { isInfoDevice } from '@/lib/info-device';
+import { useHomeLayout, useRoomLayout, useCollectionLayout } from '@/hooks/useEntityLayout';
 import type { HomeLayoutData, RoomLayoutData } from '@/lib/graphql/types';
 import { MasonryGrid } from '@/components/MasonryGrid';
 import { AreaSummary } from '@/components/summary';
@@ -76,20 +83,50 @@ import {
 } from '@/lib/summary-sections';
 import { AutomationsSection } from '@/components/automations/AutomationsSection';
 import { SceneGridSizing } from '@/components/scenes/SceneGridSizing';
-import { useSceneCards, cardKey, type Card as SceneGridCard } from '@/components/scenes/ScenesSection';
+import { useSceneCards, cardKey, AddSceneTile, type Card as SceneGridCard } from '@/components/scenes/ScenesSection';
 import { mergeVisibleOrder } from '@/lib/scene-rooms';
 import { VirtualAccessoryEditorDialog } from '@/components/virtual-accessories/VirtualAccessoryEditorDialog';
 import { useVirtualAccessories, type VirtualTimerInfo } from '@/components/virtual-accessories/useVirtualAccessories';
+import { useAppleHome, useAppleHomeAnnouncer, useAppleHomeThings } from '@/components/apple-home/useAppleHome';
+import { AppleHomeLine } from '@/components/apple-home/AppleHomeLine';
+import { AppleHomeShowProvider, type HomeTilesHandle } from '@/components/apple-home/AppleHomeShowProvider';
+import { isTileAccessory, tilesAsAccessories } from '@/lib/apple-home/tile-rooms';
 import { VirtualAccessoryEditProvider } from '@/components/widgets/VirtualAccessoryEditContext';
 
 /**
  * Bucket name for accessories that belong to the home rather than to a room.
- * Rendered as Scenes, but internally it still needs a unique
- * name because rooms are grouped by name. The NUL prefix is what stops it
+ * Rendered as Whole home — accessories only; every scene with no room, the
+ * two-way Homecast ones (All lights, All fans) included, is in the Scenes row
+ * — but internally it still needs a unique name because rooms are grouped by name. The NUL prefix is what stops it
  * colliding with a real room someone actually named "home-level", so it has to
- * stay in memory: see HOME_LEVEL_CONTEXT_ID for the form that gets stored.
+ * stay in memory: see HOME_LEVEL_CONTEXT_ID for the form that gets stored, and
+ * lib/room-container for how the shelf is marked in the DOM (never by this name).
  */
+/**
+ * The page's tile grid, read off the first one on screen: the width of one
+ * column plus its gap, and how many columns there are. Null where there is no
+ * such grid (the Automations page, a home still loading).
+ */
+function measureTileGrid(): { unit: number; columns: number } | null {
+  if (typeof document === 'undefined') return null;
+  const grid = Array.from(document.querySelectorAll<HTMLElement>('main [data-agent-device-grid].grid'))
+    .find(element => element.clientWidth > 0);
+  if (!grid) return null;
+  const style = getComputedStyle(grid);
+  const tracks = style.gridTemplateColumns.split(' ').map(parseFloat).filter(width => width > 0);
+  if (tracks.length === 0) return null;
+  return { unit: tracks[0] + (parseFloat(style.columnGap) || 0), columns: tracks.length };
+}
+
 const HOME_LEVEL_ROOM = '\u0000home-level';
+
+/**
+ * The home's Scenes row: the scenes you run, Apple Home's and Homecast's alike,
+ * drawn as buttons. It shared HOME_LEVEL_ROOM's shelf with roomless accessories
+ * and the two-way scenes, so one heading held four kinds of card. Its own
+ * bucket (and SCENES_CONTEXT_ID for what it stores) keeps it apart.
+ */
+const SCENES_ROW = '\u0000scenes';
 
 /**
  * The shelf's id for anything that persists — item order, hidden groups and
@@ -99,6 +136,13 @@ const HOME_LEVEL_ROOM = '\u0000home-level';
  * every save of this shelf in cloud mode.
  */
 const HOME_LEVEL_CONTEXT_ID = 'home-level';
+/**
+ * The Scenes row's stored id. Its order falls back to the one saved under
+ * HOME_LEVEL_CONTEXT_ID, where scene cards used to be arranged, so nobody's
+ * arrangement is lost by the split.
+ */
+const SCENES_CONTEXT_ID = 'scenes';
+
 
 /**
  * Ancestor crumbs in the title bar. They keep the dimmed weight of the plain
@@ -112,16 +156,21 @@ import type { VirtualAccessoryDefinition } from '@/automation/types/automation';
 import { DragHandleArea } from '@/components/shared/DragHandleArea';
 import { SortableItem } from '@/components/shared/SortableItem';
 import { LazyWidget } from '@/components/shared/LazyWidget';
+import { HouseFilled } from '@/components/shared/HouseFilled';
 import { AppBootFallback, SidebarRowsSkeleton, AccessoryGridSkeleton } from '@/components/LoadingSkeletons';
 import { DraggableGrid, useDraggableGrid } from '@/components/shared/DraggableGrid';
-import { ExpandedOverlay } from '@/components/shared/ExpandedOverlay';
+import { dismissExpandedOverlays, ExpandedOverlay } from '@/components/shared/ExpandedOverlay';
 import { EdgeSampleSlivers } from '@/components/shared/EdgeSampleSlivers';
 import { AdBanner } from '@/components/ads/AdBanner';
+import { HomeAccessoriesProvider } from '@/contexts/HomeAccessoriesContext';
 import { DealsProvider, useDeals } from '@/contexts/DealsContext';
-import { HistoryProvider, useHistory, type AnalyticsScope } from '@/contexts/HistoryContext';
+import { HistoryProvider, SharedHistoryProvider, useHistory, type AnalyticsScope } from '@/contexts/HistoryContext';
 import { HistoryDialog, type HistoryTarget } from '@/components/widgets/HistoryDialog';
 const AnalyticsContent = React.lazy(() => import('@/components/home-analytics/AnalyticsContent'));
 import { useAnalyticsScope } from '@/components/home-analytics/scope';
+import { MEASURES } from '@/history/categories';
+import { canonicalHistoryType } from '@/history/keys';
+import { settingsForWindow } from '@/components/home-analytics/address';
 import type { SeriesSel as ExplorerSeriesSel } from '@/components/home-analytics/types';
 import { getRecordableCharacteristics, sortByHistoryImportance } from '@/components/automations/characteristics';
 import { charLabel } from '@/components/automations/format';
@@ -145,7 +194,7 @@ import { MobileTabBar, type PinnedTabStatus } from '@/components/layout/MobileTa
 import { PinnedControl } from '@/components/layout/PinnedControl';
 import { PinnedActionCard, PinnedSceneCard } from '@/components/layout/PinnedRunCard';
 import { pinnedContextLabel } from '@/lib/pinned-context';
-import { MAX_PINNED_TABS, pinKey, type PinTarget } from '@/lib/pinned-tabs';
+import { MAX_PINNED_TABS, isPinnableType, pinKey, type PinTarget } from '@/lib/pinned-tabs';
 import { PinnedTabsProvider, type PinnedTabsActions } from '@/contexts/PinnedTabsContext';
 import { LayoutEditProvider } from '@/contexts/LayoutEditContext';
 import { LIFT_DELAY_IDLE, LIFT_DELAY_EDITING } from '@/lib/long-press';
@@ -155,8 +204,10 @@ import {
   availableWidgetSizes,
   gridHasSizedWidget,
   gridRowUnitStyle,
+  liftedWidgetClass,
   offersWidgetSizeChoice,
   resolveWidgetSize,
+  widgetGridLayout,
   widgetSizeStyle,
   withWidgetSize,
   type WidgetSize,
@@ -172,6 +223,10 @@ import { startHiddenItemEntrance } from '@/lib/hidden-item-entrance';
 /** Backstop for a drag that never reports an end. Long enough to never race a
  *  real one, short enough that a stuck mode rights itself. */
 const LIFT_WATCHDOG_MS = 8000;
+
+// How many homes the switcher shows side by side before the rest become
+// ordinary rows. The system's "medium" menu elements fit three across.
+const HOMES_PER_MENU_ROW = 3;
 
 /**
  * How long the revealed hidden things stay mounted after you have finished with
@@ -198,17 +253,13 @@ import {
   shouldFilterRoomOut,
   orderRoomsHiddenLast,
   orderMenuTreeHiddenLast,
-  hiddenRoomsFor,
-  isRoomHiddenOn,
-  isRoomHiddenAnywhere,
+  hiddenRoomsOf,
+  isRoomHiddenIn,
   toggleRoomHidden,
-  ROOM_SURFACES,
-  type RoomSurface,
 } from '@/lib/room-visibility';
 import {
-  isAccessoryHiddenOn,
+  isAccessoryHiddenIn,
   toggleAccessoryHidden,
-  type AccessorySurface,
 } from '@/lib/accessory-visibility';
 import { PinTabMenuItem } from '@/components/shared/PinTabMenuItem';
 import { deriveHomeActions, HOME_ACTION_ORDER, type HomeAction } from '@/components/actions/catalog';
@@ -248,13 +299,18 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import {
-  Home, House, Folder, RefreshCw, Lightbulb,
+  Home, House, Folder, RefreshCw, Share, Lightbulb,
   Thermometer, Loader2, Power, Sun, Moon, Lock,
   Wind, Droplets, AlertCircle, DoorOpen, DoorClosed, Camera,
-  Plug, Speaker, Tv, Globe, Layers, ChevronDown, ChevronUp, ChevronRight, ChevronLeft, Blinds,
+  Plug, Speaker, Tv, Globe, ChevronDown, ChevronUp, ChevronRight, ChevronLeft, Blinds,
   Copy, Check, Link, Key, Menu, X, LockOpen, LockKeyhole, GripVertical, Pencil, Server, RotateCcw,
-  LayoutGrid, Grid3X3, List, Settings, LogOut, SquarePen, Maximize2, Minimize2, AlertTriangle, FolderPlus, Plus,
-  Eye, EyeOff, Trash2, Share2, MoreHorizontal, Bug, ImageIcon, WifiOff, Search, ArrowDown, Pin, PinOff, FlaskConical, Cloud, Blocks, LineChart, Zap} from 'lucide-react';
+  LayoutGrid, Grid3X3, List, Settings, LogOut, SquarePen, Maximize2, Minimize2, AlertTriangle, Plus,
+  Eye, EyeOff, Trash2, MoreHorizontal, Bug, ImageIcon, WifiOff, Search, ArrowDown, Pin, PinOff, FlaskConical, Cloud, LineChart, Zap} from 'lucide-react';
+import { AgentIcon } from '@/components/icons/AgentIcon';
+import { CreateDialog } from '@/components/create/CreateDialog';
+import { uniqueKey } from '@/lib/slug';
+import { AGENT_DOCK_MIN_WIDTH, AGENT_ROOMY_MIN_WIDTH, agentColumnWidth, agentColumnWidthFor, agentPaneIsRoomy, describeAgentView, onAgentLaunch, setAgentAvailable as publishAgentAvailable, type AgentLaunch } from '@/lib/agent-launch';
+import { visibleCreateOptions, type CreateOptionId } from '@/lib/create-options';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent, DropdownMenuLabel } from '@/components/ui/dropdown-menu';
 import {
   ContextMenu,
@@ -267,17 +323,18 @@ import { toast } from 'sonner';
 import { switchEnvironment, stagingServerIsUp } from '@/lib/environment-switch';
 import { useStagingWake } from '@/hooks/useStagingWake';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
-import { useIsMobile, useIsPhone } from '@/hooks/use-mobile';
+import { useIsMobile, useMinWidth, useIsPhone } from '@/hooks/use-mobile';
 import { useEdgeSwipeOpen } from '@/hooks/useDrawerSwipe';
 import { CollectionList, CollectionDetail } from '@/components/collections';
+import { ADD_TO_COLLECTION_LABEL } from '@/components/collections/CollectionDetail';
+import { roomIdsOf, sameId } from '@/lib/collection-items';
+import { CreateCollectionDialog } from '@/components/collections/CreateCollectionDialog';
 import { ShareDialog } from '@/components/shared/ShareDialog';
 import { SettingsDialog, type SettingsTab } from '@/components/settings/SettingsDialog';
 import { DeleteAccountSection } from '@/components/settings/DeleteAccountSection';
-import { CreateRoomGroupDialog } from '@/components/room-groups';
-import { EditRoomGroupDialog } from '@/components/room-groups/EditRoomGroupDialog';
-import { AppHeader } from '@/components/layout/AppHeader';
+import { AppHeader, MAC_TITLE_BAR_INSET } from '@/components/layout/AppHeader';
 import { StagingSyncLabel, CommunityBadge } from '@/components/layout/StagingBanner';
-import { StatusBadge } from '@/components/layout/StatusBadge';
+import { ConnectionDialog, StatusBadge } from '@/components/layout/StatusBadge';
 import { useHomeServing, useHomeServingVersion } from '@/hooks/useHomeServing';
 import { unavailableHomePresentation } from '@/lib/status-badge';
 import { isHomeServed, isHomeUnserved } from '@/server/home-serving';
@@ -292,13 +349,26 @@ import { getAutoPresetId } from '@/lib/colorUtils';
 // Cloud admin components — resolved at render time (not module-load time)
 // because initCloud() is async and hasn't completed when static imports run.
 import { OnboardingOverlay } from '@/components/OnboardingOverlay';
+import { DeveloperModeProvider } from '@/contexts/DeveloperModeContext';
+import { leftMenuIsHidden, readLeftMenuHidden, writeLeftMenuHidden } from '@/lib/left-menu-preference';
 import { TutorialDialog } from '@/components/TutorialDialog';
 import type { SetupPath } from '@/components/OnboardingOverlay';
 import { SetupState, EnrollmentTrackerCard } from '@/components/SetupState';
 import { usePricing, getPricing } from '@/lib/pricing';
 import { purchasePlan, openManageSubscriptions } from '@/lib/purchase';
 import { isNativePurchaseAvailable } from '@/lib/platform';
+import { isPaidPlan } from '@/lib/plan';
+import { isDemo } from '@/demo/mode';
+import { DemoHomeBar } from '@/components/layout/DemoHomeBar';
+import { isShare } from '@/share/mode';
+import { ShareHeaderLabel, ShareStatusDot, useShareSession } from '@/share/ShareSession';
+import { hasCloudRelayHome } from '@/lib/cloud-relay-homes';
+import { rememberCheckoutIntent, takeCheckoutIntent, clearCheckoutIntent, type CheckoutIntent } from '@/lib/checkout-intent';
 import { HomecastMark } from '@/components/HomecastMark';
+
+/** One empty list, so the provider's value does not change identity before accessories load. */
+const NO_ACCESSORIES: HomeKitAccessory[] = [];
+const NO_GROUPS: HomeKitServiceGroup[] = [];
 
 const formatTimeAgo = (date: Date): string => {
   const now = new Date();
@@ -426,22 +496,15 @@ const DropIndicatorLine: React.FC<{ isInGroup?: boolean }> = ({ isInGroup }) => 
 
 // Sortable room item for drag-and-drop reordering
 interface SortableRoomItemProps {
-  onCreateHelper?: () => void;
   room: HomeKitRoom;
-  /** The home this room belongs to — gates + scopes its Analytics entry. */
-  homeId?: string;
   isSelected: boolean;
   hideAccessoryCounts: boolean;
   onSelect: () => void;
   isHiddenUi?: boolean;
   onToggleVisibility?: () => void;
-  showHiddenItems?: boolean;
-  onToggleShowHidden?: () => void;
-  /** Touch device: visibility is Edit Layout's job, so keep it out of the menu. */
+  /** Touch device: visibility is Edit's job, so keep it out of the menu. */
   touchMode?: boolean;
-  onShare?: () => void;
-  onBackgroundSettings?: () => void;
-  /** Present when this row may be pinned; the menu item handles the rest. */
+  /** Present when this row may be pinned (phone, in Edit). */
   pinTab?: PinnedTab;
   isDarkBackground?: boolean;
   dragDisabled?: boolean;
@@ -449,10 +512,38 @@ interface SortableRoomItemProps {
   editMode?: boolean;
 }
 
-const SortableRoomItem: React.FC<SortableRoomItemProps> = ({ onCreateHelper, room, homeId, isSelected, hideAccessoryCounts, onSelect, isHiddenUi, onToggleVisibility, showHiddenItems, onToggleShowHidden, onShare, onBackgroundSettings, pinTab, isDarkBackground, dragDisabled, disableContextMenu, editMode, touchMode }) => {
-  // Rendered inside HistoryProvider — context, not props (28 forwarding
-  // components is how menu items end up wired in exactly one place).
-  const { analyticsAvailableFor, openAnalytics } = useHistory();
+/**
+ * A page of the home that is not a room — today, Automations, and only on a
+ * share link, which has no ⋯ menu to open it from. It sits in the home's list
+ * above the rooms and looks like one, but it is fixed: nothing to reorder,
+ * hide, share or pin, so it carries no drag handle and no menu.
+ */
+const SidebarPageRow: React.FC<{
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+  isSelected: boolean;
+  onSelect: () => void;
+  isDarkBackground?: boolean;
+  testId?: string;
+}> = ({ icon: Icon, label, isSelected, onSelect, isDarkBackground, testId }) => (
+  <button
+    type="button"
+    data-testid={testId}
+    data-tour={testId}
+    aria-current={isSelected ? 'page' : undefined}
+    onClick={onSelect}
+    className={`relative mb-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors ${
+      isDarkBackground
+        ? `${isSelected ? 'bg-primary text-primary-foreground' : 'text-white hover:bg-white/10'}`
+        : `${isSelected ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`
+    }`}
+  >
+    <Icon className="h-4 w-4" />
+    <span className="flex-1 truncate text-left">{label}</span>
+  </button>
+);
+
+const SortableRoomItem: React.FC<SortableRoomItemProps> = ({ room, isSelected, hideAccessoryCounts, onSelect, isHiddenUi, onToggleVisibility, pinTab, isDarkBackground, dragDisabled, disableContextMenu, editMode, touchMode }) => {
   const {
     attributes,
     listeners,
@@ -516,7 +607,10 @@ const SortableRoomItem: React.FC<SortableRoomItemProps> = ({ onCreateHelper, roo
     </div>
   );
 
-  if (disableContextMenu) return innerContent;
+  // Not on touch, where the row carries a hide badge in Edit. And nothing but
+  // Hide: Share, Analytics and Background are about the page you are on, so
+  // they are in ⋯ once you open it — the left menu is for getting around.
+  if (disableContextMenu || touchMode || !onToggleVisibility) return innerContent;
 
   return (
     <ContextMenu>
@@ -524,66 +618,19 @@ const SortableRoomItem: React.FC<SortableRoomItemProps> = ({ onCreateHelper, roo
         {innerContent}
       </ContextMenuTrigger>
       <ContextMenuContent>
-        {onShare && (
-          <ContextMenuItem onClick={onShare}>
-            <Share2 className="h-4 w-4 mr-2" />
-            Share Room
-          </ContextMenuItem>
-        )}
-        {pinTab && <PinTabMenuItem tab={pinTab} />}
-        {analyticsAvailableFor(homeId) && (
-          <ContextMenuItem onClick={() => openAnalytics({ level: 'category', category: 'climate', room: room.name, homeId })}>
-            <LineChart className="h-4 w-4 mr-2" />
-            Analytics
-          </ContextMenuItem>
-        )}
-        {/* A room can't contain a room group, but it can contain a helper
-            accessory — so this is offered where Create Room Group isn't. */}
-        {onCreateHelper && (
-          <ContextMenuItem onClick={onCreateHelper}>
-            <Blocks className="h-4 w-4 mr-2" />
-            Add Accessory
-          </ContextMenuItem>
-        )}
-        {/* Not on touch: the row carries a hide badge in Edit Layout, and
-            offering the same job twice means one of them is the wrong habit. */}
-        {onToggleVisibility && !touchMode && (
-          <ContextMenuItem onClick={onToggleVisibility}>
-            {isHiddenUi ? (
-              <>
-                <Eye className="h-4 w-4 mr-2" />
-                Unhide Room
-              </>
-            ) : (
-              <>
-                <EyeOff className="h-4 w-4 mr-2" />
-                Hide Room
-              </>
-            )}
-          </ContextMenuItem>
-        )}
-        {onBackgroundSettings && (
-          <ContextMenuItem onClick={onBackgroundSettings}>
-            <ImageIcon className="h-4 w-4 mr-2" />
-            Set Room Background
-          </ContextMenuItem>
-        )}
-        {(onShare || onToggleVisibility || onBackgroundSettings) && onToggleShowHidden && !touchMode && <ContextMenuSeparator />}
-        {onToggleShowHidden && !touchMode && (
-          <ContextMenuItem onClick={onToggleShowHidden}>
-            {showHiddenItems ? (
-              <>
-                <EyeOff className="h-4 w-4 mr-2" />
-                Hide Hidden Items
-              </>
-            ) : (
-              <>
-                <Eye className="h-4 w-4 mr-2" />
-                Show Hidden Items
-              </>
-            )}
-          </ContextMenuItem>
-        )}
+        <ContextMenuItem onClick={onToggleVisibility}>
+          {isHiddenUi ? (
+            <>
+              <Eye className="h-4 w-4 mr-2" />
+              Unhide {room.name}
+            </>
+          ) : (
+            <>
+              <EyeOff className="h-4 w-4 mr-2" />
+              Hide {room.name}
+            </>
+          )}
+        </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
   );
@@ -596,232 +643,16 @@ const animateLayoutChangesNoSnapBack: AnimateLayoutChanges = (args) => {
   return defaultAnimateLayoutChanges(args);
 };
 
-// Tree item structure for sidebar rooms/room groups
+// One row of the sidebar's room list.
 interface TreeItem {
   id: string;
-  type: 'room' | 'roomGroup';
-  data: HomeKitRoom | { id: string; entityId: string; name: string; roomIds: string[]; roomCount: number };
+  type: 'room';
+  data: HomeKitRoom;
   children: TreeItem[];
 }
 
-// Sortable room group item for sidebar display (expandable with rooms inside)
-interface SortableRoomGroupItemProps {
-  id: string;
-  group: { id: string; entityId: string; name: string; roomIds: string[]; roomCount: number };
-  isExpanded: boolean;
-  isSelected?: boolean;
-  hasSelectedChild?: boolean;
-  onSelect: () => void;
-  onEdit?: () => void;
-  onShare?: () => void;
-  onDelete?: () => void;
-  onBackgroundSettings?: () => void;
-  hideAccessoryCounts?: boolean;
-  isDarkBackground?: boolean;
-  children?: React.ReactNode;
-  dropZone?: 'before' | 'inside' | 'after' | null;
-  editMode?: boolean;
-  /** No right-click menu — a touch device, where a long press is a lift. */
-  disableContextMenu?: boolean;
-}
-
-const SortableRoomGroupItem: React.FC<SortableRoomGroupItemProps> = ({
-  id,
-  group,
-  isExpanded,
-  isSelected,
-  hasSelectedChild,
-  onSelect,
-  onEdit,
-  onShare,
-  onDelete,
-  onBackgroundSettings,
-  hideAccessoryCounts,
-  isDarkBackground,
-  children,
-  dropZone,
-  editMode,
-  disableContextMenu,
-}) => {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id, animateLayoutChanges: animateLayoutChangesNoSnapBack });
-
-  const style = {
-    transform: DndCSS.Translate.toString(transform),
-    transition,
-    opacity: isDragging ? 0.5 : 1,
-  };
-
-  const roomGroupWiggleOffset = editMode ? { '--wiggle-offset': `${(group.id.charCodeAt(0) % 5) * 0.05}deg` } as React.CSSProperties : undefined;
-
-  // Named so the menu can wrap it or not without the row itself being written
-  // twice — this row sits *inside* the drag-handle div, so a second copy is a
-  // second place to forget the handle.
-  const groupRow = (
-    <button
-      onClick={(e) => {
-        e.stopPropagation();
-        e.preventDefault();
-        onSelect();
-      }}
-      className={`relative flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors ${isDragging ? 'cursor-grabbing' : ''} ${
-        isDarkBackground
-          ? `${hasSelectedChild ? 'text-white bg-white/10' : isSelected ? 'bg-primary text-primary-foreground' : 'text-white hover:bg-white/10'}`
-          : `${hasSelectedChild ? 'bg-muted' : isSelected ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`
-      } ${dropZone === 'inside' ? 'ring-2 ring-primary ring-inset' : ''}`}
-    >
-      <Layers className="h-4 w-4" />
-      <span className="flex-1 truncate text-left">{group.name}</span>
-      {!hideAccessoryCounts && (
-        <span className={`text-xs ${isDarkBackground ? 'text-white/60' : isSelected && !hasSelectedChild ? 'text-primary-foreground/70' : 'text-muted-foreground'}`}>
-          {group.roomCount}
-        </span>
-      )}
-    </button>
-  );
-
-  return (
-    // Outer container moves with transform, but doesn't capture drag events
-    <div ref={setNodeRef} style={style} data-room-group-entity-id={group.entityId} data-sortable-id={id}>
-      {dropZone === 'before' && <div className="h-1 bg-primary rounded-full mb-1" />}
-      {/* Only the header has drag listeners */}
-      <div {...attributes} {...listeners} className={`cursor-pointer ${editMode ? 'wiggle' : ''}`} style={roomGroupWiggleOffset} onClick={(e) => { e.preventDefault(); onSelect(); }}>
-        {disableContextMenu ? groupRow : (
-        <ContextMenu>
-          <ContextMenuTrigger asChild>{groupRow}</ContextMenuTrigger>
-          <ContextMenuContent>
-            <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground">
-              {group.name}
-            </div>
-            {onEdit && (
-              <ContextMenuItem onClick={onEdit}>
-                <Pencil className="h-4 w-4 mr-2" />
-                Edit Room Group
-              </ContextMenuItem>
-            )}
-            {onShare && (
-              <ContextMenuItem onClick={onShare}>
-                <Share2 className="h-4 w-4 mr-2" />
-                Share Room Group
-              </ContextMenuItem>
-            )}
-            {onDelete && (
-              <ContextMenuItem onClick={onDelete} className="text-destructive focus:text-destructive">
-                <Trash2 className="h-4 w-4 mr-2" />
-                Delete Room Group
-              </ContextMenuItem>
-            )}
-            {onBackgroundSettings && (
-              <ContextMenuItem onClick={onBackgroundSettings}>
-                <ImageIcon className="h-4 w-4 mr-2" />
-                Set Room Group Background
-              </ContextMenuItem>
-            )}
-          </ContextMenuContent>
-        </ContextMenu>
-        )}
-      </div>
-      {/* Children inside the container so they move with the group */}
-      {children}
-      {dropZone === 'after' && <div className="h-1 bg-primary rounded-full mt-1" />}
-    </div>
-  );
-};
-
-// Sortable room item for inside room groups (simpler version)
-interface SortableGroupRoomItemProps {
-  id: string; // Explicit sortable ID (prefixed for grouped rooms)
-  room: HomeKitRoom;
-  isSelected: boolean;
-  hideAccessoryCounts?: boolean;
-  onSelect: () => void;
-  onBackgroundSettings?: () => void;
-  disabled?: boolean;
-  editMode?: boolean;
-  /** No right-click menu — a touch device, where a long press is a lift. */
-  disableContextMenu?: boolean;
-}
-
-const SortableGroupRoomItem: React.FC<SortableGroupRoomItemProps> = ({
-  id,
-  room,
-  isSelected,
-  hideAccessoryCounts,
-  onSelect,
-  onBackgroundSettings,
-  disabled,
-  editMode,
-  disableContextMenu,
-}) => {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id, animateLayoutChanges: animateLayoutChangesNoSnapBack, disabled });
-
-  const style = {
-    transform: DndCSS.Translate.toString(transform),
-    transition,
-    opacity: isDragging ? 0.5 : 1,
-  };
-
-  const RoomIcon = getRoomIcon(room.name);
-  const groupRoomWiggleOffset = editMode ? { '--wiggle-offset': `${(room.id.charCodeAt(0) % 5) * 0.05}deg` } as React.CSSProperties : undefined;
-
-  // Named rather than written twice: this row *is* the drag handle, so a second
-  // copy is a second place to drop {...attributes} {...listeners}.
-  const roomRow = (
-    <button
-      {...attributes}
-      {...listeners}
-      onClick={(e) => { e.stopPropagation(); onSelect(); }}
-      className={`relative flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors ${
-        isDragging ? 'cursor-grabbing' : ''
-      } ${isSelected ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`}
-    >
-      <RoomIcon className="h-4 w-4" />
-      <span className="flex-1 truncate">{room.name}</span>
-      {!hideAccessoryCounts && (
-        <span className="text-xs text-muted-foreground">
-          {room.accessoryCount}
-        </span>
-      )}
-    </button>
-  );
-
-  return (
-    <div ref={setNodeRef} style={style} data-sortable-id={id} className="cursor-pointer" onClick={onSelect}>
-      <div className={editMode ? 'wiggle' : ''} style={groupRoomWiggleOffset}>
-      {disableContextMenu ? roomRow : (
-      <ContextMenu>
-        <ContextMenuTrigger asChild>{roomRow}</ContextMenuTrigger>
-        <ContextMenuContent>
-          {onBackgroundSettings && (
-            <ContextMenuItem onClick={onBackgroundSettings}>
-              <ImageIcon className="h-4 w-4 mr-2" />
-              Set Room Background
-            </ContextMenuItem>
-          )}
-        </ContextMenuContent>
-      </ContextMenu>
-      )}
-      </div>
-    </div>
-  );
-};
-
 // Sortable home item for drag-and-drop reordering
 interface SortableHomeItemProps {
-  onShare?: () => void;
   home: HomeKitHome;
   isSelected: boolean;
   hasSelectedChild?: boolean;
@@ -831,15 +662,9 @@ interface SortableHomeItemProps {
   onToggleVisibility?: () => void;
   onDismiss?: () => void;
   isLoading?: boolean;
-  showHiddenItems?: boolean;
-  onToggleShowHidden?: () => void;
-  /** Touch device: visibility is Edit Layout's job, so keep it out of the menu. */
+  /** Touch device: visibility is Edit's job, so keep it out of the menu. */
   touchMode?: boolean;
-  onCreateRoomGroup?: () => void;
-  onCreateHelper?: () => void;
-  onBackgroundSettings?: () => void;
-  onCloudRelay?: () => void;
-  /** Present when this row may be pinned; the menu item handles the rest. */
+  /** Present when this row may be pinned (phone, in Edit). */
   pinTab?: PinnedTab;
   dragDisabled?: boolean;
   disableContextMenu?: boolean;
@@ -849,8 +674,7 @@ interface SortableHomeItemProps {
   tourId?: string;
 }
 
-const SortableHomeItem: React.FC<SortableHomeItemProps> = ({ home, isSelected, hasSelectedChild, hideAccessoryCounts, onSelect, isHiddenUi, onToggleVisibility, onDismiss, isLoading, showHiddenItems, onToggleShowHidden, onShare, onCreateRoomGroup, onCreateHelper, onBackgroundSettings, onCloudRelay, pinTab, dragDisabled, disableContextMenu, children, isDarkBackground, editMode, touchMode, tourId }) => {
-  const { analyticsAvailableFor, openAnalytics } = useHistory();
+const SortableHomeItem: React.FC<SortableHomeItemProps> = ({ home, isSelected, hasSelectedChild, hideAccessoryCounts, onSelect, isHiddenUi, onToggleVisibility, onDismiss, isLoading, pinTab, dragDisabled, disableContextMenu, children, isDarkBackground, editMode, touchMode, tourId }) => {
   const {
     attributes,
     listeners,
@@ -908,8 +732,9 @@ const SortableHomeItem: React.FC<SortableHomeItemProps> = ({ home, isSelected, h
     </div>
   );
 
-  if (disableContextMenu) return (
-    <div>
+  const hasMenu = (!!onToggleVisibility && !touchMode) || !!onDismiss;
+  if (disableContextMenu || !hasMenu) return (
+    <div data-tour={tourId}>
       {buttonContent}
       {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
       <div onClick={(e) => e.stopPropagation()}>
@@ -925,80 +750,34 @@ const SortableHomeItem: React.FC<SortableHomeItemProps> = ({ home, isSelected, h
           {buttonContent}
         </ContextMenuTrigger>
         <ContextMenuContent>
-          {onShare && (
-            <ContextMenuItem data-tour="sidebar-home-share-item" onClick={onShare}>
-              <Share2 className="h-4 w-4 mr-2" />
-              Share Home
-            </ContextMenuItem>
-          )}
-          {pinTab && <PinTabMenuItem tab={pinTab} />}
-          {analyticsAvailableFor(home.id) && (
-            <ContextMenuItem onClick={() => openAnalytics({ level: 'home', homeId: home.id })}>
-              <LineChart className="h-4 w-4 mr-2" />
-              Analytics
-            </ContextMenuItem>
-          )}
-          {onCreateRoomGroup && (
-            <ContextMenuItem onClick={onCreateRoomGroup}>
-              <Layers className="h-4 w-4 mr-2" />
-              Add Room Group
-            </ContextMenuItem>
-          )}
-          {onCreateHelper && (
-            <ContextMenuItem onClick={onCreateHelper}>
-              <Blocks className="h-4 w-4 mr-2" />
-              Add Accessory
-            </ContextMenuItem>
-          )}
-            {/* Not on touch - see SortableRoomItem. */}
+          {/* Hide, and Remove for a home nothing serves any more — what is
+              about this row itself. Share, Analytics and Background are about
+              the page you are on, and are in ⋯ once you open it. */}
           {onToggleVisibility && !touchMode && (
             <ContextMenuItem onClick={onToggleVisibility}>
               {isHiddenUi ? (
                 <>
                   <Eye className="h-4 w-4 mr-2" />
-                  Unhide Home
+                  Unhide {home.name}
                 </>
               ) : (
                 <>
                   <EyeOff className="h-4 w-4 mr-2" />
-                  Hide Home
+                  Hide {home.name}
                 </>
               )}
             </ContextMenuItem>
           )}
+          {/* Last and set apart, so the one item that loses you a home is
+              not the neighbour of the one that changes its wallpaper. */}
           {onDismiss && (
-            <ContextMenuItem onClick={onDismiss} className="text-destructive">
-              <Trash2 className="h-4 w-4 mr-2" />
-              Remove Home
-            </ContextMenuItem>
-          )}
-          {onBackgroundSettings && (
-            <ContextMenuItem onClick={onBackgroundSettings}>
-              <ImageIcon className="h-4 w-4 mr-2" />
-              Set Home Background
-            </ContextMenuItem>
-          )}
-          {onCloudRelay && (
-            <ContextMenuItem onClick={onCloudRelay}>
-              <Cloud className="h-4 w-4 mr-2" />
-              Cloud Relay
-            </ContextMenuItem>
-          )}
-          {(onShare || onCreateRoomGroup || onToggleVisibility || onBackgroundSettings) && onToggleShowHidden && !touchMode && <ContextMenuSeparator />}
-          {onToggleShowHidden && !touchMode && (
-            <ContextMenuItem onClick={onToggleShowHidden}>
-              {showHiddenItems ? (
-                <>
-                  <EyeOff className="h-4 w-4 mr-2" />
-                  Hide Hidden Items
-                </>
-              ) : (
-                <>
-                  <Eye className="h-4 w-4 mr-2" />
-                  Show Hidden Items
-                </>
-              )}
-            </ContextMenuItem>
+            <>
+              <ContextMenuSeparator />
+              <ContextMenuItem onClick={onDismiss} className="text-destructive">
+                <Trash2 className="h-4 w-4 mr-2" />
+                Remove Home
+              </ContextMenuItem>
+            </>
           )}
         </ContextMenuContent>
       </ContextMenu>
@@ -1007,122 +786,6 @@ const SortableHomeItem: React.FC<SortableHomeItemProps> = ({ home, isSelected, h
         {children}
       </div>
     </div>
-  );
-};
-
-// Sortable group item for collection groups drag-and-drop reordering
-interface SortableGroupItemProps {
-  group: { id: string; name: string };
-  isSelected: boolean;
-  onSelect: () => void;
-  accessoryCount?: number;
-  hideAccessoryCounts?: boolean;
-  onShare?: () => void;
-  onSelectAccessories?: () => void;
-  onRename?: () => void;
-  onDelete?: () => void;
-  onBackgroundSettings?: () => void;
-  /** Present when this row may be pinned; the menu item handles the rest. */
-  pinTab?: PinnedTab;
-  isDarkBackground?: boolean;
-  dragDisabled?: boolean;
-  disableContextMenu?: boolean;
-  editMode?: boolean;
-}
-
-const SortableGroupItem: React.FC<SortableGroupItemProps> = ({ group, isSelected, onSelect, accessoryCount = 0, hideAccessoryCounts, onShare, onSelectAccessories, onRename, onDelete, onBackgroundSettings, pinTab, isDarkBackground, dragDisabled, disableContextMenu, editMode }) => {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id: group.id, disabled: dragDisabled });
-
-  const style = {
-    transform: DndCSS.Translate.toString(transform),
-    transition,
-    opacity: isDragging ? 0.5 : 1,
-  };
-
-  const groupItemWiggleOffset = editMode ? { '--wiggle-offset': `${(group.id.charCodeAt(0) % 5) * 0.05}deg` } as React.CSSProperties : undefined;
-
-  const innerContent = (
-    <div ref={setNodeRef} style={style} className="relative cursor-pointer" onClick={onSelect}>
-      <div className={editMode ? 'wiggle' : ''} style={groupItemWiggleOffset}>
-      <button
-        {...attributes}
-        {...listeners}
-        onClick={(e) => { e.stopPropagation(); onSelect(); }}
-        className={`relative flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors overflow-visible ${isDragging ? 'cursor-grabbing' : ''} ${editMode && pinTab ? 'pr-8' : ''} ${
-          isDarkBackground
-            ? `${isSelected ? 'bg-primary text-primary-foreground' : 'text-white hover:bg-white/10'}`
-            : `${isSelected ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`
-        }`}
-      >
-        <Layers className="h-4 w-4" />
-        <span className="flex-1 truncate text-left">{group.name}</span>
-        {!hideAccessoryCounts && !editMode && (
-          <span className={`text-xs ${
-            isDarkBackground
-              ? 'text-white/70'
-              : isSelected ? 'text-primary-foreground/70' : 'text-muted-foreground'
-          }`}>
-            {accessoryCount}
-          </span>
-        )}
-      </button>
-      </div>
-      {/* A collection group can't be hidden, so pin is the only action here. */}
-      <RowEditActions visible={!!(editMode && pinTab)} action={null} tab={pinTab} />
-    </div>
-  );
-
-  if (disableContextMenu) return innerContent;
-
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger asChild>
-        {innerContent}
-      </ContextMenuTrigger>
-      <ContextMenuContent>
-        <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground">
-          {group.name}
-        </div>
-        {onShare && (
-          <ContextMenuItem onClick={onShare}>
-            <Share2 className="h-4 w-4 mr-2" />
-            Share Group
-          </ContextMenuItem>
-        )}
-        {pinTab && <PinTabMenuItem tab={pinTab} />}
-        {onSelectAccessories && (
-          <ContextMenuItem onClick={onSelectAccessories}>
-            <Plus className="h-4 w-4 mr-2" />
-            Select Accessories
-          </ContextMenuItem>
-        )}
-        {onRename && (
-          <ContextMenuItem onClick={onRename}>
-            <Pencil className="h-4 w-4 mr-2" />
-            Rename Group
-          </ContextMenuItem>
-        )}
-        {onDelete && (
-          <ContextMenuItem onClick={onDelete} className="text-destructive focus:text-destructive">
-            <Trash2 className="h-4 w-4 mr-2" />
-            Delete Group
-          </ContextMenuItem>
-        )}
-        {onBackgroundSettings && (
-          <ContextMenuItem onClick={onBackgroundSettings}>
-            <ImageIcon className="h-4 w-4 mr-2" />
-            Set Group Background
-          </ContextMenuItem>
-        )}
-      </ContextMenuContent>
-    </ContextMenu>
   );
 };
 
@@ -1268,7 +931,59 @@ function isDemoEntityId(id: string | null | undefined): boolean {
   return typeof id === 'string' && id.startsWith('__demo_');
 }
 
+/**
+ * The Analytics gate for whoever is looking at this dashboard.
+ *
+ * Signed in, that is the account's: `HistoryProvider`, which asks which homes
+ * record. On a share link it is the link's: `SharedHistoryProvider`, fed the
+ * one answer the server gave about this share. They are two components and
+ * not a flag for the reason given there — the first polls an authenticated
+ * query, and on a link's page that query must not be skipped, it must be
+ * absent.
+ */
+function DashboardHistory({ children, onRecordingHomesChange, ...account }: React.ComponentProps<typeof HistoryProvider>) {
+  const share = useShareSession();
+  const sharedHomeId = share?.homeId ?? null;
+  const sharedAnalytics = !!share?.analyticsEnabled;
+  // The Analytics screen lists the homes that record. A link has at most one.
+  useEffect(() => {
+    if (sharedHomeId) onRecordingHomesChange?.(sharedAnalytics ? [sharedHomeId] : []);
+  }, [sharedHomeId, sharedAnalytics, onRecordingHomesChange]);
+
+  if (share) {
+    return (
+      <SharedHistoryProvider
+        shareHash={share.hash}
+        passcode={share.passcode}
+        homeId={share.homeId}
+        enabled={share.analyticsEnabled}
+        onOpenHistory={account.onOpenHistory}
+        onOpenAnalytics={account.onOpenAnalytics}
+      >
+        {children}
+      </SharedHistoryProvider>
+    );
+  }
+  return <HistoryProvider onRecordingHomesChange={onRecordingHomesChange} {...account}>{children}</HistoryProvider>;
+}
+
 const Dashboard = () => {
+  // Null everywhere but on a share link's page, where this dashboard is drawing
+  // what the link grants (see share/mode.ts).
+  const share = useShareSession();
+  // Automations are a page of a home, and a link to a whole home shows it —
+  // read-only, see AutomationsSection. A narrower link has none: an automation
+  // reaches across every room, so a room has no honest subset of them.
+  const automationsOffered = !share || share.kind === 'home';
+  // Where the page is reached from. Signed in, it is an item in the ⋯ menu:
+  // the left menu and the phone's menu on the page's name are the rooms, and
+  // Automations sitting among them read as one more room. A share link has no
+  // ⋯ menu (its capsule says "Shared" instead), so there the row stays where
+  // the rooms are — the only route to the page a link holder has.
+  const automationsAmongRooms = automationsOffered && !!share;
+  // A link to one place — a room, an accessory, a group — has nowhere else to
+  // go: no left menu, and no switcher on its name.
+  const shareIsOnePlace = !!share && share.roomCount <= 1 && !automationsOffered;
   // Cloud admin components — resolved at render time so initCloud() has completed
   const _cloud = getCloud();
   const AdminDashboard = _cloud?.AdminDashboard ?? null;
@@ -1301,10 +1016,45 @@ const Dashboard = () => {
   const AdminAnalytics = _cloud?.AdminAnalytics ?? null;
   const AdminSidebar = _cloud?.AdminSidebar ?? null;
   const TaskDialog = _cloud?.TaskDialog ?? null;
+  // Homecast Agent ships in the cloud package and decides for itself whether
+  // it exists for this person (see `agentAvailable` below).
+  const AgentHost = _cloud?.AgentHost ?? null;
   const ManagedRelayDashboard = _cloud?.ManagedRelayDashboard ?? null;
 
   // Check if mobile viewport
   const isMobile = useIsMobile();
+  // Room for Agent's own column beside the page, and whether there is enough
+  // of it for the panel's full width; see lib/agent-launch.
+  const agentFits = useMinWidth(AGENT_DOCK_MIN_WIDTH);
+  const agentWindowRoomy = useMinWidth(AGENT_ROOMY_MIN_WIDTH);
+  // The row the menu, the page and Agent share, and the menu in it: measured,
+  // so the panel's width is decided by the room there is, not by the window.
+  // Callback refs, not an effect on mount: the row is not on the page until
+  // sign-in and the first data have arrived, and the observer has to start
+  // when it is, whenever that turns out to be.
+  const layoutRowEl = useRef<HTMLDivElement | null>(null);
+  const leftMenuEl = useRef<HTMLElement | null>(null);
+  const layoutObserver = useRef<ResizeObserver | null>(null);
+  const [layoutRoom, setLayoutRoom] = useState<{ row: number; menu: number } | null>(null);
+  const observeLayout = useCallback(() => {
+    layoutObserver.current?.disconnect();
+    layoutObserver.current = null;
+    const row = layoutRowEl.current;
+    if (!row || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const next = { row: row.clientWidth, menu: leftMenuEl.current?.offsetWidth ?? 0 };
+      setLayoutRoom(prev => (prev && prev.row === next.row && prev.menu === next.menu ? prev : next));
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    if (leftMenuEl.current) observer.observe(leftMenuEl.current);
+    layoutObserver.current = observer;
+    measure();
+  }, []);
+  const layoutRowRef = useCallback((el: HTMLDivElement | null) => { layoutRowEl.current = el; observeLayout(); }, [observeLayout]);
+  const leftMenuRef = useCallback((el: HTMLElement | null) => { leftMenuEl.current = el; observeLayout(); }, [observeLayout]);
+  useEffect(() => () => layoutObserver.current?.disconnect(), []);
+  const agentRoomy = agentPaneIsRoomy({ windowRoomy: agentWindowRoomy, rowWidth: layoutRoom?.row ?? null, menuWidth: layoutRoom?.menu ?? 0 });
   // Turned sideways an iPhone is wider than the md: breakpoint — see useIsPhone.
   const isPhone = useIsPhone();
   // Router hooks for admin panel
@@ -1314,6 +1064,13 @@ const Dashboard = () => {
   const apolloClient = useApolloClient();
   // Mobile sidebar open state
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  // Desktop: whether this device keeps the left menu out of the way. Read once
+  // on mount; `leftMenuHidden`, further down, is what the layout obeys.
+  const [leftMenuHiddenPref, setLeftMenuHiddenPref] = useState(readLeftMenuHidden);
+  const setLeftMenuHidden = useCallback((hidden: boolean) => {
+    setLeftMenuHiddenPref(hidden);
+    writeLeftMenuHidden(hidden);
+  }, []);
 
   // Check if in Mac app - use state so it can update after mount
   const [isInMacApp, setIsInMacApp] = useState(false);
@@ -1481,6 +1238,9 @@ const Dashboard = () => {
     // Check URL first, then localStorage
     const urlRoom = searchParams.get('room');
     if (urlRoom) return urlRoom;
+    // A link to one of the home's own pages (?view=automations) names no room,
+    // and the room remembered from last time must not take its place.
+    if (searchParams.get('view')) return null;
     return localStorage.getItem('homecast-selected-room');
   });
 
@@ -1515,13 +1275,57 @@ const Dashboard = () => {
       setSelectedCollection(prev.collection);
       tutorialPrevSelectionRef.current = null;
       // Restore the normal dashboard when the guided tour ends.
-      setAutomationsOpen(false);
+      setHomeView(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tutorialDemoActive]);
 
   // Search
   const [searchOpen, setSearchOpen] = useState(false);
+  // Agent. `agentAvailable` stays false until the server says Agent is on for
+  // this account, and for ever on a server that predates it — so nothing of
+  // Agent shows unless it will actually work.
+  const [agentOpen, setAgentOpen] = useState(false);
+  const [agentAvailable, setAgentAvailable] = useState(false);
+  // The page's tile grid as it was the moment Agent was opened, and the layout
+  // it was measured in. Agent's column is sized from it so that no tile
+  // changes width — see `agentColumnWidthFor`. It has to be read before the
+  // column exists, so every way of opening Agent goes through `openAgent`.
+  const [agentTile, setAgentTile] = useState<{ unit: number; columns: number; row: number; menu: number } | null>(null);
+  const openAgent = useCallback(() => {
+    const grid = measureTileGrid();
+    const row = layoutRowEl.current;
+    setAgentTile(grid && row ? { ...grid, row: row.clientWidth, menu: leftMenuEl.current?.offsetWidth ?? 0 } : null);
+    setAgentOpen(true);
+  }, []);
+  const agentColumnRef = useRef<HTMLDivElement>(null);
+  const agentButtonRef = useRef<HTMLButtonElement>(null);
+  // How Agent's window grows out of its button: the button's size, shape and
+  // place against the window, for the ⋯ menu's own keyframes (index.css,
+  // `.agent-window`). Measured, because the header and the page are laid out
+  // separately and nothing else ties the two together.
+  const [agentMorph, setAgentMorph] = useState<React.CSSProperties | null>(null);
+  // Agent's window shrinking back into its button: kept on screen for the
+  // close, then let go. The column keeps its width until then.
+  const [agentClosing, setAgentClosing] = useState(false);
+  const agentWasOpenRef = useRef(false);
+  const agentWindowRef = useRef<HTMLDivElement>(null);
+  // Other parts of the app (an accessory's panel, the automation editor) can
+  // open Agent with something to say; see lib/agent-launch.
+  const [agentLaunch, setAgentLaunch] = useState<(AgentLaunch & { id: number }) | null>(null);
+  // On the demo there is no server to answer, so the panel is handed the
+  // sandbox's own Agent instead. Fetched only there, so nobody else carries it.
+  const [demoAgent, setDemoAgent] = useState<unknown>(null);
+  useEffect(() => {
+    if (isDemo) void import('@/demo/agent').then((module) => setDemoAgent(module.demoAgent));
+  }, []);
+  // Not on the demo: those openings hand Agent words to send, and the demo's
+  // Agent answers only its own fixed requests (see demo/agent.ts).
+  useEffect(() => { publishAgentAvailable(agentAvailable && !isDemo); }, [agentAvailable]);
+  useEffect(() => onAgentLaunch((launch) => {
+    setAgentLaunch({ ...launch, id: Date.now() });
+    openAgent();
+  }), [openAgent]);
   const searchInitialKeyRef = useRef('');
 
   // Delay showing the "Connecting..." overlay by 3s to avoid flashing during brief reconnects
@@ -1542,6 +1346,8 @@ const Dashboard = () => {
   isConnectingOverlayRef.current = isConnectingOverlay;
 
   useEffect(() => {
+    // A share link has no search: it would reach for an account's homes.
+    if (isShare) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (isConnectingOverlayRef.current) return;
       // Cmd/Ctrl+K to open search
@@ -1598,12 +1404,15 @@ const Dashboard = () => {
     refetch: refetchRoomLayout,
   } = useRoomLayout(selectedRoomId);
 
-  // NOTE: Collection layout hooks moved below after selectedCollectionGroupId is defined
+  // NOTE: Collection layout hooks are below, after selectedCollectionId is defined
 
   // Helper to update URL params
-  const updateUrlParams = useCallback((params: { collection?: string | null; home?: string | null; room?: string | null; roomGroup?: string | null; enrollment?: string | null; settings?: string | null }) => {
+  const updateUrlParams = useCallback((params: { view?: string | null; collection?: string | null; home?: string | null; room?: string | null; enrollment?: string | null; settings?: string | null }) => {
     setSearchParams(prev => {
       const newParams = new URLSearchParams(prev);
+      // Room groups are gone: an old link's `roomGroup` goes the first time
+      // the page moves, and until then it is simply not read.
+      newParams.delete('roomGroup');
       for (const [key, value] of Object.entries(params)) {
         if (value === undefined) continue;
         if (value) newParams.set(key, value);
@@ -1613,9 +1422,8 @@ const Dashboard = () => {
     }, { replace: true });
   }, [setSearchParams]);
 
-  // Track whether sidebar rooms/groups are expanded (for toggle on re-click)
+  // Track whether the sidebar's rooms are expanded (for toggle on re-click)
   const [sidebarRoomsExpanded, setSidebarRoomsExpanded] = useState(true);
-  const [sidebarGroupsExpanded, setSidebarGroupsExpanded] = useState(true);
 
   // Track which individual widget is expanded (for click-to-expand in compact mode)
   const [expandedWidgetId, setExpandedWidgetId] = useState<string | null>(null);
@@ -2086,8 +1894,12 @@ const Dashboard = () => {
   releaseAnchorRef.current = releaseAnchor;
 
   useEffect(() => () => window.clearTimeout(liftWatchdogRef.current), []);
-  // Automations is reached through the home's overflow menu.
-  const [automationsOpen, setAutomationsOpen] = useState(false);
+  // "Create" in the top-right menu opens one chooser for everything you can make.
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createCollectionOpen, setCreateCollectionOpen] = useState(false);
+  // Choosing Automation there goes to the Automations page and straight onto
+  // its Apple Home / Homecast picker; the section clears this once it has.
+  const [automationCreatePending, setAutomationCreatePending] = useState(false);
 
   // Helper accessories: ours, not HomeKit's, so they live in the room grid
   // alongside real accessories and in a home-level folder above the rooms.
@@ -2159,9 +1971,19 @@ const Dashboard = () => {
   const [itemOrderVersion, setItemOrderVersion] = useState(0);
 
   // Collection editing state (lifted from CollectionDetail for toolbar buttons)
-  const [collectionAddingGroup, setCollectionAddingGroup] = useState(false);
   const [collectionAddItemsOpen, setCollectionAddItemsOpen] = useState(false);
-  const [selectedCollectionGroupId, setSelectedCollectionGroupId] = useState<string | null>(null);
+  // A collection just made is empty, so its picker opens as soon as its page
+  // does. Held here until then: the page closes the picker as it mounts, and
+  // a parent's effect runs after its child's, so this lands last.
+  const [pickerPendingFor, setPickerPendingFor] = useState<string | null>(null);
+  const openPickerForNewCollection = useCallback((collection: Collection) => {
+    setPickerPendingFor(collection.id);
+  }, []);
+  useEffect(() => {
+    if (!pickerPendingFor || selectedCollection?.id !== pickerPendingFor) return;
+    setPickerPendingFor(null);
+    setCollectionAddItemsOpen(true);
+  }, [pickerPendingFor, selectedCollection?.id]);
 
   // Last viewed navigation state (synced to server settings)
   const [lastView, setLastView] = useState<UserSettingsData['lastView']>();
@@ -2186,18 +2008,7 @@ const Dashboard = () => {
     };
   }, []);
 
-  // Handle collection group selection (wraps setter + saves lastView)
-  const handleSelectCollectionGroup = useCallback((groupId: string | null) => {
-    setSelectedCollectionGroupId(groupId);
-    if (selectedCollectionId) {
-      debouncedSaveLastView(groupId
-        ? { type: 'collection', collectionId: selectedCollectionId, collectionGroupId: groupId }
-        : { type: 'collection', collectionId: selectedCollectionId }
-      );
-    }
-  }, [selectedCollectionId, debouncedSaveLastView]);
-
-  // Collection layout hooks (must be after selectedCollectionId and selectedCollectionGroupId are defined)
+  // Collection layout hook (must be after selectedCollectionId is defined)
   const {
     layout: collectionLayout,
     layoutJson: collectionLayoutJson,
@@ -2206,102 +2017,81 @@ const Dashboard = () => {
     refetch: refetchCollectionLayout,
   } = useCollectionLayout(selectedCollectionId);
 
-  const {
-    layout: collectionGroupLayout,
-    layoutJson: collectionGroupLayoutJson,
-    loading: collectionGroupLayoutLoading,
-    updateLayout: updateCollectionGroupLayout,
-    refetch: refetchCollectionGroupLayout,
-  } = useCollectionGroupLayout(selectedCollectionGroupId);
-
-  // Active icon style: use collection/group layout iconStyle when viewing a collection, otherwise global setting
+  // Active icon style: use the collection's layout iconStyle when viewing a collection, otherwise global setting
   const activeIconStyle = useMemo((): 'standard' | 'colourful' => {
-    if (selectedCollectionGroupId && collectionGroupLayout?.iconStyle) {
-      const style = collectionGroupLayout.iconStyle;
-      if (style === 'standard' || style === 'colourful') return style;
-    }
     if (selectedCollectionId && collectionLayout?.iconStyle) {
       const style = collectionLayout.iconStyle;
       if (style === 'standard' || style === 'colourful') return style;
     }
     return iconStyle;
-  }, [selectedCollectionGroupId, collectionGroupLayout?.iconStyle, selectedCollectionId, collectionLayout?.iconStyle, iconStyle]);
+  }, [selectedCollectionId, collectionLayout?.iconStyle, iconStyle]);
 
-  // Sidebar group/collection editing state
-  const [sidebarRenamingGroup, setSidebarRenamingGroup] = useState<{ id: string; name: string } | null>(null);
-  const [sidebarDeletingGroupId, setSidebarDeletingGroupId] = useState<string | null>(null);
+  // Sidebar collection editing state
   const [sidebarRenamingCollection, setSidebarRenamingCollection] = useState<Collection | null>(null);
   const [sidebarDeletingCollection, setSidebarDeletingCollection] = useState<Collection | null>(null);
   const [sidebarShareCollection, setSidebarShareCollection] = useState<Collection | null>(null);
-  const [sidebarShareGroup, setSidebarShareGroup] = useState<{ collectionId: string; groupId: string; groupName: string } | null>(null);
   const [sidebarShareRoom, setSidebarShareRoom] = useState<{ room: HomeKitRoom; homeId: string } | null>(null);
   const [sidebarShareHome, setSidebarShareHome] = useState<HomeKitHome | null>(null);
   const [sidebarShareAccessory, setSidebarShareAccessory] = useState<{ accessory: HomeKitAccessory; homeId: string } | null>(null);
   const [sidebarShareServiceGroup, setSidebarShareServiceGroup] = useState<{ group: HomeKitServiceGroup; accessories: HomeKitAccessory[]; homeId: string } | null>(null);
 
-  // Room group state
-  const [createRoomGroupDialogOpen, setCreateRoomGroupDialogOpen] = useState(false);
-  const [createRoomGroupHome, setCreateRoomGroupHome] = useState<HomeKitHome | null>(null);
-  const [editingRoomGroup, setEditingRoomGroup] = useState<{ groupId: string; groupName: string; roomIds: string[]; homeId: string } | null>(null);
-  const [sidebarShareRoomGroup, setSidebarShareRoomGroup] = useState<{ groupId: string; groupName: string; homeId: string } | null>(null);
-  const [sidebarDeletingRoomGroup, setSidebarDeletingRoomGroup] = useState<{ groupId: string; groupName: string } | null>(null);
-  // Selected room group (shows the group's rooms in the main content area).
-  // Content rendering resolves this to selectedRoomGroup — a stale/unknown id
-  // simply falls back to the home view.
-  const [selectedRoomGroupId, setSelectedRoomGroupId] = useState<string | null>(() => {
-    if (urlCollectionId) return null;
-    return searchParams.get('roomGroup');
-  });
-  const [expandedRoomGroups, setExpandedRoomGroups] = useState<Set<string>>(() => {
-    const urlGroup = searchParams.get('roomGroup');
-    return urlGroup ? new Set([urlGroup]) : new Set();
-  });
+  // A page of the home that is not a room. Automations is one: it fills the
+  // main area the way a room does, and is opened from the ⋯ menu (on a share
+  // link, from the row among the rooms — see `automationsAmongRooms`). It was
+  // first a dialog behind ⋯, which put a whole section of the product behind
+  // a popup, then a row in the left menu, where it read as one more room. The
+  // ⋯ item now opens the page, so it is neither.
+  //
+  // Kept beside the room and room-group selection rather than folded into
+  // them: those are ids of things HomeKit or the user made, this is a fixed
+  // destination. It only counts while nothing more specific is selected, so
+  // the many places that set a room directly do not each have to know about it.
+  const [homeView, setHomeView] = useState<'automations' | null>(() =>
+    automationsOffered && !urlCollectionId && searchParams.get('view') === 'automations' ? 'automations' : null);
+  const automationsView = homeView === 'automations'
+    && !!selectedHomeId && !selectedRoomId && !selectedCollectionId;
+  // Going anywhere more specific leaves the page. Without this, picking a room
+  // and then the home again would land back on Automations.
+  useEffect(() => {
+    if (homeView && (selectedRoomId || selectedCollectionId || !selectedHomeId)) {
+      setHomeView(null);
+      updateUrlParams({ view: null });
+    }
+  }, [homeView, selectedRoomId, selectedCollectionId, selectedHomeId, updateUrlParams]);
+  const openAutomations = useCallback(() => {
+    setSelectedRoomId(null);
+    localStorage.removeItem('homecast-selected-room');
+    setHomeView('automations');
+    updateUrlParams({ room: null, view: 'automations' });
+  }, [updateUrlParams]);
 
   // Background settings dialog state
   const [backgroundSettingsOpen, setBackgroundSettingsOpen] = useState(false);
   const [backgroundSettingsTarget, setBackgroundSettingsTarget] = useState<{
-    type: 'home' | 'room' | 'collection' | 'collectionGroup' | 'roomGroup';
+    type: 'home' | 'room' | 'collection';
     id: string;
     name: string;
-    parentId?: string; // For collectionGroup, stores the collection ID
   } | null>(null);
 
   // Background settings target layout hooks (use target ID, not selected ID)
   const backgroundTargetCollectionId = backgroundSettingsTarget?.type === 'collection' ? backgroundSettingsTarget.id : null;
-  const backgroundTargetGroupId = backgroundSettingsTarget?.type === 'collectionGroup' ? backgroundSettingsTarget.id : null;
   const backgroundTargetHomeId = backgroundSettingsTarget?.type === 'home' ? backgroundSettingsTarget.id : null;
   const backgroundTargetRoomId = backgroundSettingsTarget?.type === 'room' ? backgroundSettingsTarget.id : null;
-  const backgroundTargetRoomGroupId = backgroundSettingsTarget?.type === 'roomGroup' ? backgroundSettingsTarget.id : null;
 
   const { layout: bgTargetCollectionLayout, saveLayoutForEntity: saveBgCollectionLayout } = useCollectionLayout(backgroundTargetCollectionId);
-  const { layout: bgTargetGroupLayout, saveLayoutForEntity: saveBgGroupLayout } = useCollectionGroupLayout(backgroundTargetGroupId);
   const { layout: bgTargetHomeLayout, saveLayoutForEntity: saveBgHomeLayout } = useHomeLayout(backgroundTargetHomeId);
   const { layout: bgTargetRoomLayout, saveLayoutForEntity: saveBgRoomLayout } = useRoomLayout(backgroundTargetRoomId);
-  const { layout: bgTargetRoomGroupLayout, saveLayoutForEntity: saveBgRoomGroupLayout } = useRoomGroupLayout(backgroundTargetRoomGroupId);
-
-  // Layout for the currently selected room group (drives its background)
-  const {
-    layout: selectedRoomGroupLayout,
-    layoutJson: selectedRoomGroupLayoutJson,
-    loading: selectedRoomGroupLayoutLoading,
-  } = useRoomGroupLayout(selectedRoomGroupId);
 
   // Handle collection selection
   const handleSelectCollection = useCallback((collection: Collection | null) => {
-    // Only toggle expand/collapse if we're already viewing this collection's main page (not a group)
-    if (collection && selectedCollectionId === collection.id && selectedCollectionGroupId === null) {
-      setSidebarGroupsExpanded(prev => !prev);
-      return;
-    }
-    setSidebarGroupsExpanded(true);
+    // Already there: a collection has nothing under it in the menu to fold.
+    if (collection && selectedCollectionId === collection.id) return;
     setSelectedCollection(collection);
     setSelectedCollectionId(collection?.id ?? null);
-    setSelectedCollectionGroupId(null);
     updateUrlParams({
       collection: collection?.id ?? null,
       home: null,
       room: null,
-      roomGroup: null,
       enrollment: null
     });
     if (collection) {
@@ -2309,18 +2099,17 @@ const Dashboard = () => {
       setSelectedHomeId(null);
       setPendingHomeId(null);
       setSelectedRoomId(null);
-      setSelectedRoomGroupId(null);
       setSelectedEnrollmentId(null);
       localStorage.removeItem('homecast-selected-home');
       localStorage.removeItem('homecast-selected-room');
       debouncedSaveLastView({ type: 'collection', collectionId: collection.id });
     }
-  }, [updateUrlParams, selectedCollectionId, selectedCollectionGroupId, debouncedSaveLastView]);
+  }, [updateUrlParams, selectedCollectionId, debouncedSaveLastView]);
 
   // Handle home selection (clear collection)
   const handleSelectHome = useCallback((homeId: string) => {
-    // Only toggle expand/collapse if we're already viewing this home's main page (not a room, not a room group, not a collection)
-    if (pendingHomeId === homeId && selectedRoomId === null && selectedRoomGroupId === null && selectedCollectionId === null) {
+    // Only toggle expand/collapse if we're already viewing this home's main page (not a room, not a collection)
+    if (pendingHomeId === homeId && selectedRoomId === null && selectedCollectionId === null && homeView === null) {
       setSidebarRoomsExpanded(prev => !prev);
       return;
     }
@@ -2329,26 +2118,25 @@ const Dashboard = () => {
     setSelectedHomeId(homeId);
     localStorage.setItem('homecast-selected-home', homeId);
     setSelectedRoomId(null);
-    setSelectedRoomGroupId(null);
+    setHomeView(null);
     localStorage.removeItem('homecast-selected-room');
     // Clear collection and enrollment
     setSelectedCollection(null);
     setSelectedCollectionId(null);
     setSelectedEnrollmentId(null);
-    updateUrlParams({ collection: null, home: homeId, room: null, roomGroup: null, enrollment: null });
+    updateUrlParams({ collection: null, home: homeId, room: null, enrollment: null, view: null });
     debouncedSaveLastView({ type: 'home', homeId });
-  }, [updateUrlParams, setSelectedHomeId, pendingHomeId, selectedRoomId, selectedRoomGroupId, selectedCollectionId, debouncedSaveLastView]);
+  }, [updateUrlParams, setSelectedHomeId, pendingHomeId, selectedRoomId, selectedCollectionId, homeView, debouncedSaveLastView]);
 
   // Handle room selection
   const handleSelectRoom = useCallback((roomId: string | null) => {
     setSelectedRoomId(roomId);
-    setSelectedRoomGroupId(null);
     if (roomId) {
       localStorage.setItem('homecast-selected-room', roomId);
-      updateUrlParams({ room: roomId, roomGroup: null });
+      updateUrlParams({ room: roomId });
     } else {
       localStorage.removeItem('homecast-selected-room');
-      updateUrlParams({ room: null, roomGroup: null });
+      updateUrlParams({ room: null });
     }
     // Only save lastView if the room actually changed — avoids unnecessary
     // UpdateSettings mutation which triggers settings_updated broadcast and
@@ -2372,10 +2160,8 @@ const Dashboard = () => {
     }
   }, [selectedHomeId, handleSelectHome, handleSelectRoom]);
 
-  // Sidebar drag state - tracks which item is being dragged and its context
+  // Sidebar drag state - tracks which room is being dragged
   const [sidebarActiveId, setSidebarActiveId] = useState<string | null>(null);
-  // Track if we're dragging within a group (stores the group's entityId) or at root level (null)
-  const [sidebarDragGroupContext, setSidebarDragGroupContext] = useState<string | null>(null);
 
   // Home and collection drag state (separate from tree drag)
   const [draggingHomeId, setDraggingHomeId] = useState<string | null>(null);
@@ -2418,6 +2204,8 @@ const Dashboard = () => {
   }, [activeDragId, groupByRoom]);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // ⋯ → Connection: the status card, now that the badge is gone while all is well.
+  const [connectionOpen, setConnectionOpen] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab | undefined>();
   // A deep link inside the Homes tab: which home to open.
   const [settingsInitialHome, setSettingsInitialHome] = useState<{ homeId: string } | null>(null);
@@ -2455,6 +2243,12 @@ const Dashboard = () => {
     setOnboardingInitialStep('cloud-setup');
     setShowOnboarding(true);
   }, []);
+  // "An invitation", from the empty dashboard: the welcome dialog's own step
+  // already lists pending invitations and shows the email to be invited at.
+  const handleSetupInvitation = useCallback(() => {
+    setOnboardingInitialStep('shared-home');
+    setShowOnboarding(true);
+  }, []);
   // State for tutorial walkthrough
   const [showTutorial, setShowTutorial] = useState(false);
   // Set when the tutorial is dismissed/completed in this session. Guards the
@@ -2463,6 +2257,14 @@ const Dashboard = () => {
   // settings update — without it, the effect re-fires with stale settings and
   // re-opens the dialog (which then resets step to 0).
   const tutorialDismissedRef = useRef(false);
+  // The same guard for the welcome dialog, which never had one. Its auto-open
+  // effect depends on `homesData`, a fresh object on every render, so it runs
+  // on every render — including the one straight after the dialog closes, when
+  // the save that marks setup complete is still in flight. It read the old
+  // settings and opened the dialog again, at its first step, where it stayed:
+  // skip, the X and "Get started" all had to be done twice. Found 2026-12-01
+  // by the first browser test to press Skip on an account with no homes.
+  const onboardingDismissedRef = useRef(false);
   // Track which setting failed to save (for showing error tooltip)
   const [settingSaveError, setSettingSaveError] = useState<string | null>(null);
 
@@ -2509,7 +2311,12 @@ const Dashboard = () => {
   );
   // Drag is always live on touch now: the long press that starts one is also how
   // Edit Layout is entered, so there is nothing to gate it behind.
-  const activeSensors = isTouchDevice ? touchSensors : sensors;
+  //
+  // Except on a share link, where the arrangement is the owner's and nothing
+  // can be picked up at all. A set chosen once for the page, never swapped
+  // mid-drag — see above.
+  const noSensors = useSensors();
+  const activeSensors = isShare ? noSensors : isTouchDevice ? touchSensors : sensors;
 
   // Debug accessory state (triggered via right-click menu for admins)
   const [debugAccessory, setDebugAccessory] = useState<HomeKitAccessory | null>(null);
@@ -2529,7 +2336,7 @@ const Dashboard = () => {
   const isMacApp = typeof window !== 'undefined'
     && !!(window as unknown as { isHomecastMacApp?: boolean }).isHomecastMacApp;
   const analyticsNav = useAnalyticsScope();
-  const { setScope: analyticsGoTo } = analyticsNav;
+  const { setScope: analyticsGoTo, open: analyticsArriveAt } = analyticsNav;
 
   // Scope → initial navigation level. Every menu passes the scope it knows
   // (accessory menus their accessory, group menus their group, room menus
@@ -2540,17 +2347,20 @@ const Dashboard = () => {
     // accessory menu opens that accessory, a room menu that room. The old
     // model had no accessory level at all and had to fake one by assembling
     // a Custom view of its characteristics.
+    // Arriving, not stepping: this place is where Back stops, and the window
+    // is asked about as of now (or is the range the popup was showing).
+    const window = scope.rangeMs ? { rangeMs: scope.rangeMs } : undefined;
     if (scope.level === 'accessory') {
-      analyticsGoTo({ level: 'accessory', accessoryId: scope.accessory.id });
+      analyticsArriveAt({ level: 'accessory', accessoryId: scope.accessory.id }, window);
     } else if (scope.level === 'group') {
-      analyticsGoTo({ level: 'group', groupId: scope.groupId });
+      analyticsArriveAt({ level: 'group', groupId: scope.groupId }, window);
     } else if (scope.level === 'category') {
-      analyticsGoTo(scope.room ? { level: 'room', room: scope.room } : { level: 'home' });
+      analyticsArriveAt(scope.room ? { level: 'room', room: scope.room } : { level: 'home' }, window);
     } else {
-      analyticsGoTo({ level: 'home' });
+      analyticsArriveAt({ level: 'home' }, window);
     }
     setAnalyticsOpen(true);
-  }, [analyticsGoTo]);
+  }, [analyticsArriveAt]);
   const [debugHome, setDebugHome] = useState<{ type: 'home' | 'room' | 'collection'; data: any } | null>(null);
   const [debugCopied, setDebugCopied] = useState(false);
 
@@ -2729,11 +2539,14 @@ const Dashboard = () => {
     catch { return true; }
   })();
 
-  // Cloud enrollments (for sidebar pending entries)
+  // Cloud enrollments (for sidebar pending entries). The cloud relay comes
+  // with the paid plan, so only a paying account can have any.
   const { data: enrollmentsData, startPolling: startEnrollmentPolling, stopPolling: stopEnrollmentPolling } = useQuery<MyCloudManagedEnrollmentsResponse>(
     GET_MY_ENROLLMENTS,
-    { skip: accountType !== 'cloud', fetchPolicy: 'cache-and-network' }
+    { skip: !isPaidPlan(accountType), fetchPolicy: 'cache-and-network' }
   );
+  // Whose relay is it, when the server cannot say — see lib/cloud-relay-homes.
+  const accountHasCloudRelayHome = hasCloudRelayHome(enrollmentsData?.myCloudManagedEnrollments);
   const pendingEnrollments = useMemo(() => {
     const all = enrollmentsData?.myCloudManagedEnrollments || [];
     return all.filter(e => e.status !== 'active' && e.status !== 'cancelled');
@@ -2777,15 +2590,14 @@ const Dashboard = () => {
   // Billing mutations
   const [createCheckoutMutation] = useMutation<CreateCheckoutSessionResponse>(CREATE_CHECKOUT_SESSION);
   const [createPortalMutation] = useMutation<CreatePortalSessionResponse>(CREATE_PORTAL_SESSION);
-  const [downgradeMutation] = useMutation<DowngradeToStandardResponse>(DOWNGRADE_TO_STANDARD);
   // In native builds, web prices must NEVER be shown — wait for StoreKit
   // to return live IAP prices. Show a "—" placeholder until then. On the
-  // browser we use the static USD pricing.
+  // browser we use the web price for this visitor's currency.
   const livePricing = usePricing();
   const PLACEHOLDER_PRICE = { amount: 0, symbol: '', formatted: '—' };
   const pricing = livePricing ?? (
     isNativePurchaseAvailable()
-      ? { standard: PLACEHOLDER_PRICE, cloud: PLACEHOLDER_PRICE }
+      ? { standard: PLACEHOLDER_PRICE }
       : getPricing()
   );
 
@@ -2800,19 +2612,21 @@ const Dashboard = () => {
     const checkoutStatus = searchParams.get('checkout');
     const checkoutType = searchParams.get('type');
     if (checkoutStatus === 'success') {
-      const isCloudCheckout = checkoutType === 'cloud' || checkoutType === 'cloud_managed';
-      const expectedType = isCloudCheckout ? 'cloud' : 'standard';
+      // There is one plan, so what matters on the way back is why they bought
+      // it: to add a home to the cloud relay, or not. This tab remembers. A
+      // server from before the plans merged says so in `type` instead.
+      const intent = takeCheckoutIntent();
+      const addCloudHome = intent === 'cloud-home' || checkoutType === 'cloud' || checkoutType === 'cloud_managed';
 
       // Poll account status — Stripe webhook may not have processed yet
       let attempts = 0;
       const poll = setInterval(async () => {
         attempts++;
         const result = await refetchAccount?.();
-        const newType = result?.data?.account?.accountType;
-        if (newType === expectedType || (newType && newType !== 'free' && !isCloudCheckout)) {
+        if (isPaidPlan(result?.data?.account?.accountType)) {
           clearInterval(poll);
-          if (isCloudCheckout) {
-            toast.success('Cloud plan activated!');
+          if (addCloudHome) {
+            toast.success("You're on Standard. Add your home to the cloud relay.");
             setCloudCheckoutJustCompleted(true);
             setSettingsInitialTab('homes');
             setSettingsOpen(true);
@@ -2831,6 +2645,7 @@ const Dashboard = () => {
         return next;
       });
     } else if (checkoutStatus === 'cancelled') {
+      clearCheckoutIntent();
       setSearchParams(prev => {
         const next = new URLSearchParams(prev);
         next.delete('checkout');
@@ -2841,7 +2656,7 @@ const Dashboard = () => {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- run once on mount
 
   // Collections query (for "apply to all" background feature)
-  const { data: allCollectionsData } = useQuery<GetCollectionsResponse>(
+  const { data: allCollectionsData, refetch: refetchAllCollections } = useQuery<GetCollectionsResponse>(
     GET_COLLECTIONS,
     { skip: !isAuthenticated, fetchPolicy: 'cache-first' }
   );
@@ -2924,9 +2739,10 @@ const Dashboard = () => {
         if (parsed.collectionItemOrder && typeof parsed.collectionItemOrder === 'object') {
           setCollectionItemOrder(parsed.collectionItemOrder);
         }
-        // Load pinned tabs (per-device)
+        // Load pinned tabs (per-device). A pin of a retired kind — a group
+        // inside a collection — has nowhere to go, so it is left off the bar.
         if (Array.isArray(display.pinnedTabs)) {
-          setPinnedTabs(display.pinnedTabs);
+          setPinnedTabs(display.pinnedTabs.filter(tab => isPinnableType(tab.type)));
         }
         // Restore last viewed navigation state (per-device, one-shot, skipped if URL params present)
         if (!lastViewRestoredRef.current && display.lastView) {
@@ -2945,9 +2761,6 @@ const Dashboard = () => {
               setSelectedCollectionId(lv.collectionId);
               setSelectedHomeId(null);
               setPendingHomeId(null);
-              if (lv.collectionGroupId) {
-                setSelectedCollectionGroupId(lv.collectionGroupId);
-              }
             }
           }
           setLastView(display.lastView);
@@ -3159,7 +2972,8 @@ const Dashboard = () => {
 
   const pinnedTabsActions = useMemo<PinnedTabsActions>(() => ({
     // Pinning is a phone affordance; the desktop sidebar is its own navigation.
-    enabled: isPhone,
+    // And an account's: a share link has no tab bar to pin to.
+    enabled: isPhone && !isShare,
     isPinned: isTabPinned,
     isFull: pinnedTabs.length >= MAX_PINNED_TABS,
     toggle: togglePinTab,
@@ -3172,15 +2986,6 @@ const Dashboard = () => {
 
   // === UI Visibility check functions ===
 
-  /**
-   * Which surface an accessory's Hide action speaks for.
-   *
-   * A tile hidden from the home view stays in the room you go into to find it,
-   * and vice versa — see lib/accessory-visibility.ts. There is nothing to
-   * choose between: the surface is wherever the tile is being rendered, and a
-   * room-group view is a slice of the home view, not a room's own.
-   */
-  const accessorySurface: AccessorySurface = selectedRoomId ? 'room' : 'home';
 
   /** The room layout a context id resolves to, or null. */
   const readRoomLayout = useCallback((contextId: string): RoomLayoutData | null => {
@@ -3200,15 +3005,15 @@ const Dashboard = () => {
   }, [apolloClient]);
 
   // When showHiddenItems is true, this returns false so hidden items are shown
-  const isDeviceHidden = useCallback((homeId: string, contextId: string, accessoryId: string, surface: AccessorySurface): boolean => {
+  const isDeviceHidden = useCallback((homeId: string, contextId: string, accessoryId: string): boolean => {
     if (showHiddenItems) return false;
     // Read from cache for the specific room (works in both home view and room view)
-    return isAccessoryHiddenOn(readRoomLayout(contextId)?.visibility, accessoryId, surface);
+    return isAccessoryHiddenIn(readRoomLayout(contextId)?.visibility, accessoryId);
   }, [showHiddenItems, readRoomLayout]);
 
   // Returns actual hidden state regardless of showHiddenItems (for badge display)
-  const isDeviceActuallyHidden = useCallback((homeId: string, contextId: string, accessoryId: string, surface: AccessorySurface): boolean => {
-    return isAccessoryHiddenOn(readRoomLayout(contextId)?.visibility, accessoryId, surface);
+  const isDeviceActuallyHidden = useCallback((homeId: string, contextId: string, accessoryId: string): boolean => {
+    return isAccessoryHiddenIn(readRoomLayout(contextId)?.visibility, accessoryId);
   }, [readRoomLayout]);
 
   /**
@@ -3223,25 +3028,15 @@ const Dashboard = () => {
    * a hidden room sitting at the top, because the moment Edit Layout revealed it
    * the filter stopped calling it hidden.
    */
-  const isRoomHiddenState = useCallback((homeId: string, roomId: string, surface: RoomSurface): boolean => {
+  const isRoomHiddenState = useCallback((homeId: string, roomId: string): boolean => {
     if (homeId !== selectedHomeId) return false;
-    return isRoomHiddenOn(homeLayout?.visibility, roomId, surface);
+    return isRoomHiddenIn(homeLayout?.visibility, roomId);
   }, [selectedHomeId, homeLayout]);
 
-  /**
-   * Hidden from at least one surface. Only the room's own dropdown asks this —
-   * it is reached from inside a room, so it belongs to neither surface and acts
-   * on both.
-   */
-  const isRoomHiddenSomewhere = useCallback((homeId: string, roomId: string): boolean => {
+  /** Should this room be filtered out as it stands? */
+  const isRoomHidden = useCallback((homeId: string, roomId: string): boolean => {
     if (homeId !== selectedHomeId) return false;
-    return isRoomHiddenAnywhere(homeLayout?.visibility, roomId);
-  }, [selectedHomeId, homeLayout]);
-
-  /** Should this room be filtered out of that surface as it stands? */
-  const isRoomHidden = useCallback((homeId: string, roomId: string, surface: RoomSurface): boolean => {
-    if (homeId !== selectedHomeId) return false;
-    return shouldFilterRoomOut(hiddenRoomsFor(homeLayout?.visibility, surface), roomId, showHiddenItems);
+    return shouldFilterRoomOut(hiddenRoomsOf(homeLayout?.visibility), roomId, showHiddenItems);
   }, [selectedHomeId, homeLayout, showHiddenItems]);
 
   const isHomeHidden = useCallback((homeId: string): boolean => {
@@ -3292,25 +3087,19 @@ const Dashboard = () => {
   }, [apolloClient]);
 
   /**
-   * Hide or reveal a room on one surface, or on both.
+   * Hide a room, or bring it back — everywhere at once (lib/room-visibility.ts).
    *
-   * Split out of `toggleVisibility` because it never shared anything with it:
-   * the `room` case read and wrote the home's StoredEntity layout and returned
-   * before touching the `ui` blob the other cases live in. Now that each call
-   * site has to say *which* surface it speaks for, keeping it in there would
-   * mean threading a room-only argument through home, group and device too.
+   * Apart from `toggleVisibility` because the room case never shared anything
+   * with it: it reads and writes the home's StoredEntity layout, not the `ui`
+   * blob the other cases live in.
    */
-  const toggleRoomVisibility = useCallback((
-    homeId: string,
-    roomId: string,
-    surfaces: readonly RoomSurface[],
-  ) => {
+  const toggleRoomVisibility = useCallback((homeId: string, roomId: string) => {
     if (homeId !== selectedHomeId) return;
     updateHomeLayout(prev => ({
       ...prev,
       visibility: {
         ...prev?.visibility,
-        ...toggleRoomHidden(prev?.visibility, roomId, surfaces),
+        ...toggleRoomHidden(prev?.visibility, roomId),
       },
     })).catch(err => console.error('Failed to save room visibility to entity layout:', err));
   }, [selectedHomeId, updateHomeLayout]);
@@ -3337,7 +3126,11 @@ const Dashboard = () => {
    * something in the grid is actually sized — see `useGridRowUnit`.
    */
   const anyWidgetSized = Object.values(homeLayout?.widgetSizes ?? {}).some(size => size && size !== 'regular');
-  const [deviceGridRef, deviceGridRowUnit] = useGridRowUnit(anyWidgetSized);
+  // Compact tiles are cells of one height; full-size tiles are not, and are
+  // sized by their picture instead (lib/widget-sizes.ts). The row track and
+  // the measuring that feeds it belong to the first kind only.
+  const tileGridLayout = widgetGridLayout(compactMode);
+  const [registerDeviceGrid, deviceGridRowUnit] = useGridRowUnit(anyWidgetSized && tileGridLayout === 'cells');
 
   const reportWidgetCapability = useCallback((key: string, capability: WidgetSizeCapability) => {
     setWidgetCapabilities(prev => {
@@ -3377,27 +3170,17 @@ const Dashboard = () => {
   }, [widgetCapabilities, homeLayout?.widgetSizes, setWidgetSize]);
 
   /**
-   * Hide or reveal an accessory on one surface, or on both.
-   *
-   * Split out of `toggleVisibility` for the same reason the room case was: it
-   * read and wrote the room's StoredEntity layout and returned before touching
-   * the `ui` blob the other cases live in, so now that each call site has to
-   * say which surface it speaks for, keeping it in there would mean threading
-   * an accessory-only argument through home and group too.
+   * Hide an accessory, or bring it back — everywhere at once
+   * (lib/accessory-visibility.ts). Stored on the room's own layout.
    */
-  const toggleAccessoryVisibility = useCallback((
-    accessoryId: string,
-    contextId: string,
-    surfaces: readonly AccessorySurface[],
-  ) => {
+  const toggleAccessoryVisibility = useCallback((accessoryId: string, contextId: string) => {
     if (!accessoryId || !contextId) return;
-    // Accessory visibility is stored in the room entity layout (StoredEntity).
     const current = readRoomLayout(contextId);
     const newLayout: RoomLayoutData = {
       ...current,
       visibility: {
         ...current?.visibility,
-        ...toggleAccessoryHidden(current?.visibility, accessoryId, surfaces),
+        ...toggleAccessoryHidden(current?.visibility, accessoryId),
       },
     };
     saveRoomLayoutForEntity(contextId, newLayout)
@@ -3500,9 +3283,35 @@ const Dashboard = () => {
       }
     }
 
-    const order = (contextId === HOME_LEVEL_CONTEXT_ID || contextId === 'all'
-      ? homeLayout?.dashboardItemOrder?.[contextId] : undefined)
-      ?? effectiveRoomLayout?.itemOrder ?? [];
+    // The home's own orders are read from the cache too, not from `homeLayout`.
+    // A drop writes the new order into the cache synchronously, but the query
+    // behind `homeLayout` only hears about it a frame or two later — and in
+    // that gap dnd-kit measures the dropped tile to aim its landing animation.
+    // Reading `homeLayout` it found the tile still in its old slot, so on the
+    // home shelf (and the ungrouped view) the floating copy flew back to where
+    // the drag began and the grid then jumped. Rooms never did, because they
+    // have always read the cache directly; this puts the home on the same
+    // footing, and `itemOrderVersion` is what re-renders it in the drop's turn.
+    let homeOrder: string[] | undefined;
+    if (contextId === HOME_LEVEL_CONTEXT_ID || contextId === SCENES_CONTEXT_ID || contextId === 'all') {
+      // The Scenes row was arranged under the home-level id until it had its
+      // own; read that until it is rearranged.
+      const pick = (order: HomeLayoutData['dashboardItemOrder']) => contextId === SCENES_CONTEXT_ID
+        ? order?.[SCENES_CONTEXT_ID] ?? order?.[HOME_LEVEL_CONTEXT_ID]
+        : order?.[contextId];
+      homeOrder = pick(homeLayout?.dashboardItemOrder);
+      try {
+        const cached = apolloClient.readQuery<GetStoredEntityLayoutResponse>({
+          query: GET_STORED_ENTITY_LAYOUT,
+          variables: { entityType: 'home', entityId: homeId },
+        });
+        const json = cached?.storedEntityLayout?.layoutJson;
+        if (json) homeOrder = pick((JSON.parse(json) as HomeLayoutData).dashboardItemOrder) ?? homeOrder;
+      } catch {
+        // Nothing cached yet: the query's answer stands.
+      }
+    }
+    const order = homeOrder ?? effectiveRoomLayout?.itemOrder ?? [];
 
     // Build items array with type info
     const items: Array<{ type: 'group'; data: HomeKitServiceGroup } | { type: 'accessory'; data: HomeKitAccessory } | { type: 'scene'; data: SceneGridCard }> = [
@@ -3517,9 +3326,7 @@ const Dashboard = () => {
       if (item.type === 'group') {
         return effectiveRoomLayout?.visibility?.hiddenGroups?.includes(item.data.id) ?? false;
       } else {
-        // Hidden *here*: an accessory hidden from the room's own view is not
-        // hidden on the home view, so it must not sort last on the home view.
-        return isAccessoryHiddenOn(effectiveRoomLayout?.visibility, item.data.id, accessorySurface);
+        return isAccessoryHiddenIn(effectiveRoomLayout?.visibility, item.data.id);
       }
     };
 
@@ -3551,7 +3358,7 @@ const Dashboard = () => {
 
     return sortedItems;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showHiddenItems, apolloClient, itemOrderVersion, accessorySurface, homeLayout?.dashboardItemOrder]);
+  }, [showHiddenItems, apolloClient, itemOrderVersion, homeLayout?.dashboardItemOrder]);
 
   // Handle drag end for reordering (unified for groups and accessories)
   // Saves to room entity layout (StoredEntity)
@@ -3667,6 +3474,25 @@ const Dashboard = () => {
   // Hoisted above the useEffects below so they can appear in deps arrays without
   // hitting a let/const TDZ at render time.
   const homes = tutorialDemoActive ? DEMO_HOMES : (homesData?.homes || []);
+  // One of Agent's charts, opened in Analytics: at the accessory when the
+  // chart is of one, at its home when it compares several, over the same
+  // hours the chart covers. Agent names a home by its key (the name and the
+  // end of its id), as the server does.
+  const openAgentChart = useCallback((target: { home: string | null; accessories: string[]; characteristic?: string | null; from?: number; to?: number }) => {
+    const home = homes.find((one: { id: string; name: string }) => uniqueKey(one.name, one.id) === target.home);
+    setAnalyticsHomeId(home?.id ?? null);
+    const scope = target.accessories.length === 1
+      ? { level: 'accessory' as const, accessoryId: target.accessories[0] }
+      : { level: 'home' as const };
+    const fixed = typeof target.from === 'number' && typeof target.to === 'number' && target.to - target.from >= 60_000;
+    // Several things compared are one measure of the home: land on that
+    // measure opened out, so it is the same lines, not a board to find them on.
+    const measure = scope.level === 'home' && target.characteristic
+      ? MEASURES.find(one => one.types.includes(canonicalHistoryType(target.characteristic!)))?.id ?? null
+      : null;
+    analyticsArriveAt(scope, fixed ? settingsForWindow({ from: target.from!, to: target.to! }, target.to!) : undefined, measure);
+    setAnalyticsOpen(true);
+  }, [homes, analyticsArriveAt]);
   const hasHomeList = tutorialDemoActive || relayHomesData !== null;
   const hasSharedHomes = homes.some(h => h.role && h.role !== 'owner');
   const anyRelayConnected = homes.some(h => isHomeServed(h.id));
@@ -3698,7 +3524,7 @@ const Dashboard = () => {
     // bar has a real back button there), so the page's listener stands down
     // rather than racing it.
     enabled: isMobile && hasContentAccess && !sidebarOpen && !nativeHeaderActive
-      && !!(selectedRoomId || selectedRoomGroupId || selectedCollectionId),
+      && !!(selectedRoomId || selectedCollectionId),
     onOpen: () => edgeSwipeBackRef.current(),
   });
   useEdgeSwipeOpen({
@@ -3717,6 +3543,8 @@ const Dashboard = () => {
     try {
       const parsed = JSON.parse(settingsData.settings.data) as import('@/lib/graphql/types').UserSettingsData;
       const completed = parsed.onboarding?.completed || parsed.onboardingCompleted;
+      // Answered or dismissed already in this session: see the ref.
+      if (onboardingDismissedRef.current) return;
       if (!completed && accountType !== 'waitlist' && accountType !== 'managed' && !user?.isAdmin) {
         // If user already has homes (owned or shared), skip onboarding
         if (homesData && homesData.homes.length > 0) return;
@@ -3766,144 +3594,6 @@ const Dashboard = () => {
       setAllUnfilteredAccessories([...allAccessoriesData]);
     }
   }, [accessorySelectionOpen]);
-
-  // Fetch room groups for the selected home
-  const { data: roomGroupsData, loading: roomGroupsLoading, refetch: refetchRoomGroups } = useQuery<{ roomGroups: StoredEntity[] }>(
-    GET_ROOM_GROUPS,
-    {
-      skip: !selectedHomeId,
-      variables: { homeId: selectedHomeId },
-      fetchPolicy: 'cache-first',
-      nextFetchPolicy: 'cache-first',
-    }
-  );
-
-  // Parse room groups into a usable format
-  const roomGroups = useMemo(() => {
-    if (!roomGroupsData?.roomGroups) return [];
-    return roomGroupsData.roomGroups.map((entity) => {
-      const data: RoomGroupData = entity.dataJson ? JSON.parse(entity.dataJson) : { name: 'Room Group', roomIds: [] };
-      const roomIds = data.roomIds || [];
-      return {
-        id: entity.id,
-        entityId: entity.entityId,
-        name: data.name,
-        roomIds,
-        roomCount: roomIds.length,
-      };
-    });
-  }, [roomGroupsData]);
-
-  // Resolve the selected room group id to its data. Null when nothing is
-  // selected or the id is stale (deleted group, old URL) — content rendering
-  // branches on this, so an unresolvable id gracefully shows the home view.
-  const selectedRoomGroup = useMemo(() => {
-    if (!selectedRoomGroupId) return null;
-    return roomGroups.find(g => g.entityId === selectedRoomGroupId) ?? null;
-  }, [roomGroups, selectedRoomGroupId]);
-
-  // Compute set of room IDs that are in any room group (for filtering from main list)
-  const roomIdsInGroups = useMemo(() => {
-    const ids = new Set<string>();
-    for (const group of roomGroups) {
-      for (const roomId of group.roomIds) {
-        // Normalize the ID for comparison
-        ids.add(roomId.toLowerCase().replace(/-/g, ''));
-      }
-    }
-    return ids;
-  }, [roomGroups]);
-
-  // Delete room group mutation
-  const [deleteRoomGroupMutation] = useMutation(DELETE_ROOM_GROUP);
-
-  const handleDeleteRoomGroup = useCallback(async () => {
-    if (!sidebarDeletingRoomGroup) return;
-    try {
-      await deleteRoomGroupMutation({
-        variables: { groupId: sidebarDeletingRoomGroup.groupId },
-      });
-      toast.success('Room group deleted');
-      if (selectedRoomGroupId === sidebarDeletingRoomGroup.groupId) {
-        setSelectedRoomGroupId(null);
-        updateUrlParams({ roomGroup: null });
-      }
-      setSidebarDeletingRoomGroup(null);
-      refetchRoomGroups();
-    } catch (err) {
-      console.error('Failed to delete room group:', err);
-      toast.error('Failed to delete room group');
-    }
-  }, [sidebarDeletingRoomGroup, deleteRoomGroupMutation, refetchRoomGroups, selectedRoomGroupId, updateUrlParams]);
-
-  // Update room group mutation (for reordering rooms within a group)
-  const [updateRoomGroupMutation] = useMutation(UPDATE_ROOM_GROUP);
-
-  const handleUpdateRoomGroupRooms = useCallback(async (groupId: string, newRoomIds: string[]) => {
-    try {
-      await updateRoomGroupMutation({
-        variables: { groupId, roomIds: newRoomIds },
-      });
-      refetchRoomGroups();
-    } catch (err) {
-      console.error('Failed to update room group:', err);
-      toast.error('Failed to update room group');
-    }
-  }, [updateRoomGroupMutation, refetchRoomGroups]);
-
-  // Scroll the sidebar so a just-expanded group's rooms are visible. Runs after
-  // the AnimatedCollapse height transition (200ms) so the revealed rooms have
-  // their final height; block:'nearest' scrolls the room list's own scroller
-  // just enough to bring them into view.
-  const scrollRoomGroupIntoView = useCallback((groupEntityId: string) => {
-    window.setTimeout(() => {
-      // Both the mobile sheet and desktop sidebar render the group; the hidden
-      // one has no layout box, so scrollIntoView on it is a no-op.
-      document.querySelectorAll(`[data-room-group-entity-id="${window.CSS.escape(groupEntityId)}"]`).forEach((el) => {
-        el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      });
-    }, 230);
-  }, []);
-
-  // Toggle room group expansion
-  const toggleRoomGroupExpanded = useCallback((groupId: string) => {
-    if (!expandedRoomGroups.has(groupId)) {
-      scrollRoomGroupIntoView(groupId);
-    }
-    setExpandedRoomGroups((prev) => {
-      const next = new Set(prev);
-      if (next.has(groupId)) {
-        next.delete(groupId);
-      } else {
-        next.add(groupId);
-      }
-      return next;
-    });
-  }, [expandedRoomGroups, scrollRoomGroupIntoView]);
-
-  // Select a room group: show its rooms in the main content area and expand it
-  // in the sidebar. Clicking the already-selected group toggles expansion,
-  // mirroring how re-clicking the selected home toggles its room list.
-  const handleSelectRoomGroup = useCallback((groupEntityId: string) => {
-    if (selectedRoomGroupId === groupEntityId && selectedRoomId === null) {
-      toggleRoomGroupExpanded(groupEntityId);
-      return;
-    }
-    setSelectedRoomGroupId(groupEntityId);
-    setSelectedRoomId(null);
-    localStorage.removeItem('homecast-selected-room');
-    setExpandedRoomGroups((prev) => {
-      if (prev.has(groupEntityId)) return prev;
-      const next = new Set(prev);
-      next.add(groupEntityId);
-      return next;
-    });
-    scrollRoomGroupIntoView(groupEntityId);
-    updateUrlParams({ room: null, roomGroup: groupEntityId });
-    if (pendingHomeId) {
-      debouncedSaveLastView({ type: 'home', homeId: pendingHomeId });
-    }
-  }, [selectedRoomGroupId, selectedRoomId, toggleRoomGroupExpanded, scrollRoomGroupIntoView, updateUrlParams, pendingHomeId, debouncedSaveLastView]);
 
   // Combined accessories data - use relay data
   const accessoriesData = relayAccessoriesData ? { accessories: relayAccessoriesData } : null;
@@ -4053,6 +3743,9 @@ const Dashboard = () => {
   const rooms = tutorialDemoActive ? DEMO_ROOMS : (roomsData?.rooms || []);
   const accessories = tutorialDemoActive ? DEMO_ACCESSORIES : ((accessoriesData?.accessories || []) as HomeKitAccessory[]);
   const serviceGroups = tutorialDemoActive ? [] : (serviceGroupsData?.serviceGroups || []);
+  // What a Homecast automation's row names its trigger with. Memoised so the
+  // rows do not rebuild their sentences on every dashboard render.
+  const automationEntityNames = useMemo(() => ({ accessories, serviceGroups }), [accessories, serviceGroups]);
 
   // Selected home role - used to enforce view-only permissions
   const selectedHomeRole = useMemo(() => {
@@ -4074,6 +3767,17 @@ const Dashboard = () => {
     if (!homeId) return isViewOnly;
     return homes.find(h => h.id === homeId)?.role === 'view';
   }, [homes, isViewOnly]);
+
+  /**
+   * Whether sharing is offered for a named home — the same owner-or-admin rule
+   * as `canShare`, for the places (Search, a pinned tab) that open an accessory
+   * from a home other than the one on screen.
+   */
+  const canShareHome = useCallback((homeId?: string | null) => {
+    if (!homeId) return canShare;
+    const role = (homes.find(h => h.id === homeId)?.role as string) || 'owner';
+    return role === 'owner' || role === 'admin';
+  }, [homes, canShare]);
 
   // Whether the selected home is unreachable, from the one serving fact.
   //
@@ -4219,11 +3923,11 @@ const Dashboard = () => {
   );
 
   // What the left-edge swipe does (see `useEdgeSwipeOpen` above): out of a
-  // room, group or collection to the whole home.
+  // room or collection to the whole home.
   useEffect(() => {
     edgeSwipeBackRef.current = () => {
       if (!selectedHomeId) return;
-      if (selectedRoomId || selectedRoomGroupId || selectedCollectionId) {
+      if (selectedRoomId || selectedCollectionId) {
         handleSelectHome(selectedHomeId);
       }
     };
@@ -4560,12 +4264,6 @@ const Dashboard = () => {
     return counts;
   }, [accountType, accessories]);
 
-  // Room IDs that have at least one allowed accessory (for free plan room group filtering)
-  const allowedRoomIds = useMemo(() => {
-    if (!filteredAccessoryCountByRoom) return null;
-    return new Set(filteredAccessoryCountByRoom.keys());
-  }, [filteredAccessoryCountByRoom]);
-
   /*
    * Hidden rooms come back as soon as the hold takes, not when you let go.
    *
@@ -4578,96 +4276,43 @@ const Dashboard = () => {
    * below reads it too, and a `const` referenced above its declaration is a
    * temporal-dead-zone throw at render, not a lint warning.
    */
-  const revealHiddenRooms = showHiddenItems || (isTouchDevice && editMode);
+  const revealHiddenRooms = showHiddenItems || editMode;
 
-  // Filter hidden rooms when not in edit mode, and exclude rooms that are in room groups.
+  // Filter hidden rooms when not in edit mode.
   // This feeds the sidebar tree only, so it asks the `menu` surface.
   const visibleRooms = useMemo(() => {
     if (!selectedHomeId) return sortedRooms;
     return sortedRooms.filter(r => {
       // Exclude rooms hidden from the menu
-      if (isRoomHidden(selectedHomeId, r.id, 'menu')) return false;
-      // Exclude rooms that are in a room group
-      const normalizedId = r.id.toLowerCase().replace(/-/g, '');
-      if (roomIdsInGroups.has(normalizedId)) return false;
+      if (isRoomHidden(selectedHomeId, r.id)) return false;
       // Hide rooms with no filtered accessories on free plan
       if (filteredAccessoryCountByRoom && !filteredAccessoryCountByRoom.has(r.id)) return false;
       return true;
     });
-  }, [sortedRooms, selectedHomeId, isRoomHidden, roomIdsInGroups, filteredAccessoryCountByRoom]);
+  }, [sortedRooms, selectedHomeId, isRoomHidden, filteredAccessoryCountByRoom]);
 
   // Optimistic state for sidebar order (for smooth drag-and-drop)
   const [optimisticSidebarOrder, setOptimisticSidebarOrder] = useState<string[] | null>(null);
-  // Optimistic state for room group room orders (groupEntityId -> roomIds)
-  const [optimisticGroupRoomOrders, setOptimisticGroupRoomOrders] = useState<Record<string, string[]>>({});
 
-  // Create combined sidebar items (rooms + room groups + rooms inside groups) for unified sorting
-  // Build sidebar as a tree structure (rooms and room groups with children)
+  // The sidebar's rooms, in the home's saved order.
   const sidebarTree = useMemo((): TreeItem[] => {
-    // Build lookup maps for fast access
     const roomMap = new Map(visibleRooms.map(r => [r.id, r]));
-    const allRoomsMap = new Map(rooms.map(r => [r.id.toLowerCase().replace(/-/g, ''), r]));
-    const groupMap = new Map(roomGroups.map(g => [`room-group-${g.entityId}`, g]));
 
-    // Use optimistic order if available, otherwise use saved order
+    // Use optimistic order if available, otherwise use saved order. A saved
+    // order can still name a room group (`room-group-…`) from before they were
+    // retired; nothing resolves it, so it is skipped.
     const savedOrder = optimisticSidebarOrder || homeLayout?.roomOrder || [];
-
-    // Helper to get room IDs for a group (uses optimistic order if available)
-    const getGroupRoomIds = (group: typeof roomGroups[0]) => {
-      return optimisticGroupRoomOrders[group.entityId] || group.roomIds;
-    };
-
-    // Helper to build children for a room group, filtering out empty rooms on free plan
-    const buildGroupChildren = (group: typeof roomGroups[0]): TreeItem[] => {
-      const children: TreeItem[] = [];
-      for (const roomId of getGroupRoomIds(group)) {
-        const normalizedId = roomId.toLowerCase().replace(/-/g, '');
-        const room = allRoomsMap.get(normalizedId);
-        if (!room) continue;
-        // On free plan, skip rooms with no included accessories
-        if (allowedRoomIds && !allowedRoomIds.has(room.id)) continue;
-        children.push({
-          id: room.id,
-          type: 'room',
-          data: room,
-          children: [],
-        });
-      }
-      return children;
-    };
 
     const items: TreeItem[] = [];
     const usedIds = new Set<string>();
 
-    // First, add items in saved order
+    // First, add rooms in saved order
     for (const id of savedOrder) {
       if (usedIds.has(id)) continue;
-
-      if (id.startsWith('room-group-')) {
-        const group = groupMap.get(id);
-        if (group) {
-          const children = buildGroupChildren(group);
-          // Hide empty room groups on free plan
-          if (allowedRoomIds && children.length === 0) continue;
-          items.push({
-            id,
-            type: 'roomGroup',
-            data: group,
-            children,
-          });
-          usedIds.add(id);
-        }
-      } else if (!id.startsWith('in-group-')) {
-        const room = roomMap.get(id);
-        if (room) {
-          items.push({
-            id: room.id,
-            type: 'room',
-            data: room,
-            children: [],
-          });
-          usedIds.add(room.id);
-        }
+      const room = roomMap.get(id);
+      if (room) {
+        items.push({ id: room.id, type: 'room', data: room, children: [] });
+        usedIds.add(room.id);
       }
     }
 
@@ -4676,29 +4321,7 @@ const Dashboard = () => {
       .filter(r => !usedIds.has(r.id))
       .sort((a, b) => a.name.localeCompare(b.name));
     for (const room of remainingRooms) {
-      items.push({
-        id: room.id,
-        type: 'room',
-        data: room,
-        children: [],
-      });
-    }
-
-    // Add any remaining room groups not in saved order (at the end)
-    for (const group of roomGroups) {
-      const id = `room-group-${group.entityId}`;
-      if (!usedIds.has(id)) {
-        const children = buildGroupChildren(group);
-        // Hide empty room groups on free plan
-        if (allowedRoomIds && children.length === 0) continue;
-        items.push({
-          id,
-          type: 'roomGroup',
-          data: group,
-          children,
-        });
-        usedIds.add(id);
-      }
+      items.push({ id: room.id, type: 'room', data: room, children: [] });
     }
 
     /**
@@ -4710,34 +4333,15 @@ const Dashboard = () => {
      */
     return orderMenuTreeHiddenLast(
       items,
-      hiddenRoomsFor(homeLayout?.visibility, 'menu'),
+      hiddenRoomsOf(homeLayout?.visibility),
       revealHiddenRooms,
     );
-  }, [visibleRooms, rooms, roomGroups, homeLayout?.roomOrder, homeLayout?.visibility, revealHiddenRooms, optimisticSidebarOrder, optimisticGroupRoomOrders, allowedRoomIds]);
+  }, [visibleRooms, homeLayout?.roomOrder, homeLayout?.visibility, revealHiddenRooms, optimisticSidebarOrder]);
 
-  // Get root-level sortable IDs (rooms and room groups at top level)
-  const sidebarRootIds = useMemo(() => {
+  // The sortable ids: every room in the list
+  const sidebarSortableIds = useMemo(() => {
     return sidebarTree.map(item => item.id);
   }, [sidebarTree]);
-
-  // Get room IDs for a specific group (for in-group dragging)
-  const getGroupRoomIds = useCallback((groupEntityId: string) => {
-    const group = sidebarTree.find(item => item.id === `room-group-${groupEntityId}`);
-    if (group?.type === 'roomGroup') {
-      return group.children.map(child => child.id);
-    }
-    return [];
-  }, [sidebarTree]);
-
-  // Get sortable IDs based on current drag context
-  const sidebarSortableIds = useMemo(() => {
-    if (sidebarDragGroupContext) {
-      // Dragging within a group - only that group's rooms are sortable
-      return getGroupRoomIds(sidebarDragGroupContext);
-    }
-    // Dragging at root level - root items are sortable
-    return sidebarRootIds;
-  }, [sidebarDragGroupContext, sidebarRootIds, getGroupRoomIds]);
 
   // Clear optimistic state when layout updates from server
   useEffect(() => {
@@ -4746,104 +4350,41 @@ const Dashboard = () => {
     }
   }, [homeLayout?.roomOrder]);
 
-  // Clear optimistic group room orders when roomGroups updates from server
-  useEffect(() => {
-    setOptimisticGroupRoomOrders({});
-  }, [roomGroups]);
-
-  // Helper to get group by entityId
-  const getGroupByEntityId = useCallback((entityId: string) => {
-    return roomGroups.find(g => g.entityId === entityId);
-  }, [roomGroups]);
-
-  // Handle sidebar drag start - determine drag context (within group or at root)
   const handleSidebarDragStart = useCallback((event: DragStartEvent) => {
-    const activeId = String(event.active.id);
-    setSidebarActiveId(activeId);
+    setSidebarActiveId(String(event.active.id));
     beginLift();
+  }, [beginLift]);
 
-    // Check if this item is inside a group
-    for (const item of sidebarTree) {
-      if (item.type === 'roomGroup') {
-        const group = item.data as { entityId: string };
-        if (item.children.some(child => child.id === activeId)) {
-          // Dragging a room inside a group
-          setSidebarDragGroupContext(group.entityId);
-          return;
-        }
-      }
-    }
-    // Dragging at root level
-    setSidebarDragGroupContext(null);
-  }, [sidebarTree]);
-
-  // Handle sidebar drag end - simple reordering within context
+  // Handle sidebar drag end - reorder the rooms
   const handleSidebarDragEnd = useCallback(async (event: DragEndEvent) => {
     const { active, over } = event;
-
-    // Reset state
-    const groupContext = sidebarDragGroupContext;
     setSidebarActiveId(null);
-    setSidebarDragGroupContext(null);
     endLift();
 
     if (!over || active.id === over.id || !selectedHomeId) return;
 
-    const activeId = String(active.id);
-    const overId = String(over.id);
+    const rootIds = sidebarTree.map(item => item.id);
+    const oldIndex = rootIds.indexOf(String(active.id));
+    const newIndex = rootIds.indexOf(String(over.id));
 
-    if (groupContext) {
-      // Reordering within a group
-      const group = roomGroups.find(g => g.entityId === groupContext);
-      if (!group) return;
-
-      const roomIds = optimisticGroupRoomOrders[groupContext] || group.roomIds;
-      const normalizedActiveId = activeId.toLowerCase().replace(/-/g, '');
-      const normalizedOverId = overId.toLowerCase().replace(/-/g, '');
-
-      const oldIndex = roomIds.findIndex(id => id.toLowerCase().replace(/-/g, '') === normalizedActiveId);
-      const newIndex = roomIds.findIndex(id => id.toLowerCase().replace(/-/g, '') === normalizedOverId);
-
-      if (oldIndex !== -1 && newIndex !== -1 && oldIndex !== newIndex) {
-        const newRoomIds = arrayMove(roomIds, oldIndex, newIndex);
-        setOptimisticGroupRoomOrders(prev => ({ ...prev, [groupContext]: newRoomIds }));
-        handleUpdateRoomGroupRooms(groupContext, newRoomIds);
-      }
-    } else {
-      // Reordering at root level
-      const rootIds = sidebarTree.map(item => item.id);
-      const oldIndex = rootIds.indexOf(activeId);
-      const newIndex = rootIds.indexOf(overId);
-
-      if (oldIndex !== -1 && newIndex !== -1 && oldIndex !== newIndex) {
-        const newOrder = arrayMove(rootIds, oldIndex, newIndex);
-        setOptimisticSidebarOrder(newOrder);
-        await updateHomeLayout(prev => ({ ...prev, roomOrder: newOrder }));
-      }
+    if (oldIndex !== -1 && newIndex !== -1 && oldIndex !== newIndex) {
+      const newOrder = arrayMove(rootIds, oldIndex, newIndex);
+      setOptimisticSidebarOrder(newOrder);
+      await updateHomeLayout(prev => ({ ...prev, roomOrder: newOrder }));
     }
-  }, [sidebarDragGroupContext, sidebarTree, selectedHomeId, updateHomeLayout, handleUpdateRoomGroupRooms, optimisticGroupRoomOrders, roomGroups]);
+  }, [sidebarTree, selectedHomeId, updateHomeLayout, endLift]);
 
   // Clear state on drag cancel
   const handleSidebarDragCancel = useCallback(() => {
     setSidebarActiveId(null);
-    setSidebarDragGroupContext(null);
     endLift();
   }, [endLift]);
 
-  // Parse collection payload to get groups for sidebar
+  // The selected collection's contents
   const collectionPayload = useMemo((): CollectionPayload => {
-    if (!selectedCollection) return { groups: [], items: [] };
+    if (!selectedCollection) return { items: [] };
     return parseCollectionPayload(selectedCollection.payload);
   }, [selectedCollection]);
-
-  // Count items per group for display
-  const collectionGroupItemCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const group of collectionPayload.groups) {
-      counts[group.id] = collectionPayload.items.filter(item => item.group_id === group.id).length;
-    }
-    return counts;
-  }, [collectionPayload]);
 
   // Derived values for search prioritization
   const selectedRoomName = useMemo(() => {
@@ -4858,94 +4399,15 @@ const Dashboard = () => {
       if (item.accessory_id) ids.add(item.accessory_id);
       if (item.service_group_id) ids.add(item.service_group_id);
     }
+    // And what is in each room it holds, now.
+    const roomIds = roomIdsOf(collectionPayload.items);
+    if (roomIds.size > 0) {
+      for (const accessory of allAccessoriesData ?? []) {
+        if (roomIds.has(sameId(accessory.roomId))) ids.add(accessory.id);
+      }
+    }
     return ids.size > 0 ? ids : null;
-  }, [selectedCollectionId, collectionPayload.items]);
-
-  // Handle collection group drag end (reorder groups)
-  const handleCollectionGroupDragEnd = useCallback(async (event: DragEndEvent) => {
-    const { active, over } = event;
-    endLift();
-    if (!over || active.id === over.id || !selectedCollection) return;
-
-    const groups = collectionPayload.groups;
-    const oldIndex = groups.findIndex(g => g.id === active.id);
-    const newIndex = groups.findIndex(g => g.id === over.id);
-
-    if (oldIndex === -1 || newIndex === -1) return;
-
-    const newGroups = arrayMove(groups, oldIndex, newIndex);
-    const newPayload: CollectionPayload = {
-      ...collectionPayload,
-      groups: newGroups,
-    };
-
-    // Optimistically update the selected collection
-    const updatedCollection = {
-      ...selectedCollection,
-      payload: JSON.stringify(newPayload),
-    };
-    setSelectedCollection(updatedCollection);
-
-    // Save to backend
-    try {
-      await updateCollectionMutation({
-        variables: {
-          collectionId: selectedCollection.id,
-          payload: JSON.stringify(newPayload),
-        },
-      });
-    } catch {
-      // Revert on failure
-      setSelectedCollection(selectedCollection);
-      toast.error('Failed to reorder groups');
-    }
-  }, [selectedCollection, collectionPayload, updateCollectionMutation]);
-
-  // Handle sidebar group rename
-  const handleSidebarGroupRename = useCallback(async (newName: string) => {
-    if (!selectedCollection || !sidebarRenamingGroup || !newName.trim()) return;
-    const updatedGroups = collectionPayload.groups.map(g =>
-      g.id === sidebarRenamingGroup.id ? { ...g, name: newName.trim() } : g
-    );
-    const newPayload = { ...collectionPayload, groups: updatedGroups };
-    try {
-      const result = await updateCollectionMutation({
-        variables: { collectionId: selectedCollection.id, payload: JSON.stringify(newPayload) },
-      });
-      if (result.data?.updateCollection) {
-        setSelectedCollection(result.data.updateCollection);
-        toast.success('Group renamed');
-      }
-    } catch {
-      toast.error('Failed to rename group');
-    }
-    setSidebarRenamingGroup(null);
-  }, [selectedCollection, sidebarRenamingGroup, collectionPayload, updateCollectionMutation]);
-
-  // Handle sidebar group delete
-  const handleSidebarGroupDelete = useCallback(async () => {
-    if (!selectedCollection || !sidebarDeletingGroupId) return;
-    const updatedGroups = collectionPayload.groups.filter(g => g.id !== sidebarDeletingGroupId);
-    const updatedItems = collectionPayload.items.map(item =>
-      item.group_id === sidebarDeletingGroupId ? { ...item, group_id: undefined } : item
-    );
-    const newPayload = { ...collectionPayload, groups: updatedGroups, items: updatedItems };
-    try {
-      const result = await updateCollectionMutation({
-        variables: { collectionId: selectedCollection.id, payload: JSON.stringify(newPayload) },
-      });
-      if (result.data?.updateCollection) {
-        setSelectedCollection(result.data.updateCollection);
-        if (selectedCollectionGroupId === sidebarDeletingGroupId) {
-          handleSelectCollectionGroup(null);
-        }
-        toast.success('Group deleted');
-      }
-    } catch {
-      toast.error('Failed to delete group');
-    }
-    setSidebarDeletingGroupId(null);
-  }, [selectedCollection, sidebarDeletingGroupId, collectionPayload, selectedCollectionGroupId, updateCollectionMutation]);
+  }, [selectedCollectionId, collectionPayload.items, allAccessoriesData]);
 
   // Handle sidebar collection rename
   const handleSidebarCollectionRename = useCallback(async (newName: string) => {
@@ -5092,7 +4554,7 @@ const Dashboard = () => {
   // when the mode was entered by a lift, that waits for the drop rather than
   // moving the grid under the finger. On a phone the sidebar is a closed
   // overlay, so this is invisible there either way.
-  const editingSidebar = isTouchDevice && editMode && !liftInFlight;
+  const editingSidebar = editMode && !liftInFlight;
   const EDIT_SIDEBAR_EXTRA = 56;
   // The panel grows with the window above a threshold rather than staying a
   // flat 248px — see lib/sidebar-width.ts for the curve and why. Editing's
@@ -5156,14 +4618,22 @@ const Dashboard = () => {
     updateUrlParams({ settings: tab });
   }, [updateUrlParams]);
 
+  const viewSharedItems = (homeId?: string) => {
+    // Settings sits below expanded panels. Large cameras own their own
+    // expansion, so clearing the dashboard's selected widget alone misses them.
+    dismissExpandedOverlays();
+    setSettingsInitialHome(homeId ? { homeId } : null);
+    openSettingsTo(homeId ? 'sharing' : 'collection-links');
+  };
+
   // Handle widget click to expand/collapse
   const handleWidgetClick = useCallback((widgetId: string) => {
     // Expanding is not arranging. The tile itself already refuses in edit mode,
     // but compact tiles are expanded by *this* wrapper rather than by the card,
     // so gating WidgetCard alone left them opening anyway.
-    if (isTouchDevice && editMode) return;
+    if (editMode) return;
     setExpandedWidgetId(prev => prev === widgetId ? null : widgetId);
-  }, [isTouchDevice, editMode]);
+  }, [editMode]);
 
   // Ref for collapse timeout
   const collapseTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -5362,24 +4832,54 @@ const Dashboard = () => {
     }
   }, [rooms, selectedRoomId, isHomeSwitching]);
 
+  // Apple Home for the home on screen. Opening Homecast inside the house is
+  // what brings a dropped connection back: a device that might be at home
+  // says where the home's bridge is, once, and its hub reconnects in seconds.
+  const appleHome = useAppleHome(selectedHomeId ?? undefined);
+  const appleHomeAnnouncer = useAppleHomeAnnouncer(appleHome.info);
+  // The home's tiles, each standing in its room's grid as a camera does: in
+  // the room Apple Home has it in, or the one worked out from what it shows.
+  // Not for a link holder, whose link grants accessories and no tiles.
+  const homeTiles = useAppleHomeThings(selectedHomeId ?? undefined, {
+    skip: !selectedHomeId || isShare || tutorialDemoActive || !appleHome.info.available,
+  });
+  const tileAccessories = useMemo(
+    () => (selectedHomeId && !isShare && !tutorialDemoActive
+      ? tilesAsAccessories(homeTiles.tiles, accessories, rooms, selectedHomeId)
+      : []),
+    [homeTiles.tiles, accessories, rooms, selectedHomeId, isShare, tutorialDemoActive],
+  );
+  // The ids that are tiles, read through a ref by the drag advice below.
+  const tileIdsRef = useRef<Set<string>>(new Set());
+  tileIdsRef.current = new Set(tileAccessories.map(a => a.id));
+  /** What the dashboard's own Create menu asks the tile editor through. */
+  const homeTilesHandle = useRef<HomeTilesHandle | null>(null);
+  const tilesOffered = !isShare && !isViewOnly && appleHome.info.available && appleHome.info.canManage;
+
   // Group accessories by room
   const accessoriesByRoom = useMemo(() => {
     const grouped: Record<string, HomeKitAccessory[]> = Object.fromEntries(rooms.map(room => [room.name, []]));
+    grouped[SCENES_ROW] = [];
     grouped[HOME_LEVEL_ROOM] = [];
-    for (const accessory of accessories) {
+    for (const accessory of [...accessories, ...tileAccessories]) {
       // An accessory with no room belongs to the home rather than to any part
       // of it. HomeKit has no such thing, so this only happens for helper
       // accessories — but the bucket is about placement, not about what put
       // something in it, and it renders first and unlabelled.
+      //
+      // On a share link it also happens by design: what a link grants outside
+      // any room of its own — a collection's ungrouped accessories — is laid
+      // out on the home itself (share/household.ts).
+      // A tile that is in no room is about the home, and sits with them.
       const roomName = accessory.roomName
-        || ((accessory as { isVirtual?: boolean }).isVirtual ? HOME_LEVEL_ROOM : 'Unknown Room');
+        || ((accessory as { isVirtual?: boolean }).isVirtual || isTileAccessory(accessory) || isShare ? HOME_LEVEL_ROOM : 'Unknown Room');
       if (!grouped[roomName]) {
         grouped[roomName] = [];
       }
       grouped[roomName].push(accessory);
     }
     return grouped;
-  }, [accessories, rooms]);
+  }, [accessories, tileAccessories, rooms]);
 
   // Get service groups that have accessories in a specific room
   const getGroupsForRoom = useCallback((roomAccessories: HomeKitAccessory[]) => {
@@ -5411,6 +4911,8 @@ const Dashboard = () => {
     const serviceTypes = (accessory.services || []).map(s => s.serviceType.toLowerCase());
 
     if (accessory.camera?.snapshot || accessory.camera?.stream) return 'Cameras';
+    // A tile is a picture, and leads its room with the cameras, as it does in Apple Home.
+    if (isTileAccessory(accessory)) return 'Cameras';
     if (category === 'bridge' || category === 'range extender') return 'Bridges & Hubs';
     if (serviceTypes.some(s => s.includes('sensor') || s.includes('contact'))) return 'Sensors';
     if (serviceTypes.some(s => s.includes('lock') || s.includes('security'))) return 'Security';
@@ -5442,6 +4944,22 @@ const Dashboard = () => {
   }>>(new Map());
 
   /**
+   * closestCenter, over the tiles before the grids that hold them.
+   *
+   * Every grid is a droppable too (DraggableGrid's container), and its centre
+   * competes with its own tiles'. In a big grid it is far from all of them and
+   * never wins; in a small one — Whole home, a room with four tiles — it sits
+   * among them and wins outright, so the drag lands on the grid, nothing
+   * reorders, and the tile goes back. A grid only matters when there is no
+   * tile to land on, and a drag across grids is refused anyway.
+   */
+  const tilesFirstCollision = useCallback<CollisionDetection>((args) => {
+    const grids = dragContainersRef.current;
+    const tiles = args.droppableContainers.filter(c => !grids.has(String(c.id)));
+    return closestCenter(tiles.length ? { ...args, droppableContainers: tiles } : args);
+  }, []);
+
+  /**
    * A drag that may cross rooms.
    *
    * Reordering within a grid behaves exactly as before. Moving BETWEEN grids is
@@ -5459,6 +4977,8 @@ const Dashboard = () => {
       : accessoryId.startsWith('action:') ? 'This shortcut controls the whole home'
       : isVirtualAccessoryId(accessoryId)
       ? 'Edit the virtual accessory to change its location'
+      : tileIdsRef.current.has(accessoryId)
+      ? 'Edit the tile to change its room'
       : 'Use the Apple Home app to move accessories between rooms'),
     [isVirtualAccessoryId],
   );
@@ -5529,29 +5049,19 @@ const Dashboard = () => {
     if (selectedHomeId) {
       visibleRooms = orderRoomsHiddenLast(
         sortedRooms,
-        hiddenRoomsFor(homeLayout?.visibility, 'home'),
+        hiddenRoomsOf(homeLayout?.visibility),
         revealHiddenRooms,
       );
     }
     const visibleRoomIds = new Set(visibleRooms.map(r => r.id));
     const normalizeRoomId = (id: string) => id.toLowerCase().replace(/-/g, '');
 
-    // When a room group is selected, restrict the view to its rooms
-    const groupRoomIds = selectedRoomGroup && !selectedRoomId
-      ? new Set(selectedRoomGroup.roomIds.map(normalizeRoomId))
-      : null;
-
     const entries = selectedRoomId
       ? Object.entries(accessoriesByRoom).filter(([name, accs]) =>
           rooms.some(room => room.id === selectedRoomId && room.name === name) || accs.some(a => a.roomId === selectedRoomId)
         )
       : Object.entries(accessoriesByRoom).filter(([roomName]) => {
-          if (groupRoomIds) {
-            // Room group view: only the group's rooms (no home-level shelf)
-            const room = rooms.find(r => r.name === roomName);
-            return room ? groupRoomIds.has(normalizeRoomId(room.id)) : false;
-          }
-          if (roomName === HOME_LEVEL_ROOM) return true;
+          if (roomName === HOME_LEVEL_ROOM || roomName === SCENES_ROW) return true;
           // Filter by visible rooms
           const room = rooms.find(r => r.name === roomName);
           return room ? visibleRoomIds.has(room.id) : true;
@@ -5560,15 +5070,15 @@ const Dashboard = () => {
     // Create a map from room name to room ID for ordering
     const roomNameToId = new Map(rooms.map(r => [r.name, r.id]));
 
-    // Sort by the group's own room order when viewing a group, else sortedRooms order
-    const orderMap = groupRoomIds
-      ? new Map(selectedRoomGroup!.roomIds.map((id, idx) => [normalizeRoomId(id), idx]))
-      : new Map(visibleRooms.map((r, idx) => [normalizeRoomId(r.id), idx]));
+    // Sort by sortedRooms order
+    const orderMap = new Map(visibleRooms.map((r, idx) => [normalizeRoomId(r.id), idx]));
 
     // Sort rooms and accessories within each room by category, then apply custom device order
     return entries
       .sort(([aName], [bName]) => {
-        // The home-level bucket always leads: it is the home's own shelf.
+        // The home's own sections lead: Scenes, then Whole home.
+        if (aName === SCENES_ROW) return -1;
+        if (bName === SCENES_ROW) return 1;
         if (aName === HOME_LEVEL_ROOM) return -1;
         if (bName === HOME_LEVEL_ROOM) return 1;
         const aId = roomNameToId.get(aName);
@@ -5587,7 +5097,7 @@ const Dashboard = () => {
         // record — so the two overwrote each other in the drag-container map
         // and whichever lost became undraggable, warning and all.
         const contextId = selectedRoomId || room?.id
-          || (roomName === HOME_LEVEL_ROOM ? HOME_LEVEL_CONTEXT_ID : 'all');
+          || (roomName === HOME_LEVEL_ROOM ? HOME_LEVEL_CONTEXT_ID : roomName === SCENES_ROW ? SCENES_CONTEXT_ID : 'all');
 
         // Sort by category first
         let sorted = [...accs].sort((a, b) => {
@@ -5604,7 +5114,7 @@ const Dashboard = () => {
         return [roomName, sorted];
       });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedRoomId, selectedRoomGroup, accessoriesByRoom, rooms, sortedRooms, getAccessoryCategory, CATEGORY_ORDER, selectedHomeId, isRoomHidden, homeLayout, revealHiddenRooms, visibility, visibilityVersion]);
+  }, [selectedRoomId, accessoriesByRoom, rooms, sortedRooms, getAccessoryCategory, CATEGORY_ORDER, selectedHomeId, isRoomHidden, homeLayout, revealHiddenRooms, visibility, visibilityVersion]);
 
   // Every visible accessory in the current view — what the summary row reads.
   // Memoised because both the Status pill and AreaSummary aggregate over it.
@@ -5612,7 +5122,8 @@ const Dashboard = () => {
   // `category` optional where the bridge's requires it. The summary reads only
   // services and characteristics, so the difference doesn't reach it.
   const summaryAccessories = useMemo(
-    () => filteredRooms.flatMap(([_, accs]) => accs) as import('@/native/homekit-bridge').HomeKitAccessory[],
+    // A tile shows readings and has none of its own to count.
+    () => filteredRooms.flatMap(([_, accs]) => accs).filter(a => !isTileAccessory(a)) as import('@/native/homekit-bridge').HomeKitAccessory[],
     [filteredRooms]
   );
 
@@ -5625,9 +5136,9 @@ const Dashboard = () => {
     [accessories]
   );
 
-  // Whole home: no room and no room group drilled into. The actions, scenes,
-  // automations and stats pills are home-level, so they only show here.
-  const isWholeHomeView = !!selectedHomeId && !selectedRoomId && !selectedRoomGroup;
+  // Whole home: no room drilled into. The actions, scenes, automations and
+  // stats pills are home-level, so they only show here.
+  const isWholeHomeView = !!selectedHomeId && !selectedRoomId;
 
   // Where "Open in Analytics" lands from the Status row's analytics button.
   // A room view names its room, the same way that room's own menu does;
@@ -5646,11 +5157,10 @@ const Dashboard = () => {
 
   // What the Status row is summarising, for the analytics dialog's title.
   const statusAreaName = useMemo(() => {
-    if (selectedRoomGroup) return selectedRoomGroup.name;
     const room = rooms.find(r => r.id === selectedRoomId);
     if (room) return room.name;
     return homes.find(h => h.id === selectedHomeId)?.name;
-  }, [selectedRoomGroup, rooms, selectedRoomId, homes, selectedHomeId]);
+  }, [rooms, selectedRoomId, homes, selectedHomeId]);
 
   // Which summary-row pills this home shows. Stored as a hidden-list in the
   // home layout blob, so a home that predates the setting shows all four.
@@ -5727,43 +5237,13 @@ const Dashboard = () => {
 
 
 
-  // Check if accessory is an info-only device (bridge, range extender, sensors, etc.)
-  const isInfoDevice = (accessory: HomeKitAccessory): boolean => {
-    if (accessory.camera?.snapshot || accessory.camera?.stream) return false;
-    const category = accessory.category?.toLowerCase() || '';
-    const hiddenCategories = ['bridge', 'range extender', 'rangeextender'];
-    if (hiddenCategories.includes(category)) return true;
-    // Service types that are info/sensor-only (no user-controllable actions)
-    const infoOnlyServices = [
-      'motion_sensor',
-      'temperature_sensor',
-      'light_sensor',
-      'smoke_sensor',
-      'carbon_monoxide_sensor',
-      'contact_sensor',
-      'leak_sensor',
-      'occupancy_sensor',
-      'humidity_sensor',
-      'air_quality_sensor',
-      'stateless_programmable_switch',
-      'battery',
-      'label',
-      'accessory_information',
-      'protocol_information',
-    ];
-    // Check if device has any controllable (non-info-only) services
-    const hasControllableService = (accessory.services || []).some(
-      s => s.serviceType && !infoOnlyServices.includes(s.serviceType)
-    );
-    return !hasControllableService;
-  };
-
   // Filter accessories based on hideInfoDevices setting and user visibility preferences
   const filterAccessories = useCallback((accs: HomeKitAccessory[], contextId: string): HomeKitAccessory[] => {
     let filtered = accs;
     // Filter info devices unless viewing in edit mode
     if (hideInfoDevices) {
-      filtered = filtered.filter(a => !isInfoDevice(a));
+      // A tile has no services and is not one: it is there to be looked at.
+      filtered = filtered.filter(a => isTileAccessory(a) || !isInfoDevice(a));
     }
     // Filter hidden devices and devices in hidden rooms (unless in edit mode where we show them dimmed)
     if (selectedHomeId) {
@@ -5771,14 +5251,14 @@ const Dashboard = () => {
         // If the accessory's room is hidden from the home view, filter it out.
         // This is view content, not navigation — a room hidden from the menu
         // alone still shows its accessories.
-        if (a.roomId && isRoomHidden(selectedHomeId, a.roomId, 'home')) return false;
+        if (a.roomId && isRoomHidden(selectedHomeId, a.roomId)) return false;
         // Filter by individual device visibility, on the surface being rendered:
         // hiding a tile from the home view leaves it in the room's own view.
-        return !isDeviceHidden(selectedHomeId, contextId, a.id, accessorySurface);
+        return !isDeviceHidden(selectedHomeId, contextId, a.id);
       });
     }
     return filtered;
-  }, [hideInfoDevices,  selectedHomeId, isDeviceHidden, isRoomHidden, accessorySurface]);
+  }, [hideInfoDevices,  selectedHomeId, isDeviceHidden, isRoomHidden]);
 
   // Get effective value - just returns the server value (cache is the source of truth)
   // Must be defined before early returns to satisfy React hooks rules
@@ -5911,6 +5391,27 @@ const Dashboard = () => {
     }
   }, [updateCharacteristicInCache, selectedHomeId, accessories, isViewOnly, accessoryName]);
 
+  /** For the rows of a scene's sheet: the same two writes a tile makes. */
+  const accessoryWriters = useMemo(
+    () => ({
+      onToggle: handleToggle,
+      onWrite: writeCharacteristic,
+      // A group row in a scene's sheet switches the group as its tile does.
+      onGroupToggle: (groupId: string, next: boolean) => { void handleGroupToggle(groupId, next); },
+    }),
+    [handleToggle, writeCharacteristic, handleGroupToggle],
+  );
+
+  /**
+   * What a camera's view lists under its picture: the room it is in, with
+   * its groups as groups — one row and one Off | On, as on the dashboard.
+   */
+  const homeAccessories = useMemo(() => ({
+    accessories: (allAccessoriesData as HomeKitAccessory[] | null) ?? NO_ACCESSORIES,
+    groups: allServiceGroupsData ?? NO_GROUPS,
+    onGroupToggle: (groupId: string, next: boolean, homeId?: string) => { void handleGroupToggle(groupId, next, homeId); },
+  }), [allAccessoriesData, allServiceGroupsData, handleGroupToggle]);
+
   /** The numeric-only face of writeCharacteristic, kept for existing callers. */
   const handleSlider = useCallback(
     (accessoryId: string, characteristicType: string, value: number) =>
@@ -5990,6 +5491,11 @@ const Dashboard = () => {
             compact={false}
             expanded
             iconStyle={activeIconStyle}
+            // The same Share its panel has on the dashboard, for the pin's own
+            // home: a tab can hold an accessory from a home not on screen.
+            onShare={accessory.homeId && canShareHome(accessory.homeId)
+              ? () => setSidebarShareAccessory({ accessory, homeId: accessory.homeId! })
+              : undefined}
           />
         </PinnedControl>
       );
@@ -5998,6 +5504,7 @@ const Dashboard = () => {
       const group = resolvePinnedGroup(tab);
       if (!group) return null;
       const members = getAccessoriesInGroupAllHomes(group);
+      const pinnedGroupHome = group.homeId ?? members[0]?.homeId;
       return (
         <PinnedControl context={pinnedContextLabel({
           // A group has no room of its own — its members carry them.
@@ -6016,6 +5523,12 @@ const Dashboard = () => {
             onAccessorySlider={handleSlider}
             getEffectiveValue={getEffectiveValue}
             iconStyle={activeIconStyle}
+            onShare={pinnedGroupHome && canShareHome(pinnedGroupHome)
+              ? () => setSidebarShareServiceGroup({ group, accessories: members, homeId: pinnedGroupHome })
+              : undefined}
+            onShareAccessory={pinnedGroupHome && canShareHome(pinnedGroupHome)
+              ? (member) => setSidebarShareAccessory({ accessory: member, homeId: member.homeId || pinnedGroupHome })
+              : undefined}
           />
         </PinnedControl>
       );
@@ -6053,7 +5566,7 @@ const Dashboard = () => {
     }
 
     return null;
-  }, [resolvePinnedAccessory, resolvePinnedGroup, handleToggle, handleSlider, writeCharacteristic,
+  }, [resolvePinnedAccessory, resolvePinnedGroup, handleToggle, handleSlider, writeCharacteristic, canShareHome,
       getEffectiveValue, handleGroupToggle, handleGroupSlider, getAccessoriesInGroupAllHomes,
       activeIconStyle, getHomeName, allAccessoriesData, isHomeViewOnly, runHomeAction]);
 
@@ -6120,13 +5633,6 @@ const Dashboard = () => {
 
 
 
-  // Desktop's Show Hidden Items, off the context menus. Switching it off is the
-  // same act as Done — the revealed things are being put away — so it leaves the
-  // same way rather than blinking out.
-  const handleToggleShowHidden = useCallback(() => {
-    if (showHiddenRef.current) putHiddenItemsAway();
-    else revealHiddenItems();
-  }, [putHiddenItemsAway, revealHiddenItems]);
 
   /**
    * How far down the page starts. The edit bar deliberately matches the header
@@ -6182,17 +5688,12 @@ const Dashboard = () => {
   const INERT = { inert: '' } as unknown as React.HTMLAttributes<HTMLDivElement>;
 
 
-  // Leaving edit mode puts the hidden things back out of sight. On touch the
-  // Show hidden toggle only exists inside the mode, so without this a reveal
-  // would strand the dashboard showing dimmed tiles with no visible control to
-  // turn them off. Desktop is untouched — it toggles from the context menus and
-  // never enters edit mode.
+  // Leaving edit mode puts the hidden things back out of sight. Edit is the
+  // only thing that reveals them, on every device, so without this a reveal
+  // would strand the dashboard showing dimmed tiles with no control to put
+  // them away.
   const setEditModeAndTidy = useCallback((next: boolean) => {
     setEditMode(next);
-    // Collapse the summary sections either way. On the way in, the edit row
-    // replaces the pills and opens nothing, so a section left expanded behind it
-    // has no visible control; on the way out, closed is their initial state.
-    setAutomationsOpen(false);
     // Editing always shows hidden things — you cannot bring back what you cannot
     // see, and a toggle for it was one more control to misread. `getOrderedItems`
     // already sorts revealed items to the end of the grid, so they are out of the
@@ -6214,7 +5715,7 @@ const Dashboard = () => {
   useBackgroundLongPress(
     dashboardBodyRef,
     useCallback(() => setEditModeAndTidy(true), [setEditModeAndTidy]),
-    isTouchDevice && !editMode,
+    isTouchDevice && !editMode && !isShare,
   );
 
 
@@ -6223,7 +5724,7 @@ const Dashboard = () => {
   // and hands every DndContext the two ends of a lift. Declared here rather than
   // with the rest of the edit state because it closes over beginLift/endLift.
   const layoutEditState = useMemo(
-    () => ({ touchMode: isTouchDevice, editMode: isTouchDevice && editMode, beginLift, endLift }),
+    () => ({ touchMode: isTouchDevice, editMode, beginLift, endLift }),
     [isTouchDevice, editMode, beginLift, endLift],
   );
 
@@ -6240,19 +5741,11 @@ const Dashboard = () => {
   // Average top-row color from image backgrounds (for iOS 26 Liquid Glass tinting)
   const [bgImageTopColor, setBgImageTopColor] = useState<string | null>(null);
 
-  // Compute effective background: collectionGroup > collection > room > home (with inheritance)
+  // Compute effective background: collection > room > home (with inheritance)
   // NOTE: This hook MUST be before early returns to satisfy React's Rules of Hooks
   const effectiveBackground = useMemo((): BackgroundSettings | null => {
     // When viewing a collection
     if (selectedCollectionId) {
-      // If group is selected but still loading, don't fall through yet
-      if (selectedCollectionGroupId && collectionGroupLayoutLoading) {
-        return prevBackgroundRef.current;
-      }
-      // Collection group background takes precedence
-      if (selectedCollectionGroupId && collectionGroupLayout?.background && collectionGroupLayout.background.type !== 'none') {
-        return collectionGroupLayout.background;
-      }
       // If collection is still loading, don't fall through yet
       if (collectionLayoutLoading) {
         return prevBackgroundRef.current;
@@ -6272,15 +5765,6 @@ const Dashboard = () => {
     if (selectedRoomId && roomLayout?.background && roomLayout.background.type !== 'none') {
       return roomLayout.background;
     }
-    // Room group background when viewing a group (rooms take precedence above)
-    if (!selectedRoomId && selectedRoomGroup) {
-      if (selectedRoomGroupLayoutLoading) {
-        return prevBackgroundRef.current;
-      }
-      if (selectedRoomGroupLayout?.background && selectedRoomGroupLayout.background.type !== 'none') {
-        return selectedRoomGroupLayout.background;
-      }
-    }
     // If home layout is still loading, hold previous background
     if (selectedHomeId && homeLayoutLoading) {
       return prevBackgroundRef.current;
@@ -6291,11 +5775,11 @@ const Dashboard = () => {
     }
     return null;
   }, [
-    selectedRoomId, selectedHomeId, selectedCollectionId, selectedCollectionGroupId, selectedRoomGroup,
-    roomLayout?.background, homeLayout?.background, collectionLayout?.background, collectionGroupLayout?.background, selectedRoomGroupLayout?.background,
+    selectedRoomId, selectedHomeId, selectedCollectionId,
+    roomLayout?.background, homeLayout?.background, collectionLayout?.background,
     // Use raw JSON strings as stable dependencies - these change whenever any property changes
-    roomLayoutJson, homeLayoutJson, collectionLayoutJson, collectionGroupLayoutJson, selectedRoomGroupLayoutJson,
-    homeLayoutLoading, roomLayoutLoading, collectionLayoutLoading, collectionGroupLayoutLoading, selectedRoomGroupLayoutLoading
+    roomLayoutJson, homeLayoutJson, collectionLayoutJson,
+    homeLayoutLoading, roomLayoutLoading, collectionLayoutLoading,
   ]);
 
   // Update previous background ref after computing (for next render)
@@ -6307,15 +5791,13 @@ const Dashboard = () => {
 
   // Clear the saved background override when navigation changes
   // Use a ref to track previous values and only clear on actual navigation
-  const prevNavRef = useRef({ selectedRoomId, selectedHomeId, selectedCollectionId, selectedCollectionGroupId, selectedRoomGroupId });
+  const prevNavRef = useRef({ selectedRoomId, selectedHomeId, selectedCollectionId });
   useEffect(() => {
     const prev = prevNavRef.current;
     const hasNavigated =
       prev.selectedRoomId !== selectedRoomId ||
       prev.selectedHomeId !== selectedHomeId ||
-      prev.selectedCollectionId !== selectedCollectionId ||
-      prev.selectedCollectionGroupId !== selectedCollectionGroupId ||
-      prev.selectedRoomGroupId !== selectedRoomGroupId;
+      prev.selectedCollectionId !== selectedCollectionId;
 
     if (hasNavigated) {
       setSavedBackgroundOverride(null);
@@ -6326,14 +5808,14 @@ const Dashboard = () => {
       // left the canvas tint (and Safari's bars, which follow it) on the grey
       // "pending" colour for as long as you stayed in that room.
     }
-    prevNavRef.current = { selectedRoomId, selectedHomeId, selectedCollectionId, selectedCollectionGroupId, selectedRoomGroupId };
-  }, [selectedRoomId, selectedHomeId, selectedCollectionId, selectedCollectionGroupId, selectedRoomGroupId]);
+    prevNavRef.current = { selectedRoomId, selectedHomeId, selectedCollectionId };
+  }, [selectedRoomId, selectedHomeId, selectedCollectionId]);
 
   // Use override if set, otherwise use computed effective background
   const activeBackground = savedBackgroundOverride ?? effectiveBackground;
 
   // Current entity ID for auto backgrounds
-  const currentEntityId = selectedCollectionGroupId || selectedCollectionId || selectedRoomId || selectedRoomGroup?.entityId || selectedHomeId || undefined;
+  const currentEntityId = selectedCollectionId || selectedRoomId || selectedHomeId || undefined;
 
   // Compute the actual displayed background (including auto backgrounds) for dark mode detection
   const displayedBackground = useMemo(() => {
@@ -6357,11 +5839,135 @@ const Dashboard = () => {
 
   // Determine if there's an active background and if it's dark enough for light text
   const { hasBackground, isDarkBackground, effectiveLuminance } = useBackgroundDarkness(displayedBackground, bgImageLuminance);
+  // Agent sits beside the page on a window with room for it, and over it otherwise.
+  const agentDocked = agentFits && !isMobile;
+  const agentColumnOpen = agentDocked && agentOpen && agentAvailable;
+  // The close: when the window goes, keep it for the menu's 260ms shrink, in
+  // a layout effect so the column never draws a frame collapsed between.
+  useLayoutEffect(() => {
+    if (agentColumnOpen) {
+      agentWasOpenRef.current = true;
+      setAgentClosing(false);
+      return;
+    }
+    if (!agentWasOpenRef.current) return;
+    agentWasOpenRef.current = false;
+    setAgentClosing(true);
+  }, [agentColumnOpen]);
+  useLayoutEffect(() => {
+    const node = agentWindowRef.current;
+    if (!node || !agentClosing || agentColumnOpen) return;
+    const finish = () => {
+      if (node.contains(document.activeElement)) agentButtonRef.current?.focus({ preventScroll: true });
+      setAgentClosing(false);
+    };
+    const ended = (event: AnimationEvent) => {
+      if (event.target === node && ['mn-close', 'mn-fade-out'].includes(event.animationName)) finish();
+    };
+    node.addEventListener('animationend', ended);
+    node.addEventListener('animationcancel', ended);
+    // A hidden tab or disabled animations can swallow both DOM events.
+    const timer = window.setTimeout(finish, 500);
+    return () => {
+      window.clearTimeout(timer);
+      node.removeEventListener('animationend', ended);
+      node.removeEventListener('animationcancel', ended);
+    };
+  }, [agentColumnOpen, agentClosing]);
+  const agentWindowUp = agentColumnOpen || agentClosing;
+  // The button against the window. The window is the column's content box —
+  // the column itself is never transformed, so its box is the window's at
+  // rest even mid-animation. The origin is the one point the scale leaves
+  // where it is: chosen so that, at the first frame's scale, the window's
+  // outline is exactly the button's, as the menu's first frame is its
+  // control's.
+  useLayoutEffect(() => {
+    const column = agentColumnRef.current;
+    const button = agentButtonRef.current;
+    if (!agentColumnOpen || !column || !button) return;
+    const place = () => {
+      const box = column.getBoundingClientRect();
+      const padding = getComputedStyle(column);
+      const px = (v: string) => parseFloat(v) || 0;
+      const pane = {
+        left: box.left + px(padding.paddingLeft),
+        top: box.top + px(padding.paddingTop),
+        width: box.width - px(padding.paddingLeft) - px(padding.paddingRight),
+        height: box.height - px(padding.paddingTop) - px(padding.paddingBottom),
+      };
+      const b = button.getBoundingClientRect();
+      if (pane.width <= 0 || pane.height <= 0 || b.width <= 0 || b.height <= 0) return;
+      const sx = Math.min(1, b.width / pane.width);
+      const sy = Math.min(1, b.height / pane.height);
+      const radius = b.height / 2;
+      const ox = sx < 1 ? (b.left - pane.left) / (1 - sx) : 0;
+      const oy = sy < 1 ? (b.top - pane.top) / (1 - sy) : 0;
+      const next = {
+        '--mn-sx0': sx.toFixed(4),
+        '--mn-sy0': sy.toFixed(4),
+        '--mn-r0x': `${(radius / sx).toFixed(2)}px`,
+        '--mn-r0y': `${(radius / sy).toFixed(2)}px`,
+        '--agent-origin-x': `${ox.toFixed(2)}px`,
+        '--agent-origin-y': `${oy.toFixed(2)}px`,
+      } as React.CSSProperties;
+      setAgentMorph(prev => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+    };
+    place();
+    window.addEventListener('resize', place);
+    // The column's own box changes without the window's doing so: its width is
+    // set as Agent opens, and its height follows the page's.
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
+    observer?.observe(column);
+    return () => {
+      window.removeEventListener('resize', place);
+      observer?.disconnect();
+    };
+  }, [agentColumnOpen, agentAvailable]);
+  // Attached: the window starts under the header's buttons, where the Agent
+  // one grows it from. Only where the web header is what is on screen — under
+  // the iOS native bar the button is not ours, and the column keeps its old
+  // place.
+  const agentAttached = agentWindowUp && !nativeHeaderActive;
+  // Sized to the tiles while the layout is still the one they were measured
+  // in; a resize, or the left menu coming or going, puts it back on the fixed
+  // widths until Agent is next opened.
+  const agentTileCurrent = agentTile && layoutRoom && agentTile.row === layoutRoom.row && agentTile.menu === layoutRoom.menu
+    ? agentTile : null;
+  const agentColumn = agentColumnWidthFor({ roomy: agentRoomy, tile: agentTileCurrent });
+  // What is on screen, sent with each message so "here" and "this room" mean
+  // something to Agent. Names only; see describeAgentView.
+  const agentView = useMemo(() => describeAgentView({
+    homeName: statusHomeName,
+    roomName: selectedRoomId ? selectedRoomName : null,
+    collectionName: selectedCollectionId ? selectedCollection?.name : null,
+    automations: automationsView,
+    analyticsOpen,
+  }), [statusHomeName, selectedRoomId, selectedRoomName, selectedCollectionId, selectedCollection, automationsView, analyticsOpen]);
+  // The demo is there to be looked at, so Agent is open wherever it has a
+  // column of its own, and out of the way where it would cover the home.
+  useEffect(() => {
+    if (isDemo) setAgentOpen(agentDocked);
+  }, [agentDocked]);
 
+  // Adding a scene, and everything a scene keeps in the layout, is the
+  // household's to do. A view-only member cannot write either; a share link
+  // has no account behind it at all — its layout lives only in the page.
+  const canManageScenes = !!selectedHomeId && !isViewOnly && !isShare;
   const dashboardScenes = useSceneCards({
     homeId: selectedHomeId ?? '', accessories: actionAccessories, homeLayout, rooms,
     open: true, tile: true, compact: compactMode, isDarkBackground, isViewOnly,
+    iconStyle: activeIconStyle,
     onRunAction: runHomeAction, showHidden: showHiddenItems,
+    // The one door for everything a scene stores in the layout — its icon and
+    // colour, what a Homecast scene leaves out, the dismissed introduction.
+    onUpdateLayout: canManageScenes ? updateHomeLayout : undefined,
+    // After a scene runs, the tiles under it are moved to what it set: the
+    // relay cannot report that itself. See useSceneCards.
+    updateCharacteristicInCache,
+    // A scene's sheet works the accessories it lists, through the tiles' own writes.
+    accessoryWriters,
+    // …and lists a two-way scene's lights in the home's accessory groups.
+    serviceGroups,
     layoutEdit: layoutEditState, revealHidden: editingSidebar || showHiddenItems,
     onToggleActionHidden: selectedHomeId && !isViewOnly ? handleToggleHomeActionHidden : undefined,
     onToggleSceneHidden: selectedHomeId && !isViewOnly ? handleToggleSceneHidden : undefined,
@@ -6370,7 +5976,7 @@ const Dashboard = () => {
 
   const renderSharedDragOverlay = useCallback((activeId: string) => {
     const sceneCard = dashboardScenes.cards.find(card => cardKey(card) === activeId);
-    if (sceneCard) return <div className="opacity-90">{dashboardScenes.renderCard(sceneCard)}</div>;
+    if (sceneCard) return <div className="opacity-90">{dashboardScenes.renderCard(sceneCard, { pill: !sceneCard.roomId })}</div>;
     if (activeId.startsWith('group-')) {
       const group = serviceGroups.find(g => `group-${g.id}` === activeId);
       if (!group) return null;
@@ -6399,15 +6005,19 @@ const Dashboard = () => {
             getEffectiveValue={getEffectiveValue}
             compact={compactMode}
             iconStyle={activeIconStyle}
-            editMode={isTouchDevice && editMode}
+            editMode={editMode}
           />
         </div>
       );
     }
     const accessory = accessories.find(a => a.id === activeId);
     if (!accessory) return null;
+    // The size it has in the grid. The lifted copy sits in a box the size of
+    // the tile that was picked up, and without this it drew an ordinary tile
+    // in the top of it: a Large camera became a strip the moment it moved.
+    const sizeProps = widgetSizeProps(accessory.id);
     return (
-      <div className="relative cursor-grabbing opacity-90">
+      <div className={`relative cursor-grabbing opacity-90 ${liftedWidgetClass(sizeProps?.size)}`}>
         <AccessoryWidget
           homeName={getHomeName(accessory.homeId)}
           accessory={accessory}
@@ -6417,7 +6027,8 @@ const Dashboard = () => {
           getEffectiveValue={getEffectiveValue}
           compact={compactMode}
           iconStyle={activeIconStyle}
-          editMode={isTouchDevice && editMode}
+          editMode={editMode}
+          {...sizeProps}
         />
         {dragCrossRoomBlocked && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-[100]">
@@ -6430,7 +6041,7 @@ const Dashboard = () => {
     );
   }, [accessories, serviceGroups, getAccessoriesInGroup, getEffectiveValue,
       compactMode, activeIconStyle, getHomeName, dragCrossRoomBlocked, crossRoomAdvice,
-      isTouchDevice, editMode, groupByRoom, dashboardScenes]);
+      isTouchDevice, editMode, groupByRoom, dashboardScenes, widgetSizeProps]);
   // Same hook, same settings, a different reading of the image. Solids and
   // gradients ignore the argument, so those answer identically to the above and
   // need no special case.
@@ -6453,11 +6064,9 @@ const Dashboard = () => {
   // Light background: has background but not dark enough for dark mode styling
   const isLightBackground = hasBackground && !isDarkBackground;
 
-  // Android Tauri app: sync status bar icon color with background darkness
-  useEffect(() => {
-    const w = window as Window & { HomecastAndroid?: { setStatusBarDarkIcons: (dark: boolean) => void } };
-    w.HomecastAndroid?.setStatusBarDarkIcons(!isDarkBackground);
-  }, [isDarkBackground]);
+  // The wallpaper is under the status bar, and no background colour says what
+  // it looks like — so the dashboard says (see native/status-bar).
+  useEffect(() => claimStatusBarPage(isDarkBackground), [isDarkBackground]);
 
   // Paint the canvas to match the wallpaper. In a browser the wallpaper is a
   // fixed layer that cannot reach the rubber-band strip, and in the native
@@ -6506,21 +6115,8 @@ const Dashboard = () => {
       if (targetId === selectedCollectionId) {
         refetchCollectionLayout();
       }
-    } else if (backgroundSettingsTarget.type === 'collectionGroup') {
-      await saveBgGroupLayout(targetId, {
-        ...bgTargetGroupLayout,
-        background: settings,
-      });
-      if (targetId === selectedCollectionGroupId) {
-        refetchCollectionGroupLayout();
-      }
-    } else if (backgroundSettingsTarget.type === 'roomGroup') {
-      await saveBgRoomGroupLayout(targetId, {
-        ...bgTargetRoomGroupLayout,
-        background: settings,
-      });
     }
-  }, [backgroundSettingsTarget, bgTargetRoomLayout, bgTargetHomeLayout, bgTargetCollectionLayout, bgTargetGroupLayout, bgTargetRoomGroupLayout, saveBgRoomLayout, saveBgHomeLayout, saveBgCollectionLayout, saveBgGroupLayout, saveBgRoomGroupLayout, selectedRoomId, selectedHomeId, selectedCollectionId, selectedCollectionGroupId, refetchRoomLayout, refetchHomeLayout, refetchCollectionLayout, refetchCollectionGroupLayout]);
+  }, [backgroundSettingsTarget, bgTargetRoomLayout, bgTargetHomeLayout, bgTargetCollectionLayout, saveBgRoomLayout, saveBgHomeLayout, saveBgCollectionLayout, selectedRoomId, selectedHomeId, selectedCollectionId, refetchRoomLayout, refetchHomeLayout, refetchCollectionLayout]);
 
   // Handle saving background to all homes
   const handleSaveBackgroundToAllHomes = useCallback(async (settings: BackgroundSettings) => {
@@ -6555,29 +6151,9 @@ const Dashboard = () => {
     }
   }, [allCollections, saveBgCollectionLayout, selectedCollectionId, refetchCollectionLayout]);
 
-  // Handle saving background to all groups in current collection
-  const handleSaveBackgroundToAllGroups = useCallback(async (settings: BackgroundSettings) => {
-    const groups = collectionPayload.groups || [];
-    for (const group of groups) {
-      await saveBgGroupLayout(group.id, { background: settings });
-    }
-    // Refetch current group layout if viewing one
-    if (selectedCollectionGroupId) {
-      refetchCollectionGroupLayout();
-    }
-  }, [collectionPayload.groups, saveBgGroupLayout, selectedCollectionGroupId, refetchCollectionGroupLayout]);
-
   // Handler for opening background settings from context menu
   const openBackgroundSettingsFromContext = useCallback(() => {
-    if (selectedCollectionId && selectedCollectionGroupId) {
-      const group = collectionPayload.groups.find(g => g.id === selectedCollectionGroupId);
-      setBackgroundSettingsTarget({
-        type: 'collectionGroup',
-        id: selectedCollectionGroupId,
-        name: group?.name || 'Group',
-        parentId: selectedCollectionId,
-      });
-    } else if (selectedCollectionId) {
+    if (selectedCollectionId) {
       const collection = selectedCollection;
       setBackgroundSettingsTarget({
         type: 'collection',
@@ -6602,7 +6178,7 @@ const Dashboard = () => {
       return; // No entity selected
     }
     setBackgroundSettingsOpen(true);
-  }, [selectedCollectionId, selectedCollectionGroupId, selectedRoomId, selectedHomeId, collectionPayload.groups, selectedCollection, rooms, homes]);
+  }, [selectedCollectionId, selectedRoomId, selectedHomeId, selectedCollection, rooms, homes]);
 
   const selectedHome = homes.find(h => h.id === selectedHomeId);
 
@@ -6661,34 +6237,38 @@ const Dashboard = () => {
   // a spinner and ignore duplicate clicks. Watchdog clears it after 60s if
   // a try/finally somehow gets bypassed (e.g. background-tabbed during a
   // StoreKit prompt) so the buttons never become permanently disabled.
-  const [billingBusy, setBillingBusy] = useState<null | 'upgrade' | 'upgradeCloud' | 'downgrade' | 'manage'>(null);
+  const [billingBusy, setBillingBusy] = useState<null | 'upgrade' | 'manage'>(null);
   useEffect(() => {
     if (!billingBusy) return;
     const t = setTimeout(() => setBillingBusy(null), 60_000);
     return () => clearTimeout(t);
   }, [billingBusy]);
 
-  // Upgrade handler
-  const handleUpgrade = useCallback(async () => {
+  // Upgrade handler. There is one plan to buy; `intent` records what the
+  // customer was doing, for the return from Stripe (see lib/checkout-intent).
+  const startUpgrade = useCallback(async (intent?: CheckoutIntent) => {
     if (billingBusy) return;
-    // Apple-paid users on the web portal can't initiate a Stripe purchase
-    // (server would reject it to prevent double-billing). Route them to
-    // Apple's manage-subs page where they can switch tiers natively.
+    // An App Store subscriber cannot start a Stripe purchase as well (the
+    // server refuses, to prevent double billing). Their plan is managed on
+    // Apple's subscriptions page.
     if (accountData?.account?.subscriptionSource === 'apple') {
       openManageSubscriptions();
-      toast.info('Switch tiers from the App Store subscriptions page.');
+      toast.info('Manage your subscription from the App Store subscriptions page.');
       return;
     }
     setBillingBusy('upgrade');
     try {
-      const result = await purchasePlan('standard');
-      if (result.upgraded) {
-        const labels: Record<string, string> = { standard: 'Standard', cloud: 'Cloud' };
-        const label = labels[result.accountType || 'standard'] || 'a paid plan';
-        toast.success(`Upgraded to ${label}`);
-        await apolloClient.refetchQueries({ include: ['GetAccount', 'GetMe'] });
-      } else if (result.redirectUrl) {
+      if (intent) rememberCheckoutIntent(intent);
+      const result = await purchasePlan();
+      if (result.redirectUrl) {
         window.location.href = result.redirectUrl;
+        return;
+      }
+      // Nothing is leaving for checkout, so there is no return to prepare for.
+      clearCheckoutIntent();
+      if (result.upgraded) {
+        toast.success('Upgraded to Standard');
+        await apolloClient.refetchQueries({ include: ['GetAccount', 'GetMe'] });
       } else if (result.error) {
         toast.error(result.error);
       }
@@ -6696,6 +6276,9 @@ const Dashboard = () => {
       setBillingBusy(null);
     }
   }, [billingBusy, accountData]);
+  const handleUpgrade = useCallback(() => startUpgrade(), [startUpgrade]);
+  /** Upgrading in order to put a home on the cloud relay — from Settings → Homes. */
+  const handleUpgradeForCloudRelay = useCallback(() => startUpgrade('cloud-home'), [startUpgrade]);
 
   // Smart Deal badge — rendered as a child component so it reads DealsContext from inside the provider
   const getDealBadge = useCallback((accessory: import('@/lib/graphql/types').HomeKitAccessory) => {
@@ -6737,76 +6320,9 @@ const Dashboard = () => {
     }
   }, [accountData, createPortalMutation, billingBusy]);
 
-  // Upgrade to Cloud handler
-  const handleUpgradeToCloud = useCallback(async () => {
-    if (billingBusy) return;
-    // Same Apple-on-web guard as handleUpgrade above.
-    if (accountData?.account?.subscriptionSource === 'apple') {
-      openManageSubscriptions();
-      toast.info('Switch tiers from the App Store subscriptions page.');
-      return;
-    }
-    setBillingBusy('upgradeCloud');
-    try {
-      const result = await purchasePlan('cloud');
-      if (result.upgraded) {
-        const labels: Record<string, string> = { standard: 'Standard', cloud: 'Cloud' };
-        const label = labels[result.accountType || 'cloud'] || 'a paid plan';
-        if (result.accountType && result.accountType !== 'cloud') {
-          toast.warning(`Already on ${label} — open Xcode → Debug → StoreKit → Manage Transactions and delete the dangling transaction, then retry.`);
-        } else {
-          toast.success(`Upgraded to ${label} plan!`);
-        }
-        await apolloClient.refetchQueries({ include: ['GetAccount', 'GetMe'] });
-      } else if (result.redirectUrl) {
-        window.location.href = result.redirectUrl;
-      } else if (result.error) {
-        toast.error(result.error);
-      }
-    } finally {
-      setBillingBusy(null);
-    }
-  }, [billingBusy, accountData]);
-
-  // Downgrade to Standard handler. Opens an AlertDialog as the confirmation
-  // step. We can't use window.confirm because it doesn't render in WKWebView
-  // without a WKUIDelegate panel handler — Mac-app users would see the button
-  // do nothing.
-  const [downgradeConfirmOpen, setDowngradeConfirmOpen] = useState(false);
-  const handleDowngradeToStandard = useCallback(async () => {
-    if (billingBusy) return;
-    // Apple-paid users go through Apple's manage-subs sheet (Standard +
-    // Cloud are in the same subscription group, Apple handles the tier
-    // change with proration). The sheet IS the confirmation step.
-    if (accountData?.account?.subscriptionSource === 'apple') {
-      openManageSubscriptions();
-      toast.info('Pick Standard in the App Store sheet to switch tiers.');
-      return;
-    }
-    setDowngradeConfirmOpen(true);
-  }, [accountData, billingBusy, openManageSubscriptions]);
-
-  const confirmDowngradeToStandard = useCallback(async () => {
-    setDowngradeConfirmOpen(false);
-    setBillingBusy('downgrade');
-    try {
-      const { data } = await downgradeMutation({ variables: {} });
-      const result = data?.downgradeToStandard;
-      if (result?.upgraded) {
-        toast.success('Downgraded to Standard plan');
-        await apolloClient.refetchQueries({ include: ['GetAccount', 'GetMe'] });
-      } else if (result?.error) {
-        toast.error(result.error);
-      }
-    } catch {
-      toast.error('Failed to downgrade');
-    } finally {
-      setBillingBusy(null);
-    }
-  }, [downgradeMutation]);
-
   // Onboarding completion handler
   const handleOnboardingComplete = useCallback(async (setupPath: SetupPath, enrollmentId?: string) => {
+    onboardingDismissedRef.current = true;
     setShowOnboarding(false);
     setOnboardingInitialStep('intent');
     try {
@@ -6826,7 +6342,7 @@ const Dashboard = () => {
 
   /**
    * Hand the wizard over to Settings → Homes, which owns the real add-a-home
-   * flow. Reached by someone who already pays for Cloud (nothing to buy) or
+   * flow. Reached by someone who is already on Standard (nothing to buy) or
    * already has homes (adding another is a Settings task, not a first run).
    *
    * Onboarding is marked complete on the way out, or the first-run effect
@@ -7153,45 +6669,24 @@ const Dashboard = () => {
     items: OverflowItem[];
   };
 
-  const refreshing = accessoriesLoading || collectionsLoading;
-  const refreshItem: OverflowItem = { id: 'refresh', label: 'Refresh', icon: RefreshCw, symbol: 'arrow.clockwise', onSelect: refreshAll, disabled: refreshing, spin: refreshing };
+  // No Refresh and no Connection in this menu (Rob, 2026-12-04). Refresh is a
+  // pull on touch and happens by itself everywhere else; how this device
+  // reaches the home is behind the badge beside its name, which appears when
+  // there is something to say about it.
   const overflowSections: OverflowSection[] = [];
 
-  if (selectedCollectionId && selectedCollectionGroupId && hasContentAccess) {
-    overflowSections.push({
-      id: 'group',
-      title: collectionPayload.groups.find(g => g.id === selectedCollectionGroupId)?.name || 'Group',
-      items: [
-        { id: 'group-share', label: 'Share', icon: Share2, symbol: 'square.and.arrow.up', tour: 'share-menu-item', onSelect: () => {
-          const collection = allCollections.find(c => c.id === selectedCollectionId);
-          const collectionPayloadForGroup = collection ? parseCollectionPayload(collection.payload) : { groups: [], items: [] };
-          const group = collectionPayloadForGroup.groups.find(g => g.id === selectedCollectionGroupId);
-          if (group) setSidebarShareGroup({ collectionId: selectedCollectionId, groupId: selectedCollectionGroupId, groupName: group.name });
-        } },
-        { id: 'group-select', label: 'Select Accessories', icon: Plus, symbol: 'plus', onSelect: () => setCollectionAddItemsOpen(true) },
-        { id: 'group-background', label: 'Background', icon: ImageIcon, symbol: 'photo', tour: 'background-menu-item', onSelect: () => {
-          const group = collectionPayload.groups.find(g => g.id === selectedCollectionGroupId);
-          setBackgroundSettingsTarget({ type: 'collectionGroup', id: selectedCollectionGroupId!, name: group?.name || 'Group', parentId: selectedCollectionId });
-          setBackgroundSettingsOpen(true);
-        } },
-        { id: 'group-rename', label: 'Rename', icon: Pencil, symbol: 'pencil', onSelect: () => {
-          const group = collectionPayload.groups.find(g => g.id === selectedCollectionGroupId);
-          if (group) setSidebarRenamingGroup({ id: group.id, name: group.name });
-        } },
-        { id: 'group-delete', label: 'Delete', icon: Trash2, symbol: 'trash', destructive: true, onSelect: () => setSidebarDeletingGroupId(selectedCollectionGroupId!) },
-      ],
-    });
-  } else if (selectedCollectionId && hasContentAccess) {
+  if (selectedCollectionId && hasContentAccess) {
     overflowSections.push({
       id: 'collection',
       title: selectedCollection?.name || 'Collection',
       items: [
-        { id: 'collection-share', label: 'Share', icon: Share2, symbol: 'square.and.arrow.up', tour: 'share-menu-item', onSelect: () => {
+        { id: 'collection-share', label: 'Share', icon: Share, symbol: 'square.and.arrow.up', tour: 'share-menu-item', onSelect: () => {
           const collection = allCollections.find(c => c.id === selectedCollectionId);
           if (collection) setSidebarShareCollection(collection);
         } },
-        { id: 'collection-select', label: 'Select Accessories', icon: Plus, symbol: 'plus', onSelect: () => setCollectionAddItemsOpen(true) },
-        { id: 'collection-group', label: 'Add Group', icon: FolderPlus, symbol: 'folder.badge.plus', onSelect: () => setCollectionAddingGroup(true) },
+        // What the picker adds: whole rooms, which follow what is in them,
+        // as well as single accessories.
+        { id: 'collection-select', label: ADD_TO_COLLECTION_LABEL, icon: Plus, symbol: 'plus', onSelect: () => setCollectionAddItemsOpen(true) },
         { id: 'collection-background', label: 'Background', icon: ImageIcon, symbol: 'photo', tour: 'background-menu-item', onSelect: () => {
           setBackgroundSettingsTarget({ type: 'collection', id: selectedCollectionId, name: selectedCollection?.name || 'Collection' });
           setBackgroundSettingsOpen(true);
@@ -7211,7 +6706,7 @@ const Dashboard = () => {
       id: 'room',
       title: rooms.find(r => r.id === selectedRoomId)?.name || 'Room',
       items: [
-        { id: 'room-share', label: 'Share', icon: Share2, symbol: 'square.and.arrow.up', tour: 'share-menu-item', onSelect: () => {
+        { id: 'room-share', label: 'Share', icon: Share, symbol: 'square.and.arrow.up', tour: 'share-menu-item', onSelect: () => {
           const room = rooms.find(r => r.id === selectedRoomId);
           if (room) setSidebarShareRoom({ room, homeId: selectedHomeId! });
         } },
@@ -7227,10 +6722,6 @@ const Dashboard = () => {
         // Hide Room used to sit here. Hiding the room you are standing in
         // sent you somewhere else to prove it worked; it now lives on the
         // room's own sidebar row, next to every other room you might hide.
-        // The room header has its own menu branch, and creating was only in
-        // the home one — so viewing a room offered no way to add anything
-        // to it. Pre-selects this room, since that is where you asked.
-        { id: 'room-virtual', label: 'Add Accessory', icon: Blocks, symbol: 'square.grid.2x2', onSelect: () => openHelperEditor({ roomId: selectedRoomId || undefined }) },
       ],
     });
   } else if (selectedHomeId && hasContentAccess) {
@@ -7238,16 +6729,11 @@ const Dashboard = () => {
       id: 'home',
       title: homes.find(h => h.id === selectedHomeId)?.name || 'Home',
       items: [
-        { id: 'home-share', label: 'Share', icon: Share2, symbol: 'square.and.arrow.up', tour: 'share-menu-item', onSelect: () => {
+        { id: 'home-share', label: 'Share', icon: Share, symbol: 'square.and.arrow.up', tour: 'share-menu-item', onSelect: () => {
           const home = homes.find(h => h.id === selectedHomeId);
           if (home) setSidebarShareHome(home);
         } },
         { id: 'home-analytics', label: 'Analytics', icon: LineChart, symbol: 'chart.xyaxis.line', onSelect: () => openAnalyticsScoped({ level: 'home', homeId: selectedHomeId ?? undefined }) },
-        { id: 'home-room-group', label: 'Add Room Group', icon: Layers, symbol: 'square.3.layers.3d', onSelect: () => {
-          const home = homes.find(h => h.id === selectedHomeId);
-          if (home) { setCreateRoomGroupHome(home); setCreateRoomGroupDialogOpen(true); }
-        } },
-        { id: 'home-virtual', label: 'Add Accessory', icon: Blocks, symbol: 'square.grid.2x2', onSelect: () => openHelperEditor({ roomId: selectedRoomId || undefined }) },
         { id: 'home-background', label: 'Background', icon: ImageIcon, symbol: 'photo', tour: 'background-menu-item', onSelect: () => {
           const home = homes.find(h => h.id === selectedHomeId);
           setBackgroundSettingsTarget({ type: 'home', id: selectedHomeId!, name: home?.name || 'Home' });
@@ -7257,30 +6743,69 @@ const Dashboard = () => {
         // Hide Room above.
       ],
     });
-  } else if (hasContentAccess) {
-    overflowSections.push({ id: 'refresh', items: [refreshItem] });
   }
 
   if (selectedHomeId && !selectedCollectionId && hasContentAccess) {
     const section = overflowSections.find(section => section.id === 'home' || section.id === 'room');
+    // One Create, on the home menu and the room menu alike. It replaced
+    // Create Scene, Add Room Group and Add Accessory, which were three of the
+    // seven things this menu led with — and it is the first way to start an
+    // automation that does not go through the list of existing ones.
     section?.items.unshift(
-      { id: 'home-automations', label: 'Automations', icon: Zap, symbol: 'bolt.badge.clock', onSelect: () => setAutomationsOpen(true) },
-      ...(!isViewOnly ? [{ id: 'home-scene', label: 'Create Scene', icon: Plus, symbol: 'plus', onSelect: dashboardScenes.createScene }] : []),
+      { id: 'home-create', label: 'Create', icon: Plus, symbol: 'plus', onSelect: () => setCreateOpen(true) },
     );
   }
 
+  const createOptions = visibleCreateOptions({ isViewOnly, tilesOffered });
+  const handleCreateChoice = (id: CreateOptionId) => {
+    setCreateOpen(false);
+    // Let the chooser finish closing before the next dialog opens: two Radix
+    // dialogs swapping in the same tick fight over focus and the body's
+    // pointer-events lock.
+    window.setTimeout(() => {
+      switch (id) {
+        case 'automation':
+          setAutomationCreatePending(true);
+          openAutomations();
+          break;
+        case 'scene':
+          dashboardScenes.createScene();
+          break;
+        case 'collection':
+          setCreateCollectionOpen(true);
+          break;
+        case 'virtual-accessory':
+          // Pre-selects the room you are in, since that is where you asked.
+          openHelperEditor({ roomId: selectedRoomId || undefined });
+          break;
+        case 'tile':
+          // In the room you are in, as a virtual accessory is.
+          homeTilesHandle.current?.create(selectedRoomId || undefined);
+          break;
+      }
+    }, 150);
+  };
+
   const generalItems: OverflowItem[] = [];
-  // Touch reveals hidden things by entering Edit Layout, which shows them
-  // automatically. The Mac has no edit mode, so without this the only way
-  // to find something you had hidden is to already know it is there and
-  // right-click the tile next to it.
-  if (!isTouchDevice && hasContentAccess) {
-    generalItems.push(showHiddenItems
-      ? { id: 'hidden-hide', label: 'Hide Hidden Items', icon: EyeOff, symbol: 'eye.slash', onSelect: handleToggleShowHidden }
-      : { id: 'hidden-show', label: 'Show Hidden Items', icon: Eye, symbol: 'eye', onSelect: handleToggleShowHidden });
+  // The home's Automations page. Here, not in the home's titled section, so it
+  // is one tap from a room as well as from the home: automations belong to the
+  // whole home, and a room's section would read as that room's automations.
+  // It goes to a page, as a room does — not a dialog over the dashboard.
+  if (automationsOffered && selectedHomeId && !selectedCollectionId && hasContentAccess) {
+    generalItems.push({ id: 'automations', label: 'Automations', icon: Zap, symbol: 'bolt.badge.clock', tour: 'automations-menu-item', onSelect: openAutomations });
   }
-  if (isTouchDevice && hasContentAccess) {
-    generalItems.push({ id: 'edit-layout', label: editMode ? 'Done Editing' : 'Edit Layout', icon: Pencil, symbol: 'pencil', onSelect: () => setEditModeAndTidy(!editMode) });
+  // One Edit, on every device: arrange, resize and hide, with hidden things
+  // shown dimmed so they can be brought back. The Mac used to have "Show Hidden
+  // Items" here instead, and touch "Edit Layout" — two names for one job.
+  if (hasContentAccess) {
+    generalItems.push({ id: 'edit-layout', label: editMode ? 'Done Editing' : 'Edit', icon: Pencil, symbol: 'pencil', onSelect: () => setEditModeAndTidy(!editMode) });
+  }
+  // Agent has its own button in the header at every width, and the iOS native
+  // bar draws one too. A build of the app from before its bar had the button
+  // is the one place without: there, and only there, Agent is reached from
+  // this menu.
+  if (agentAvailable && hasContentAccess && nativeHeaderActive && !nativeHeaderDrawsAgent()) {
+    generalItems.push({ id: 'agent', label: 'Agent', icon: AgentIcon, symbol: 'sparkles', onSelect: openAgent });
   }
   generalItems.push({ id: 'settings', label: 'Settings', icon: Settings, symbol: 'gearshape', onSelect: () => setSettingsOpen(true) });
   if (hasStagingAccess) {
@@ -7307,21 +6832,18 @@ const Dashboard = () => {
   if (isAdmin && !isCommunity && AdminDashboard) {
     generalItems.push({ id: 'admin', label: 'Admin', icon: Server, symbol: 'server.rack', onSelect: () => navigate('/portal/admin') });
   }
-  overflowSections.push({ id: 'general', separator: overflowSections[0]?.id === 'refresh', items: generalItems });
-  if (!isCommunity || !isRelayCapable()) {
-    overflowSections.push({ id: 'session', separator: true, items: [
-      { id: 'sign-out', label: 'Sign Out', icon: LogOut, symbol: 'rectangle.portrait.and.arrow.right', onSelect: isCommunity ? resetAndUninstall : logout },
-    ] });
-  }
+  overflowSections.push({ id: 'general', items: generalItems });
+  // Sign Out is in Settings → Account, where the rest of the account is. It
+  // was also the last row of this menu, a step from Settings, for something
+  // done once in a long while.
 
-  // The same list, in the shape the native bar reads. A context card's
-  // refresh control becomes a plain item there. Rebuilt every render, like the
+  // The same list, in the shape the native bar reads. Rebuilt every render, like the
   // JSX it mirrors — `AppHeader` publishes it only when its content changes.
   // No hooks here: this sits below an early return.
   const nativeMenu: NativeHeaderMenuSection[] = overflowSections.map(section => ({
     id: section.id,
     ...(section.title ? { title: section.title } : {}),
-    items: [...section.items, ...(section.title ? [refreshItem] : [])].map(item => ({
+    items: section.items.map(item => ({
       id: `${section.id}:${item.id}`,
       label: item.label,
       symbol: item.symbol,
@@ -7335,25 +6857,24 @@ const Dashboard = () => {
     const [sectionId, id] = itemId.split(':');
     const section = overflowSections.find(s => s.id === sectionId);
     if (!section) return;
-    const item = id === 'refresh' && section.title ? refreshItem : section.items.find(i => i.id === id);
+    const item = section.items.find(i => i.id === id);
     item?.onSelect();
   };
-  // The big text at the top of the native header: the room, room group or
-  // collection being viewed. Empty on the home view, where the home name is
-  // the large text and hands over to the bar's title on scroll.
+  // The big text at the top of the native header: the room or collection
+  // being viewed. Empty on the home view, where the home name is the large
+  // text and hands over to the bar's title on scroll.
   const nativeHeading = selectedCollectionId
-    ? ((selectedCollectionGroupId && collectionPayload.groups.find(g => g.id === selectedCollectionGroupId)?.name) || selectedCollection?.name || '')
-    : (selectedRoomId || selectedRoomGroupId) ? (statusAreaName ?? '') : '';
+    ? (selectedCollection?.name || '')
+    : selectedRoomId ? (statusAreaName ?? '') : automationsView ? 'Automations' : '';
 
   // What the native bar should look like: light-on-dark whenever the page is.
   const nativeAppearance: 'dark' | 'light' = isDarkBackground ? 'dark' : 'light';
 
   // What the native ☰ menu offers (parob/homecast-cloud#120). Homes are not
-  // here — the title menu has them — so this is the current home's rooms and
-  // room groups, then the collections. The web drawer stays one item away for
-  // everything it does that a menu cannot (reorder, hide, create).
-  const normalizeRoomId = (id: string) => id.toLowerCase().replace(/-/g, '');
-  const onWholeHome = !selectedRoomId && !selectedRoomGroupId && !selectedCollectionId;
+  // here — the title menu has them — so this is the current home's rooms,
+  // then the collections. The web drawer stays one item away for everything
+  // it does that a menu cannot (reorder, hide, create).
+  const onWholeHome = !selectedRoomId && !selectedCollectionId;
   // `icon` is for the web rendering of the same menu (mobile web has no
   // native bar); it is a function, so JSON drops it on the way to native.
   type NavItem = NativeHeaderNavItem & { icon?: React.ComponentType<{ className?: string }>; children?: NavItem[] };
@@ -7368,23 +6889,10 @@ const Dashboard = () => {
   const nativeNavigation: NavSection[] = [];
   if (selectedHomeId && hasContentAccess) {
     const roomItems: NavItem[] = [
-      { id: 'home', label: 'All Rooms', symbol: 'house', icon: House, selected: onWholeHome },
+      { id: 'home', label: 'All Rooms', symbol: 'house', icon: House, selected: onWholeHome && !automationsView },
+      // On a share link only, as in the left menu; signed in it is in ⋯.
+      ...(automationsAmongRooms ? [{ id: 'automations', label: 'Automations', symbol: 'bolt.badge.clock', icon: Zap, selected: automationsView }] : []),
     ];
-    for (const group of roomGroups) {
-      const members = group.roomIds
-        .map((rid) => rooms.find((r) => normalizeRoomId(r.id) === normalizeRoomId(rid)))
-        .filter((r): r is NonNullable<typeof r> => !!r);
-      roomItems.push({
-        id: `roomgroup:${group.entityId}`,
-        label: group.name,
-        symbol: 'square.3.layers.3d',
-        icon: Layers,
-        children: [
-          { id: `roomgroup:${group.entityId}`, label: 'All', symbol: 'square.3.layers.3d', icon: Layers, selected: !selectedCollectionId && selectedRoomGroupId === group.entityId && !selectedRoomId },
-          ...members.map(roomItem),
-        ],
-      });
-    }
     roomItems.push(...visibleRooms.map(roomItem));
     nativeNavigation.push({ id: 'rooms', items: roomItems });
   }
@@ -7392,35 +6900,29 @@ const Dashboard = () => {
     nativeNavigation.push({
       id: 'collections',
       title: 'Collections',
-      items: allCollections.map((collection) => {
-        const groups = parseCollectionPayload(collection.payload).groups;
-        const selectedHere = selectedCollectionId === collection.id;
-        if (groups.length === 0) {
-          return { id: `collection:${collection.id}`, label: collection.name, symbol: 'folder', icon: Folder, selected: selectedHere };
-        }
-        return {
-          id: `collection:${collection.id}`,
-          label: collection.name,
-          symbol: 'folder',
-          icon: Folder,
-          children: [
-            { id: `collection:${collection.id}`, label: 'All', symbol: 'folder', icon: Folder, selected: selectedHere && !selectedCollectionGroupId },
-            ...groups.map((group) => ({
-              id: `collectiongroup:${collection.id}/${group.id}`,
-              label: group.name,
-              symbol: 'rectangle.3.group',
-              icon: Layers,
-              selected: selectedHere && selectedCollectionGroupId === group.id,
-            })),
-          ],
-        };
-      }),
+      items: allCollections.map((collection) => ({
+        id: `collection:${collection.id}`,
+        label: collection.name,
+        symbol: 'folder',
+        icon: Folder,
+        selected: selectedCollectionId === collection.id,
+      })),
     });
   }
   // Mobile web has no native bar and, now, no ☰: the home name in the page
   // heading carries the same menu the native title does — homes first, then
-  // this home's rooms and groups, then the collections.
-  const showWebHomeMenu = isMobile && !nativeHeaderActive && hasContentAccess;
+  // this home's rooms, then the collections.
+  // The left menu hidden on a desktop: the column is gone, the header grows a
+  // ☰ that brings it back, and the page's name becomes the switcher the way
+  // it is on a phone, so changing room does not mean opening the menu first.
+  const leftMenuHidden = leftMenuIsHidden({
+    preference: leftMenuHiddenPref,
+    isMobile,
+    nativeHeaderActive,
+    hasContentAccess,
+    tourRunning: tutorialDemoActive,
+  });
+  const showWebHomeMenu = (isMobile || leftMenuHidden) && !nativeHeaderActive && hasContentAccess && !shareIsOnePlace;
   // The phone's web heading is drawn at the native bar's large-title size.
   // On a room or group page the path (home, group) goes small on the line
   // above and only the page's own name is large; the separator before that
@@ -7434,8 +6936,11 @@ const Dashboard = () => {
     // native build. Literal px, not rem: native's figures are absolute, so they
     // must not drift with the root font size.
     ? 'block text-[15px] leading-[18px] pt-[2px] tracking-normal opacity-80 mb-[3.5px] truncate'
-    : 'contents';
-  const crumbNameClass = largeHeading ? 'block truncate' : '';
+    // The desktop does the phone's layout at its own size: the path small on a
+    // line of its own, the page's name large beneath (Rob, 2026-12-03 —
+    // "option 5"). It used to be one small line, "George Street › Bedroom 1".
+    : 'block text-[13px] leading-[16px] font-semibold tracking-normal mb-[2px] truncate';
+  const crumbNameClass = 'block truncate';
   const renderNavItems = (items: NavItem[]): React.ReactNode => items.map((item) => {
     const Icon = item.icon;
     if (item.children && item.children.length > 0) {
@@ -7489,21 +6994,30 @@ const Dashboard = () => {
       </DropdownMenuItem>
     );
   });
+  // Where the status card's two rows lead: the badge's and ⋯ → Connection's.
+  const openStatusReliability = statusHomeId ? () => { setSettingsInitialHome({ homeId: statusHomeId }); setSettingsInitialTab('homes'); setSettingsOpen(true); } : undefined;
+  const openStatusRelaySettings = !isCommunity && isRelayCapable() ? () => { setSettingsInitialTab('self-hosted-relay'); setSettingsOpen(true); } : undefined;
   // The connection dot sits beside the home name in the heading, after the
   // chevron — the same spot the iOS native bar draws its own. Only on the
   // whole-home heading; a breadcrumb has enough in it already.
   const headingStatusDot = (
     <span className="ml-2 inline-flex items-center align-middle">
-      <StatusBadge variant="inline" inkIsLight={headerInkLight} haloStrong={headerHaloStrong} accountType={accountType} homeName={statusHomeName} homeId={statusHomeId} onOpenReliability={statusHomeId ? () => { setSettingsInitialHome({ homeId: statusHomeId }); setSettingsInitialTab('homes'); setSettingsOpen(true); } : undefined} onOpenRelaySettings={!isCommunity && isRelayCapable() ? () => { setSettingsInitialTab('self-hosted-relay'); setSettingsOpen(true); } : undefined} />
+      {/* A link holder has no connection to Homecast of their own: the dot
+          reports the share's socket instead. */}
+      {isShare ? <ShareStatusDot inkIsLight={headerInkLight} /> : (
+      <StatusBadge variant="inline" inkIsLight={headerInkLight} haloStrong={headerHaloStrong} hasCloudRelayHome={accountHasCloudRelayHome} homeName={statusHomeName} homeId={statusHomeId} onOpenReliability={openStatusReliability} onOpenRelaySettings={openStatusRelaySettings} />
+      )}
     </span>
   );
   // Between crumbs: a slash on the desktop line, a small chevron on the
   // phone's path line ("George Street › Bedrooms"). Nothing after the last
   // crumb on a phone — the page's own name is on the line below.
-  const crumbSeparator = (last: boolean): React.ReactNode => {
-    if (largeHeading) return last ? null : <ChevronRight className="inline h-3.5 w-3.5 mx-1 opacity-50 align-[-2px]" />;
-    return <span className="mx-2 opacity-40">/</span>;
-  };
+  // Between crumbs on the path line, a small chevron; nothing after the last,
+  // because the page's own name is on the line below. The same on a desktop
+  // now that it has the path line too.
+  const crumbSeparator = (last: boolean): React.ReactNode => (
+    last ? null : <ChevronRight aria-hidden className="inline h-3.5 w-3.5 mx-1 opacity-50 align-[-2px]" />
+  );
   // The switcher's rows — homes, then this home's rooms, groups and
   // collections — shared by the home name, the room name and the bar's
   // collapsed title on a phone, so all three open the same thing.
@@ -7511,7 +7025,23 @@ const Dashboard = () => {
     <>
       {nativeHomes.length > 1 && (
         <>
-          {nativeHomes.map((home) => (
+          {/* The homes, as the iOS app's menu lays them out: the first three
+              side by side — an icon over a name, the current one filled — and
+              any more as ordinary rows straight after. In a menu that is not
+              the native style the wrapper is just a box and these are rows. */}
+          <div data-menu-row="" role="group" aria-label="Homes">
+            {nativeHomes.slice(0, HOMES_PER_MENU_ROW).map((home) => {
+              const current = home.id === statusHomeId;
+              return (
+                <DropdownMenuItem key={home.id} data-current={current ? '' : undefined} aria-current={current || undefined} onClick={() => handleSelectHome(home.id)}>
+                  {current ? <HouseFilled className="h-4 w-4 mr-2" /> : <House className="h-4 w-4 mr-2" />}
+                  <span className="truncate">{home.name}</span>
+                  {current && <Check className="ml-auto h-4 w-4" />}
+                </DropdownMenuItem>
+              );
+            })}
+          </div>
+          {nativeHomes.slice(HOMES_PER_MENU_ROW).map((home) => (
             <DropdownMenuItem key={home.id} onClick={() => handleSelectHome(home.id)}>
               <House className="h-4 w-4 mr-2" />
               <span className="truncate">{home.name}</span>
@@ -7530,23 +7060,24 @@ const Dashboard = () => {
       ))}
     </>
   );
-  // The disc chevron the heading and the native bar draw after a name.
-  const discChevron = (
-    <span className={`inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full transition-colors ${isDarkBackground ? 'bg-white/20 group-data-[state=open]/title:bg-white/35' : 'bg-black/10 group-data-[state=open]/title:bg-black/20'}`}>
-      <ChevronDown className="h-3 w-3" strokeWidth={3} />
-    </span>
+  // The chevron after a page's name: a bare glyph, brighter while the menu is
+  // up. It used to sit in a filled disc, which made it one more shape in a
+  // header that already had a circle and a capsule (Rob, 2026-12-03). The iOS
+  // native bar still draws its own disc until the Swift side follows.
+  const titleChevron = (
+    <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-70 transition-opacity group-data-[state=open]/title:opacity-100" strokeWidth={3} />
   );
   // The bar's collapsed title on a phone: the page's name and the switcher,
   // shown once the big heading has scrolled under the bar.
   // The same pair the native bar carries: the page's name with the chevron,
   // and on a room, group or collection page the home's name small beneath.
-  const compactPageName = statusAreaName || (selectedCollectionId ? (selectedCollection?.name ?? '') : (statusHomeName ?? ''));
+  const compactPageName = automationsView ? 'Automations' : (statusAreaName || (selectedCollectionId ? (selectedCollection?.name ?? '') : (statusHomeName ?? '')));
   const compactHomeName = compactPageName && statusHomeName && compactPageName !== statusHomeName ? statusHomeName : null;
   const compactTitle = largeHeading && hasContentAccess && compactPageName ? (
     <div className={`transition-opacity duration-base ${headingHidden ? 'opacity-100' : 'opacity-0 pointer-events-none'}`} aria-hidden={!headingHidden}>
       <DropdownMenu>
         <DropdownMenuTrigger asChild plain>
-          <button type="button" className={`group/title flex max-w-full flex-col items-center justify-center rounded-full px-3.5 ${compactHomeName ? 'py-1' : 'h-[max(2.5rem,40px)]'} leading-tight ${headerGlassClass(headerInkLight)}`}>
+          <button type="button" data-menu-source="" className={`group/title flex max-w-full flex-col items-center justify-center rounded-full px-3.5 ${compactHomeName ? 'py-1' : 'h-[max(2.5rem,40px)]'} leading-tight ${headerGlassClass(headerInkLight)}`}>
             <span className="flex max-w-full items-center gap-1.5 text-[15px] font-semibold">
               <span className="truncate">{compactPageName}</span>
               <ChevronDown className="h-3.5 w-3.5 shrink-0" strokeWidth={3} />
@@ -7554,12 +7085,35 @@ const Dashboard = () => {
             {compactHomeName && <span className="block max-w-full truncate text-[11px] font-medium opacity-70">{compactHomeName}</span>}
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent scrim align="center" className="min-w-[220px]">
+        <DropdownMenuContent native cover="text" align="center">
           {renderSwitcherItems()}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
   ) : null;
+  // A room's or a room group's name: the switcher on a phone, plain words on a
+  // desktop. It used to carry the room's own actions too — Share, Hide,
+  // Background — which were also in ⋯ and on the room's row in the left menu.
+  // ⋯ is now the one place to act on the page you are on.
+  // The page's own name is the switcher wherever the home's name would have
+  // been: on a phone, and on a desktop with the left menu hidden. The crumb
+  // before it is then a plain link back, so the line carries one ⌄, after the
+  // page you are on — "George Street › Bedroom 1 ⌄", never "George Street ⌄ ›
+  // Bedroom 1" (Rob, 2026-12-03).
+  const pageNameIsSwitcher = largeHeading || showWebHomeMenu;
+  const pageTitle = (name: string): React.ReactNode => pageNameIsSwitcher ? (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild plain>
+        <button type="button" className="group/title inline-flex items-center gap-2.5 max-w-full rounded-full px-3 -mx-3 py-1 -my-1">
+          <span className="truncate">{name}</span>
+          {titleChevron}
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent native cover="text" className="[--mn-cover-inset:0.25rem]" align="start" alignOffset={15}>
+        {renderSwitcherItems()}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  ) : <span className={crumbNameClass}>{name}</span>;
   const renderHomeTitle = (name: string, className?: string, onPlainClick?: () => void): React.ReactNode => {
     const isHeading = !className && !onPlainClick && !(nativeHeaderActive && isMobile);
     // On a phone a crumb is a plain link back: the switcher lives on the
@@ -7570,15 +7124,16 @@ const Dashboard = () => {
     // (parob/homecast-cloud#157): UIKit puts the back button in the top bar
     // and leaves the path line as text. The chevron moved there — see
     // `headerBackButton` — and this went back to what it was.
-    if (!showWebHomeMenu || (className && largeHeading)) {
+    // The same on a desktop with the left menu hidden: the switcher is on the
+    // page's own name (`pageNameIsSwitcher`), so a crumb never carries a ⌄ of
+    // its own beside the › that follows it.
+    if (!showWebHomeMenu || className) {
       if (onPlainClick) return <button type="button" data-expanded-overlay-dismiss className={className} onClick={onPlainClick}>{name}</button>;
       return <>{name}{isHeading && headingStatusDot}</>;
     }
-    // As a heading the chevron is the native bar's: a small filled disc after
-    // the name, brighter while the menu is up. In a breadcrumb it is just a
-    // glyph. `plain` keeps the shared trigger from painting a white slab
-    // behind the words when the menu opens.
-    const asHeading = !className;
+    // Only ever the heading now — a crumb returned above. The chevron after the
+    // name is brighter while the menu is up. `plain` keeps the shared trigger
+    // from painting a white slab behind the words when the menu opens.
     return (
       <><DropdownMenu>
         <DropdownMenuTrigger asChild plain>
@@ -7586,16 +7141,14 @@ const Dashboard = () => {
               trigger in the trigger's own shape, and a square box around
               the words left a hard-edged rectangle of undimmed page. The
               negative margins keep the text where it was. */}
-          <button type="button" data-expanded-overlay-dismiss data-tour="home-selector" className={`group/title inline-flex items-center rounded-full ${asHeading ? 'gap-2.5 max-w-full px-3 -mx-3 py-1 -my-1' : 'gap-1.5 px-2 -mx-2 py-0.5 -my-0.5'} ${className ?? ''}`}>
+          <button type="button" data-expanded-overlay-dismiss data-tour="home-selector" className="group/title inline-flex items-center rounded-full gap-2.5 max-w-full px-3 -mx-3 py-1 -my-1">
             <span className="truncate">{name}</span>
-            {asHeading ? discChevron : (
-              <ChevronDown className="h-4 w-4 shrink-0" />
-            )}
+            {titleChevron}
           </button>
         </DropdownMenuTrigger>
         {/* The pill's negative margin pulls the trigger's box past the text;
             the menu lines up with the words, not the box. */}
-        <DropdownMenuContent data-tour="home-navigation-menu" scrim align="start" alignOffset={asHeading ? 15 : 10} className="min-w-[220px]">
+        <DropdownMenuContent data-tour="home-navigation-menu" native cover="text" className="[--mn-cover-inset:0.25rem]" align="start" alignOffset={15}>
           {renderSwitcherItems()}
         </DropdownMenuContent>
       </DropdownMenu>{isHeading && headingStatusDot}</>
@@ -7620,26 +7173,16 @@ const Dashboard = () => {
       case 'home':
         if (selectedHomeId) handleSelectHome(selectedHomeId);
         break;
+      case 'automations':
+        openAutomations();
+        break;
       case 'room':
         if (selectedCollectionId && selectedHomeId) handleSelectHome(selectedHomeId);
         handleSelectRoom(rest);
         break;
-      case 'roomgroup':
-        if (selectedCollectionId && selectedHomeId) handleSelectHome(selectedHomeId);
-        handleSelectRoomGroup(rest);
-        break;
       case 'collection': {
         const collection = allCollections.find((c) => c.id === rest);
         if (collection) handleSelectCollection(collection);
-        break;
-      }
-      case 'collectiongroup': {
-        const [collectionId, groupId] = rest.split('/');
-        const collection = allCollections.find((c) => c.id === collectionId);
-        if (collection) {
-          handleSelectCollection(collection);
-          handleSelectCollectionGroup(groupId);
-        }
         break;
       }
       case 'menu':
@@ -7650,7 +7193,7 @@ const Dashboard = () => {
   };
 
   const renderOverflowItem = (item: OverflowItem) => (
-    <DropdownMenuItem key={item.id} data-tour={item.tour} onClick={item.onSelect} disabled={item.disabled} className={item.destructive ? 'text-destructive focus:text-destructive' : undefined}>
+    <DropdownMenuItem key={item.id} data-tour={item.tour} data-menu-item={item.id} onClick={item.onSelect} disabled={item.disabled} className={item.destructive ? 'text-destructive focus:text-destructive' : undefined}>
       <item.icon className={`h-4 w-4 mr-2 ${item.spin ? 'animate-spin' : ''}`} />
       {item.label}
     </DropdownMenuItem>
@@ -7679,7 +7222,7 @@ const Dashboard = () => {
   //
   // Only where the web draws its own header and only off the home view: the
   // native bar draws its own back button, and a desktop has the breadcrumb.
-  const headerBackButton = largeHeading && hasContentAccess && !onWholeHome && selectedHomeId ? (
+  const headerBackButton = largeHeading && hasContentAccess && (!onWholeHome || automationsView) && selectedHomeId ? (
     // The same capsule the search and ⋯ controls sit in, with the same
     // control inside it: `headerGlassClass` on a `p-[2px]` box, and a
     // 36x40 `rounded-full` ghost button wearing `headerGlassControlClass`.
@@ -7700,20 +7243,31 @@ const Dashboard = () => {
     </div>
   ) : null;
 
-  const headerRightMenu = (
-    <div className={`flex items-center p-[2px] transition-colors duration-300 ${headerGlassClass(headerInkLight)}`}>
+  // On a share link the capsule says so instead: a link holder has no
+  // account to search or to open settings for.
+  const headerRightMenu = isShare ? <ShareHeaderLabel inkIsLight={headerInkLight} /> : (
+    <div data-menu-source="" className={`flex items-center p-[2px] transition-colors duration-300 ${headerGlassClass(headerInkLight)}`}>
     {hasContentAccess && (
     <Button data-native-header="search" variant="ghost" size="icon" className={`h-[max(2.25rem,36px)] w-[max(2.5rem,40px)] rounded-full focus-visible:ring-0 focus-visible:ring-offset-0 transition-colors duration-300 ${headerGlassControlClass(headerInkLight)}`} disabled={isConnectingOverlay} onClick={() => { searchInitialKeyRef.current = ''; setSearchOpen(true); }}>
       <Search className="h-5 w-5" />
     </Button>
     )}
+    {agentAvailable && hasContentAccess && (
+    /* A pill like its neighbours, pressed while Agent is open. The window
+       grows out of it (see `agentMorph`) rather than joining it with a tab. */
+    <Button ref={agentButtonRef} data-native-header="agent" variant="ghost" size="icon" aria-label="Agent" aria-pressed={agentOpen} className={`h-[max(2.25rem,36px)] w-[max(2.5rem,40px)] rounded-full focus-visible:ring-0 focus-visible:ring-offset-0 transition-colors duration-300 ${agentOpen ? 'bg-primary text-primary-foreground hover:bg-primary/90' : headerGlassControlClass(headerInkLight)}`} disabled={isConnectingOverlay} onClick={() => (agentOpen ? setAgentOpen(false) : openAgent())}>
+      <AgentIcon className="h-5 w-5" />
+    </Button>
+    )}
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
+      <DropdownMenuTrigger asChild plain>
         <Button data-native-header="overflow" data-tour="header-menu" variant="ghost" size="icon" className={`relative h-[max(2.25rem,36px)] w-[max(2.5rem,40px)] rounded-full focus-visible:ring-0 focus-visible:ring-offset-0 transition-colors duration-300 ${headerGlassControlClass(headerInkLight)}`}>
           <MoreHorizontal className="h-5 w-5" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent scrim align="end" className="min-w-[200px]">
+      {/* In the capsule's place, as the system menu opens: the capsule is
+          the menu's first frame and is hidden while it is up. */}
+      <DropdownMenuContent native cover align="end">
         {/* One card with hairline dividers between logical groups — what a
             native UIMenu looks like — rather than the titled section sitting
             in its own boxed, separately-tinted panel (parob/homecast-cloud#199).
@@ -7723,16 +7277,7 @@ const Dashboard = () => {
           <React.Fragment key={section.id}>
             {section.title ? (
               <>
-                <div className="flex items-center justify-between px-2.5 py-1.5">
-                  <span className="text-xs font-medium text-muted-foreground truncate">{section.title}</span>
-                  <button
-                    onClick={refreshAll}
-                    disabled={refreshing}
-                    className="-mr-1 p-1 rounded hover:bg-accent disabled:opacity-50"
-                  >
-                    <RefreshCw className={`h-3.5 w-3.5 text-muted-foreground ${refreshing ? 'animate-spin' : ''}`} />
-                  </button>
-                </div>
+                <DropdownMenuLabel className="truncate text-xs font-medium text-muted-foreground">{section.title}</DropdownMenuLabel>
                 {section.items.map(renderOverflowItem)}
               </>
             ) : (
@@ -7775,6 +7320,18 @@ const Dashboard = () => {
 
   return (
     <LayoutEditProvider value={layoutEditState}>
+    <AppleHomeShowProvider
+      homeId={isShare ? null : selectedHomeId}
+      homeName={homes.find(h => h.id === selectedHomeId)?.name || 'this home'}
+      info={appleHome.info}
+      begin={appleHome.begin}
+      accessories={actionAccessories}
+      rooms={rooms}
+      canEdit={!isViewOnly}
+      developer={developerMode}
+      handle={homeTilesHandle}
+    >
+    <DeveloperModeProvider value={developerMode}>
     <PinnedTabsProvider value={pinnedTabsActions}>
     <VirtualAccessoryEditProvider value={virtualAccessoryActions}>
     <DealsProvider
@@ -7782,7 +7339,9 @@ const Dashboard = () => {
       accessories={allAccessoriesData || []}
       onOpenPriceHistory={setPriceHistoryTarget}
     >
-    <HistoryProvider
+    {/* What a camera's view lists beside its picture: the room it is in. */}
+    <HomeAccessoriesProvider value={homeAccessories}>
+    <DashboardHistory
         onRecordingHomesChange={setRecordingHomeIds} homeId={selectedHomeId} homeIds={allHomeIds} onOpenHistory={setHistoryTarget} onOpenAnalytics={openAnalyticsScoped}>
     <BackgroundContext.Provider value={backgroundContextValue}>
         {/* Main container */}
@@ -7859,7 +7418,7 @@ const Dashboard = () => {
               <BackgroundImage
                 placement="sticky"
                 settings={activeBackground}
-                entityId={selectedCollectionGroupId || selectedCollectionId || selectedRoomId || selectedHomeId || undefined}
+                entityId={selectedCollectionId || selectedRoomId || selectedHomeId || undefined}
                 autoBackgroundsEnabled={autoBackgrounds}
                 onVisibleImageChange={setWallpaperImage}
                 onLuminanceChange={setBgImageLuminance}
@@ -7888,7 +7447,7 @@ const Dashboard = () => {
               />
               <BackgroundImage
                 settings={activeBackground}
-                entityId={selectedCollectionGroupId || selectedCollectionId || selectedRoomId || selectedHomeId || undefined}
+                entityId={selectedCollectionId || selectedRoomId || selectedHomeId || undefined}
                 autoBackgroundsEnabled={autoBackgrounds}
                 onVisibleImageChange={setWallpaperImage}
                 onLuminanceChange={setBgImageLuminance}
@@ -7959,36 +7518,74 @@ const Dashboard = () => {
           Local Mode has to survive the states where search does not, and
           leftBadge is passed unconditionally, outside the hasContentAccess
           guard that gates the search button. */}
-      <AppHeader nativeTitle={statusHomeName ?? undefined} nativeHeading={nativeHeading} nativeLargeTitle={isMobile} nativeShowMenu={isMobile && hasContentAccess} nativeHomes={nativeHomes} nativeCurrentHomeId={statusHomeId} onNativeSelectHome={handleSelectHome} nativeMenu={nativeMenu} onNativeMenuAction={handleNativeMenuAction} nativeAppearance={nativeAppearance} nativeNavigation={nativeNavigation} onNativeNavigate={handleNativeNavigate} onNativeRefresh={handleNativeRefresh} centerTitle={compactTitle} isInMacApp={isInMacApp} isInMobileApp={isInMobileApp} fullWidth={fullWidth} rightMenu={headerRightMenu} leftBadge={<><StagingSyncLabel isDarkBackground={headerInkLight} /></>} isDarkBackground={isDarkBackground}>
+      <AppHeader nativeTitle={statusHomeName ?? undefined} nativeHeading={nativeHeading} nativeLargeTitle={isMobile} nativeShowMenu={isMobile && hasContentAccess} nativeShowAgent={agentAvailable && hasContentAccess} nativeHomes={nativeHomes} nativeCurrentHomeId={statusHomeId} onNativeSelectHome={handleSelectHome} nativeMenu={nativeMenu} onNativeMenuAction={handleNativeMenuAction} nativeAppearance={nativeAppearance} nativeNavigation={nativeNavigation} onNativeNavigate={handleNativeNavigate} onNativeRefresh={handleNativeRefresh} centerTitle={compactTitle} isInMacApp={isInMacApp} isInMobileApp={isInMobileApp} fullWidth={fullWidth} rightInset={agentColumnOpen && !agentAttached ? agentColumn : 0} rightMenu={headerRightMenu} leftBadge={<><StagingSyncLabel isDarkBackground={headerInkLight} /></>} isDarkBackground={isDarkBackground}>
           <div className="flex items-center gap-[max(0.75rem,12px)]">
             {headerBackButton}
+            {/* Desktop, with the left menu hidden: the way back. A plain
+                toggle, not a drawer — it puts the column back where it was. */}
+            {/* The ☰ sits on the same plate as the search / Agent / ⋯
+                capsule, built the same way: the glass on a `p-[2px]` box and
+                a ghost button inside it. Both classes on the one button made
+                `headerGlassControlClass`'s `!bg-transparent` wipe out the
+                plate's fill, so ☰ read as a paler, ringed circle beside a
+                dark capsule. */}
+            {leftMenuHidden && (
+              <div className={`flex items-center p-[2px] transition-colors duration-300 ${headerGlassClass(headerInkLight)}`}>
+                {/* Back to the home, on a page below it — in the same capsule as
+                    ☰, the way the phone puts its ‹ top left. Only while the left
+                    menu is hidden: when it shows, the menu is the way back. */}
+                {hasContentAccess && selectedHomeId && (!onWholeHome || automationsView) && (
+                  <Button
+                    data-testid="desktop-back"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Back"
+                    title="Back"
+                    onClick={() => handleSelectHome(selectedHomeId)}
+                    className={`h-[max(2.25rem,36px)] w-[max(2.25rem,36px)] rounded-full focus-visible:ring-0 focus-visible:ring-offset-0 transition-colors duration-300 ${headerGlassControlClass(headerInkLight)}`}
+                  >
+                    <ChevronLeft className="h-5 w-5" />
+                  </Button>
+                )}
+                <Button
+                  data-testid="left-menu-show"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Show menu"
+                  title="Show menu"
+                  onClick={() => setLeftMenuHidden(false)}
+                  className={`h-[max(2.25rem,36px)] w-[max(2.25rem,36px)] rounded-full focus-visible:ring-0 focus-visible:ring-offset-0 transition-colors duration-300 ${headerGlassControlClass(headerInkLight)}`}
+                >
+                  <Menu className="h-5 w-5" />
+                </Button>
+              </div>
+            )}
             {/* Mobile menu button - hidden during onboarding (no content) */}
             {isMobile && hasContentAccess && (
               <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
                 {/* No ☰ once the home name carries the menu; the drawer is
                     still there behind the edge swipe for what a menu cannot
                     do (reorder, hide, create). */}
-                {!showWebHomeMenu && <SheetTrigger asChild>
+                {/* On the capsule's plate, like the desktop ☰ above. */}
+                {!showWebHomeMenu && <div className={`flex items-center p-[2px] transition-colors duration-300 ${headerGlassClass(headerInkLight)}`}><SheetTrigger asChild>
                   {/* `data-native-header` is what a tap on the iOS native bar
                       clicks — see `native/native-header.ts`. Keeping the route
                       through the real trigger is what lets that preview exist
                       without lifting this Sheet into controlled state. */}
-                  <Button data-native-header="menu" data-tour="sidebar-menu" variant="ghost" size="icon" className={`h-[max(2.5rem,40px)] w-[max(2.5rem,40px)] transition-colors duration-300 ${headerGlassClass(headerInkLight)} ${headerGlassControlClass(headerInkLight)}`}>
+                  <Button data-native-header="menu" data-tour="sidebar-menu" variant="ghost" size="icon" className={`h-[max(2.25rem,36px)] w-[max(2.25rem,36px)] rounded-full focus-visible:ring-0 focus-visible:ring-offset-0 transition-colors duration-300 ${headerGlassControlClass(headerInkLight)}`}>
                     <Menu className="h-5 w-5" />
                   </Button>
-                </SheetTrigger>}
+                </SheetTrigger></div>}
                 {/* The Mac app hides its title bar but the traffic lights still
                     sit there, so the drawer's contents have to clear the same
-                    33px the header reserves. Inset the padding rather than the
+                    inset the header reserves (safe-area-top-window, which every
+                    side sheet now uses). Inset the padding rather than the
                     panel — starting the panel itself at 33 leaves a lighter
                     band above it and the drawer reads as chopped off. */}
                 <SheetContent
                   side="left"
-                  className={`p-0 overflow-x-hidden border-none safe-area-top safe-area-bottom safe-area-left ${isDarkBackground ? 'material-regular-dark' : 'bg-background'}`}
-                  style={{
-                    width: mobileSidebarWidth,
-                    ...(isInMacApp ? { paddingTop: 33 } : {}),
-                  }}
+                  className={`p-0 overflow-x-hidden border-none safe-area-top-window safe-area-bottom safe-area-left ${isDarkBackground ? 'material-regular-dark' : 'bg-background'}`}
+                  style={{ width: mobileSidebarWidth }}
                   aria-describedby={undefined}
                 >
                   <SheetTitle className="sr-only">Navigation Menu</SheetTitle>
@@ -8023,7 +7620,7 @@ const Dashboard = () => {
                       {homesLoading ? (
                         <SidebarRowsSkeleton rows={getCachedListLength('homes') ?? 2} tone="dark" />
                       ) : visibleHomes.length === 0 && pendingEnrollments.length === 0 ? (
-                        <p className="px-3 py-2 text-xs text-white/40">No homes found.</p>
+                        <p className="px-3 py-2 text-xs text-white/40">No homes yet</p>
                       ) : (
                         <DndContext
                           sensors={activeSensors}
@@ -8044,7 +7641,7 @@ const Dashboard = () => {
                                     home={home}
                                     tourId={homeIdx === 0 ? 'sidebar-home-item' : undefined}
                                     isSelected={pendingHomeId === home.id}
-                                    hasSelectedChild={(selectedRoomId !== null || selectedRoomGroupId !== null) && pendingHomeId === home.id}
+                                    hasSelectedChild={(selectedRoomId !== null || automationsView) && pendingHomeId === home.id}
                                     hideAccessoryCounts={hideAccessoryCounts}
                                     onSelect={() => {
                                       // handleSelectHome already does all three cases: a
@@ -8062,15 +7659,6 @@ const Dashboard = () => {
                                     isHiddenUi={isHomeActuallyHidden(home.id)}
                                     onToggleVisibility={() => toggleVisibility('home', 'ui', home.id)}
                                     isLoading={isHomeSwitching && pendingHomeId === home.id}
-
-
-                                    showHiddenItems={showHiddenItems}
-                                    onToggleShowHidden={handleToggleShowHidden}
-                                    onShare={home.role === 'owner' || home.role === 'admin' || !home.role ? () => { setSidebarShareHome(home); setSidebarOpen(false); } : undefined}
-                                    onCreateRoomGroup={() => { setCreateRoomGroupHome(home); setCreateRoomGroupDialogOpen(true); setSidebarOpen(false); }}
-                                    onCreateHelper={() => { openHelperEditor(); setSidebarOpen(false); }}
-                                    onBackgroundSettings={() => { setBackgroundSettingsTarget({ type: 'home', id: home.id, name: home.name }); setBackgroundSettingsOpen(true); setSidebarOpen(false); }}
-                                    onCloudRelay={!isInMacApp && !isInMobileApp ? () => { setCloudRelayPrefilledHome(home.name); openSettingsTo('homes'); setSidebarOpen(false); } : undefined}
                                     onDismiss={home.role === 'owner' && !isHomeServed(home.id) ? async () => {
                                       try {
                                         await dismissHomeMutation({ variables: { homeId: home.id } });
@@ -8082,10 +7670,20 @@ const Dashboard = () => {
                                     isDarkBackground={isDarkBackground}
                                     dragDisabled={!!sidebarActiveId}
                                     disableContextMenu={isTouchDevice}
-                                    editMode={isTouchDevice && editMode}
+                                    editMode={editMode}
                                   >
                                   <AnimatedCollapse open={pendingHomeId === home.id && selectedHomeId === home.id && sidebarRoomsExpanded}>
                                     <div className="ml-2 pt-1 scroll-clip">
+                                      {automationsAmongRooms && (
+                                      <SidebarPageRow
+                                        icon={Zap}
+                                        label="Automations"
+                                        testId="sidebar-automations"
+                                        isSelected={automationsView}
+                                        onSelect={() => { openAutomations(); setSidebarOpen(false); }}
+                                        isDarkBackground={isDarkBackground}
+                                      />
+                                      )}
                                       {roomsLoading ? (
                                         <SidebarRowsSkeleton rows={getCachedListLength(`rooms:${home.id}`) ?? 3} tone="dark" compact />
                                       ) : sidebarTree.length === 0 ? (
@@ -8104,122 +7702,30 @@ const Dashboard = () => {
                                             strategy={verticalListSortingStrategy}
                                           >
                                             {sidebarTree.map((item) => {
-                                              if (item.type === 'roomGroup') {
-                                                const group = item.data as { id: string; entityId: string; name: string; roomIds: string[]; roomCount: number };
-                                                const isExpanded = expandedRoomGroups.has(group.entityId);
-
-                                                return (
-                                                  <div key={item.id} className="mt-1 first:mt-0">
-                                                    <SortableRoomGroupItem
-                                                      id={item.id}
-                                                      disableContextMenu={isTouchDevice}
-                                                      group={group}
-                                                      isExpanded={isExpanded}
-                                                      isSelected={selectedRoomGroupId === group.entityId && selectedRoomId === null}
-                                                      hasSelectedChild={selectedRoomId !== null && group.roomIds.includes(selectedRoomId)}
-                                                      onSelect={() => {
-                                                        // handleSelectRoomGroup collapses the group when it is
-                                                        // already selected. Closing on that too made the one
-                                                        // gesture meaning "show me less of this" end the browse,
-                                                        // and hid the rooms on the way out. Only a group with no
-                                                        // rooms is somewhere you were actually heading.
-                                                        handleSelectRoomGroup(group.entityId);
-                                                        if (group.roomIds.length === 0) setSidebarOpen(false);
-                                                      }}
-                                                      onEdit={() => {
-                                                        setEditingRoomGroup({
-                                                          groupId: group.entityId,
-                                                          groupName: group.name,
-                                                          roomIds: group.roomIds,
-                                                          homeId: selectedHomeId!,
-                                                        });
-                                                        setSidebarOpen(false);
-                                                      }}
-                                                      onShare={canShare ? () => {
-                                                        setSidebarShareRoomGroup({
-                                                          groupId: group.entityId,
-                                                          groupName: group.name,
-                                                          homeId: selectedHomeId!,
-                                                        });
-                                                        setSidebarOpen(false);
-                                                      } : undefined}
-                                                      onDelete={() => {
-                                                        setSidebarDeletingRoomGroup({
-                                                          groupId: group.entityId,
-                                                          groupName: group.name,
-                                                        });
-                                                        setSidebarOpen(false);
-                                                      }}
-                                                      onBackgroundSettings={() => { setBackgroundSettingsTarget({ type: 'roomGroup', id: group.entityId, name: group.name }); setBackgroundSettingsOpen(true); setSidebarOpen(false); }}
-                                                      hideAccessoryCounts={hideAccessoryCounts}
-                                                      isDarkBackground={isDarkBackground}
-                                                      editMode={isTouchDevice && editMode}
-                                                    >
-                                                      {/* Rooms inside the group */}
-                                                      <AnimatedCollapse open={isExpanded} disableTransition={!!sidebarActiveId}>
-                                                        <div className="ml-4 pt-1 space-y-1">
-                                                          {item.children.map((child) => {
-                                                            const room = child.data as HomeKitRoom;
-                                                            return (
-                                                              <SortableGroupRoomItem
-                                                                disableContextMenu={isTouchDevice}
-                                                                key={child.id}
-                                                                id={child.id}
-                                                                room={room}
-                                                                isSelected={selectedRoomId === room.id}
-                                                                hideAccessoryCounts={hideAccessoryCounts}
-                                                                editMode={isTouchDevice && editMode}
-                                                                onSelect={() => {
-                                                                  handleSelectRoom(room.id);
-                                                                  setSidebarOpen(false);
-                                                                }}
-                                                                onBackgroundSettings={() => { setBackgroundSettingsTarget({ type: 'room', id: room.id, name: room.name }); setBackgroundSettingsOpen(true); setSidebarOpen(false); }}
-                                                              />
-                                                            );
-                                                          })}
-                                                        </div>
-                                                      </AnimatedCollapse>
-                                                    </SortableRoomGroupItem>
-                                                  </div>
-                                                );
-                                              } else {
-                                                // Root-level room
-                                                const room = item.data as HomeKitRoom;
-                                                // Disable pointer events if we're dragging inside a group
-                                                const disablePointer = sidebarActiveId !== null && sidebarDragGroupContext !== null;
-                                                return (
-                                                  <div
-                                                    key={item.id}
-                                                    className="mt-1 first:mt-0"
-                                                    style={{ pointerEvents: disablePointer ? 'none' : undefined }}
-                                                  >
-                                                    <SortableRoomItem
-                                                      touchMode={isTouchDevice}
-                                                    onCreateHelper={() => openHelperEditor({ roomId: room.id })}
-                                                      room={room}
-                                                      homeId={home.id}
-                                                      isSelected={selectedRoomId === room.id}
-                                                      hideAccessoryCounts={hideAccessoryCounts}
-                                                      onSelect={() => {
-                                                        handleSelectRoom(room.id);
-                                                        setSidebarOpen(false);
-                                                      }}
-                                                      isHiddenUi={selectedHomeId ? isRoomHiddenState(selectedHomeId, room.id, 'menu') : false}
-                                                      onToggleVisibility={() => selectedHomeId && toggleRoomVisibility(selectedHomeId, room.id, ['menu'])}
-
-
-                                                      showHiddenItems={showHiddenItems}
-                                                      onToggleShowHidden={handleToggleShowHidden}
-                                                      onShare={selectedHomeId && canShare ? () => { setSidebarShareRoom({ room, homeId: selectedHomeId }); setSidebarOpen(false); } : undefined}
-                                                      onBackgroundSettings={() => { setBackgroundSettingsTarget({ type: 'room', id: room.id, name: room.name }); setBackgroundSettingsOpen(true); setSidebarOpen(false); }}
-                                                      pinTab={selectedHomeId ? { type: 'room', id: room.id, name: room.name, homeId: selectedHomeId } : undefined}
-                                                      isDarkBackground={isDarkBackground}
-                                                      disableContextMenu={isTouchDevice}
-                                                      editMode={isTouchDevice && editMode}
-                                                    />
-                                                  </div>
-                                                );
-                                              }
+                                              const room = item.data;
+                                              return (
+                                                <div
+                                                  key={item.id}
+                                                  className="mt-1 first:mt-0"
+                                                >
+                                                  <SortableRoomItem
+                                                    touchMode={isTouchDevice}
+                                                    room={room}
+                                                    isSelected={selectedRoomId === room.id}
+                                                    hideAccessoryCounts={hideAccessoryCounts}
+                                                    onSelect={() => {
+                                                      handleSelectRoom(room.id);
+                                                      setSidebarOpen(false);
+                                                    }}
+                                                    isHiddenUi={selectedHomeId ? isRoomHiddenState(selectedHomeId, room.id) : false}
+                                                    onToggleVisibility={() => selectedHomeId && toggleRoomVisibility(selectedHomeId, room.id)}
+                                                    pinTab={selectedHomeId ? { type: 'room', id: room.id, name: room.name, homeId: selectedHomeId } : undefined}
+                                                    isDarkBackground={isDarkBackground}
+                                                    disableContextMenu={isTouchDevice}
+                                                    editMode={editMode}
+                                                  />
+                                                </div>
+                                              );
                                             })}
                                           </SortableContext>
                                           </div>
@@ -8238,7 +7744,7 @@ const Dashboard = () => {
                                       ? 'bg-primary text-primary-foreground'
                                       : isDarkBackground ? 'text-white hover:bg-white/10' : 'hover:bg-muted'
                                   }`}
-                                  onClick={() => { setSelectedEnrollmentId(enrollment.id); setSelectedHomeId(null); setSelectedCollection(null); setSelectedCollectionId(null); updateUrlParams({ collection: null, home: null, room: null, roomGroup: null, enrollment: enrollment.id }); setSidebarOpen(false); }}
+                                  onClick={() => { setSelectedEnrollmentId(enrollment.id); setSelectedHomeId(null); setSelectedCollection(null); setSelectedCollectionId(null); updateUrlParams({ collection: null, home: null, room: null, enrollment: enrollment.id }); setSidebarOpen(false); }}
                                 >
                                   <House className="h-4 w-4" />
                                   <span className="flex-1 truncate">{enrollment.homeName}</span>
@@ -8257,80 +7763,23 @@ const Dashboard = () => {
                     {/* Collections Section */}
                     <div data-tour="sidebar-collections">
                     <CollectionList
+                      showWhenEmpty={tutorialDemoActive}
                       selectedId={selectedCollectionId}
                       onSelect={(collection) => {
-                        // The id guard here existed to keep handleSelectCollection off
-                        // its toggle branch, because toggling and closing together just
-                        // hid the groups. Now that a collection with groups does not
-                        // close, re-tapping can collapse it like everything else.
                         handleSelectCollection(collection);
-                        const groups = collection ? parseCollectionPayload(collection.payload).groups : [];
-                        if (groups.length === 0) setSidebarOpen(false);
+                        setSidebarOpen(false);
                       }}
+                      onCreated={openPickerForNewCollection}
                       onLoadFromUrl={(collection) => setSelectedCollection(collection)}
 
 
                       onRefetchReady={(refetch) => { refetchCollectionsRef.current = refetch; }}
                       onLoadingChange={setCollectionsLoading}
-                      groups={collectionPayload.groups}
-                      selectedGroupId={selectedCollectionGroupId}
-                      onGroupSelect={(groupId) => { handleSelectCollectionGroup(groupId); setSidebarOpen(false); }}
-                      groupItemCounts={collectionGroupItemCounts}
                       hideAccessoryCounts={hideAccessoryCounts}
-                      groupsExpanded={sidebarGroupsExpanded}
-                      onShare={(collection) => { setSidebarShareCollection(collection); setSidebarOpen(false); }}
-                      onSelectAccessories={() => { setCollectionAddItemsOpen(true); setSidebarOpen(false); }}
-                      onCreateGroup={() => { setCollectionAddingGroup(true); setSidebarOpen(false); }}
-                      onRename={(collection) => { setSidebarRenamingCollection(collection); setSidebarOpen(false); }}
-                      onDelete={(collection) => { setSidebarDeletingCollection(collection); setSidebarOpen(false); }}
-                      onBackgroundSettings={(collection) => {
-                        setBackgroundSettingsTarget({ type: 'collection', id: collection.id, name: collection.name });
-                        setBackgroundSettingsOpen(true);
-                        setSidebarOpen(false);
-                      }}
                       pinTabFor={(collection) => ({ type: 'collection', id: collection.id, name: collection.name })}
                       isDarkBackground={isDarkBackground}
                       touchMode={isTouchDevice}
-                      disableContextMenu={isTouchDevice}
-                      editMode={isTouchDevice && editMode}
-                      groupsContent={collectionPayload.groups.length > 0 ? (
-                        <DndContext
-                          sensors={activeSensors}
-                          collisionDetection={closestCenter}
-                          onDragStart={beginLift}
-                          onDragEnd={handleCollectionGroupDragEnd}
-                          onDragCancel={endLift}
-                        >
-                          <SortableContext
-                            items={collectionPayload.groups.map(g => g.id)}
-                            strategy={verticalListSortingStrategy}
-                          >
-                            {collectionPayload.groups.map((group) => (
-                              <SortableGroupItem
-                                key={group.id}
-                                group={group}
-                                isSelected={selectedCollectionGroupId === group.id}
-                                onSelect={() => { handleSelectCollectionGroup(group.id); setSidebarOpen(false); }}
-                                accessoryCount={collectionGroupItemCounts[group.id] || 0}
-                                hideAccessoryCounts={hideAccessoryCounts}
-                                onShare={selectedCollection ? () => { setSidebarShareGroup({ collectionId: selectedCollection.id, groupId: group.id, groupName: group.name }); setSidebarOpen(false); } : undefined}
-                                onSelectAccessories={() => { handleSelectCollectionGroup(group.id); setCollectionAddItemsOpen(true); setSidebarOpen(false); }}
-                                onRename={() => { setSidebarRenamingGroup({ id: group.id, name: group.name }); setSidebarOpen(false); }}
-                                onDelete={() => { setSidebarDeletingGroupId(group.id); setSidebarOpen(false); }}
-                                onBackgroundSettings={() => {
-                                  setBackgroundSettingsTarget({ type: 'collectionGroup', id: group.id, name: group.name, parentId: selectedCollection?.id });
-                                  setBackgroundSettingsOpen(true);
-                                  setSidebarOpen(false);
-                                }}
-                                pinTab={selectedCollection ? { type: 'collectionGroup', id: group.id, name: group.name, collectionId: selectedCollection.id } : undefined}
-                                isDarkBackground={isDarkBackground}
-                                disableContextMenu={isTouchDevice}
-                                editMode={isTouchDevice && editMode}
-                              />
-                            ))}
-                          </SortableContext>
-                        </DndContext>
-                      ) : undefined}
+                      editMode={editMode}
                     />
                     </div>
                     </div>
@@ -8338,10 +7787,10 @@ const Dashboard = () => {
                 </SheetContent>
               </Sheet>
             )}
-            <div className={`flex items-center justify-center rounded-lg md:hidden transition-colors duration-300 bg-primary ${isTouchDevice && editMode || (isMobile && hasContentAccess) ? 'hidden' : ''}`} style={{ height: 40, width: 40 }}>
+            <div className={`flex items-center justify-center rounded-lg md:hidden transition-colors duration-300 bg-primary ${editMode || (isMobile && hasContentAccess) ? 'hidden' : ''}`} style={{ height: 40, width: 40 }}>
               <HomecastMark className="transition-colors duration-300 text-primary-foreground" style={{ height: 20, width: 20 }} />
             </div>
-            <span className={`font-semibold hidden sm:inline md:hidden transition-colors duration-300 ${isDarkBackground ? 'text-white' : ''} ${isTouchDevice && editMode || (isMobile && hasContentAccess) ? '!hidden' : ''}`} style={{ fontSize: 18 }}>Homecast</span>
+            <span className={`font-semibold hidden sm:inline md:hidden transition-colors duration-300 ${isDarkBackground ? 'text-white' : ''} ${editMode || (isMobile && hasContentAccess) ? '!hidden' : ''}`} style={{ fontSize: 18 }}>Homecast</span>
           </div>
           {/* Center spacer */}
           <div className={`flex-1 ${isInMacApp ? 'window-no-drag' : ''}`} />
@@ -8352,6 +7801,7 @@ const Dashboard = () => {
                 reopens Settings on whatever the last deep link asked for when the
                 header menu meant to open the index. */}
             <SettingsDialog
+              agentAvailable={agentAvailable}
               open={settingsOpen}
               onOpenChange={(open) => { setSettingsOpen(open); if (!open) { setCloudCheckoutJustCompleted(false); setSettingsInitialTab(undefined); setSettingsInitialHome(null); updateUrlParams({ settings: null }); } }}
               initialTab={settingsInitialTab}
@@ -8364,8 +7814,7 @@ const Dashboard = () => {
               isInMobileApp={isInMobileApp}
               pricing={pricing}
               handleUpgrade={handleUpgrade}
-              handleUpgradeToCloud={handleUpgradeToCloud}
-              handleDowngradeToStandard={handleDowngradeToStandard}
+              handleUpgradeForCloudRelay={handleUpgradeForCloudRelay}
               handleManageSubscription={handleManageSubscription}
               billingBusy={billingBusy}
               subscriptionSource={accountData?.account?.subscriptionSource ?? null}
@@ -8492,9 +7941,11 @@ const Dashboard = () => {
                   Done and its invisible twin. The browser test checks that
                   each stays on one line at narrow phone widths. */}
               <div className="flex min-w-0 flex-1 flex-col items-center">
-                <span className="text-sm font-semibold leading-tight">Editing Layout</span>
+                <span className="text-sm font-semibold leading-tight">Editing</span>
                 <span className={`text-[11px] leading-tight text-center ${isDarkBackground ? 'text-white/60' : 'text-muted-foreground'}`}>
-                  Press and hold to rearrange
+                  {/* A mouse drags straight away; a finger holds first, so a
+                      scroll is not read as a drag. */}
+                  {isTouchDevice ? 'Press and hold to rearrange' : 'Drag to rearrange'}
                 </span>
                 {/* Says where the things you cannot see went. Editing reveals
                     hidden items, and they are sorted to the end rather than
@@ -8514,6 +7965,40 @@ const Dashboard = () => {
           </div>
         </div>
       )}
+      {/* With a mouse, Edit is a pill floating over the header rather than the
+          full-width bar touch uses: nothing here needs a hold explained, and
+          a band across the window would cover the left menu you are also
+          arranging. Same test id and the same Done, so either is "the bar". */}
+      {/* Centred on the header's own row — in the Mac app that row starts below
+          the traffic lights (MAC_TITLE_BAR_INSET) and is 56px tall; in a
+          browser it is the 80px row at the top. Placed at a fixed 12px it sat
+          in the Mac's title bar, over the drag area, above the controls it
+          belongs beside. `no-drag`, so Done is a button there and not a
+          handle for the window. */}
+      {!isTouchDevice && hasContentAccess && !isShare && (
+        <div
+          className={`fixed left-1/2 z-[10002] flex -translate-x-1/2 items-center no-drag transition-[transform,opacity] duration-base ease-standard ${
+            isInMacApp ? 'h-[max(3.5rem,56px)]' : 'h-[80px] safe-area-top'
+          } ${
+            editMode ? 'translate-y-0 opacity-100' : '-translate-y-[calc(100%+24px)] opacity-0 pointer-events-none'
+          }`}
+          style={{ top: isInMacApp ? MAC_TITLE_BAR_INSET : 0 }}
+          aria-hidden={!editMode}
+          {...(editMode ? {} : INERT)}
+          data-testid="edit-layout-bar"
+        >
+          <div className={`flex items-center gap-3 rounded-full py-1.5 pl-4 pr-1.5 text-sm shadow-lg ${isDarkBackground ? 'material-regular-dark text-white' : 'material-regular'}`}>
+            <span className="font-semibold">Editing</span>
+            <span className={isDarkBackground ? 'text-white/60' : 'text-muted-foreground'}>Drag to rearrange</span>
+            <button
+              onClick={() => setEditModeAndTidy(false)}
+              className="rounded-full bg-primary px-3.5 py-1 text-sm font-semibold text-primary-foreground active:bg-primary/80"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Mobile tab bar - floating bottom bubble. */}
       {isPhone && pinnedTabs.length > 0 && (
@@ -8523,7 +8008,6 @@ const Dashboard = () => {
           selectedHomeId={selectedHomeId}
           selectedRoomId={selectedRoomId}
           selectedCollectionId={selectedCollectionId}
-          selectedCollectionGroupId={selectedCollectionGroupId}
           onSelectHome={(homeId) => handleSelectHome(homeId)}
           onSelectRoom={(homeId, roomId) => {
             if (homeId !== selectedHomeId) {
@@ -8535,19 +8019,12 @@ const Dashboard = () => {
             const coll = allCollections.find(c => c.id === collectionId);
             if (coll) handleSelectCollection(coll);
           }}
-          onSelectCollectionGroup={(collectionId, groupId) => {
-            const coll = allCollections.find(c => c.id === collectionId);
-            if (coll) {
-              handleSelectCollection(coll);
-              handleSelectCollectionGroup(groupId);
-            }
-          }}
           onActivate={activatePinnedTab}
           renderControl={renderPinnedControl}
           resolveStatus={resolvePinnedTabStatus}
           resolveAccessory={resolvePinnedAccessory}
           isDarkBackground={isDarkBackground}
-          editMode={isTouchDevice && editMode}
+          editMode={editMode}
           touchMode={isTouchDevice}
           beginLift={beginLift}
           endLift={endLift}
@@ -8588,16 +8065,33 @@ const Dashboard = () => {
         selectedHomeId={selectedHomeId}
         selectedRoomName={selectedRoomName}
         collectionItemIds={searchCollectionItemIds}
+        shareAccessory={(accessory) => {
+          const homeId = accessory.homeId || selectedHomeId;
+          return homeId && canShareHome(homeId) ? () => setSidebarShareAccessory({ accessory, homeId }) : undefined;
+        }}
+        shareGroup={(group, members) => {
+          const homeId = group.homeId || members[0]?.homeId || selectedHomeId;
+          return homeId && canShareHome(homeId) ? () => setSidebarShareServiceGroup({ group, accessories: members, homeId }) : undefined;
+        }}
       />
 
       <div className={`${shellScrolls ? 'absolute inset-0' : isInMobileApp || isInMacApp ? 'relative' : 'relative min-h-[100dvh]'} flex justify-center`}>
-        <div className={`flex w-full ${isInMacApp || fullWidth ? '' : 'max-w-7xl'}`}>
+        <div ref={layoutRowRef} className={`flex w-full ${isInMacApp || fullWidth ? '' : 'max-w-7xl'}`}>
         {/* Sidebar - hidden on mobile, shown via Sheet. Hidden entirely during onboarding (no content). */}
         <aside
+          ref={leftMenuRef}
           // Nudged 5px in and down from the window edge — the panel reads as
           // floating rather than tucked into the corner. Written as calc so the
           // rem stays the rem the rest of the padding uses.
-          className={`hidden ${hasContentAccess ? 'md:block' : ''} ${isInMacApp ? 'pt-[calc(2rem+5px)]' : isInMobileApp ? '' : 'pt-[calc(0.75rem+5px)]'} pl-[calc(0.75rem+5px)] pr-1 pb-3 ${!(isInMobileApp || isInMacApp) ? 'sticky top-0 self-start h-screen' : ''}`}
+          // In the Mac app the top is 2rem with no nudge: everything at the
+          // top of that window came up 5px together (see MAC_TITLE_BAR_INSET
+          // in AppHeader), and Agent's column on the other side mirrors this.
+          // A flex column, so the panel inside can be no taller than this
+          // aside and scrolls instead. As a block the panel's scroller capped
+          // itself with `max-height: 100%` of a wrapper that had no height of
+          // its own; the percentage resolved to nothing and a window too short
+          // for the menu simply cut it off, with nothing to scroll.
+          className={`hidden ${hasContentAccess && !leftMenuHidden && !shareIsOnePlace ? 'md:flex' : ''} flex-col min-h-0 ${isInMacApp ? 'pt-[2rem]' : isInMobileApp ? '' : 'pt-[calc(0.75rem+5px)]'} pl-[calc(0.75rem+5px)] pr-1 pb-3 ${!(isInMobileApp || isInMacApp) ? 'sticky top-0 self-start h-screen' : ''}`}
           style={{
             width: sidebarWidth,
             ...(isInMobileApp ? {
@@ -8609,9 +8103,9 @@ const Dashboard = () => {
             } : undefined),
           }}
         >
-          <div className={`rounded-2xl scroll-clip transition-all duration-300 ${!isDarkBackground ? 'shadow-[0_4px_20px_rgba(0,0,0,0.04)]' : ''}`}>
+          <div className={`rounded-2xl scroll-clip flex flex-col min-h-0 transition-all duration-300 ${!isDarkBackground ? 'shadow-[0_4px_20px_rgba(0,0,0,0.04)]' : ''}`}>
             <div
-              className={`rounded-2xl p-3 max-h-full overflow-y-auto scrollbar-hidden scroll-clip-inner transition-all duration-300 ${isDarkBackground ? 'material-regular-dark text-white' : ''}`}
+              className={`rounded-2xl p-3 min-h-0 overflow-y-auto scrollbar-hidden scroll-clip-inner transition-all duration-300 ${isDarkBackground ? 'material-menu-dark text-white' : 'material-menu-light'}`}
               style={{ '--scroll-clip-pad': '0.75rem' } as React.CSSProperties}
             >
               {/* Header in sidebar */}
@@ -8625,6 +8119,22 @@ const Dashboard = () => {
                     <span className={`text-[10px] font-medium ${isDarkBackground ? 'text-white/50' : 'text-muted-foreground'}`}>Community Edition</span>
                   )}
                 </div>
+                {/* Hide the menu. The same ☰ the header shows to bring it
+                    back, so it reads as one control in two places. Not offered
+                    where there would be no way back — see `leftMenuIsHidden` —
+                    or while rows are being rearranged. */}
+                {!nativeHeaderActive && !tutorialDemoActive && !editMode && (
+                  <button
+                    type="button"
+                    data-testid="left-menu-hide"
+                    aria-label="Hide menu"
+                    title="Hide menu"
+                    onClick={() => setLeftMenuHidden(true)}
+                    className={`ml-auto flex h-[30px] w-[30px] items-center justify-center rounded-md transition-colors ${isDarkBackground ? 'text-white/60 hover:bg-white/10 hover:text-white' : 'text-muted-foreground hover:bg-black/5 hover:text-foreground'}`}
+                  >
+                    <Menu className="h-4 w-4" />
+                  </button>
+                )}
               </div>
               {/* Homes Section */}
               <div className="mb-6" data-tour="sidebar-homes">
@@ -8632,7 +8142,7 @@ const Dashboard = () => {
                   <SidebarRowsSkeleton rows={getCachedListLength('homes') ?? 2} tone={isDarkBackground ? 'dark' : 'light'} />
                 ) : visibleHomes.length === 0 && pendingEnrollments.length === 0 ? (
                   <p className={`px-3 py-2 text-xs ${isDarkBackground ? 'text-white/40' : 'text-muted-foreground/50'}`}>
-                    No homes found.
+                    No homes yet
                   </p>
                 ) : (
                   <DndContext
@@ -8654,7 +8164,7 @@ const Dashboard = () => {
                               home={home}
                               tourId={homeIdx === 0 ? 'sidebar-home-item' : undefined}
                               isSelected={pendingHomeId === home.id}
-                              hasSelectedChild={(selectedRoomId !== null || selectedRoomGroupId !== null) && pendingHomeId === home.id}
+                              hasSelectedChild={(selectedRoomId !== null || automationsView) && pendingHomeId === home.id}
                               hideAccessoryCounts={hideAccessoryCounts}
                               onSelect={() => {
                                 handleSelectHome(home.id);
@@ -8662,15 +8172,6 @@ const Dashboard = () => {
                               isHiddenUi={isHomeActuallyHidden(home.id)}
                               onToggleVisibility={() => toggleVisibility('home', 'ui', home.id)}
                               isLoading={isHomeSwitching && pendingHomeId === home.id}
-
-
-                              showHiddenItems={showHiddenItems}
-                              onToggleShowHidden={handleToggleShowHidden}
-                              onShare={home.role === 'owner' || home.role === 'admin' || !home.role ? () => setSidebarShareHome(home) : undefined}
-                              onCreateRoomGroup={() => { setCreateRoomGroupHome(home); setCreateRoomGroupDialogOpen(true); }}
-                              onCreateHelper={() => openHelperEditor()}
-                              onBackgroundSettings={() => { setBackgroundSettingsTarget({ type: 'home', id: home.id, name: home.name }); setBackgroundSettingsOpen(true); }}
-                              onCloudRelay={!isInMacApp && !isInMobileApp ? () => { setCloudRelayPrefilledHome(home.name); openSettingsTo('homes'); } : undefined}
                               onDismiss={home.role === 'owner' && !isHomeServed(home.id) ? async () => {
                                 try {
                                   await dismissHomeMutation({ variables: { homeId: home.id } });
@@ -8681,12 +8182,22 @@ const Dashboard = () => {
                               pinTab={{ type: 'home', id: home.id, name: home.name }}
                               dragDisabled={!!sidebarActiveId}
                               disableContextMenu={isTouchDevice}
-                              editMode={isTouchDevice && editMode}
+                              editMode={editMode}
                               isDarkBackground={isDarkBackground}
                             >
                             {/* Rooms nested under selected home */}
                             <AnimatedCollapse open={pendingHomeId === home.id && selectedHomeId === home.id && sidebarRoomsExpanded}>
                               <div className="ml-2 pt-1 scroll-clip">
+                                {automationsAmongRooms && (
+                                <SidebarPageRow
+                                  icon={Zap}
+                                  label="Automations"
+                                  testId="sidebar-automations"
+                                  isSelected={automationsView}
+                                  onSelect={openAutomations}
+                                  isDarkBackground={isDarkBackground}
+                                />
+                                )}
                                 {roomsLoading ? (
                                   <SidebarRowsSkeleton rows={getCachedListLength(`rooms:${home.id}`) ?? 3} tone={isDarkBackground ? 'dark' : 'light'} compact />
                                 ) : sidebarTree.length === 0 ? (
@@ -8707,104 +8218,27 @@ const Dashboard = () => {
                                       strategy={verticalListSortingStrategy}
                                     >
                                       {sidebarTree.map((item) => {
-                                        if (item.type === 'roomGroup') {
-                                          const group = item.data as { id: string; entityId: string; name: string; roomIds: string[]; roomCount: number };
-                                          const isExpanded = expandedRoomGroups.has(group.entityId);
-
-                                          return (
-                                            <div key={item.id} className="mt-1 first:mt-0">
-                                              <SortableRoomGroupItem
-                                                id={item.id}
-                                                disableContextMenu={isTouchDevice}
-                                                group={group}
-                                                isExpanded={isExpanded}
-                                                isSelected={selectedRoomGroupId === group.entityId && selectedRoomId === null}
-                                                hasSelectedChild={selectedRoomId !== null && group.roomIds.includes(selectedRoomId)}
-                                                onSelect={() => handleSelectRoomGroup(group.entityId)}
-                                                onEdit={() => {
-                                                  setEditingRoomGroup({
-                                                    groupId: group.entityId,
-                                                    groupName: group.name,
-                                                    roomIds: group.roomIds,
-                                                    homeId: selectedHomeId!,
-                                                  });
-                                                }}
-                                                onShare={canShare ? () => {
-                                                  setSidebarShareRoomGroup({
-                                                    groupId: group.entityId,
-                                                    groupName: group.name,
-                                                    homeId: selectedHomeId!,
-                                                  });
-                                                } : undefined}
-                                                onDelete={() => {
-                                                  setSidebarDeletingRoomGroup({
-                                                    groupId: group.entityId,
-                                                    groupName: group.name,
-                                                  });
-                                                }}
-                                                onBackgroundSettings={() => { setBackgroundSettingsTarget({ type: 'roomGroup', id: group.entityId, name: group.name }); setBackgroundSettingsOpen(true); }}
-                                                hideAccessoryCounts={hideAccessoryCounts}
-                                                isDarkBackground={isDarkBackground}
-                                                editMode={isTouchDevice && editMode}
-                                              >
-                                                {/* Rooms inside the group */}
-                                                <AnimatedCollapse open={isExpanded} disableTransition={!!sidebarActiveId}>
-                                                  <div className="ml-4 pt-1 space-y-1">
-                                                    {item.children.map((child) => {
-                                                      const room = child.data as HomeKitRoom;
-                                                      return (
-                                                        <SortableGroupRoomItem
-                                                          disableContextMenu={isTouchDevice}
-                                                          key={child.id}
-                                                          editMode={isTouchDevice && editMode}
-                                                          id={child.id}
-                                                          room={room}
-                                                          isSelected={selectedRoomId === room.id}
-                                                          hideAccessoryCounts={hideAccessoryCounts}
-                                                          onSelect={() => handleSelectRoom(room.id)}
-                                                          onBackgroundSettings={() => { setBackgroundSettingsTarget({ type: 'room', id: room.id, name: room.name }); setBackgroundSettingsOpen(true); }}
-                                                        />
-                                                      );
-                                                    })}
-                                                  </div>
-                                                </AnimatedCollapse>
-                                              </SortableRoomGroupItem>
-                                            </div>
-                                          );
-                                        } else {
-                                          // Root-level room
-                                          const room = item.data as HomeKitRoom;
-                                          const disablePointer = sidebarActiveId !== null && sidebarDragGroupContext !== null;
-                                          return (
-                                            <div
-                                              key={item.id}
-                                              className="mt-1 first:mt-0"
-                                              style={{ pointerEvents: disablePointer ? 'none' : undefined }}
-                                            >
-                                              <SortableRoomItem
-                                                touchMode={isTouchDevice}
-                                                    onCreateHelper={() => openHelperEditor({ roomId: room.id })}
-                                                room={room}
-                                                homeId={home.id}
-                                                isSelected={selectedRoomId === room.id}
-                                                hideAccessoryCounts={hideAccessoryCounts}
-                                                onSelect={() => handleSelectRoom(room.id)}
-                                                isHiddenUi={selectedHomeId ? isRoomHiddenState(selectedHomeId, room.id, 'menu') : false}
-                                                onToggleVisibility={() => selectedHomeId && toggleRoomVisibility(selectedHomeId, room.id, ['menu'])}
-
-
-                                                showHiddenItems={showHiddenItems}
-                                                onToggleShowHidden={handleToggleShowHidden}
-                                                onShare={selectedHomeId && canShare ? () => setSidebarShareRoom({ room, homeId: selectedHomeId }) : undefined}
-                                                onBackgroundSettings={() => { setBackgroundSettingsTarget({ type: 'room', id: room.id, name: room.name }); setBackgroundSettingsOpen(true); }}
-                                                pinTab={selectedHomeId ? { type: 'room', id: room.id, name: room.name, homeId: selectedHomeId } : undefined}
-                                                isDarkBackground={isDarkBackground}
-                                                disableContextMenu={isTouchDevice}
-                                                editMode={isTouchDevice && editMode}
-                                              />
-                                            </div>
-                                          );
-                                        }
+                                        const room = item.data;
+                                        return (
+                                          <div
+                                            key={item.id}
+                                            className="mt-1 first:mt-0"
+                                          >
+                                            <SortableRoomItem
+                                              touchMode={isTouchDevice}
+                                              room={room}
+                                              isSelected={selectedRoomId === room.id}
+                                              hideAccessoryCounts={hideAccessoryCounts}
+                                              onSelect={() => handleSelectRoom(room.id)}
+                                              isHiddenUi={selectedHomeId ? isRoomHiddenState(selectedHomeId, room.id) : false}
+                                              onToggleVisibility={() => selectedHomeId && toggleRoomVisibility(selectedHomeId, room.id)}
+                                              pinTab={selectedHomeId ? { type: 'room', id: room.id, name: room.name, homeId: selectedHomeId } : undefined}
+                                              isDarkBackground={isDarkBackground}
+                                              disableContextMenu={isTouchDevice}
+                                              editMode={editMode}
+                                            />
+                                          </div>
+                                        );
                                       })}
                                     </SortableContext>
                                     </div>
@@ -8823,7 +8257,7 @@ const Dashboard = () => {
                                 ? 'bg-primary text-primary-foreground'
                                 : isDarkBackground ? 'text-white hover:bg-white/10' : 'hover:bg-muted'
                             }`}
-                            onClick={() => { setSelectedEnrollmentId(enrollment.id); setSelectedHomeId(null); setSelectedCollection(null); setSelectedCollectionId(null); updateUrlParams({ collection: null, home: null, room: null, roomGroup: null, enrollment: enrollment.id }); }}
+                            onClick={() => { setSelectedEnrollmentId(enrollment.id); setSelectedHomeId(null); setSelectedCollection(null); setSelectedCollectionId(null); updateUrlParams({ collection: null, home: null, room: null, enrollment: enrollment.id }); }}
                           >
                             <House className="h-4 w-4" />
                             <span className="flex-1 truncate">{enrollment.homeName}</span>
@@ -8842,68 +8276,18 @@ const Dashboard = () => {
               {/* Collections Section - after Homes */}
               <div data-tour="sidebar-collections">
               <CollectionList
+                showWhenEmpty={tutorialDemoActive}
                 selectedId={selectedCollectionId}
                 onSelect={handleSelectCollection}
+                onCreated={openPickerForNewCollection}
                 onLoadFromUrl={(collection) => setSelectedCollection(collection)}
                 onRefetchReady={(refetch) => { refetchCollectionsRef.current = refetch; }}
                 onLoadingChange={setCollectionsLoading}
-                groups={collectionPayload.groups}
-                selectedGroupId={selectedCollectionGroupId}
-                onGroupSelect={handleSelectCollectionGroup}
-                groupItemCounts={collectionGroupItemCounts}
                 hideAccessoryCounts={hideAccessoryCounts}
-                groupsExpanded={sidebarGroupsExpanded}
-                onShare={(collection) => setSidebarShareCollection(collection)}
-                onSelectAccessories={() => setCollectionAddItemsOpen(true)}
-                onCreateGroup={() => setCollectionAddingGroup(true)}
-                onRename={(collection) => setSidebarRenamingCollection(collection)}
-                onDelete={(collection) => setSidebarDeletingCollection(collection)}
-                onBackgroundSettings={(collection) => {
-                  setBackgroundSettingsTarget({ type: 'collection', id: collection.id, name: collection.name });
-                  setBackgroundSettingsOpen(true);
-                }}
                 pinTabFor={(collection) => ({ type: 'collection', id: collection.id, name: collection.name })}
                 isDarkBackground={isDarkBackground}
                 touchMode={isTouchDevice}
-                disableContextMenu={isTouchDevice}
-                editMode={isTouchDevice && editMode}
-                groupsContent={collectionPayload.groups.length > 0 ? (
-                  <DndContext
-                    sensors={activeSensors}
-                    collisionDetection={closestCenter}
-                    onDragStart={beginLift}
-                    onDragEnd={handleCollectionGroupDragEnd}
-                    onDragCancel={endLift}
-                  >
-                    <SortableContext
-                      items={collectionPayload.groups.map(g => g.id)}
-                      strategy={verticalListSortingStrategy}
-                    >
-                      {collectionPayload.groups.map((group) => (
-                        <SortableGroupItem
-                          key={group.id}
-                          group={group}
-                          isSelected={selectedCollectionGroupId === group.id}
-                          onSelect={() => handleSelectCollectionGroup(group.id)}
-                          accessoryCount={collectionGroupItemCounts[group.id] || 0}
-                          hideAccessoryCounts={hideAccessoryCounts}
-                          onShare={selectedCollection ? () => setSidebarShareGroup({ collectionId: selectedCollection.id, groupId: group.id, groupName: group.name }) : undefined}
-                          onSelectAccessories={() => { handleSelectCollectionGroup(group.id); setCollectionAddItemsOpen(true); }}
-                          onRename={() => setSidebarRenamingGroup({ id: group.id, name: group.name })}
-                          onDelete={() => setSidebarDeletingGroupId(group.id)}
-                          onBackgroundSettings={() => {
-                            setBackgroundSettingsTarget({ type: 'collectionGroup', id: group.id, name: group.name, parentId: selectedCollection?.id });
-                            setBackgroundSettingsOpen(true);
-                          }}
-                          pinTab={selectedCollection ? { type: 'collectionGroup', id: group.id, name: group.name, collectionId: selectedCollection.id } : undefined}
-                          isDarkBackground={isDarkBackground}
-                          disableContextMenu={isTouchDevice}
-                          editMode={isTouchDevice && editMode}
-                        />
-                      ))}
-                    </SortableContext>
-                  </DndContext>
-                ) : undefined}
+                editMode={editMode}
               />
               </div>
             </div>
@@ -8939,7 +8323,7 @@ const Dashboard = () => {
             } : { paddingTop: isInMacApp ? undefined : phoneBrowser ? phoneBrowserPageTop : editBarHeight, ...(isPhone && pinnedTabs.length > 0 ? { paddingBottom: showAdsenseBanner ? '220px' : '120px' } : showAdsenseBanner ? { paddingBottom: '140px' } : {}) }}
           >
             <PullToRefresh
-              isPullable={!(isTouchDevice && editMode) && !nativeHeaderActive}
+              isPullable={!editMode && !nativeHeaderActive}
               onRefresh={handlePullRefresh}
               pullDownThreshold={67}
               maxPullDownDistance={95}
@@ -8952,6 +8336,8 @@ const Dashboard = () => {
                 viewport, so the empty space below the last tile is covered,
                 and the sidebar and header are outside <main> entirely. */}
             <div ref={dashboardBodyRef} className="px-3 pt-2 md:px-6 md:pt-3 min-h-full">
+              {/* The demo home's "Demo home" and "Connect yours" on a phone (DemoHomeBar). */}
+              <DemoHomeBar placement="page" />
               {/* Pending Invitations Modal */}
               <Dialog open={pendingInvitationsOpen} onOpenChange={setPendingInvitationsOpen}>
                 <DialogContent className="sm:max-w-lg" style={{ zIndex: 10010 }}>
@@ -9034,11 +8420,9 @@ const Dashboard = () => {
                   collectionItemOrder={collectionItemOrder}
                   onSaveItemOrder={handleSaveCollectionItemOrder}
                   hideAccessoryCounts={hideAccessoryCounts}
-                  addingGroup={collectionAddingGroup}
-                  onAddingGroupChange={setCollectionAddingGroup}
+                  hideInfoDevices={hideInfoDevices}
                   addItemsOpen={collectionAddItemsOpen}
                   onAddItemsOpenChange={setCollectionAddItemsOpen}
-                  selectedGroupId={selectedCollectionGroupId}
                   onToggle={handleToggle}
                   onSlider={handleSlider}
                   onSetValue={writeCharacteristic}
@@ -9082,6 +8466,7 @@ const Dashboard = () => {
                       return parsed.onboarding?.pendingEnrollmentId;
                     } catch { return undefined; }
                   })()}
+                  hasPendingEnrollment={pendingEnrollments.length > 0}
                   homes={homes}
                   selectedHomeId={selectedHomeId}
                   isDarkBackground={isDarkBackground}
@@ -9090,6 +8475,7 @@ const Dashboard = () => {
                   isInMobileApp={isInMobileApp}
                   onSetupCloud={() => openSettingsTo('homes')}
                   onSetupMac={handleSetupMac}
+                  onSetupInvitation={handleSetupInvitation}
                   onSwitchToCloud={handleSwitchToCloud}
                   accountType={accountType}
                   cloudSignupsAvailable={cloudSignupsAvailable}
@@ -9108,6 +8494,7 @@ const Dashboard = () => {
               ) : (!tutorialDemoActive && showRelayOfflineSetup) ? (
                 <SetupState
                   setupPath={undefined}
+                  hasPendingEnrollment={pendingEnrollments.length > 0}
                   homes={homes}
                   selectedHomeId={selectedHomeId}
                   isDarkBackground={isDarkBackground}
@@ -9116,10 +8503,53 @@ const Dashboard = () => {
                   isInMobileApp={isInMobileApp}
                   onSetupCloud={() => openSettingsTo('homes')}
                   onSetupMac={handleSetupMac}
+                  onSetupInvitation={handleSetupInvitation}
                   onSwitchToCloud={handleSwitchToCloud}
                   accountType={accountType}
                   cloudSignupsAvailable={cloudSignupsAvailable}
                 />
+              ) : (automationsView && selectedHomeId) ? (
+                /* Automations, as a page of the home. Ahead of the accessory
+                   loading states on purpose: the section fetches its own data
+                   and needs none of the home's accessories to draw. */
+                <div key={`${selectedHomeId}-automations`} data-testid="automations-page">
+                  {nativeHeaderActive && isMobile && <div className="h-0">{headingStatusDot}</div>}
+                  <h2 ref={headingRef} className={`font-bold ${largeHeading ? 'mt-[6px] mb-[5.5px] text-[34px] leading-[41px] tracking-tight pl-1' : 'mb-[12px] text-[30px] leading-[36px] tracking-tight'} ${nativeHeaderActive && isMobile ? 'hidden' : ''} ${isDarkBackground ? 'text-white' : 'text-muted-foreground'}`}>
+                    <span className={crumbsClass}>
+                      {renderHomeTitle(homes.find(h => h.id === selectedHomeId)?.name || 'Home', BREADCRUMB_LINK_CLASS, () => handleSelectHome(selectedHomeId))}
+                      {crumbSeparator(true)}
+                    </span>
+                    {pageNameIsSwitcher ? (
+                      // The page's name is the switcher, as a room's is.
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild plain>
+                          <button type="button" className="group/title inline-flex items-center gap-2.5 max-w-full rounded-full px-3 -mx-3 py-1 -my-1">
+                            <span className="truncate">Automations</span>
+                            {titleChevron}
+                          </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent data-tour="home-navigation-menu" native cover="text" className="[--mn-cover-inset:0.25rem]" align="start" alignOffset={15}>
+                          {renderSwitcherItems()}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    ) : (
+                      <span className={crumbNameClass}>Automations</span>
+                    )}
+                  </h2>
+                  <AutomationsSection
+                    homeId={selectedHomeId} open isDarkBackground={isDarkBackground}
+                    demoAutomations={tutorialDemoActive ? DEMO_AUTOMATIONS : undefined}
+                    homeLayout={homeLayout}
+                    // A share link looks: the arrangement and the hidden list are the owner's.
+                    readOnly={!!share}
+                    onReorderCards={!isViewOnly && !share ? handleReorderAutomationCards : undefined}
+                    onToggleAutomationHidden={!isViewOnly && !share ? handleToggleAutomationHidden : undefined}
+                    showHidden={showHiddenItems}
+                    startCreating={automationCreatePending}
+                    onCreateStarted={() => setAutomationCreatePending(false)}
+                    entityNames={automationEntityNames}
+                  />
+                </div>
               ) : (!tutorialDemoActive && accessoriesLoading && !accessoriesData) ? (
                 <AccessoryGridSkeleton
                   rooms={skeletonRooms}
@@ -9167,21 +8597,54 @@ const Dashboard = () => {
                   compact={compactMode}
                   label={'Loading accessories…'}
                 />
+              ) : homes.length === 0 && !!homesData && !homesLoading && pendingEnrollments.length === 0 && !tutorialDemoActive ? (
+                /* A relay is there and Apple Home has given it nothing. The
+                   left menu said "No homes found." and this page was blank: a
+                   heading reading "Home", a green dot, and nothing else. The
+                   card further down that was written for this ("No HomeKit
+                   homes found") tests `filteredRooms.length === 0`, which has
+                   not been true on a whole-home page since the home-level
+                   section became a permanent entry in that list. So this asks
+                   about homes directly. Which Mac to go and look at depends on
+                   whether this is it. */
+                <Card className={isDarkBackground ? "bg-black/30 border-white/20" : ""} data-testid="no-homes">
+                  <CardContent className={`flex flex-col items-center py-12 ${isDarkBackground ? "text-white" : ""}`}>
+                    <House className={`mb-4 h-12 w-12 ${isDarkBackground ? "text-white/60" : "text-muted-foreground"}`} />
+                    <h3 className="mb-2 text-center text-lg font-semibold">
+                      {isRelayCapable() ? 'This Mac has no Apple Home homes yet' : 'Your relay has no homes yet'}
+                    </h3>
+                    <p className={`max-w-md text-center ${isDarkBackground ? "text-white/70" : "text-muted-foreground"}`}>
+                      {isRelayCapable()
+                        ? 'Homecast shows the homes in the Apple Home app on this Mac. Open Home and check that it is signed in and can see your home.'
+                        : "Homecast shows the homes that Apple Home gives your relay. On the relay's Mac, open the Home app and check that it is signed in and can see your home."}
+                    </p>
+                    <div className="mt-5 flex flex-wrap justify-center gap-2">
+                      <Button size="sm" onClick={() => { void refetchHomes(); }}>
+                        <RefreshCw className="h-4 w-4 mr-2" />
+                        Check again
+                      </Button>
+                      {!isCommunity && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className={isDarkBackground ? "bg-white/10 border-white/30 text-white hover:bg-white/20" : ""}
+                          onClick={() => { setOnboardingInitialStep('intent'); setShowOnboarding(true); }}
+                        >
+                          Set up a different way
+                        </Button>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
               ) : filteredRooms.length === 0 && !tutorialDemoActive ? (
                 <Card className={isDarkBackground ? "bg-black/30 border-white/20" : ""}>
                   <CardContent className={`flex flex-col items-center py-12 ${isDarkBackground ? "text-white" : ""}`}>
                     <Lightbulb className={`mb-4 h-12 w-12 ${isDarkBackground ? "text-white/60" : "text-muted-foreground"}`} />
-                    <h3 className="mb-2 text-lg font-semibold">
-                      {homes.length === 0 ? 'No HomeKit homes found' : 'No accessories found'}
-                    </h3>
+                    <h3 className="mb-2 text-lg font-semibold">No accessories found</h3>
                     <p className={`text-center ${isDarkBackground ? "text-white/70" : "text-muted-foreground"}`}>
-                      {homes.length === 0
-                        ? 'Add a home and accessories in the Apple Home app to get started.'
-                        : selectedRoomId
-                          ? 'No accessories in this room.'
-                          : selectedRoomGroup
-                            ? 'No accessories in this room group.'
-                            : 'Select a home to view accessories.'}
+                      {selectedRoomId
+                        ? 'No accessories in this room.'
+                        : 'Select a home to view accessories.'}
                     </p>
                   </CardContent>
                 </Card>
@@ -9193,9 +8656,9 @@ const Dashboard = () => {
                    ran, every widget's backdrop-blur sampled nothing and the tiles
                    rendered as a flat tint over an unfiltered wallpaper, then
                    snapped to glass the instant the animation finished. The key
-                   stays: remounting on home/group/room change is what resets
+                   stays: remounting on home/room change is what resets
                    widget state. */
-                <div key={`${selectedHomeId}-${selectedRoomGroup?.entityId || 'all'}-${selectedRoomId || 'all'}`}>
+                <div key={`${selectedHomeId}-${selectedRoomId || 'all'}`}>
                 {/* Header with title. Under the iOS native header the bar's
                     large title IS this heading, so it is not drawn twice — but
                     the connection badge inside it is still what the native dot
@@ -9225,10 +8688,9 @@ const Dashboard = () => {
                     Only the title moves. The content below keeps the page's
                     `px-3`, which is what native does and what keeps the tile
                     grid where the reporter's two screenshots agree. */}
-                <h2 ref={headingRef} className={`font-bold ${largeHeading ? 'mt-[6px] mb-[5.5px] text-[34px] leading-[41px] tracking-tight pl-1' : 'mb-[4px] text-base truncate'} ${nativeHeaderActive && isMobile ? 'hidden' : ''} ${isDarkBackground ? 'text-white' : 'text-muted-foreground'}`}>
+                <h2 ref={headingRef} className={`font-bold ${largeHeading ? 'mt-[6px] mb-[5.5px] text-[34px] leading-[41px] tracking-tight pl-1' : 'mb-[6px] text-[30px] leading-[36px] tracking-tight'} ${nativeHeaderActive && isMobile ? 'hidden' : ''} ${isDarkBackground ? 'text-white' : 'text-muted-foreground'}`}>
                   {selectedRoomId ? (
                     (() => {
-                      const parentGroup = roomGroups.find(g => g.roomIds.some(rid => rid.toLowerCase().replace(/-/g, '') === selectedRoomId.toLowerCase().replace(/-/g, '')));
                       const currentRoom = rooms.find(r => r.id === selectedRoomId);
                       const roomName = currentRoom?.name || 'Room';
                       return (
@@ -9239,159 +8701,12 @@ const Dashboard = () => {
                           ) : (
                             <span className="opacity-60">Home</span>
                           )}
-                          {crumbSeparator(!parentGroup)}
-                          {parentGroup && (
-                            <>
-                              <button
-                                type="button"
-                                className={BREADCRUMB_LINK_CLASS}
-                                onClick={() => handleSelectRoomGroup(parentGroup.entityId)}
-                              >
-                                {parentGroup.name}
-                              </button>
-                              {crumbSeparator(true)}
-                            </>
-                          )}
+                          {crumbSeparator(true)}
                           </span>
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild plain>
-                              {largeHeading ? (
-                                <button type="button" className="group/title inline-flex items-center gap-2.5 max-w-full rounded-full px-3 -mx-3 py-1 -my-1">
-                                  <span className="truncate">{roomName}</span>
-                                  {discChevron}
-                                </button>
-                              ) : (
-                                <span className={`cursor-pointer ${crumbNameClass}`}>{roomName}</span>
-                              )}
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent scrim={largeHeading} align="start" alignOffset={largeHeading ? 15 : 0} className={largeHeading ? 'min-w-[220px]' : undefined}>
-                              {/* On a phone the room's name is the switcher, like the
-                                  home's; the room's own actions follow under its name. */}
-                              {largeHeading && (
-                                <>
-                                  {renderSwitcherItems()}
-                                  <DropdownMenuSeparator />
-                                  <DropdownMenuLabel className="text-xs text-muted-foreground">{roomName}</DropdownMenuLabel>
-                                </>
-                              )}
-                              {selectedHomeId && canShare && (
-                                <DropdownMenuItem onClick={() => {
-                                  if (currentRoom) setSidebarShareRoom({ room: currentRoom, homeId: selectedHomeId });
-                                }}>
-                                  <Share2 className="h-4 w-4 mr-2" />
-                                  Share Room
-                                </DropdownMenuItem>
-                              )}
-                              {/* Visibility is an edit-mode job on touch, where the
-                                  sidebar row carries the badge. Desktop has no edit
-                                  mode, so it keeps both items here. */}
-                              {selectedHomeId && !isViewOnly && !isTouchDevice && (
-                                <DropdownMenuItem onClick={() => toggleRoomVisibility(selectedHomeId, selectedRoomId, ROOM_SURFACES)}>
-                                  {isRoomHiddenSomewhere(selectedHomeId, selectedRoomId) ? (
-                                    <>
-                                      <Eye className="h-4 w-4 mr-2" />
-                                      Unhide Room
-                                    </>
-                                  ) : (
-                                    <>
-                                      <EyeOff className="h-4 w-4 mr-2" />
-                                      Hide Room
-                                    </>
-                                  )}
-                                </DropdownMenuItem>
-                              )}
-                              <DropdownMenuItem onClick={() => {
-                                setBackgroundSettingsTarget({ type: 'room', id: selectedRoomId, name: roomName });
-                                setBackgroundSettingsOpen(true);
-                              }}>
-                                <ImageIcon className="h-4 w-4 mr-2" />
-                                Set Room Background
-                              </DropdownMenuItem>
-                              {!isTouchDevice && (
-                                <>
-                                  <DropdownMenuSeparator />
-                                  <DropdownMenuItem onClick={handleToggleShowHidden}>
-                                    {showHiddenItems ? (
-                                      <>
-                                        <EyeOff className="h-4 w-4 mr-2" />
-                                        Hide Hidden Items
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Eye className="h-4 w-4 mr-2" />
-                                        Show Hidden Items
-                                      </>
-                                    )}
-                                  </DropdownMenuItem>
-                                </>
-                              )}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
+                          {pageTitle(roomName)}
                         </>
                       );
                     })()
-                  ) : selectedRoomGroup ? (
-                    <>
-                      <span className={crumbsClass}>
-                      {selectedHomeId ? (
-                        renderHomeTitle(homes.find(h => h.id === selectedHomeId)?.name || 'Home', BREADCRUMB_LINK_CLASS, () => handleSelectHome(selectedHomeId))
-                      ) : (
-                        <span className="opacity-60">Home</span>
-                      )}
-                      {crumbSeparator(true)}
-                      </span>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild plain>
-                          {largeHeading ? (
-                            <button type="button" className="group/title inline-flex items-center gap-2.5 max-w-full rounded-full px-3 -mx-3 py-1 -my-1">
-                              <span className="truncate">{selectedRoomGroup.name}</span>
-                              {discChevron}
-                            </button>
-                          ) : (
-                            <span className={`cursor-pointer ${crumbNameClass}`}>{selectedRoomGroup.name}</span>
-                          )}
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent scrim={largeHeading} align="start" alignOffset={largeHeading ? 15 : 0} className={largeHeading ? 'min-w-[220px]' : undefined}>
-                          {largeHeading && (
-                            <>
-                              {renderSwitcherItems()}
-                              <DropdownMenuSeparator />
-                              <DropdownMenuLabel className="text-xs text-muted-foreground">{selectedRoomGroup.name}</DropdownMenuLabel>
-                            </>
-                          )}
-                          <DropdownMenuItem onClick={() => {
-                            setEditingRoomGroup({
-                              groupId: selectedRoomGroup.entityId,
-                              groupName: selectedRoomGroup.name,
-                              roomIds: selectedRoomGroup.roomIds,
-                              homeId: selectedHomeId!,
-                            });
-                          }}>
-                            <Pencil className="h-4 w-4 mr-2" />
-                            Edit Room Group
-                          </DropdownMenuItem>
-                          {canShare && (
-                            <DropdownMenuItem onClick={() => {
-                              setSidebarShareRoomGroup({
-                                groupId: selectedRoomGroup.entityId,
-                                groupName: selectedRoomGroup.name,
-                                homeId: selectedHomeId!,
-                              });
-                            }}>
-                              <Share2 className="h-4 w-4 mr-2" />
-                              Share Room Group
-                            </DropdownMenuItem>
-                          )}
-                          <DropdownMenuItem onClick={() => {
-                            setBackgroundSettingsTarget({ type: 'roomGroup', id: selectedRoomGroup.entityId, name: selectedRoomGroup.name });
-                            setBackgroundSettingsOpen(true);
-                          }}>
-                            <ImageIcon className="h-4 w-4 mr-2" />
-                            Set Room Group Background
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </>
                   ) : (
                     renderHomeTitle(homes.find(h => h.id === selectedHomeId)?.name || 'Home')
                   )}
@@ -9404,16 +8719,26 @@ const Dashboard = () => {
                   appearance="inline"
                   className="mb-[8px]"
                 />}
+                {/* Apple Home, on the whole home and not for a link holder, who
+                    has no say in it: one line when the home has not been
+                    showing there for five minutes. The home's tiles are in
+                    their rooms, below. */}
+                {isWholeHomeView && !isShare && selectedHomeId && (
+                  <AppleHomeLine
+                    info={appleHome.info}
+                    onWhy={() => { setSettingsInitialHome({ homeId: selectedHomeId }); openSettingsTo('homes'); }}
+                  />
+                )}
                 <SceneGridSizing>
                 <DndContext
                   sensors={activeSensors}
-                  collisionDetection={closestCenter}
+                  collisionDetection={tilesFirstCollision}
                   onDragStart={(e) => { setActiveDragId(String(e.active.id)); beginLift(); }}
                   onDragOver={handleSharedDragOver}
                   onDragEnd={(e) => { handleSharedDragEnd(e); setActiveDragId(null); endLift(); }}
                   onDragCancel={() => { setActiveDragId(null); setDragCrossRoomBlocked(false); endLift(); }}
                   >
-                  <RemeasureDuringLift active={isTouchDevice && editMode} />
+                  <RemeasureDuringLift active={editMode} />
                 <div className={compactMode ? "space-y-3" : "space-y-8"}>
                   {(() => { let visibleRoomIdx = 0; return (
                   (groupByRoom ? filteredRooms : [['All Accessories', filteredRooms.flatMap(([_, accs]) => accs).sort((a, b) => {
@@ -9427,15 +8752,21 @@ const Dashboard = () => {
                     // Pre-compute visible items to skip empty rooms
                     const room = rooms.find(r => r.name === roomName);
                     const contextId = selectedRoomId || room?.id
-                      || (roomName === HOME_LEVEL_ROOM ? HOME_LEVEL_CONTEXT_ID : 'all');
+                      || (roomName === HOME_LEVEL_ROOM ? HOME_LEVEL_CONTEXT_ID : roomName === SCENES_ROW ? SCENES_CONTEXT_ID : 'all');
                     const roomGroups = getGroupsForRoom(roomAccessories)
                       .filter(group => !selectedHomeId || !isGroupHidden(selectedHomeId, group.id, contextId));
                     const ungrouped = roomAccessories.filter(accessory => !groupedAccessoryIds.has(accessory.id));
                     const displayAccessories = filterAccessories(ungrouped, contextId);
+                    // A scene with no room is the home's, and goes in the Scenes
+                    // row — All lights with the rest. It sat under Whole home for a
+                    // day as "a switch, not a run"; asked, they are scenes, and
+                    // should look and feel like the others (Rob, 2026-12-04).
+                    // Whole home keeps the accessories that have no room.
+                    const homeSection = (_card: SceneGridCard) => SCENES_ROW;
                     const roomSceneCards = dashboardScenes.cards.filter(card => {
                       if (!groupByRoom) return filteredRooms.some(([name]) => card.roomId
-                        ? rooms.find(r => r.id === card.roomId)?.name === name : name === HOME_LEVEL_ROOM);
-                      return card.roomId ? card.roomId === room?.id : roomName === HOME_LEVEL_ROOM;
+                        ? rooms.find(r => r.id === card.roomId)?.name === name : name === homeSection(card));
+                      return card.roomId ? card.roomId === room?.id : roomName === homeSection(card);
                     });
 
                     // Hide room if it has no visible items (unless showHiddenItems is on)
@@ -9447,8 +8778,39 @@ const Dashboard = () => {
                     // room whose tiles are all hidden would otherwise vanish
                     // again the moment you went looking for it.
                     const roomRevealed = revealHiddenRooms && !!room && !!selectedHomeId
-                      && isRoomHiddenState(selectedHomeId, room.id, 'home');
-                    if (!showHiddenItems && !roomRevealed && roomGroups.length === 0 && displayAccessories.length === 0 && roomSceneCards.length === 0) return null;
+                      && isRoomHiddenState(selectedHomeId, room.id);
+                    const isEmpty = roomGroups.length === 0 && displayAccessories.length === 0 && roomSceneCards.length === 0;
+                    // The home's own shelf has no room to unhide from its
+                    // heading, so Show Hidden has nothing to keep it open for.
+                    //
+                    // ...but on the whole-home view it does not vanish either.
+                    // With no scenes at all the shelf used to disappear, heading
+                    // and all, and with it the only place on the page a scene
+                    // could be started from. It stays as one quiet tile.
+                    // Rendered while editing too, inert: taking a block away
+                    // from the top of the page on the press that starts a lift
+                    // would move every drop target under the finger.
+                    // Whole home with nothing in it is simply not there.
+                    if (isEmpty && roomName === HOME_LEVEL_ROOM) return null;
+                    if (isEmpty && roomName === SCENES_ROW) {
+                      if (!(isWholeHomeView && groupByRoom && canManageScenes)) return null;
+                      return (
+                        <div key={roomName} data-room-container {...roomContainerAttributes(roomName, HOME_LEVEL_ROOM, SCENES_ROW)}>
+                          <div className={`flex items-center gap-2 ${compactMode ? 'mb-1.5 mt-1' : 'mb-3 mt-2'}`}>
+                            <span className={`text-sm font-semibold ${isDarkBackground ? 'text-white/70' : 'text-muted-foreground/70'}`}>Scenes</span>
+                          </div>
+                          <div className={compactMode
+                            ? 'grid items-start gap-2 grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))]'
+                            : 'grid items-start gap-4 grid-cols-[repeat(auto-fill,minmax(320px,1fr))]'}>
+                            <AddSceneTile
+                              isDarkBackground={isDarkBackground}
+                              onPress={() => { if (!editMode) dashboardScenes.openAddScene(); }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    }
+                    if (isEmpty && !showHiddenItems && !roomRevealed) return null;
 
                     const isFirstVisibleRoom = visibleRoomIdx === 0;
                     visibleRoomIdx++;
@@ -9460,12 +8822,22 @@ const Dashboard = () => {
                        the ROOM takes the whole section, and half of it fading
                        while the other half blinked out would be worse than
                        either. See `[data-hidden-exiting]` in index.css. */
-                    <div key={roomName} data-room-container data-room-name={roomName} {...(roomRevealed ? { 'data-hidden-item': 'true' } : {})} {...(isFirstVisibleRoom ? { 'data-tour': 'widget-area' } : {})}>
+                    <div key={roomName} data-room-container {...roomContainerAttributes(roomName, HOME_LEVEL_ROOM, SCENES_ROW)} {...(roomRevealed ? { 'data-hidden-item': 'true' } : {})} {...(isFirstVisibleRoom ? { 'data-tour': 'widget-area' } : {})}>
                       {/* Only show room name header when viewing all rooms (not a specific room) */}
-                      {groupByRoom && !selectedRoomId && (() => {
+                      {/* The home's shelf is called Scenes, but roomless helper
+                          accessories live on it too. With no scene card on it
+                          the word names something that is not there
+                          (homecast-cloud#259), so the helpers go unheaded. */}
+                      {/* Nor a heading that only repeats the page's name, as a link to one
+                          room would otherwise carry. */}
+                      {/* Nor one over the accessories that belong to no room —
+                          virtual accessories, mostly. "Whole home" named them
+                          as if they were a place (Rob, 2026-12-04); they sit
+                          under the Scenes row, unheaded, as they once did. */}
+                      {groupByRoom && !selectedRoomId && roomName !== HOME_LEVEL_ROOM && !(roomName === SCENES_ROW && roomSceneCards.length === 0) && !(shareIsOnePlace && roomName === share?.name) && (() => {
                         // A hidden room only reaches here while hidden things are
                         // being shown, and it comes last — see filteredRooms.
-                        const roomHidden = !!(room && selectedHomeId && isRoomHiddenState(selectedHomeId, room.id, 'home'));
+                        const roomHidden = !!(room && selectedHomeId && isRoomHiddenState(selectedHomeId, room.id));
                         // Same rule the tiles use: while arranging, every room
                         // offers to hide; outside that, only a revealed one
                         // offers to come back. A room with nothing to act on
@@ -9499,7 +8871,7 @@ const Dashboard = () => {
                               // the same trap for grid items.
                               className={`min-w-0 truncate text-sm font-semibold selectable text-left transition-opacity hover:opacity-100 ${roomHidden ? 'opacity-40' : ''} ${isDarkBackground ? 'text-white/70 hover:text-white' : 'text-muted-foreground/70 hover:text-muted-foreground'}`}
                             >
-                              {roomName === HOME_LEVEL_ROOM ? 'Scenes' : roomName}
+                              {roomName === SCENES_ROW ? 'Scenes' : roomName}
                               {/* Helper accessories are tiles in this room too, so a
                                   count that excluded them read as wrong beside them. */}
                               {!hideAccessoryCounts && ` (${roomAccessories.length + roomSceneCards.length})`}
@@ -9512,6 +8884,10 @@ const Dashboard = () => {
                                 Hidden
                               </span>
                             )}
+                            {/* No + here. It was a third shape beside the
+                                heading (circle, pill, and this) for a route ⋯ →
+                                Create → Scene already takes to the same chooser,
+                                hidden scenes included (Rob, 2026-12-03). */}
                             {canToggleRoom && (
                               // The badge is taller than the heading's line box.
                               // Let it overhang without growing every room when
@@ -9521,7 +8897,7 @@ const Dashboard = () => {
                                   size="tile"
                                   label={roomHidden ? 'Unhide' : 'Hide'}
                                   ariaLabel={`${roomHidden ? 'Unhide' : 'Hide'} ${roomName}`}
-                                  onClick={() => toggleRoomVisibility(selectedHomeId!, room!.id, ['home'])}
+                                  onClick={() => toggleRoomVisibility(selectedHomeId!, room!.id)}
                                 />
                               </span>
                             )}
@@ -9532,20 +8908,16 @@ const Dashboard = () => {
                           <ContextMenu>
                             <ContextMenuTrigger asChild>{headingRow}</ContextMenuTrigger>
                             <ContextMenuContent>
-                              {/* Names the surface, like the tiles' Hide from
-                                  Home does: a room can be hidden from the menu
-                                  independently, and this item speaks for one of
-                                  the two. */}
-                              <ContextMenuItem onClick={() => toggleRoomVisibility(selectedHomeId!, room!.id, ['home'])}>
+                              <ContextMenuItem onClick={() => toggleRoomVisibility(selectedHomeId!, room!.id)}>
                                 {roomHidden ? (
                                   <>
                                     <Eye className="h-4 w-4 mr-2" />
-                                    Show Room on Home
+                                    Unhide {roomName}
                                   </>
                                 ) : (
                                   <>
                                     <EyeOff className="h-4 w-4 mr-2" />
-                                    Hide Room from Home
+                                    Hide {roomName}
                                   </>
                                 )}
                               </ContextMenuItem>
@@ -9553,6 +8925,9 @@ const Dashboard = () => {
                           </ContextMenu>
                         );
                       })()}
+                      {/* The one-time introduction to Homecast scenes, on the
+                          shelf it introduces. Not on the public demo, where
+                          there is no one whose home it is to dismiss it for. */}
                       {/* Compute context and ordered items for this room */}
                       {(() => {
 
@@ -9572,12 +8947,17 @@ const Dashboard = () => {
 
                         const useLazyWidgets = orderedItems.length > 30;
 
+                        // The Scenes row is buttons, not tiles: its own denser
+                        // grid, never masonry, and no sized tiles to make room for.
+                        const isScenesRow = roomName === SCENES_ROW;
                         const gridContent = (
                       <MasonryGrid
-                        enabled={layoutMode === 'masonry' && !compactMode && !isMobile}
+                        enabled={layoutMode === 'masonry' && !compactMode && !isMobile && !isScenesRow}
                         compact={compactMode}
                         minColumnWidth={290}
-                        gridRef={deviceGridRef}
+                        // Every room's grid feeds the one measurement. The Scenes
+                        // row does not: its buttons are not the height of a tile.
+                        registerGrid={isScenesRow ? undefined : registerDeviceGrid}
                         // An explicit row track, and only when this grid holds a
                         // resized tile. Without it a spanning tile has nothing
                         // to stretch into; with it, two rows is exactly twice an
@@ -9587,23 +8967,31 @@ const Dashboard = () => {
                         style={gridRowUnitStyle(
                           gridHasSizedWidget(homeLayout?.widgetSizes, allItemIds),
                           deviceGridRowUnit,
+                          tileGridLayout,
                         )}
                         // One set of column widths for every text size: the
                         // narrower set existed for the 14px setting, and the
                         // smallest is now 16px — which always took these.
-                        className={
-                          layoutMode === 'masonry' && !compactMode && !isMobile
+                        // A hidden room on show in Edit is dimmed as a whole,
+                        // tiles and all, as the mockups draw it — not only its name.
+                        className={(roomRevealed ? 'opacity-50 ' : '') + (
+                          // The Scenes row is stretched, unlike the tile grids: a
+                          // row of buttons is one height, so one with a count
+                          // under its name does not stand taller than its neighbour.
+                          isScenesRow
+                            ? 'grid items-stretch gap-2 grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(210px,1fr))]'
+                            : layoutMode === 'masonry' && !compactMode && !isMobile
                             ? ''
                             : compactMode
                               ? 'grid items-start gap-2 grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))]'
                               : 'grid items-start gap-4 grid-cols-[repeat(auto-fill,minmax(320px,1fr))]'
-                        }
+                        )}
                       >
                         {/* Unified rendering of groups and accessories - interleaved based on order */}
                         {orderedItems.map((item) => {
                           if (item.type === 'scene') return (
                             <SortableItem key={cardKey(item.data)} id={cardKey(item.data)} disabled={isViewOnly}>
-                              <DragHandleArea>{dashboardScenes.renderCard(item.data)}</DragHandleArea>
+                              <DragHandleArea className={isScenesRow ? 'h-full' : undefined}>{dashboardScenes.renderCard(item.data, { pill: isScenesRow })}</DragHandleArea>
                             </SortableItem>
                           );
                           if (item.type === 'group') {
@@ -9631,11 +9019,11 @@ const Dashboard = () => {
                                   onHide={() => selectedHomeId && toggleVisibility('group', 'ui', selectedHomeId, group.id, contextId)}
                                   hideLabel={groupHidden ? 'Unhide Group' : 'Hide Group'}
                                   showHiddenItems={showHiddenItems}
-                                  onToggleShowHidden={handleToggleShowHidden}
                                   iconStyle={activeIconStyle}
                                   onShare={canShare ? () => selectedHomeId && setSidebarShareServiceGroup({ group, accessories: groupAccessories, homeId: groupAccessories[0]?.homeId || selectedHomeId }) : undefined}
-                                  disableTooltip={isTouchDevice && editMode}
-                                  editMode={isTouchDevice && editMode}
+                                  onShareAccessory={canShare ? (member) => selectedHomeId && setSidebarShareAccessory({ accessory: member, homeId: member.homeId || selectedHomeId }) : undefined}
+                                  disableTooltip={editMode}
+                                  editMode={editMode}
                                 />
                                 </LazyWidget>
                               </SortableItem>
@@ -9644,7 +9032,7 @@ const Dashboard = () => {
                             // Accessory item
                             const accessory = item.data;
                           const isExpanded = compactMode && expandedWidgetId === accessory.id;
-                          const isHidden = selectedHomeId ? isDeviceActuallyHidden(selectedHomeId, contextId, accessory.id, accessorySurface) : false;
+                          const isHidden = selectedHomeId ? isDeviceActuallyHidden(selectedHomeId, contextId, accessory.id) : false;
                           
                           const isCurrentlyHidden = isHidden;
                           // Size, and the control for it. `undefined` unless
@@ -9655,23 +9043,16 @@ const Dashboard = () => {
                               reportWidgetCapability(accessory.id, capability),
                           };
 
-                          /*
-                           * The label names the surface, because the same
-                           * gesture on the same tile now means two different
-                           * things depending on where you are looking at it.
-                           * "Hide Accessory" was unambiguous while there was
-                           * one list; with two it would be the only thing on
-                           * screen that did not say which one it wrote to.
-                           */
-                          const hideAccessoryLabel = accessorySurface === 'room'
-                            ? (isHidden ? 'Show in Room' : 'Hide from Room')
-                            : (isHidden ? 'Show on Home' : 'Hide from Home');
+                          // Hidden means hidden everywhere — the home view,
+                          // the room, a share link — so the label needs no
+                          // "from Home" / "from Room" (lib/accessory-visibility.ts).
+                          const hideAccessoryLabel = isHidden ? 'Unhide Accessory' : 'Hide Accessory';
 
                           const accessoryContent = compactMode ? (
                             // Compact mode: show compact widget with click-to-expand
                             <div
                               data-expandable-widget
-                              className={`relative ${isTouchDevice && editMode ? '' : 'cursor-pointer'}`}
+                              className={`relative ${editMode ? '' : 'cursor-pointer'}`}
                               style={undefined}
                               onClick={() => handleWidgetClick(accessory.id)}
                               onMouseLeave={isExpanded ? handleWidgetMouseLeave : undefined}
@@ -9692,12 +9073,11 @@ const Dashboard = () => {
                                 iconStyle={activeIconStyle}
                                 isHidden={isHidden}
 
-                                onHide={() => toggleAccessoryVisibility(accessory.id, contextId, [accessorySurface])}
+                                onHide={() => toggleAccessoryVisibility(accessory.id, contextId)}
                                 hideLabel={hideAccessoryLabel}
                                 showHiddenItems={showHiddenItems}
-                                onToggleShowHidden={handleToggleShowHidden}
                                 onShare={canShare ? () => selectedHomeId && setSidebarShareAccessory({ accessory, homeId: accessory.homeId || selectedHomeId }) : undefined}
-                                editMode={isTouchDevice && editMode}
+                                editMode={editMode}
                                 {...sizeProps}
                                 {...sizeCapabilityProps}
                               />
@@ -9719,12 +9099,11 @@ const Dashboard = () => {
                                   onDebug={isAdmin ? () => setDebugAccessory(accessory) : undefined}
                                   iconStyle={activeIconStyle}
                                   isHidden={isHidden}
-                                  onHide={() => toggleAccessoryVisibility(accessory.id, contextId, [accessorySurface])}
+                                  onHide={() => toggleAccessoryVisibility(accessory.id, contextId)}
                                   hideLabel={hideAccessoryLabel}
                                 showHiddenItems={showHiddenItems}
-                                onToggleShowHidden={handleToggleShowHidden}
                                 onShare={canShare ? () => selectedHomeId && setSidebarShareAccessory({ accessory, homeId: accessory.homeId || selectedHomeId }) : undefined}
-                                editMode={isTouchDevice && editMode}
+                                editMode={editMode}
                                 {...sizeProps}
                                 {...sizeCapabilityProps}
                                 />
@@ -9748,12 +9127,11 @@ const Dashboard = () => {
                                 iconStyle={activeIconStyle}
                                 isHidden={isHidden}
 
-                                onHide={() => toggleAccessoryVisibility(accessory.id, contextId, [accessorySurface])}
+                                onHide={() => toggleAccessoryVisibility(accessory.id, contextId)}
                                 hideLabel={hideAccessoryLabel}
                                 showHiddenItems={showHiddenItems}
-                                onToggleShowHidden={handleToggleShowHidden}
                                 onShare={canShare ? () => selectedHomeId && setSidebarShareAccessory({ accessory, homeId: accessory.homeId || selectedHomeId }) : undefined}
-                                editMode={isTouchDevice && editMode}
+                                editMode={editMode}
                                 {...sizeProps}
                                 {...sizeCapabilityProps}
                               />
@@ -9769,7 +9147,7 @@ const Dashboard = () => {
                               // The span goes on the grid child, which is this.
                               // `undefined` for a regular tile, so a grid with
                               // nothing resized in it is untouched.
-                              style={widgetSizeStyle(sizeProps?.size ?? 'regular')}
+                              style={widgetSizeStyle(sizeProps?.size ?? 'regular', tileGridLayout)}
                             >
                               <LazyWidget enabled={useLazyWidgets} height={compactMode ? 80 : 140} tone={isDarkBackground ? 'dark' : 'light'}>
                                 {accessoryContent}
@@ -9792,8 +9170,10 @@ const Dashboard = () => {
                             : null;
 
                           if (activeAccessory) {
+                            // Its size in the grid, as in the shared overlay.
+                            const liftedSizeProps = widgetSizeProps(activeAccessory.id);
                             return (
-                              <div className="relative cursor-grabbing">
+                              <div className={`relative cursor-grabbing ${liftedWidgetClass(liftedSizeProps?.size)}`}>
                                 <AccessoryWidget
                                   homeName={getHomeName(activeAccessory.homeId)}
                                   accessory={activeAccessory}
@@ -9803,7 +9183,8 @@ const Dashboard = () => {
                                   getEffectiveValue={getEffectiveValue}
                                   compact={compactMode}
                                   iconStyle={activeIconStyle}
-                                  editMode={isTouchDevice && editMode}
+                                  editMode={editMode}
+                                  {...liftedSizeProps}
                                 />
                                 {groupByRoom && !dragOverValid && (
                                   <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-[100]">
@@ -9832,7 +9213,7 @@ const Dashboard = () => {
                                   onSlider={() => {}}
                                   disableTooltip
                                   iconStyle={activeIconStyle}
-                                  editMode={isTouchDevice && editMode}
+                                  editMode={editMode}
                                 />
                                 {groupByRoom && !dragOverValid && (
                                   <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-[100]">
@@ -9854,15 +9235,20 @@ const Dashboard = () => {
                           // contextId is the roomId - save to room entity layout
                           const roomId = contextId;
                           if (!roomId) return;
-                          if (roomId === HOME_LEVEL_CONTEXT_ID || roomId === 'all') {
+                          if (roomId === HOME_LEVEL_CONTEXT_ID || roomId === SCENES_CONTEXT_ID || roomId === 'all') {
                             void updateHomeLayout(prev => ({
                               ...prev,
                               dashboardItemOrder: {
                                 ...prev?.dashboardItemOrder,
                                 [roomId]: mergeVisibleOrder(prev?.dashboardItemOrder?.[roomId]
+                                  ?? (roomId === SCENES_CONTEXT_ID ? prev?.dashboardItemOrder?.[HOME_LEVEL_CONTEXT_ID] : undefined)
                                   ?? readRoomLayout(roomId)?.itemOrder, newOrder),
                               },
                             })).catch(() => toast.error('Failed to save order'));
+                            // Re-render in this turn, as a room does below: the
+                            // cache already holds the new order, and the drop
+                            // animation measures before the query catches up.
+                            setItemOrderVersion(v => v + 1);
                             return;
                           }
 
@@ -9916,7 +9302,7 @@ const Dashboard = () => {
                               setActiveDragId(id);
                               setActiveDragRoomName(roomName);
                               if (groupByRoom) {
-                                const roomContainer = document.querySelector(`[data-room-name="${roomName}"]`);
+                                const roomContainer = document.querySelector(roomContainerSelector(roomName, HOME_LEVEL_ROOM, SCENES_ROW));
                                 if (roomContainer) {
                                   dragRoomBoundsRef.current = roomContainer.getBoundingClientRect();
                                 }
@@ -9954,27 +9340,102 @@ const Dashboard = () => {
             </PullToRefresh>
           </div>
         </main>
+        {/* Agent. Where the window has the room it is a column of the page,
+            mirroring the sidebar, so the home stays in view while you talk;
+            otherwise the host draws it as a sheet and this wrapper is not a
+            box at all. The host stays mounted either way: it is what asks the
+            server whether Agent exists for this person. */}
+        {AgentHost && !isCommunity && !isShare && hasContentAccess && (!isDemo || demoAgent) && (
+          <div
+            ref={agentColumnRef}
+            // Attached, the window starts where the header row ends, so it
+            // sits under the buttons and the Agent one can reach down to it.
+            // Unattached (the iOS native bar) it starts at the top, as before.
+            data-agent-attached={agentAttached || undefined}
+            className={agentWindowUp
+              // z-[10000] while attached: level with the page's top scrim and
+              // after it in the document, so over it. Under that scrim the
+              // top of the window was blurred and washed a second time and the
+              // tab, which reaches up through it, could never match.
+              ? `agent-column flex flex-col flex-none min-h-0 ${agentAttached ? 'z-[10000]' : isInMacApp ? 'pt-[2rem]' : 'pt-[calc(0.75rem+5px)]'} pr-[calc(0.75rem+5px)] pl-1 pb-3 ${!(isInMobileApp || isInMacApp) ? 'sticky top-0 self-start h-screen' : agentAttached ? 'relative' : ''}`
+              : 'contents'}
+            style={agentWindowUp ? {
+              width: agentColumn,
+              ...(agentAttached ? {
+                paddingTop: isInMacApp
+                  ? `calc(${MAC_TITLE_BAR_INSET}px + max(3.5rem, 56px))`
+                  : isInMobileApp ? 'calc(80px + var(--safe-area-top, 0px))' : '80px',
+              } : {}),
+            } : undefined}
+          >
+            {/* The window: the ⋯ menu's glass, growing out of the Agent button
+                as the menu grows out of its control (`.agent-window`). Always
+                in the tree — `contents` while closed or drawn as a sheet — so
+                the host is never remounted: it holds the conversation, and
+                asks the server whether Agent exists for this person. */}
+            <div
+              ref={agentWindowRef}
+              className={agentWindowUp ? 'agent-window' : 'contents'}
+              data-state={agentWindowUp ? (agentClosing ? 'closing' : 'open') : undefined}
+              data-appearance={agentWindowUp ? (isDarkBackground ? 'dark' : 'light') : undefined}
+              data-agent-window={agentWindowUp ? '' : undefined}
+              style={agentWindowUp ? agentMorph ?? undefined : undefined}
+            >
+              <AgentHost
+                open={agentOpen || agentClosing}
+                onOpenChange={setAgentOpen}
+                onAvailableChange={setAgentAvailable}
+                launch={agentLaunch}
+                onUpgrade={() => { setAgentOpen(false); openSettingsTo('plan'); }}
+                docked={agentDocked}
+                view={agentView}
+                onPoint={pointAt}
+                captureScreen={captureForAgent}
+                localServing={localServingForAgent}
+                onOpenChart={openAgentChart}
+                dark={isDarkBackground}
+                demo={demoAgent ?? undefined}
+                // The page draws the glass now, docked: the window above.
+                glass={!agentDocked}
+              />
+            </div>
+          </div>
+        )}
         {showAdsenseBanner && <AdBanner onUpgrade={handleUpgrade} />}
         </div>
       </div>
 
       {dashboardScenes.dialogs}
-      <Dialog open={automationsOpen} onOpenChange={setAutomationsOpen}>
-        <DialogContent className="max-w-3xl max-h-[85dvh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Automations</DialogTitle>
-            <DialogDescription>{homes.find(home => home.id === selectedHomeId)?.name}</DialogDescription>
-          </DialogHeader>
-          {selectedHomeId && <AutomationsSection
-            homeId={selectedHomeId} compact open={automationsOpen}
-            demoAutomations={tutorialDemoActive ? DEMO_AUTOMATIONS : undefined}
-            homeLayout={homeLayout}
-            onReorderCards={!isViewOnly ? handleReorderAutomationCards : undefined}
-            onToggleAutomationHidden={!isViewOnly ? handleToggleAutomationHidden : undefined}
-            showHidden={showHiddenItems}
-          />}
-        </DialogContent>
-      </Dialog>
+      <ConnectionDialog
+        open={connectionOpen}
+        onOpenChange={setConnectionOpen}
+        hasCloudRelayHome={accountHasCloudRelayHome}
+        homeName={statusHomeName}
+        homeId={statusHomeId}
+        onOpenReliability={openStatusReliability}
+        onOpenRelaySettings={openStatusRelaySettings}
+      />
+      <CreateDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        contextName={(selectedRoomId ? rooms.find(r => r.id === selectedRoomId)?.name : undefined) ?? homes.find(home => home.id === selectedHomeId)?.name}
+        options={createOptions}
+        onChoose={handleCreateChoice}
+      />
+      {/* Create → Collection. The left menu's list owns a copy of this dialog
+          behind its "+", but that list is not mounted on a phone until the
+          menu is opened, and has no heading to hold a "+" until a first
+          collection exists. */}
+      <CreateCollectionDialog
+        open={createCollectionOpen}
+        onOpenChange={setCreateCollectionOpen}
+        onCreated={(collection) => {
+          void refetchAllCollections();
+          void refetchCollectionsRef.current?.();
+          handleSelectCollection(collection);
+          openPickerForNewCollection(collection);
+        }}
+      />
 
       {/* Price & Deals — reachable from the widget context menu and the
           deal popover, whether or not the product is currently on offer */}
@@ -10062,18 +9523,6 @@ const Dashboard = () => {
                       .map(h => ({ id: h.id, name: h.name }))}
                     roomOrder={effectiveAnalyticsHome === selectedHomeId
                       ? sortedRooms.map(r => r.name)
-                      : undefined}
-                    // Room groups address rooms by id; the analytics tree
-                    // keys them by name, because a series only knows which
-                    // room it was in. Resolve here, where both are to hand.
-                    roomGroups={effectiveAnalyticsHome === selectedHomeId
-                      ? roomGroups.map(g => ({
-                        id: g.id,
-                        name: g.name,
-                        roomNames: g.roomIds
-                          .map(id => sortedRooms.find(r => r.id === id)?.name)
-                          .filter((n): n is string => !!n),
-                      }))
                       : undefined}
                     onSelectHome={(id) => { setAnalyticsHomeId(id); analyticsGoTo({ level: 'home' }); }}
                     accessories={scopedAccessories}
@@ -10374,50 +9823,6 @@ const Dashboard = () => {
         </DialogContent>
       </Dialog>
 
-      {/* Sidebar Group Rename Dialog */}
-      <Dialog open={!!sidebarRenamingGroup} onOpenChange={(open) => !open && setSidebarRenamingGroup(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Rename Group</DialogTitle>
-          </DialogHeader>
-          <form onSubmit={(e) => {
-            e.preventDefault();
-            const formData = new FormData(e.currentTarget);
-            handleSidebarGroupRename(formData.get('name') as string);
-          }}>
-            <input
-              name="name"
-              type="text"
-              defaultValue={sidebarRenamingGroup?.name || ''}
-              className="w-full px-3 py-2 border rounded-md bg-background"
-              autoFocus
-            />
-            <div className="flex justify-end gap-2 mt-4">
-              <Button type="button" variant="outline" onClick={() => setSidebarRenamingGroup(null)}>Cancel</Button>
-              <Button type="submit">Rename</Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* Sidebar Group Delete Dialog */}
-      <AlertDialog open={!!sidebarDeletingGroupId} onOpenChange={(open) => !open && setSidebarDeletingGroupId(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete group?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This will delete the group. Accessories in this group will be moved to ungrouped.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleSidebarGroupDelete} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
       {/* Sidebar Collection Rename Dialog */}
       <Dialog open={!!sidebarRenamingCollection} onOpenChange={(open) => !open && setSidebarRenamingCollection(null)}>
         <DialogContent>
@@ -10450,7 +9855,7 @@ const Dashboard = () => {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete collection?</AlertDialogTitle>
             <AlertDialogDescription>
-              This will permanently delete "{sidebarDeletingCollection?.name}" and all its groups.
+              This will permanently delete "{sidebarDeletingCollection?.name}".
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -10473,34 +9878,14 @@ const Dashboard = () => {
           onUpdated={() => {
             // Refresh collections if needed
           }}
-          onViewAllSharedItems={() => openSettingsTo('sharing')}
+          onViewAllSharedItems={() => viewSharedItems()}
           allAccessories={allAccessoriesData && sidebarShareCollection.payload ? (() => {
+            // What the link shares: single accessories, and everything in the
+            // rooms it holds.
             const p = parseCollectionPayload(sidebarShareCollection.payload);
             const itemIds = new Set(p.items.map(i => i.accessory_id).filter(Boolean));
-            return allAccessoriesData.filter(a => itemIds.has(a.id));
-          })() : undefined}
-          developerMode={developerMode}
-        />
-      )}
-
-      {/* Sidebar Collection Group Share Dialog */}
-      {sidebarShareGroup && (
-        <ShareDialog
-          entityType="collection_group"
-          entityId={sidebarShareGroup.groupId}
-          entityName={sidebarShareGroup.groupName}
-          homeId={sidebarShareGroup.collectionId}
-          open={!!sidebarShareGroup}
-          onOpenChange={(open) => !open && setSidebarShareGroup(null)}
-          onViewAllSharedItems={() => openSettingsTo('sharing')}
-          allAccessories={allAccessoriesData ? (() => {
-            const col = allCollections.find(c => c.id === sidebarShareGroup.collectionId);
-            if (!col) return undefined;
-            const p = parseCollectionPayload(col.payload);
-            const itemIds = new Set(
-              p.items.filter(i => i.group_id === sidebarShareGroup.groupId).map(i => i.accessory_id).filter(Boolean)
-            );
-            return allAccessoriesData.filter(a => itemIds.has(a.id));
+            const roomIds = roomIdsOf(p.items);
+            return allAccessoriesData.filter(a => itemIds.has(a.id) || roomIds.has(sameId(a.roomId)));
           })() : undefined}
           developerMode={developerMode}
         />
@@ -10515,7 +9900,7 @@ const Dashboard = () => {
           homeId={sidebarShareRoom.homeId}
           open={!!sidebarShareRoom}
           onOpenChange={(open) => !open && setSidebarShareRoom(null)}
-          onViewAllSharedItems={() => openSettingsTo('sharing')}
+          onViewAllSharedItems={() => viewSharedItems(sidebarShareRoom.homeId)}
           accessoryCount={sidebarShareRoom.room.accessoryCount}
           developerMode={developerMode}
         />
@@ -10529,7 +9914,7 @@ const Dashboard = () => {
           entityName={sidebarShareHome.name}
           open={!!sidebarShareHome}
           onOpenChange={(open) => !open && setSidebarShareHome(null)}
-          onViewAllSharedItems={() => openSettingsTo('sharing')}
+          onViewAllSharedItems={() => viewSharedItems(sidebarShareHome.id)}
           roomCount={sidebarShareHome.roomCount}
           accessoryCount={sidebarShareHome.accessoryCount}
           callerRole={(sidebarShareHome.role as any) || 'owner'}
@@ -10547,7 +9932,7 @@ const Dashboard = () => {
           homeId={sidebarShareAccessory.homeId}
           open={!!sidebarShareAccessory}
           onOpenChange={(open) => !open && setSidebarShareAccessory(null)}
-          onViewAllSharedItems={() => openSettingsTo('sharing')}
+          onViewAllSharedItems={() => viewSharedItems(sidebarShareAccessory.homeId)}
           availableCharacteristics={sidebarShareAccessory.accessory.services?.flatMap(s => s.characteristics?.map(c => c.characteristicType) || []) || []}
           developerMode={developerMode}
         />
@@ -10560,7 +9945,7 @@ const Dashboard = () => {
           homeId={sidebarShareServiceGroup.homeId}
           open={!!sidebarShareServiceGroup}
           onOpenChange={(open) => !open && setSidebarShareServiceGroup(null)}
-          onViewAllSharedItems={() => openSettingsTo('sharing')}
+          onViewAllSharedItems={() => viewSharedItems(sidebarShareServiceGroup.homeId)}
           availableCharacteristics={sidebarShareServiceGroup.accessories.flatMap(a => a.services?.flatMap(s => s.characteristics?.map(c => c.characteristicType) || []) || [])}
           developerMode={developerMode}
         />
@@ -10581,6 +9966,7 @@ const Dashboard = () => {
           existing={editingHelper}
           onSave={helperAccessories.save}
           onDelete={helperAccessories.remove}
+          appleHomeOffered={appleHome.info.available}
         />
       )}
 
@@ -10615,78 +10001,25 @@ const Dashboard = () => {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Create Room Group Dialog */}
-      {createRoomGroupHome && (
-        <CreateRoomGroupDialog
-          open={createRoomGroupDialogOpen}
-          onOpenChange={setCreateRoomGroupDialogOpen}
-          homeId={createRoomGroupHome.id}
-          homeName={createRoomGroupHome.name}
-          allowedRoomIds={allowedRoomIds}
-          onCreated={() => {
-            // Room group created successfully
-            setCreateRoomGroupDialogOpen(false);
-            setCreateRoomGroupHome(null);
-            refetchRoomGroups();
-          }}
-        />
-      )}
-
-      {/* Edit Room Group Dialog */}
-      {editingRoomGroup && (
-        <EditRoomGroupDialog
-          open={!!editingRoomGroup}
-          onOpenChange={(open) => !open && setEditingRoomGroup(null)}
-          homeId={editingRoomGroup.homeId}
-          groupId={editingRoomGroup.groupId}
-          groupName={editingRoomGroup.groupName}
-          roomIds={editingRoomGroup.roomIds}
-          allowedRoomIds={allowedRoomIds}
-          onUpdated={() => {
-            setEditingRoomGroup(null);
-            refetchRoomGroups();
-          }}
-        />
-      )}
-
-      {/* Sidebar Room Group Share Dialog */}
-      {sidebarShareRoomGroup && (
-        <ShareDialog
-          entityType="room_group"
-          entityId={sidebarShareRoomGroup.groupId}
-          entityName={sidebarShareRoomGroup.groupName}
-          homeId={sidebarShareRoomGroup.homeId}
-          open={!!sidebarShareRoomGroup}
-          onOpenChange={(open) => !open && setSidebarShareRoomGroup(null)}
-          onViewAllSharedItems={() => openSettingsTo('sharing')}
-          developerMode={developerMode}
-        />
-      )}
-
-      {/* Sidebar Room Group Delete Dialog */}
-      <AlertDialog open={!!sidebarDeletingRoomGroup} onOpenChange={(open) => !open && setSidebarDeletingRoomGroup(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete room group?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This will permanently delete "{sidebarDeletingRoomGroup?.groupName}". This action cannot be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDeleteRoomGroup} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {/* Admin Panel Dialog - Nearly Full Screen */}
+      {/* Admin Panel Dialog — nearly full screen on a desktop, and the whole
+          screen on a phone, the way Settings is: a 24px inset there was a
+          frame of wallpaper round a page that needs every pixel. Full-bleed,
+          it is what sits under the status bar, so it owns the theme colour,
+          and its header and content clear the safe areas themselves. */}
       <Dialog open={isAdminRoute && !!_cloud} onOpenChange={(open) => !open && navigate('/portal')}>
         <DialogContent
           ref={adminDialogRef}
-          className="!max-w-[calc(100vw-48px)] !w-[calc(100vw-48px)] p-0 flex flex-col overflow-hidden"
-          style={{
+          ownsThemeColor={isMobile}
+          // Focus the panel, not its first control (the ☰), which drew a ring
+          // nobody asked for — what Settings does too.
+          onOpenAutoFocus={e => { e.preventDefault(); (e.currentTarget as HTMLElement | null)?.focus(); }}
+          className={cn(
+            'p-0 flex flex-col overflow-hidden',
+            isMobile
+              ? '!h-[100dvh] !max-h-[100dvh] !w-[100vw] !max-w-[100vw] !rounded-none border-0'
+              : '!max-w-[calc(100vw-48px)] !w-[calc(100vw-48px)]',
+          )}
+          style={isMobile ? { zIndex: 10010 } : {
             zIndex: 10010,
             height: 'calc(100vh - 48px - var(--safe-area-top, 0px) - var(--safe-area-bottom, 0px))',
             maxHeight: 'calc(100vh - 48px - var(--safe-area-top, 0px) - var(--safe-area-bottom, 0px))',
@@ -10702,12 +10035,15 @@ const Dashboard = () => {
               {isMobile && (
                 <>
                   <Sheet open={adminSidebarOpen} onOpenChange={setAdminSidebarOpen}>
-                    <SheetContent side="left" className="w-64 p-0 safe-area-top safe-area-bottom safe-area-left selectable" style={{ zIndex: 10020 }}>
+                    <SheetContent side="left" className="w-64 p-0 safe-area-top-window safe-area-bottom safe-area-left selectable" style={{ zIndex: 10020 }}>
                       <SheetTitle className="sr-only">Admin Navigation</SheetTitle>
                       <AdminSidebar onNavigate={() => setAdminSidebarOpen(false)} />
                     </SheetContent>
                   </Sheet>
-                  <div className="flex items-center gap-3 border-b border-border px-4 py-3">
+                  <div
+                    className="flex items-center gap-3 border-b border-border px-4 pb-3"
+                    style={{ paddingTop: 'calc(var(--safe-area-top, 0px) + var(--mac-app-inset, 0px) + 0.75rem)' }}
+                  >
                     <Button variant="ghost" size="icon" onClick={() => setAdminSidebarOpen(true)}>
                       <Menu className="h-5 w-5" />
                     </Button>
@@ -10723,7 +10059,7 @@ const Dashboard = () => {
                   inset 16px, which read as a rendering fault. The dense admin
                   tables scroll in their own overflow-x-auto wrappers, so they
                   don't depend on this pane being edge-to-edge. */}
-              <main className={cn("flex-1 min-h-0 overflow-auto", isMobile ? "p-4" : "p-6")}>
+              <main className={cn("flex-1 min-h-0 overflow-auto", isMobile ? "p-4 pb-[calc(1rem+var(--safe-area-bottom,0px))]" : "p-6")}>
                 {adminSubPath === '/' && <AdminDashboard />}
                 {adminSubPath.startsWith('/analytics') && <AdminAnalytics />}
                 {adminSubPath === '/users' && <AdminUsers />}
@@ -10810,19 +10146,14 @@ const Dashboard = () => {
             ? bgTargetHomeLayout?.background
             : backgroundSettingsTarget?.type === 'collection'
             ? bgTargetCollectionLayout?.background
-            : backgroundSettingsTarget?.type === 'collectionGroup'
-            ? bgTargetGroupLayout?.background
-            : backgroundSettingsTarget?.type === 'roomGroup'
-            ? bgTargetRoomGroupLayout?.background
             : undefined
         }
         onSave={handleSaveBackgroundSettings}
         onSaveToAllHomes={homes.length > 1 ? handleSaveBackgroundToAllHomes : undefined}
         onSaveToAllRooms={rooms.length > 1 ? handleSaveBackgroundToAllRooms : undefined}
         onSaveToAllCollections={allCollections.length > 1 ? handleSaveBackgroundToAllCollections : undefined}
-        onSaveToAllGroups={collectionPayload.groups?.length > 1 ? handleSaveBackgroundToAllGroups : undefined}
         entityName={backgroundSettingsTarget?.name}
-        entityType={backgroundSettingsTarget?.type === 'collectionGroup' || backgroundSettingsTarget?.type === 'roomGroup' ? 'roomGroup' : backgroundSettingsTarget?.type}
+        entityType={backgroundSettingsTarget?.type}
         autoBackgroundsEnabled={autoBackgrounds}
         entityId={backgroundSettingsTarget?.id}
       />
@@ -10864,23 +10195,6 @@ const Dashboard = () => {
         onComplete={handleTutorialComplete}
         onDemoActiveChange={setTutorialDemoActive}
       />
-
-      <AlertDialog open={downgradeConfirmOpen} onOpenChange={setDowngradeConfirmOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Downgrade to Standard?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This will cancel your cloud relay enrollments and switch you to the Standard plan. Your accessories will keep working through your Mac relay.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={confirmDowngradeToStandard}>
-              Downgrade
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
         </div>{/* close main container */}
     {/* Loading overlay */}
     <div
@@ -10948,10 +10262,13 @@ const Dashboard = () => {
       </div>
     )}
     </BackgroundContext.Provider>
-    </HistoryProvider>
+    </DashboardHistory>
+    </HomeAccessoriesProvider>
     </DealsProvider>
     </VirtualAccessoryEditProvider>
     </PinnedTabsProvider>
+    </DeveloperModeProvider>
+    </AppleHomeShowProvider>
     </LayoutEditProvider>
   );
 };

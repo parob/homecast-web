@@ -8,16 +8,21 @@
 import { HomeKit, HomeKitEvent, isRelayCapable, isRelayEnabled, withCallReason } from '../native/homekit-bridge';
 import { parseHomeRoles, type RelayHomeRoles } from '@/lib/relay-roles';
 import { executeHomeKitAction, setAccessoryLimit as setLocalHandlerAccessoryLimit, isAccessoryAllowed } from '../relay/local-handler';
+import { answersServer } from './local-serving';
 import { invalidateHomeKitCache } from '../hooks/useHomeKitData';
 import { logEvent } from '../lib/request-log';
 import { preferredWsUrl, rememberAffinityTarget, forgetAffinityTarget } from './affinity-target';
 import type { RequestTrace, TraceStep } from '../lib/types/trace';
 import { config as appConfig } from '../lib/config';
+import { isDemo } from '../demo/mode';
+import { DemoWebSocket } from '../demo/socket';
+import { isShare } from '../share/mode';
+import { ShareWebSocket } from '../share/socket';
 import { browserLogger } from '../lib/browser-logger';
 import { environmentFacts, type TransitionFacts, type TransitionReason } from '../lib/connection-log';
 import { traceRelayRequest } from '../lib/activity-spans';
-import { initAutomationEngine, teardownAutomationEngine, getAutomationEngine, HomeKitServiceGroupResolver, NOTIFY_DELIVERY_UNKNOWN } from '../automation';
-import type { NotifyDelivery } from '../automation';
+import { initAutomationEngine, teardownAutomationEngine, getAutomationEngine, HomeKitServiceGroupResolver, NOTIFY_DELIVERY_UNKNOWN, AGENT_STEP_UNAVAILABLE, normaliseAgentStepResult } from '../automation';
+import type { NotifyDelivery, AgentStepResult } from '../automation';
 import { resolveHomeLocation } from '../automation/location';
 import { createHomeKitBridgeAdapter, createSyncTransport, dispatchAutomationMessage, clearAutomationHandlers } from '../automation/relay-adapter';
 import { setRelayWritePublisher } from '../relay/relay-write';
@@ -54,7 +59,9 @@ import { NativeRelayWebSocket, shouldUseNativeRelayWs } from './native-relay-ws'
 // Protocol message types
 interface ProtocolMessage {
   id: string;
-  type: 'request' | 'response' | 'event';
+  // 'automation' is what the relay's engine sends (notifications, Agent
+  // steps, sync): the server routes on it separately from plain events.
+  type: 'request' | 'response' | 'event' | 'automation';
   /** Client-originated trace id, so the server joins this journey. */
   trace_id?: string;
   action: string;
@@ -147,6 +154,9 @@ export interface EnrollmentCancelled {
   type: 'enrollment_cancelled';
   homeName: string;
 }
+
+/** Fired on `window` when the server says a home's Apple Home connection changed. */
+export const APPLE_HOME_UPDATE_EVENT = 'homecast:apple-home-update';
 
 /** A Community relay turned authentication on; guest sessions are sent to login. */
 export interface AuthRequired {
@@ -288,6 +298,10 @@ const READY_GRACE_MS = 250;
 // Short by design: a notify action must not stall the rest of the automation
 // waiting on a report that is only ever used to annotate the trace.
 const NOTIFY_RESULT_TIMEOUT_MS = 8000;
+// Long by comparison: an Agent step is a model reading the home and possibly
+// acting on it, and the nodes after it are waiting for the answer on purpose.
+// Past this the step fails, and its own on-error setting decides what follows.
+const AGENT_RESULT_TIMEOUT_MS = 90_000;
 
 /**
  * Self-reported relay metadata, sent as query params on connect.
@@ -329,7 +343,7 @@ function getRelayTelemetry(): Record<string, string | undefined> {
 export class ServerWebSocket {
   private config: ServerConfig;
   private callbacks: ServerWebSocketCallbacks;
-  private ws: WebSocket | NativeRelayWebSocket | null = null;
+  private ws: WebSocket | NativeRelayWebSocket | DemoWebSocket | ShareWebSocket | null = null;
   private state: ConnectionState = 'disconnected';
   /**
    * When `state` last changed. Initialised to construction rather than 0, so a
@@ -478,6 +492,9 @@ export class ServerWebSocket {
   // the notifyId we sent. Only the server knows whether a push was rate
   // limited, suppressed by preference, or had no device to go to.
   private pendingNotifies = new Map<string, (delivery: NotifyDelivery) => void>();
+
+  // In-flight Agent steps awaiting the server's answer, keyed by requestId.
+  private pendingAgentSteps = new Map<string, (result: AgentStepResult) => void>();
 
   // Wake/visibility handler for recalculating time triggers after sleep
   private automationWakeHandler: (() => void) | null = null;
@@ -1301,7 +1318,14 @@ export class ServerWebSocket {
         console.log(`[ServerWS] Browser Session ID: ${this.config.browserSessionId}`);
       }
       console.log(`[ServerWS] Client type: ${isRelayEnabled() ? 'device (relay)' : 'web (browser)'}`);
-      if (shouldUseNativeRelayWs()) {
+      if (isDemo) {
+        // The demo's requests are answered from its sandbox; there is no wire.
+        this.ws = new DemoWebSocket();
+      } else if (isShare) {
+        // A share link's page has no account socket: its requests are
+        // answered from the share (see src/share/socket.ts).
+        this.ws = new ShareWebSocket();
+      } else if (shouldUseNativeRelayWs()) {
         console.log('[ServerWS] Using native relay WebSocket transport');
         this.ws = new NativeRelayWebSocket(url.toString());
       } else {
@@ -1405,6 +1429,10 @@ export class ServerWebSocket {
         (action, payload) => this.request(action, payload),
       ),
       subscribeToHomeKit: (handler) => HomeKit.onEvent(handler),
+      // A virtual accessory shown in Apple Home has to say so there too.
+      onVirtualStateChange: (accessoryId, state) => {
+        void import('../relay/apple-home-host').then((host) => host.valueChanged(accessoryId, state));
+      },
       onNotify: (message, title, data, automationId) => {
         // The automation's home scopes both the member fan-out and per-device
         // home mutes on the server. Without it the server guesses from
@@ -1436,6 +1464,27 @@ export class ServerWebSocket {
           payload: { message, title, data, automationId, notifyId, homeId },
         });
         return this.awaitNotifyResult(notifyId);
+      },
+      onAgent: (request) => {
+        // With the cloud link down there is nobody to ask. That is not a fault
+        // in the automation, so the step is skipped rather than failed.
+        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+          return Promise.resolve(AGENT_STEP_UNAVAILABLE);
+        }
+        const requestId = `agt_${Date.now()}_${this.requestIdCounter++}`;
+        this.sendEvent({
+          id: `evt_${Date.now()}_agent`,
+          type: 'automation',
+          action: 'automation.agent',
+          // The engine does not always carry the home on the run; the
+          // automation does, and the server bills and scopes by it.
+          payload: {
+            requestId,
+            ...request,
+            homeId: request.homeId ?? getAutomationEngine()?.getAutomation(request.automationId)?.homeId,
+          },
+        });
+        return this.awaitAgentResult(requestId);
       },
     }).then((engine) => {
       // Engine is ready — flush any buffered automation messages
@@ -1524,6 +1573,8 @@ export class ServerWebSocket {
     // longer arrive, and leaving these to time out holds the map past teardown.
     for (const resolve of this.pendingNotifies.values()) resolve(NOTIFY_DELIVERY_UNKNOWN);
     this.pendingNotifies.clear();
+    for (const resolve of this.pendingAgentSteps.values()) resolve(AGENT_STEP_UNAVAILABLE);
+    this.pendingAgentSteps.clear();
     this.releaseDutyTimers();
     teardownAutomationEngine();
     clearAutomationHandlers();
@@ -1595,6 +1646,11 @@ export class ServerWebSocket {
                  message.type === 'auth_required') {
         // Broadcast messages from server - forward to callback
         this.callbacks.onBroadcast?.(message as BroadcastMessage);
+      } else if (message.type === 'apple_home_update') {
+        // Something about a home's Apple Home connection changed. It carries
+        // no state: whoever is showing one asks again, which is where the
+        // server checks what this person may see.
+        window.dispatchEvent(new CustomEvent(APPLE_HOME_UPDATE_EVENT));
       } else if (message.type === 'subscription_invalidated') {
         // Subscription was invalidated by server - forward to callback
         this.callbacks.onBroadcast?.(message as BroadcastMessage);
@@ -1715,6 +1771,13 @@ export class ServerWebSocket {
             rateLimited: payload.rateLimited,
             reason: payload.reason,
           });
+        }
+      } else if (message.type === 'automation.agent_result') {
+        // Never buffered, for the same reason as a notify result: an action
+        // is waiting on it.
+        const payload = message.payload as { requestId?: string } | undefined;
+        if (payload?.requestId) {
+          this.pendingAgentSteps.get(payload.requestId)?.(normaliseAgentStepResult(payload));
         }
       } else if (message.type?.startsWith('automation.')) {
         // Automation engine sync messages from server
@@ -1841,6 +1904,27 @@ export class ServerWebSocket {
       };
       const timer = setTimeout(() => done(NOTIFY_DELIVERY_UNKNOWN), NOTIFY_RESULT_TIMEOUT_MS);
       this.pendingNotifies.set(notifyId, done);
+    });
+  }
+
+  /**
+   * Wait for the server's answer to one Agent step.
+   *
+   * Bounded, and unlike a notify report it rejects on timeout: later nodes
+   * were going to use the answer, so "no answer" is a failed step and the
+   * step's own on-error setting decides whether the run goes on.
+   */
+  private awaitAgentResult(requestId: string): Promise<AgentStepResult> {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pendingAgentSteps.delete(requestId);
+        reject(new Error('Agent did not answer within 90 seconds'));
+      }, AGENT_RESULT_TIMEOUT_MS);
+      this.pendingAgentSteps.set(requestId, (result) => {
+        clearTimeout(timer);
+        this.pendingAgentSteps.delete(requestId);
+        resolve(result);
+      });
     });
   }
 
@@ -2032,7 +2116,13 @@ export class ServerWebSocket {
     // During the brief window between WebSocket open and relay_status message,
     // the server may route requests to us before we know we're the active relay.
     // If we're relay-capable and still waiting for assignment, wait briefly.
-    if (!this.isActiveRelay) {
+    //
+    // One other device answers: one that is reaching this home from its own
+    // HomeKit, with no relay behind it, asked on its own behalf (Agent, for an
+    // iPhone on its own). It answers below exactly as a relay does, for the few
+    // actions and the homes `local-serving.ts` allows, and it is not a relay:
+    // no relay duties run, and nothing else is ever routed to it.
+    if (!this.isActiveRelay && !answersServer(message.action, message.payload)) {
       if (isRelayCapable() && this.relayAssignmentTimeout !== null) {
         const assigned = await this.waitForRelayAssignment(5000);
         if (!assigned) {
@@ -2162,6 +2252,11 @@ export class ServerWebSocket {
   }
 
   private subscribeToHomeKitEvents(): void {
+    // Which room Apple Home has each shown thing in, read by the bridges'
+    // host and passed to the server as it is. The server decides what follows.
+    void import('../relay/apple-home-host').then((host) => host.setRoomsReporter((homeId, rooms) => {
+      this.sendEvent({ id: `evt_${Date.now()}_apple_home_rooms`, type: 'event', action: 'appleHome.rooms', payload: { homeId, rooms } });
+    }));
     // Unsubscribe from previous if any
     this.eventUnsubscribe?.();
 
@@ -2196,6 +2291,21 @@ export class ServerWebSocket {
             console.error('[ServerWS] Failed to re-declare relay homes:', err);
           });
         }, 2000);
+        return;
+      }
+
+      // Apple Home. A bridge this Mac hosts reporting on itself goes to the
+      // server as it is (who is paired, whether the hub is connected, what the
+      // bridge now remembers); a change a person made in the Apple Home app is
+      // applied here, to the virtual accessory it was.
+      if (event.type === 'appleHome.changed') {
+        const { type: _type, ...report } = event as unknown as Record<string, unknown>;
+        this.sendEvent({ id: `evt_${Date.now()}_apple_home`, type: 'event', action: 'appleHome.changed', payload: report });
+        return;
+      }
+      if (event.type === 'appleHome.write') {
+        const { id, value } = event as unknown as { id?: string; value?: unknown };
+        if (id) void import('../relay/apple-home-host').then((host) => host.written(id, value));
         return;
       }
 

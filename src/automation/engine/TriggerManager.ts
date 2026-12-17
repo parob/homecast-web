@@ -15,6 +15,7 @@ import type {
   DeviceAvailabilityTrigger,
 } from '../types/automation';
 import { durationToMs, DEFAULT_UNAVAILABLE_FOR } from '../types/automation';
+import { webhookEventType } from '../../lib/automation-webhook';
 import type { StateChangeEvent } from '../types/execution';
 import { getNextSunEvent } from '../state/SunCalculator';
 import { valuesMatch, booleanish } from '../state/valueMatch';
@@ -205,8 +206,19 @@ export class TriggerManager {
         this.registerTemplateTrigger(automationId, trigger, callback);
         break;
       case 'webhook':
-        // Webhook triggers are forwarded from server as events
-        this.registerEventTrigger(automationId, { ...trigger, type: 'event', eventType: `webhook.${trigger.webhookId}` } as Trigger & { type: 'event'; eventType: string }, callback);
+        // Webhook triggers arrive as events — from the cloud's /rest/hooks/<id>
+        // route through the relay, or from Community's own. The request body is
+        // handed on as the trigger's webhook payload ({{ trigger.webhook_payload }}),
+        // and the whole request (method, query, body) as its event data.
+        this.registerEventTrigger(
+          automationId,
+          { ...trigger, type: 'event', eventType: webhookEventType(trigger.webhookId) } as Trigger & { type: 'event'; eventType: string },
+          (data) => callback({
+            ...data,
+            triggerType: 'webhook',
+            webhookPayload: (data.eventData as { body?: unknown } | undefined)?.body,
+          }),
+        );
         break;
       case 'device_availability':
         this.registerAvailabilityTrigger(automationId, trigger, callback);

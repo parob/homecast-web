@@ -9,9 +9,17 @@ import { CameraTileFrame } from './CameraTileFrame';
 import { CameraTilePreview } from './CameraTilePreview';
 import { useCameraSizeCapability } from '@/hooks/useCameraSizeCapability';
 import { isCommunity } from '@/lib/config';
+import { useOverlayViewport } from '@/hooks/useOverlayViewport';
+import { prefersImmersiveCamera } from '@/lib/camera-viewer';
+import { CameraRoomRows } from './CameraRoomRows';
 
 export const DoorbellWidget: React.FC<WidgetProps> = memo(({
   accessory,
+  onToggle,
+  onSlider,
+  getEffectiveValue,
+  onSetValue,
+  disabled,
   compact,
   expanded,
   onExpandToggle,
@@ -31,7 +39,6 @@ export const DoorbellWidget: React.FC<WidgetProps> = memo(({
   hideLabel,
   isHidden,
   showHiddenItems,
-  onToggleShowHidden,
   onShare,
   locationSubtitle,
   size,
@@ -48,6 +55,11 @@ export const DoorbellWidget: React.FC<WidgetProps> = memo(({
   useCameraSizeCapability(accessory, cameraAvailable, onSizeCapability);
   const showHero = !compact && cameraAvailable;
   const preview = useCameraTileExpansion({ previewAvailable: showHero, compact, expanded, onExpandToggle });
+  // Picture first, as a camera's view (Rob, 2026-12-04, camera view A); the
+  // door's lock and light under it unless the phone is held sideways.
+  const viewport = useOverlayViewport(preview.expanded && cameraAvailable);
+  const shortScreen = preview.expanded && prefersImmersiveCamera(viewport);
+  const immersive = preview.expanded && cameraAvailable;
   // Battery info
   const batteryLevelChar = getCharacteristic(accessory, 'battery_level');
   const lowBatteryChar = getCharacteristic(accessory, 'status_low_battery');
@@ -64,10 +76,16 @@ export const DoorbellWidget: React.FC<WidgetProps> = memo(({
   const BatteryIcon = isLowBattery ? BatteryLow : (batteryLevel !== null && batteryLevel < 30 ? BatteryWarning : Battery);
 
   return (
-    <CameraTileFrame preview={preview}>
+    <CameraTileFrame preview={preview} fill={!!size && size !== 'regular'}>
     <WidgetCard
       title={accessory.name}
-      subtitle={
+      subtitle={cameraAvailable ? (
+        // Open: where it is, and the battery in words. On the tile: only what
+        // it noticed, or a battery running low.
+        preview.expanded
+          ? [accessory.roomName, 'Doorbell', hasBattery && batteryLevel !== null ? `Battery ${Math.round(batteryLevel)}%` : null].filter(Boolean).join(' · ')
+          : hasMotion ? 'Motion' : hasBattery && (isLowBattery || (batteryLevel !== null && batteryLevel < 20)) ? 'Battery low' : undefined
+      ) :
         <span className={`flex items-center gap-x-2 gap-y-0.5 ${cameraAvailable && !preview.expanded ? 'min-w-0 overflow-hidden' : 'flex-wrap'}`}>
           <span className={`text-muted-foreground ${cameraAvailable && !preview.expanded ? 'min-w-0 truncate' : ''}`}>{hasCamera ? 'Doorbell camera' : 'Doorbell'}</span>
           {hasBattery && (
@@ -90,10 +108,12 @@ export const DoorbellWidget: React.FC<WidgetProps> = memo(({
       onSizeChange={onSizeChange}
       compact={compact}
       expanded={preview.expanded}
-      headerAction={showHero && preview.expanded ? <CameraCloseButton /> : undefined}
+      headerAction={showHero && preview.expanded ? <CameraCloseButton onImage /> : undefined}
       heroShape="block"
       heroStack
-      hero={showHero ? <CameraSnapshotHero accessory={accessory} expanded={preview.expanded} /> : undefined}
+      heroImmersive={immersive}
+      childrenVisible={immersive && !shortScreen}
+      hero={showHero ? <CameraSnapshotHero accessory={accessory} expanded={preview.expanded} immersive={immersive} /> : undefined}
       onExpandToggle={preview.onExpandToggle}
       onDebug={onDebug}
       
@@ -110,10 +130,16 @@ export const DoorbellWidget: React.FC<WidgetProps> = memo(({
       hideLabel={hideLabel}
       isHidden={isHidden}
       showHiddenItems={showHiddenItems}
-      onToggleShowHidden={onToggleShowHidden}
       onShare={onShare}
       locationSubtitle={locationSubtitle}
-    />
+    >
+      {immersive && !shortScreen && (
+        <CameraRoomRows
+          camera={accessory} iconStyle={iconStyle} disabled={disabled}
+          onToggle={onToggle} onSlider={onSlider} onSetValue={onSetValue} getEffectiveValue={getEffectiveValue}
+        />
+      )}
+    </WidgetCard>
     </CameraTileFrame>
   );
 });

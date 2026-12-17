@@ -1,3 +1,4 @@
+import { getLuminance } from '../colorUtils';
 import { describe, it, expect } from 'vitest';
 import {
   resolveWidgetTint,
@@ -178,12 +179,21 @@ describe('resolveWidgetTint — ink', () => {
     expect(resolveWidgetTint(onDark({ intensity: 0, wallpaperLuminance: 0.03 })).tone).toBe('light');
   });
 
-  it('uses dark ink on mid-grey glass even when the wallpaper mood is dark', () => {
+  it('gives every off tile the page\'s ink, whatever is sampled under it (homecast-cloud#258)', () => {
+    // A mid-tone photograph the app calls dark. Sampling put black ink on the
+    // tiles over its lighter patches and white on the rest — a mix on one
+    // screen. Off tiles now all take the page's ink.
     for (const wallpaperLuminance of [0.4, 0.5, 0.65, 0.79]) {
-      const result = resolveWidgetTint(onDark({ isOn: false, wallpaperLuminance }));
-      expect(result.tone).toBe('dark');
-      expect(result.backgroundColor).toBe(rgbaToCss(OFF_TINT_DARK));
+      for (const wallpaperRgb of [[230, 170, 180], [200, 150, 160], [120, 90, 100], null]) {
+        const result = resolveWidgetTint(onDark({ isOn: false, wallpaperLuminance, wallpaperRgb }));
+        expect(result.tone).toBe('light');
+        expect(result.backgroundColor).toBe(rgbaToCss(OFF_TINT_DARK));
+      }
     }
+  });
+
+  it('goes dark on an off tile only once the app calls the wallpaper light', () => {
+    expect(resolveWidgetTint(onWhite({ isOn: false, wallpaperLuminance: 0.85 })).tone).toBe('dark');
   });
 
   it('keeps white ink over genuinely dark glass', () => {
@@ -258,5 +268,32 @@ describe('resolveWidgetTint — the inset hairline', () => {
     // `none`, so dropping the ring outright would snap.
     expect(resolveWidgetTint(onDark({ isOn: false })).ringColor).toBe('transparent');
     expect(resolveWidgetTint(onDark({ intensity: 1 })).ringColor).toBe('transparent');
+  });
+});
+
+describe('accessories below a camera or tile', () => {
+  it('lifts inactive cards above the panel and keeps both text colours readable as a light dims', () => {
+    const panelRgb = [34, 36, 40] as const;
+    const channels = (css: string) => css.match(/[\d.]+/g)!.map(Number);
+    const over = (css: string, below: readonly number[]) => {
+      const [r, g, b, alpha] = channels(css);
+      return [r, g, b].map((v, i) => Math.round(v * alpha + below[i] * (1 - alpha)));
+    };
+    const luminance = (rgb: readonly number[]) => getLuminance(rgb[0], rgb[1], rgb[2]);
+    for (const tint of [STANDARD_TINT, YELLOW, '#85d9b0']) {
+      for (let step = -1; step <= 100; step++) {
+        const result = resolveWidgetTint(onDark({ tint, panelRgb, isOn: step >= 0, intensity: step / 100 }));
+        const surface = over(result.backgroundColor, panelRgb);
+        const base = luminance(surface) + 0.05;
+        if (step < 0) {
+          expect(base / (luminance(panelRgb) + 0.05)).toBeGreaterThan(1.5);
+          expect(result.ringColor).not.toBe('transparent');
+        }
+        for (const ink of [result.foregroundColor, result.secondaryColor]) {
+          const text = luminance(over(ink, surface)) + 0.05;
+          expect(Math.max(base, text) / Math.min(base, text)).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
   });
 });

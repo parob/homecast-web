@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useHomes, useAccessoriesForHomes, useServiceGroups } from '@/hooks/useHomeKitData';
 import { isMockHistoryEnabled, mockHistoryVariant } from '@/history/mock';
 import AnalyticsContent from '@/components/home-analytics/AnalyticsContent';
 import { useAnalyticsScope, type AnalyticsScope } from '@/components/home-analytics/scope';
+import { addressParams, parseAddress, settingsForWindow, windowOfSettings } from '@/components/home-analytics/address';
+import { analyticsWindowEnd } from '@/history/seriesCache';
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
@@ -24,15 +26,8 @@ import {
  * approximately than 404'd.
  */
 function initialScopeFromParams(params: URLSearchParams): AnalyticsScope | undefined {
-  const accessory = params.get('accessory');
-  if (accessory) return { level: 'accessory', accessoryId: accessory };
-  const group = params.get('group');
-  if (group) return { level: 'group', groupId: group };
-  const room = params.get('room');
-  if (room) return { level: 'room', room };
-  const preset = params.get('preset');
-  if (preset?.startsWith('climate:')) return { level: 'room', room: preset.slice('climate:'.length) };
-  return undefined;
+  const { scope } = parseAddress(params);
+  return scope.level === 'home' ? undefined : scope;
 }
 
 export default function HomeAnalytics() {
@@ -49,25 +44,44 @@ export default function HomeAnalytics() {
   const { data: serviceGroups } = useServiceGroups(mock ? null : effectiveHomeId, { skip: mock });
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const nav = useAnalyticsScope(initialScopeFromParams(searchParams));
+  const nav = useAnalyticsScope(initialScopeFromParams(searchParams), parseAddress(searchParams).measure ?? null);
+  // A link can say when as well as where: ?range=7d, or ?from=…&to=… for a
+  // window between two instants, and what it is being read against. Read
+  // once, on arrival.
+  const arrivedWith = useRef(parseAddress(searchParams));
+  const { setSettings } = nav;
+  useEffect(() => {
+    const { window, compare } = arrivedWith.current;
+    if (window) setSettings(settingsForWindow(window, analyticsWindowEnd()));
+    if (compare) setSettings({ compare });
+  }, [setSettings]);
 
   // Mirror the location to the URL so every view is linkable.
   const current = nav.scope;
   useEffect(() => {
-    const params: Record<string, string> = {};
-    if (effectiveHomeId && !mock) params.home = effectiveHomeId;
-    if (current.level === 'room' && current.room) params.room = current.room;
-    if (current.level === 'accessory') params.accessory = current.accessoryId;
-    if (current.level === 'group') params.group = current.groupId;
+    const params = addressParams({
+      homeId: effectiveHomeId && !mock ? effectiveHomeId : undefined,
+      scope: current,
+      measure: nav.measure ?? undefined,
+      window: windowOfSettings(nav.settings),
+      // Only where it is drawn: on a board nothing is being compared.
+      compare: nav.measure ? nav.settings.compare ?? undefined : undefined,
+    });
     // Preserve the variant — rewriting ?mockHistory=big to =1 flipped the
     // catalogue to the small home mid-session and orphaned every lookup.
     if (mock) params.mockHistory = mockHistoryVariant() === 'big' ? 'big' : '1';
     setSearchParams(params, { replace: true });
-  }, [current, effectiveHomeId, mock, setSearchParams]);
+  }, [current, nav.measure, nav.settings, effectiveHomeId, mock, setSearchParams]);
 
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <main className="mx-auto flex h-screen max-w-6xl flex-col p-4">
+      {/* Full height and edge to edge, with no AppHeader above it: the page
+          keeps clear of the status bar and the home indicator itself. */}
+      <main
+        className="mx-auto flex h-screen max-w-6xl flex-col p-4"
+        style={{ paddingTop: 'calc(var(--safe-area-top, 0px) + 1rem)', paddingBottom: 'calc(var(--safe-area-bottom, 0px) + 1rem)' }}
+        data-testid="analytics-page"
+      >
         <AnalyticsContent
           title="Analytics"
           homeId={effectiveHomeId}

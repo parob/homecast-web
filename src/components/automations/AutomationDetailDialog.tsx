@@ -19,12 +19,15 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Pencil, Trash2, Clock, Zap, Sunrise, MapPin, User } from 'lucide-react';
-import { AutomationTriggerSummary } from './AutomationTriggerSummary';
+import { whenHomeKit } from './summary';
 import { charLabel, formatValue } from './format';
+import { ConditionTree } from './ConditionTree';
+import { conditionsCombinationUnknown, fromGraphQLConditions } from './conditions';
 import { DELETE_AUTOMATION, SET_AUTOMATION_ENABLED } from '@/lib/graphql/mutations';
 import { toast } from 'sonner';
 import { ViewOnlyHomeDialog } from '@/components/shared/ViewOnlyHomeDialog';
 import { useRelayCannotEdit } from '@/hooks/useRelayCannotEdit';
+import { InfoButton } from '@/components/settings/kit';
 import { translateHomeKitError } from '@/lib/homekit-errors';
 import type { HomeKitAutomation, DeleteAutomationResponse, SetAutomationEnabledResponse } from '@/lib/graphql/types';
 
@@ -35,6 +38,8 @@ interface AutomationDetailDialogProps {
   onEdit: () => void;
   onDeleted: () => void;
   onUpdated: () => void;
+  /** To read, not to change: no Edit, no Delete, and the switch only shows the state. */
+  readOnly?: boolean;
 }
 
 function getTriggerIcon(trigger: HomeKitAutomation['trigger']) {
@@ -55,7 +60,7 @@ function isReadOnlyTrigger(trigger: HomeKitAutomation['trigger']): boolean {
   return event?.type === 'location' || event?.type === 'presence';
 }
 
-export function AutomationDetailDialog({ open, onOpenChange, automation, onEdit, onDeleted, onUpdated }: AutomationDetailDialogProps) {
+export function AutomationDetailDialog({ open, onOpenChange, automation, onEdit, onDeleted, onUpdated, readOnly }: AutomationDetailDialogProps) {
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [optimisticEnabled, setOptimisticEnabled] = useState<boolean | null>(null);
 
@@ -99,7 +104,8 @@ export function AutomationDetailDialog({ open, onOpenChange, automation, onEdit,
 
   const actions = automation.actions ?? [];
   const trigger = automation.trigger;
-  const conditions = trigger?.conditions ?? [];
+  const conditions = fromGraphQLConditions(trigger?.conditions);
+  const combinationUnknown = conditionsCombinationUnknown(trigger);
 
   return (
     <>
@@ -123,7 +129,7 @@ export function AutomationDetailDialog({ open, onOpenChange, automation, onEdit,
                 {automation.name}
               </DialogTitle>
               <div className="shrink-0 flex">
-                <Switch checked={isEnabled} onCheckedChange={handleToggleEnabled} />
+                <Switch checked={isEnabled} onCheckedChange={handleToggleEnabled} disabled={readOnly} />
               </div>
             </div>
           </div>
@@ -136,7 +142,7 @@ export function AutomationDetailDialog({ open, onOpenChange, automation, onEdit,
               <div className="flex items-center gap-2">
                 {trigger && getTriggerIcon(trigger)}
                 <span className="text-sm font-medium">
-                  {trigger && <AutomationTriggerSummary trigger={trigger} compact automationName={automation.name} />}
+                  {trigger && whenHomeKit(trigger).text}
                 </span>
               </div>
               {trigger?.timeZone && (
@@ -147,29 +153,31 @@ export function AutomationDetailDialog({ open, onOpenChange, automation, onEdit,
             {/* Conditions section */}
             {conditions.length > 0 && (
               <div className="rounded-xl bg-muted/30 p-3 space-y-1">
-                <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">Conditions</p>
-                {conditions.map((cond, i) => (
-                  <div key={i} className="text-sm">
-                    {cond.type === 'characteristic' && cond.accessoryName && (
-                      <span>{cond.accessoryName} {charLabel(cond.characteristicType || '')} {cond.operator === 'equalTo' ? '=' : cond.operator === 'lessThan' ? '<' : '>'} {formatValue(cond.value, cond.characteristicType || undefined)}</span>
-                    )}
-                    {cond.type === 'time' && (
-                      <span>{cond.afterTime ? `After ${(() => { try { const t = JSON.parse(cond.afterTime); return `${t.hour}:${String(t.minute).padStart(2,'0')}`; } catch { return cond.afterTime; } })()}` : ''}{cond.beforeTime ? `Before ${(() => { try { const t = JSON.parse(cond.beforeTime); return `${t.hour}:${String(t.minute).padStart(2,'0')}`; } catch { return cond.beforeTime; } })()}` : ''}</span>
-                    )}
-                    {cond.type === 'significantEvent' && (
-                      <span>{cond.afterEvent ? `After ${cond.afterEvent}` : `Before ${cond.beforeEvent}`}</span>
-                    )}
-                    {cond.type === 'unknown' && cond.predicateFormat && (
-                      <span className="text-xs text-muted-foreground">{cond.predicateFormat}</span>
-                    )}
-                  </div>
-                ))}
+                <div className="flex items-center gap-1">
+                  <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">
+                    {combinationUnknown ? 'Conditions' : conditions.length > 1 ? 'Conditions · all of' : 'Condition'}
+                  </p>
+                  {combinationUnknown && (
+                    <InfoButton label="About these conditions" className="h-4 w-4">
+                      <p>The Homecast app on the relay Mac is too old to say whether all of these must be true or just one. Updating it shows which.</p>
+                    </InfoButton>
+                  )}
+                </div>
+                <ConditionTree conditions={conditions} testId="automation-detail-conditions" />
               </div>
             )}
 
             {/* Actions section */}
             <div className="rounded-xl bg-muted/30 p-3 space-y-1.5">
-              <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">Actions ({actions.length})</p>
+              <div className="flex items-center gap-1">
+                <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">Actions ({actions.length})</p>
+                {/* Scene note — the owner's to know about, not a link holder's. */}
+                {actions.length > 0 && !readOnly && (
+                  <InfoButton label="About these actions" className="h-4 w-4">
+                    <p>These run as a scene, which may also appear in the Apple Home app. Apple Home requires this for automations made outside it.</p>
+                  </InfoButton>
+                )}
+              </div>
               {actions.map((action, i) => {
                 const value = formatValue(action.targetValue, action.characteristicType);
                 return (
@@ -185,13 +193,6 @@ export function AutomationDetailDialog({ open, onOpenChange, automation, onEdit,
                 <p className="text-xs text-muted-foreground">No actions</p>
               )}
             </div>
-
-            {/* Scene note */}
-            {actions.length > 0 && (
-              <p className="text-[10px] text-muted-foreground">
-                These actions run via a HomeKit scene. This scene may appear in your Apple Home app — this is a platform requirement for third-party automations.
-              </p>
-            )}
 
             {/* Activation state */}
             {trigger?.activationState && trigger.activationState !== 'enabled' && (
@@ -213,7 +214,7 @@ export function AutomationDetailDialog({ open, onOpenChange, automation, onEdit,
           {/* Footer — Edit + Delete only. Dismiss is the ✕ in the corner, the
               same place as every other dialog; a second Close down here put it
               in the one spot the app never puts it. */}
-          <DialogFooter className="shrink-0 px-6 pb-6 pt-2 flex-row justify-end">
+          {!readOnly && <DialogFooter className="shrink-0 px-6 pb-6 pt-2 flex-row justify-end">
             <div className="flex gap-2">
               {!isReadOnlyTrigger(trigger) && (
                 <Button variant="outline" size="sm" onClick={onEdit}>
@@ -231,7 +232,7 @@ export function AutomationDetailDialog({ open, onOpenChange, automation, onEdit,
                 Delete
               </Button>
             </div>
-          </DialogFooter>
+          </DialogFooter>}
         </DialogContent>
       </Dialog>
 

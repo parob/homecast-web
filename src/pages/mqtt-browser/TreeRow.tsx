@@ -1,6 +1,39 @@
-import { TopicPath, FmtVal, TypeBadge, AccessoryTypeIcon, type PathContext } from './helpers';
-import type { TopicMessage, MqttRowType } from './topic-tree';
+import { cn } from '@/lib/utils';
+import { TopicPath, StateSummary, AccessoryTypeIcon, FreshTime, type PathContext } from './helpers';
+import type { TopicMessage } from './topic-tree';
 import type { DeviceInfo } from './widget-adapter';
+
+/**
+ * Every row in the pane sits on this one grid, so topic, state, update count
+ * and time line up down the whole tree — headers included. Below `sm` there
+ * is no room for four columns: the state drops to a second line under the
+ * topic and the update count is left to the inspector.
+ */
+export const ROW_GRID =
+  'grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,5fr)_minmax(0,7fr)_56px_84px] content-center items-center gap-x-4 '
+  + 'min-h-[48px] sm:min-h-[34px] border-b border-border/60 pr-3 sm:pr-4';
+export const CELL_TOPIC = 'col-start-1 row-start-1 flex items-center gap-2 min-w-0 pl-[var(--indent)]';
+export const CELL_STATE = 'col-start-1 row-start-2 sm:col-start-2 sm:row-start-1 min-w-0 truncate font-mono text-[12px] empty:hidden pl-[calc(var(--indent)+40px)] sm:pl-0';
+export const CELL_UPDATES = 'hidden sm:block sm:col-start-3 sm:row-start-1 text-right font-mono text-[11px] tabular-nums text-muted-foreground';
+export const CELL_LAST = 'col-start-2 row-start-1 sm:col-start-4 text-right font-mono text-[11px] text-muted-foreground';
+export const SELECTED_ROW = 'bg-primary/10 shadow-[inset_2px_0_0_0_hsl(var(--primary))]';
+
+/** Left padding for a row `depth` levels into the tree. */
+export const indentStyle = (depth: number) => ({ '--indent': `${12 + depth * 22}px` }) as React.CSSProperties;
+
+/** Filled when the accessory reports online, hollow when offline, and an
+ *  empty slot when it has said neither — so names stay in one column. */
+export function AvailabilityDot({ availability }: { availability?: string }) {
+  if (!availability) return <span aria-hidden="true" className="w-1.5 shrink-0" />;
+  const offline = availability === 'offline';
+  return (
+    <span
+      role="img"
+      aria-label={offline ? 'Offline' : 'Online'}
+      className={cn('h-1.5 w-1.5 shrink-0 rounded-full', offline ? 'border border-muted-foreground' : 'bg-green-500')}
+    />
+  );
+}
 
 interface TreeRowProps {
   topic: string;
@@ -8,8 +41,7 @@ interface TreeRowProps {
   effectivePayload: string;
   availability?: string; // 'online' | 'offline' | undefined
   info?: DeviceInfo | null;
-  rowType: MqttRowType;
-  indentPx: number;
+  depth: number;
   /** Home and room already shown by headers above this row. */
   known?: PathContext;
   /** The whole topic, `homecast/` included — the ungrouped plain list. */
@@ -18,37 +50,35 @@ interface TreeRowProps {
   onSelect: (topic: string) => void;
 }
 
-/** Key for a topic row — includes the timestamp while fresh so the row
- *  remounts and the flash animation restarts on every update. */
-export function rowKey(topic: string, message: TopicMessage): string {
-  return Date.now() - message.timestamp < 8000 ? `${topic}-${message.timestamp}` : topic;
-}
-
-// Read-only leaf row: availability dot, type icon + badge, topic path,
-// live value summary and timestamp. Clicking selects the topic for the
-// inspector — rows never expand in place.
-export function TreeRow({ topic, message, effectivePayload, availability, info, rowType, indentPx, known, full, selected, onSelect }: TreeRowProps) {
+// Read-only leaf row. Clicking anywhere on it selects the topic for the
+// inspector — rows never expand in place. The name is the real button, so the
+// row is reachable and announced without the whole row being one.
+export function TreeRow({ topic, message, effectivePayload, availability, info, depth, known, full, selected, onSelect }: TreeRowProps) {
   const isOffline = availability === 'offline';
-  const isRecent = Date.now() - message.timestamp < 8000;
   return (
     <div
-      role="button" tabIndex={0}
+      data-mqtt-row
       onClick={() => onSelect(topic)}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(topic); } }}
-      className={`w-full flex items-center gap-2 pr-3 py-1.5 text-left hover:bg-muted/50 cursor-pointer ${selected ? 'bg-primary/10 shadow-[inset_2px_0_0_0_hsl(var(--primary))]' : ''} ${isOffline ? 'opacity-40' : ''} ${isRecent ? 'animate-mqtt-flash' : ''}`}
-      style={{ paddingLeft: Math.max(indentPx, 12) }}
+      className={cn(ROW_GRID, 'cursor-pointer hover:bg-muted/50', selected && SELECTED_ROW, isOffline && 'text-muted-foreground')}
+      style={indentStyle(depth)}
     >
-      {availability && <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isOffline ? 'bg-muted-foreground/50' : 'bg-green-500'}`} />}
-      <AccessoryTypeIcon payload={effectivePayload} info={info} />
-      <TypeBadge type={rowType} />
-      <span className="font-mono text-xs text-muted-foreground min-w-0 truncate">
-        <TopicPath topic={topic} known={known} full={full} />
-      </span>
-      {message.updates > 1 && <span className="text-[10px] text-muted-foreground shrink-0 tabular-nums">{message.updates} updates</span>}
-      <span className="ml-auto flex items-center gap-2 min-w-0">
-        <span className="font-mono text-[11px] text-right truncate min-w-0"><FmtVal payload={effectivePayload} /></span>
-        <span className="text-[10px] text-muted-foreground tabular-nums w-16 text-right">{new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
-      </span>
+      <div className={CELL_TOPIC}>
+        <AvailabilityDot availability={availability} />
+        <AccessoryTypeIcon payload={effectivePayload} info={info} />
+        <button
+          type="button"
+          data-mqtt-topic-name
+          aria-current={selected ? 'true' : undefined}
+          title={topic}
+          className={cn('min-w-0 truncate text-left font-mono text-[12px]', selected && 'font-semibold')}
+        >
+          <TopicPath topic={topic} known={known} full={full} />
+        </button>
+        {isOffline && <span className="shrink-0 text-[11px]">offline</span>}
+      </div>
+      <div className={CELL_STATE}><StateSummary payload={effectivePayload} /></div>
+      <div className={CELL_UPDATES}>{message.updates > 0 ? message.updates : '—'}</div>
+      <div className={CELL_LAST}><FreshTime timestamp={message.timestamp} /></div>
     </div>
   );
 }

@@ -1,7 +1,11 @@
-import { useSyncExternalStore } from 'react';
-import { ChevronRight, Menu, RotateCw, X } from 'lucide-react';
+import { useState, useSyncExternalStore } from 'react';
+import { CalendarDays, ChevronRight, Menu, RotateCw, X } from 'lucide-react';
+import { Calendar } from '@/components/ui/calendar';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { windowOnDay } from './measureCharts';
 import { analyticsFetchCount, subscribeAnalyticsFetching } from '@/history/seriesCache';
 import { RANGES, type AnalyticsScope, type AnalyticsSettings } from './scope';
+import { windowLabel } from './address';
 
 /**
  * The one bar: what this screen is, where you are in it, and how far back you
@@ -51,6 +55,7 @@ export default function ScopeHeader({
     () => analyticsFetchCount() > 0,
     () => false,
   );
+  const [pickingDay, setPickingDay] = useState(false);
   return (
     // 56px and centred: the text gets equal air above and below rather than
     // sitting tight against the rule, and everything in the row — burger,
@@ -68,7 +73,7 @@ export default function ScopeHeader({
           // The tree is the only way DOWN — the breadcrumb only walks up — so
           // hiding it on a phone left no way into a room at all.
           <button
-            className="mr-1 shrink-0 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:hidden"
+            className="mr-1 shrink-0 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             onClick={onOpenNav}
             aria-label="Open navigation"
           >
@@ -105,14 +110,30 @@ export default function ScopeHeader({
         })}
       </nav>
 
-      <div className="order-3 flex basis-full items-center justify-end sm:order-2 sm:basis-auto">
+      <div className="order-3 flex basis-full flex-wrap items-center justify-end gap-x-2 gap-y-1 sm:order-2 sm:basis-auto">
+        {/* Looking between two fixed instants (arrived from a chart or a link):
+            said in words, since no button below describes it, with the way
+            back to a window that ends now. */}
+        {settings.pinned && (
+          <span className="inline-flex items-center gap-1 rounded-lg bg-primary/10 py-1 pl-2.5 pr-1 text-[0.6875rem] font-medium text-foreground" data-testid="analytics-fixed-window">
+            {windowLabel(settings.windowEnd - settings.rangeMs, settings.windowEnd)}
+            <button
+              className="rounded-md p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              onClick={() => onSettings({ rangeMs: 24 * 3_600_000 })}
+              aria-label="Back to the last 24 hours"
+              title="Back to the last 24 hours"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </span>
+        )}
         <div className="inline-flex items-center rounded-lg bg-muted p-0.5">
         {RANGES.map(r => (
           <button
             key={r.label}
             onClick={() => onSettings({ rangeMs: r.ms })}
             className={`rounded-md px-2.5 py-1 text-[0.6875rem] transition-colors ${
-              settings.rangeMs === r.ms
+              settings.rangeMs === r.ms && !settings.pinned
                 ? 'bg-background font-medium text-foreground shadow-sm'
                 : 'text-muted-foreground hover:text-foreground'
             }`}
@@ -120,6 +141,37 @@ export default function ScopeHeader({
             {r.label}
           </button>
         ))}
+          {/* Any day, not only the ones that end now: the range chosen, starting
+              that morning. The app's own calendar, never the platform's date
+              field, which the Mac app draws as something else entirely. */}
+          <Popover open={pickingDay} onOpenChange={setPickingDay}>
+            <PopoverTrigger asChild>
+              <button
+                className={`rounded-md px-2 py-1 transition-colors ${
+                  settings.pinned ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                }`}
+                aria-label="Pick a day"
+                title="Pick a day"
+              >
+                <CalendarDays className="h-3.5 w-3.5" />
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="z-[10060] w-auto p-0">
+              <Calendar
+                mode="single"
+                selected={settings.pinned ? new Date(settings.windowEnd - settings.rangeMs) : undefined}
+                defaultMonth={new Date(settings.windowEnd - settings.rangeMs)}
+                disabled={{ after: new Date() }}
+                onSelect={(day) => {
+                  if (!day) return;
+                  const { from, to } = windowOnDay(day, settings.rangeMs, Date.now());
+                  onSettings({ rangeMs: to - from, windowEnd: to, pinned: true });
+                  setPickingDay(false);
+                }}
+                initialFocus
+              />
+            </PopoverContent>
+          </Popover>
         </div>
         {onRefresh && (
           <button

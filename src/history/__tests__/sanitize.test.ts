@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sanitizeSeriesData, findOutlierSeries, plausibleRange } from '../sanitize';
+import { sanitizeSeriesData, plausibleRange, withoutNoReadings } from '../sanitize';
 import type { HistorySeriesData } from '@/lib/graphql/types';
 
 const series = (type: string, avgs: number[], prevValue: number | null = null): HistorySeriesData => ({
@@ -41,31 +41,37 @@ describe('sanitizeSeriesData', () => {
   });
 });
 
-describe('findOutlierSeries', () => {
-  const item = (key: string, mean: number) =>
-    ({ key, label: key, characteristicType: 'current_temperature', mean });
-
-  it('hides the boiler-cupboard sensor, keeps the outdoor one', () => {
-    // Home around 21°, outdoor at 14° (legit), boiler cupboard at 38°.
-    const verdict = findOutlierSeries([
-      item('living', 21), item('kitchen', 20.5), item('bed1', 21.5),
-      item('bed2', 22), item('garden', 14), item('boiler', 38),
-    ]);
-    expect([...verdict.hiddenKeys]).toEqual(['boiler']);
+describe('a 0 that is no reading at all', () => {
+  it('is set aside when the room around it was nowhere near freezing', () => {
+    // An air conditioner with nothing to report: 16, 0, 15, 0, 16 through a day.
+    const { data, noReadings } = sanitizeSeriesData(series('current_temperature', [16, 0, 15, 0, 16]));
+    expect(noReadings).toBe(2);
+    expect(data.points.map(p => p.avg)).toEqual([16, 15, 16]);
   });
 
-  it('needs at least four peers to judge', () => {
-    const verdict = findOutlierSeries([item('a', 21), item('b', 60), item('c', 21)]);
-    expect(verdict.hiddenKeys.size).toBe(0);
+  it('is kept when its neighbours are near zero too: outdoors in winter', () => {
+    const { data, noReadings } = sanitizeSeriesData(series('current_temperature', [2, 0, -1, 0, 3]));
+    expect(noReadings).toBe(0);
+    expect(data.points).toHaveLength(5);
   });
 
-  it('has no opinion on measures without a floor', () => {
-    const verdict = findOutlierSeries([
-      { key: 'a', label: 'a', characteristicType: 'eve_energy_watt', mean: 5 },
-      { key: 'b', label: 'b', characteristicType: 'eve_energy_watt', mean: 500 },
-      { key: 'c', label: 'c', characteristicType: 'eve_energy_watt', mean: 6 },
-      { key: 'd', label: 'd', characteristicType: 'eve_energy_watt', mean: 7 },
-    ]);
-    expect(verdict.hiddenKeys.size).toBe(0);
+  it('keeps the real top of a rolled-up hour that also held zeros', () => {
+    const input = series('current_temperature', [16, 8, 16]);
+    input.points[1] = { ...input.points[1], min: 0, max: 16 };
+    const { data, noReadings } = withoutNoReadings(input);
+    expect(noReadings).toBe(1);
+    expect(data.points[1]).toMatchObject({ min: 16, avg: 16, max: 16 });
+  });
+
+  it('never second-guesses a measure that really does go to 0 and back', () => {
+    expect(sanitizeSeriesData(series('brightness', [80, 0, 80])).noReadings).toBe(0);
+    expect(sanitizeSeriesData(series('eve_energy_watt', [900, 0, 900])).noReadings).toBe(0);
+  });
+
+  it('leaves a series of nothing but zeros alone, and does not open the window on one', () => {
+    expect(sanitizeSeriesData(series('current_temperature', [0, 0])).noReadings).toBe(0);
+    const opened = withoutNoReadings(series('current_temperature', [0, 17], 0));
+    expect(opened.noReadings).toBe(1);
+    expect(opened.data.prevValue).toBeNull();
   });
 });

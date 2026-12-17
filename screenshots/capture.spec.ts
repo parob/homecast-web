@@ -94,8 +94,8 @@ async function gotoMyHome(page: Page, roomName?: string) {
   await page.waitForTimeout(3000);
   // Two navigations, one per layout. Desktop (and the iPad) keeps the
   // sidebar. A phone no longer has a ☰: the home name in the heading is the
-  // menu — homes first, then this home's rooms, with room groups flattened
-  // into the list — so the same helper opens that instead.
+  // menu — homes first, then this home's rooms — so the same helper opens
+  // that instead.
   const findMyHomeBtn = () => page.getByRole('button', { name: 'My Home', exact: true }).first();
   const titleMenu = () => page.locator('h2 button').first();
   const pickFromTitleMenu = async (label: string) => {
@@ -155,16 +155,38 @@ async function gotoMyHome(page: Page, roomName?: string) {
   await page.waitForTimeout(300);
 }
 
-/** Open the settings dialog from the dashboard, optionally on a specific tab. */
-async function openSettings(page: Page, tabLabel?: string) {
+/**
+ * What a page used to be called, for the captures that still ask for it by
+ * that name. Every page is a row of Settings' menu now; none opens from
+ * inside another.
+ */
+const PAGE_LABELS: Record<string, string> = {
+  Integrations: 'Connected apps',
+};
+
+/**
+ * Open the settings dialog from the dashboard, optionally on a specific page
+ * (by its label in the menu) and scrolled to one of that page's groups.
+ *
+ * API access and webhooks are groups on Connected apps, and both need
+ * Developer Mode.
+ */
+async function openSettings(page: Page, tabLabel?: string, group?: string) {
   const menuTrigger = page.locator('[data-tour="header-menu"]').first();
   await menuTrigger.click({ force: true });
   await page.waitForTimeout(300);
   await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
   await page.waitForTimeout(500);
   if (tabLabel) {
-    await page.locator('[role="dialog"] nav button', { hasText: tabLabel }).first().click({ force: true });
+    await page.locator('[role="dialog"] nav button', { hasText: PAGE_LABELS[tabLabel] ?? tabLabel }).first().click({ force: true });
     await page.waitForTimeout(400);
+  }
+  if (group) {
+    const target = page.locator(`[role="dialog"] [data-settings-group="${group}"]`).first();
+    if (await target.count()) {
+      await target.evaluate(el => el.scrollIntoView({ block: 'start' }));
+      await page.waitForTimeout(300);
+    }
   }
 }
 
@@ -241,8 +263,7 @@ test.describe('Dashboard screenshots', () => {
   });
 
   test('sharing — context menu on home', async ({ page }) => {
-    const homeBtn = page.locator('button').filter({ hasText: 'My Home' }).first();
-    await homeBtn.click({ button: 'right', force: true });
+    await page.locator('[data-tour=\"header-menu\"]').filter({ visible: true }).first().click({ force: true });
     await page.waitForTimeout(500);
     const menu = page.locator('[role="menu"]');
     if (await menu.isVisible()) {
@@ -279,7 +300,7 @@ test.describe('Dashboard screenshots', () => {
   });
 
   test('api endpoints — API Access dialog', async ({ page }) => {
-    await openSettings(page, 'API Access');
+    await openSettings(page, 'Integrations', 'endpoints');
     const dialog = page.locator('[role="dialog"]').first();
     if (await dialog.isVisible()) {
       await prepareDialogScreenshot(page);
@@ -289,7 +310,7 @@ test.describe('Dashboard screenshots', () => {
   });
 
   test('api create token — token creation form', async ({ page }) => {
-    await openSettings(page, 'API Access');
+    await openSettings(page, 'Integrations', 'access-tokens');
     const createBtn = page.getByRole('button', { name: /Create Token/i });
     if (await createBtn.isVisible()) {
       await createBtn.click({ force: true });
@@ -303,7 +324,7 @@ test.describe('Dashboard screenshots', () => {
   });
 
   test('webhooks list — webhook management', async ({ page }) => {
-    await openSettings(page, 'Webhooks');
+    await openSettings(page, 'Integrations', 'webhooks');
     const dialog = page.locator('[role="dialog"]').first();
     if (await dialog.isVisible()) {
       await prepareDialogScreenshot(page);
@@ -313,11 +334,10 @@ test.describe('Dashboard screenshots', () => {
   });
 
   test('share dialog — full share dialog for home', async ({ page }) => {
-    // Right-click "My Home" → click "Share Home"
-    const homeBtn = page.locator('button').filter({ hasText: 'My Home' }).first();
-    await homeBtn.click({ button: 'right', force: true });
+    // ⋯ → Share, on the home
+    await page.locator('[data-tour=\"header-menu\"]').filter({ visible: true }).first().click({ force: true });
     await page.waitForTimeout(500);
-    const shareItem = page.locator('[role="menuitem"]').filter({ hasText: 'Share Home' });
+    const shareItem = page.locator('[role="menuitem"]').filter({ hasText: 'Share' }).first();
     if (await shareItem.isVisible()) {
       await shareItem.click();
       await page.waitForTimeout(1000);
@@ -331,10 +351,9 @@ test.describe('Dashboard screenshots', () => {
   });
 
   test('share dialog members — members section cropped', async ({ page }) => {
-    const homeBtn = page.locator('button').filter({ hasText: 'My Home' }).first();
-    await homeBtn.click({ button: 'right', force: true });
+    await page.locator('[data-tour=\"header-menu\"]').filter({ visible: true }).first().click({ force: true });
     await page.waitForTimeout(500);
-    const shareItem = page.locator('[role="menuitem"]').filter({ hasText: 'Share Home' });
+    const shareItem = page.locator('[role="menuitem"]').filter({ hasText: 'Share' }).first();
     if (await shareItem.isVisible()) {
       await shareItem.click();
       await page.waitForTimeout(1000);
@@ -363,26 +382,26 @@ test.describe('Dashboard screenshots', () => {
     // for AI assistants is now captured via the OAuth consent test above.
   });
 
-  test('shared items list — shared items dialog', async ({ page }) => {
-    await openSettings(page, 'Sharing');
-    // Asserted, not guarded: a crash into the error boundary leaves no
+  test('shared items list — a home\'s people and share links', async ({ page }) => {
+    // Sharing is no longer a page: a home's links are on its page, under its
+    // people. Asserted, not guarded: a crash into the error boundary leaves no
     // [role="dialog"], and an `if (isVisible())` here would skip the capture
-    // and still report a pass. That is how a broken CACHED_HOMES fixture went
-    // unnoticed — both of these captured nothing for as long as it was wrong.
+    // and still report a pass.
+    await openSettings(page, 'My Home');
     const dialog = page.locator('[role="dialog"]').first();
     await expect(dialog).toBeVisible();
+    const links = dialog.locator('[data-settings-group="links"]');
+    await expect(links).toBeVisible();
+    await dialog.locator('[data-settings-group="people"]').first().evaluate(el => el.scrollIntoView({ block: 'start' }));
     await prepareDialogScreenshot(page);
     await dialog.screenshot({ path: img('shared-items-list.png'), omitBackground: true });
   });
 
-  test('shared items apps — authorized apps tab', async ({ page }) => {
-    await openSettings(page, 'Sharing');
-    const appsTab = page.getByRole('tab', { name: /Authorized Apps/i });
-    await expect(appsTab).toBeVisible();
-    await appsTab.click();
-    await page.waitForTimeout(500);
+  test('shared items apps — connected apps on Integrations', async ({ page }) => {
+    await openSettings(page, 'Integrations', 'connected-apps');
     const dialog = page.locator('[role="dialog"]').first();
     await expect(dialog).toBeVisible();
+    await expect(dialog.locator('[data-settings-group="connected-apps"]')).toBeVisible();
     await prepareDialogScreenshot(page);
     await dialog.screenshot({ path: img('shared-items-apps.png'), omitBackground: true });
   });
@@ -437,10 +456,10 @@ test.describe('Home Analytics screenshots', () => {
     fs.copyFileSync(img('analytics-category.png'), featureImg('history.png'));
   });
 
-  test('home analytics — insights overview', async ({ page }) => {
+  test('home analytics — the home, a card per measure', async ({ page }) => {
     await page.goto('/analytics?mockHistory=big');
-    await page.getByText('Rooms').first().waitFor({ timeout: 15000 });
-    await page.waitForTimeout(2000); // sparklines + insights settle
+    await page.getByText('Temperature').first().waitFor({ timeout: 15000 });
+    await page.waitForTimeout(2000); // the cards settle
     await page.screenshot({ path: img('analytics-overview.png') });
   });
 });
@@ -585,22 +604,26 @@ test.describe('MQTT screenshots', () => {
   });
 
   test('mqtt browser — topic tree with live state', async ({ page }) => {
-    // Override GetCachedHomes to return mqttEnabled+relayConnected so the
-    // home chip renders green and topic counts show. Also satisfy the
+    // Answer the page's homes query with two MQTT-enabled homes the cloud is
+    // serving, so each home's header reads Online. Also satisfy the
     // CreateMqttToken mutation so the browser thinks it has credentials.
-    await page.route(/^https?:\/\/(api\.homecast\.cloud|localhost:8080)\/?$/, async (route) => {
+    await page.route(/^https?:\/\/(api\.homecast\.cloud|localhost:\d+)\/?$/, async (route) => {
       const req = route.request();
       if (req.method() !== 'POST') return route.fallback();
       const body = req.postDataJSON() as { query?: string; operationName?: string };
       const opName = body.operationName ?? body.query?.match(/(?:query|mutation)\s+(\w+)/)?.[1];
-      if (opName === 'GetCachedHomes') {
+      if (opName === 'GetMqttHomes') {
+        const serving = { state: 'served', by: 'relay', kind: 'self_hosted', since: null, graceEndsAt: null, __typename: 'HomeServing' };
         return route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify({ data: { cachedHomes: [
-            { id: '11111111-1111-1111-1111-111111111111', name: 'My Home', updatedAt: new Date().toISOString(), role: 'owner', ownerEmail: 'rob@homecast.cloud', mqttEnabled: true, relayConnected: true, relayLastSeenAt: new Date().toISOString(), __typename: 'CachedHome' },
-            { id: '22222222-2222-2222-2222-222222222222', name: 'Beach House', updatedAt: new Date().toISOString(), role: 'control', ownerEmail: 'sam@example.com', mqttEnabled: true, relayConnected: true, relayLastSeenAt: new Date().toISOString(), __typename: 'CachedHome' },
-          ] } }),
+          body: JSON.stringify({ data: {
+            me: { id: 'user-1', email: 'alex@example.com', name: 'Alex', accountType: 'standard', __typename: 'User' },
+            cachedHomes: [
+              { id: '11111111-1111-1111-1111-111111111111', hcId: null, name: 'My Home', role: 'owner', ownerEmail: null, mqttEnabled: true, serving, __typename: 'CachedHome' },
+              { id: '22222222-2222-2222-2222-222222222222', hcId: null, name: 'Beach House', role: 'control', ownerEmail: 'sam@example.com', mqttEnabled: true, serving, __typename: 'CachedHome' },
+            ],
+          } }),
         });
       }
       if (opName === 'createMqttToken' || (body.query ?? '').includes('createMqttToken')) {
@@ -671,9 +694,8 @@ test.describe('MQTT screenshots', () => {
     await page.goto('/mqtt');
     // Wait for mqtt.js to load, connect, and topics to flush in
     await page.waitForTimeout(3500);
-    // Expand "my-home-1111" so the room tree is visible. Home headers are
-    // buttons whose accessible text includes the slug, chevron and count —
-    // hasText with a substring match handles that.
+    // Expand "my-home-1111" so the room tree is visible. A home's header
+    // folds from the button holding its name and slug.
     const myHomeRow = page.locator('button:has-text("my-home-1111")').first();
     if (await myHomeRow.isVisible()) {
       await myHomeRow.click({ force: true });
@@ -687,13 +709,13 @@ test.describe('MQTT screenshots', () => {
         await page.waitForTimeout(150);
       }
     }
+    // Select a topic so the inspector shows its controls and payload rather
+    // than the session.
+    const lamp = page.locator('[data-mqtt-topic-name]', { hasText: 'floor-lamp-e5f6' });
+    if (await lamp.isVisible()) await lamp.click();
     await page.waitForTimeout(500);
-    // Crop to the centered content area so the screenshot isn't mostly whitespace.
-    // Page uses max-w-4xl (~896px) centered in a 1280-wide viewport at 2x DPR.
-    await page.screenshot({
-      path: img('mqtt-browser.png'),
-      clip: { x: 160, y: 0, width: 960, height: 600 },
-    });
+    // The page is one full-window frame now: topics, inspector, status bar.
+    await page.screenshot({ path: img('mqtt-browser.png') });
   });
 
   test('mqtt setup — Home Detail with broker toggle', async ({ page }) => {
@@ -714,7 +736,7 @@ test.describe('MQTT screenshots', () => {
     });
 
     await gotoMyHome(page);
-    await openSettings(page, 'Homes');
+    await openSettings(page, 'My Home');
     // Click "My Home" in the Homes section to open its detail view
     const homeRow = page.locator('[role="dialog"] button').filter({ hasText: /My Home/ }).first();
     if (await homeRow.isVisible()) {
@@ -848,7 +870,7 @@ test.describe('App Store screenshots', () => {
   test.describe('dialogs', () => {
     test.use({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
 
-  // 6 — Settings dialog (Display tab — community builds have no Plan content)
+  // 6 — Settings dialog (Appearance — community builds have no Plan content)
   test('appstore 06 — Settings', async ({ page }) => {
     overrideSettings(BASE_SETTINGS);
     overrideEntityLayouts({
@@ -856,7 +878,7 @@ test.describe('App Store screenshots', () => {
     });
     await setupMocks(page);
     await gotoMyHome(page);
-    await openSettings(page, 'Display');
+    await openSettings(page, 'Appearance');
     await page.screenshot({ path: appStoreImg('06-settings.png') });
   });
 
@@ -868,7 +890,7 @@ test.describe('App Store screenshots', () => {
     });
     await setupMocks(page);
     await gotoMyHome(page);
-    await openSettings(page, 'API Access');
+    await openSettings(page, 'Integrations', 'endpoints');
     // The endpoints are built from config.apiUrl, which on the dev server is
     // localhost:8080. Show what a signed-in user actually sees.
     await page.evaluate(() => {
@@ -888,7 +910,7 @@ test.describe('App Store screenshots', () => {
     });
     await setupMocks(page);
     await gotoMyHome(page);
-    await openSettings(page, 'Webhooks');
+    await openSettings(page, 'Integrations', 'webhooks');
     await page.screenshot({ path: appStoreImg('08-webhooks.png') });
   });
 
@@ -900,10 +922,9 @@ test.describe('App Store screenshots', () => {
     });
     await setupMocks(page);
     await gotoMyHome(page);
-    const homeBtn = page.locator('button').filter({ hasText: 'My Home' }).first();
-    await homeBtn.click({ button: 'right', force: true });
+    await page.locator('[data-tour=\"header-menu\"]').filter({ visible: true }).first().click({ force: true });
     await page.waitForTimeout(500);
-    const shareItem = page.locator('[role="menuitem"]').filter({ hasText: 'Share Home' });
+    const shareItem = page.locator('[role="menuitem"]').filter({ hasText: 'Share' }).first();
     if (await shareItem.isVisible()) {
       await shareItem.click();
       await page.waitForTimeout(1000);

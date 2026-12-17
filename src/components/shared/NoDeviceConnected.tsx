@@ -89,7 +89,7 @@ export function NoDeviceConnected({ variant = 'inline', sessions = [], onRefetch
         <Icon className={cn("mb-4 h-12 w-12", checking ? 'animate-spin' : '', isDarkBackground ? "text-white/60" : "text-muted-foreground")} />
         <p className="font-semibold mb-2">Relay not connected</p>
         <p className={cn("text-sm max-w-md", isDarkBackground ? "text-white/70" : "text-muted-foreground")}>
-          Make sure the Homecast relay is running and connected to control your accessories remotely.
+          Start the Homecast relay to control your accessories.
         </p>
       </div>
     );
@@ -105,7 +105,7 @@ export function NoDeviceConnected({ variant = 'inline', sessions = [], onRefetch
           <Icon className={cn("mb-4 h-16 w-16", checking ? 'animate-spin' : '', isDarkBackground ? "text-white/60" : "text-muted-foreground")} />
           <h2 className="mb-2 text-xl font-semibold">Relay not connected</h2>
           <p className={cn("mb-6 text-center", isDarkBackground ? "text-white/70" : "text-muted-foreground")}>
-            Make sure the Homecast relay is running and connected to control your accessories remotely.
+            Start the Homecast relay to control your accessories.
           </p>
           <div className={cn("flex flex-col items-center gap-1 text-sm", isDarkBackground ? "text-white/70" : "text-muted-foreground")}>
             <div className="flex items-center gap-2">

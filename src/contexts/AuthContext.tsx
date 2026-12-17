@@ -11,9 +11,13 @@ import { isCommunity, config, isRelaySetupComplete, isRelayMode } from '@/lib/co
 import { isRelayCapable as checkRelayCapable } from '@/relay';
 import { handleGraphQL } from '@/server/local-graphql';
 import { clearPersistedHomeKitCache } from '@/hooks/useHomeKitData';
+import { forgetTileRetries } from '@/lib/apple-home/tile-retry';
+import { forgetSources } from '@/tiles/sources';
 import { clearSeriesCache } from '@/history/seriesCache';
 import { clearCameraSnapshots, setCameraSnapshotAccount } from '@/lib/camera-snapshot-cache';
 import { diagnoseConnection } from '@/lib/connectionDiagnosis';
+import { isDemo } from '@/demo/mode';
+import { isShare } from '@/share/mode';
 import { unregisterThisDevice } from '@/lib/device-identity';
 
 // Sync auth token to a cross-subdomain cookie so mqtt.homecast.cloud can read it.
@@ -23,6 +27,10 @@ import { unregisterThisDevice } from '@/lib/device-identity';
 // errors anyway.
 const TOKEN_COOKIE_MAX_AGE = 60 * 60 * 24 * 30;
 function syncTokenCookie(token: string | null) {
+  // The demo's token means nothing and must never reach the real cookie,
+  // which every homecast.cloud subdomain shares. Nor a share link's page's:
+  // it would sign a real visitor out of every subdomain at once.
+  if (isDemo || isShare) return;
   try {
     const domain = location.hostname.includes('homecast.cloud')
       ? '; Domain=.homecast.cloud'
@@ -54,6 +62,10 @@ function setAuthToken(token: string) {
   syncTokenCookie(token);
 }
 function clearAuthToken() {
+  // The demo has no session to end, and what follows also clears stores that
+  // are not sandboxed (camera stills in IndexedDB). The same goes for a share
+  // link's page, opened in a browser that may hold someone's real session.
+  if (isDemo || isShare) return;
   localStorage.removeItem('homecast-token');
   syncTokenCookie(null);
   // The HomeKit cache is persisted across reloads so a cold start can paint
@@ -63,6 +75,8 @@ function clearAuthToken() {
   clearPersistedHomeKitCache();
   // Same argument for Analytics: recorded history is per-user data behind a
   // per-home opt-in, and must not outlive the session that fetched it.
+  forgetTileRetries();
+  forgetSources();
   clearSeriesCache();
   clearCameraSnapshots();
   // Same for Local Mode's id map, which is now adopted before auth answers
@@ -79,6 +93,7 @@ function clearAuthToken() {
 // one. Mirrors the WebSocket reconnect path in server/websocket.ts so cold-open
 // page loads can also recover instead of bouncing users to /login.
 async function tryRefreshExpiredToken(oldToken: string): Promise<string | null> {
+  if (isDemo || isShare) return null;
   try {
     const response = await fetch(`${config.apiUrl}/auth/refresh`, {
       method: 'POST',
@@ -591,6 +606,8 @@ const CloudAuthProvider = ({ children }: { children: ReactNode }) => {
           console.log('[Homecast] Token removed by native app, clearing session...');
           setUser(null);
           apolloClient.clearStore();
+          forgetTileRetries();
+          forgetSources();
           clearSeriesCache();
           clearCameraSnapshots();
         }
@@ -750,6 +767,9 @@ const CloudAuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const logout = async () => {
+    // Nothing to sign out of, and the frame should not be left on the sign-in page.
+    // A share link's page has no session either.
+    if (isDemo || isShare) return;
     const win = window as Window & { webkit?: { messageHandlers?: { homecast?: { postMessage: (msg: { action: string }) => void } } } };
     if (win.webkit?.messageHandlers?.homecast) {
       win.webkit.messageHandlers.homecast.postMessage({ action: 'logout' });

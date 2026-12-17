@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { useMemo, useState } from 'react';
 import { charLabel } from '@/components/automations/format';
 import type { WritableChar } from '@/components/automations/characteristics';
 import { BOOL_STATE_LABELS, stateValueLabel } from '@/history/labels';
@@ -7,10 +7,12 @@ import { sanitizeSeriesData } from '@/history/sanitize';
 import { stateTotals } from '@/history/stateSummary';
 import { isQuietRange, quietSummary } from '@/history/quiet';
 import StateTimeline from '@/components/widgets/StateTimeline';
-import { PLOT_LEFT, PLOT_RIGHT } from './chartGeometry';
-import type { HistoryPointData, HistorySeriesData } from '@/lib/graphql/types';
-
-const HistoryChart = lazy(() => import('@/components/widgets/HistoryChart'));
+import { TimeChart } from '@/components/charts/TimeChart';
+import { lineNumbers, momentLabel, valuesAt, withUnit, type TimeChartModel } from '@/components/charts/chartModel';
+import { measureOf } from '@/history/categories';
+import { CHART_GUTTER, PLOT_LEFT, PLOT_RIGHT } from './chartGeometry';
+import { counted, toTimeSeries } from './measureCharts';
+import type { HistorySeriesData } from '@/lib/graphql/types';
 
 /**
  * One accessory's characteristics, stacked on a shared time axis: a chart per
@@ -70,37 +72,75 @@ export function recordedFrom(data: HistorySeriesData, fromTs: number, toTs: numb
   })}`;
 }
 
-function numericStats(points: HistoryPointData[]): { min: number; avg: number; max: number } | null {
-  if (points.length === 0) return null;
-  let min = Infinity;
-  let max = -Infinity;
-  let sum = 0;
-  for (const p of points) {
-    min = Math.min(min, p.min);
-    max = Math.max(max, p.max);
-    sum += p.avg;
-  }
-  return { min, avg: sum / points.length, max };
+/**
+ * One numeric characteristic of one accessory: the shared chart with a single
+ * line, and under it where the line has been, or what it read at the moment
+ * being pointed at.
+ */
+function NumericSeries({ data, noReadings, fromTs, toTs }: {
+  data: HistorySeriesData;
+  /** Readings of 0 that were no reading at all, already left out of `data`. */
+  noReadings: number;
+  fromTs: number;
+  toTs: number;
+}) {
+  const [moment, setMoment] = useState<number | null>(null);
+  const model = useMemo<TimeChartModel>(() => ({
+    unit: data.unit,
+    from: fromTs,
+    to: toTs,
+    series: [toTimeSeries(data, fromTs, { key: data.characteristicType, label: charLabel(data.characteristicType), ink: 0 })],
+    // A blind's percentage means nothing unless both ends of its travel are on the scale.
+    scale: measureOf(data.characteristicType).id === 'position' ? { min: 0, max: 100 } : undefined,
+  }), [data, fromTs, toTs]);
+  const numbers = lineNumbers(model.series[0], fromTs, toTs);
+  const read = moment !== null ? valuesAt(model.series, moment)[0] : null;
+  return (
+    <>
+      <TimeChart
+        model={model}
+        height={160}
+        now={Date.now()}
+        moment={moment}
+        onMoment={setMoment}
+        gutter={CHART_GUTTER}
+        padRight={PLOT_RIGHT}
+        label={charLabel(data.characteristicType)}
+      />
+      <p className="text-[0.6875rem] text-muted-foreground" style={{ paddingLeft: PLOT_LEFT }}>
+        {moment !== null
+          ? `At ${momentLabel(model, moment)}: ${read === null ? 'no reading' : withUnit(read, data.unit)}`
+          : numbers && (
+            <>
+              {numbers.min === numbers.max
+                ? `Steady at ${withUnit(numbers.min, data.unit)}`
+                : `${withUnit(numbers.min, data.unit)} to ${withUnit(numbers.max, data.unit)}, average ${withUnit(numbers.avg, data.unit)}`}
+              {noReadings > 0 && ` · ${counted(noReadings, 'reading')} of 0 left out`}
+              {recordedFrom(data, fromTs, toTs)}
+            </>
+          )}
+      </p>
+    </>
+  );
 }
 
 export function AccessorySeriesSection({
-  raw, fromTs, toTs, char, gradientKey,
+  raw, fromTs, toTs, char,
 }: {
   raw: HistorySeriesData;
   fromTs: number;
   toTs: number;
   char?: WritableChar;
-  gradientKey: string;
 }) {
   const isNumeric = raw.kind === 'numeric';
-  // Radio-fault sentinels (-40°) would stretch this little chart flat.
-  const s = isNumeric ? sanitizeSeriesData(raw).data : raw;
+  // Radio-fault sentinels (-40°) and zeros that mean "nothing to report"
+  // would stretch this little chart flat.
+  const clean = isNumeric ? sanitizeSeriesData(raw) : null;
+  const s = clean ? clean.data : raw;
   const points = isNumeric ? withCarryIn(s, fromTs) : s.points;
-  const stats = isNumeric ? numericStats(points) : null;
   const states = !isNumeric ? stateTotals(s, fromTs, toTs) : null;
   const empty = points.length === 0 && s.states.length === 0 && s.stateBuckets.length === 0
     && s.prevValue === null;
-  const unit = s.unit ?? '';
   // An air conditioner whose bridge only ever reports Off and Standby draws a
   // timeline identical to its own Power strip, one of whose words flatly
   // contradicts the other. Such a strip earns a line, not 40px of bar.
@@ -118,7 +158,7 @@ export function AccessorySeriesSection({
   return (
     <div className="space-y-1.5">
       <div className="flex items-baseline justify-between">
-        <span className="text-xs font-medium">{charLabel(s.characteristicType)}</span>
+        <span className="text-sm font-semibold leading-5">{charLabel(s.characteristicType)}</span>
         {s.resolution !== 'raw' && (
           <span className="text-[0.625rem] text-muted-foreground">{s.resolution} averages</span>
         )}
@@ -130,25 +170,7 @@ export function AccessorySeriesSection({
           </span>
         </div>
       ) : isNumeric ? (
-        <>
-          <Suspense fallback={<div className="h-[200px] w-full" />}>
-            <HistoryChart
-              points={s.points}
-              gaps={s.gaps}
-              carriedValue={s.prevValue}
-              unit={s.unit}
-              gradientId={`hist-${gradientKey}-${s.characteristicType}`}
-              fromTs={fromTs}
-              toTs={toTs}
-            />
-          </Suspense>
-          {stats && (
-            <p className="text-[0.6875rem] text-muted-foreground">
-              min {stats.min.toFixed(1)}{unit} · avg {stats.avg.toFixed(1)}{unit} · max {stats.max.toFixed(1)}{unit}
-              {recordedFrom(s, fromTs, toTs)}
-            </p>
-          )}
-        </>
+        <NumericSeries data={s} noReadings={clean?.noReadings ?? 0} fromTs={fromTs} toTs={toTs} />
       ) : (
         <>
           {quietLine ? (
@@ -167,7 +189,7 @@ export function AccessorySeriesSection({
             />
           )}
           {states && states.totals.length > 0 && (
-            <p className="text-[0.6875rem] text-muted-foreground">
+            <p className="text-[0.6875rem] text-muted-foreground" style={{ paddingLeft: PLOT_LEFT }}>
               {states.totals.slice(0, 3).map(([key, ms]) =>
                 `${labelForKey(char, s.characteristicType, key)} ${formatDuration(ms)}`,
               ).join(' · ')}

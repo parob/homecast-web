@@ -4,6 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useNativeHeader } from '@/hooks/useNativeHeader';
 import { NATIVE_HEADER_EVENT, NATIVE_HEADER_HIDDEN_CLASS, isNativeHeaderEnabled, isNativePageHeading, nativeHeaderRowCenter, nativeHeaderToastTop, type NativeHeaderRefreshKind, type NativeHeaderHome, type NativeHeaderMenuSection, type NativeHeaderNavSection, type NativeHeaderState } from '@/native/native-header';
 import { LogIn } from 'lucide-react';
+import { DemoHomeBar } from './DemoHomeBar';
 
 interface AppHeaderProps {
   children: React.ReactNode;
@@ -20,11 +21,16 @@ interface AppHeaderProps {
   /** Expand to full browser width (browser-only setting) */
   fullWidth?: boolean;
   /**
+   * Width in px of a column the page has given up on its right (Agent's). The
+   * controls stop at its edge instead of sitting over it.
+   */
+  rightInset?: number;
+  /**
    * What the native top chrome should show as its title, when the iOS preview
    * is on (parob/homecast-cloud#120). Ignored everywhere else.
    */
   nativeTitle?: string;
-  /** The room, room group or collection being viewed; the home when absent. */
+  /** The room or collection being viewed; the home when absent. */
   nativeHeading?: string;
   /** Put `leftBadge` at the start of the row rather than with the right cluster. */
   badgeLeads?: boolean;
@@ -32,6 +38,8 @@ interface AppHeaderProps {
   nativeLargeTitle?: boolean;
   /** Whether the page has a drawer for the bar's ☰ to open. */
   nativeShowMenu?: boolean;
+  /** Whether Agent is offered here, for the bar to draw its button. */
+  nativeShowAgent?: boolean;
   /** The connection dot's colour for that bar, as CSS hex. `null` hides it. */
   nativeStatusColor?: string | null;
   /** The homes the native title menu lists, in the page's order. */
@@ -46,7 +54,7 @@ interface AppHeaderProps {
   onNativeMenuAction?: (itemId: string) => void;
   /** Whether the page is drawing light-on-dark, so the bar can match. */
   nativeAppearance?: 'dark' | 'light';
-  /** What the native ☰ menu offers: rooms, room groups, collections. */
+  /** What the native ☰ menu offers: rooms, collections. */
   nativeNavigation?: NativeHeaderNavSection[];
   /** The native ☰ menu picked an item. */
   onNativeNavigate?: (itemId: string) => void;
@@ -60,7 +68,13 @@ interface AppHeaderProps {
   centerTitle?: React.ReactNode;
 }
 
-export function AppHeader({ children, isInMacApp, isInMobileApp, rightMenu, leftBadge, hasBackground, isDarkBackground, fullWidth, badgeLeads, nativeTitle, nativeHeading, nativeLargeTitle, nativeShowMenu, nativeStatusColor, nativeHomes, nativeCurrentHomeId, onNativeSelectHome, nativeMenu, onNativeMenuAction, nativeAppearance, nativeNavigation, onNativeNavigate, onNativeRefresh, centerTitle }: AppHeaderProps) {
+// How far down the Mac app's controls start, to clear the hidden title bar's
+// traffic lights. It was 33; everything at the top of the Mac window (these
+// controls, the left menu and Agent's column) came up 5px together on
+// 2026-12-01, so the two side columns in Dashboard start at 2rem, not 2rem+5.
+export const MAC_TITLE_BAR_INSET = 28;
+
+export function AppHeader({ children, isInMacApp, isInMobileApp, rightInset = 0, rightMenu, leftBadge, hasBackground, isDarkBackground, fullWidth, badgeLeads, nativeTitle, nativeHeading, nativeLargeTitle, nativeShowMenu, nativeShowAgent, nativeStatusColor, nativeHomes, nativeCurrentHomeId, onNativeSelectHome, nativeMenu, onNativeMenuAction, nativeAppearance, nativeNavigation, onNativeNavigate, onNativeRefresh, centerTitle }: AppHeaderProps) {
   const { isAuthenticated, isLoading } = useAuth();
 
   // The native top chrome, on iOS, behind a preview flag that is off by
@@ -83,6 +97,10 @@ export function AppHeader({ children, isInMacApp, isInMobileApp, rightMenu, left
     const state: NativeHeaderState = { title: nativeTitle ?? '', heading: nativeHeading ?? '' };
     if (nativeLargeTitle !== undefined) state.largeTitle = nativeLargeTitle;
     if (nativeShowMenu !== undefined) state.showMenu = nativeShowMenu;
+    // Always said, never left as it was: a page with this header and no Agent
+    // button must not inherit one from the page before it, where a tap on it
+    // would find nothing to press.
+    state.showAgent = nativeShowAgent === true;
     if (nativeStatusColor !== undefined) state.statusColor = nativeStatusColor;
     if (nativeHomes !== undefined) state.homes = nativeHomes;
     if (nativeCurrentHomeId !== undefined) state.currentHomeId = nativeCurrentHomeId;
@@ -90,7 +108,7 @@ export function AppHeader({ children, isInMacApp, isInMobileApp, rightMenu, left
     if (nativeAppearance !== undefined) state.appearance = nativeAppearance;
     if (nativeNavigationKey !== undefined) state.navigation = JSON.parse(nativeNavigationKey) as NativeHeaderNavSection[];
     return state;
-  }, [nativeTitle, nativeHeading, nativeLargeTitle, nativeShowMenu, nativeStatusColor, nativeHomes, nativeCurrentHomeId, nativeMenuKey, nativeAppearance, nativeNavigationKey]);
+  }, [nativeTitle, nativeHeading, nativeLargeTitle, nativeShowMenu, nativeShowAgent, nativeStatusColor, nativeHomes, nativeCurrentHomeId, nativeMenuKey, nativeAppearance, nativeNavigationKey]);
   const nativeHeaderActive = useNativeHeader(nativeState, { onSelectHome: onNativeSelectHome, onMenuAction: onNativeMenuAction, onNavigate: onNativeNavigate, onRefresh: onNativeRefresh });
 
   // Android: window.HomecastAndroid (JS bridge) is registered on WebView
@@ -104,7 +122,7 @@ export function AppHeader({ children, isInMacApp, isInMobileApp, rightMenu, left
   // beside them — today that is the toaster, whose pill lands between the
   // burger and Done while Edit Layout's bar covers this header. Measured, not
   // derived: the row is 80px from the top of the viewport on a phone and 70px
-  // starting at a 33px title-bar inset in the Mac app, where the left cluster
+  // starting at the title-bar inset in the Mac app, where the left cluster
   // sets the height rather than the class asking for 56px does. Reading it off
   // the element is what keeps the two in step through a text-scale change or
   // anything else that moves the row.
@@ -190,8 +208,8 @@ export function AppHeader({ children, isInMacApp, isInMobileApp, rightMenu, left
     // (parob/homecast-cloud#59).
     //
     // Watching the header covers every case, because header height is its
-    // padding plus this row: the safe-area inset landing, the Mac app's 33px
-    // title bar, an orientation change, and a text-scale change that resizes
+    // padding plus this row: the safe-area inset landing, the Mac app's
+    // title-bar inset, an orientation change, and a text-scale change that resizes
     // the row itself.
     //
     // `border-box` is load-bearing: the inset arrives as `padding-top`, and a
@@ -238,9 +256,9 @@ export function AppHeader({ children, isInMacApp, isInMobileApp, rightMenu, left
         inMobileApp && "safe-area-top safe-area-x",
         isInMacApp && "window-drag"
       )}
-      style={isInMacApp ? { paddingTop: '33px' } : undefined}
+      style={isInMacApp ? { paddingTop: MAC_TITLE_BAR_INSET } : undefined}
     >
-      {/* In the Mac app the 33px above this row already clears the traffic
+      {/* In the Mac app the inset above this row already clears the traffic
           lights, so a full 80px row on top of it pushed the whole page down.
           56px is exactly the bubble's height — nothing to spare, nothing wasted. */}
       {/* Hidden, not unmounted, while the native bar has the screen. The four
@@ -261,7 +279,10 @@ export function AppHeader({ children, isInMacApp, isInMobileApp, rightMenu, left
         // 7 and 12px) brings the flat bands back.
         isInMacApp ? "h-[max(3.5rem,56px)]" : inMobileApp ? "h-[80px]" : "max-md:h-10 md:h-[80px]",
         !isInMacApp && !fullWidth && "max-w-7xl",
-        nativeHeaderActive && NATIVE_HEADER_HIDDEN_CLASS)}>
+        nativeHeaderActive && NATIVE_HEADER_HIDDEN_CLASS)}
+        // Padding rather than a narrower header: the row is centred on the
+        // same max width as the page, so its right edge is the column's.
+        style={rightInset ? { paddingRight: `calc(1rem + ${rightInset}px)` } : undefined}>
         {/* Left content. The slab that used to sit behind it over a light
             background is gone with the buttons' own circles — see
             `lib/header-chrome.ts`; legibility is the glyph's own drop shadow
@@ -284,6 +305,8 @@ export function AppHeader({ children, isInMacApp, isInMobileApp, rightMenu, left
         {/* User login state bubble */}
         {!isInMacApp && (
           <div ref={rightRef} className="relative flex items-center gap-2 pl-0 pr-0 md:pl-[max(1.25rem,20px)] md:pr-[17px] h-[max(3.5rem,56px)] pointer-events-auto">
+            {/* The demo home's pills, beside the controls on a desktop. */}
+            <DemoHomeBar placement="header" />
             {!badgeLeads && leftBadge}
             {!isAuthenticated && !isLoading && (
               <span className={cn(
@@ -302,10 +325,10 @@ export function AppHeader({ children, isInMacApp, isInMobileApp, rightMenu, left
       </div>
       {/* Mac app: position bubble at top-right, in title bar area */}
       {isInMacApp && (
-        // Centred on the same line as the left cluster: 33px of title-bar
-        // padding plus half a 56px row puts that line at 61px, and this is
-        // positioned against the header's padding box, so it starts at 33.
-        <div className="absolute top-[33px] right-[23px] flex items-center gap-2 pl-[max(1.25rem,20px)] pr-[17px] h-[max(3.5rem,56px)] pointer-events-auto">
+        // Centred on the same line as the left cluster: the title-bar inset
+        // plus half a 56px row, and this is positioned against the header's
+        // padding box, so it starts at the inset.
+        <div className="absolute right-[23px] flex items-center gap-2 pl-[max(1.25rem,20px)] pr-[17px] h-[max(3.5rem,56px)] pointer-events-auto" style={{ top: MAC_TITLE_BAR_INSET, ...(rightInset ? { right: 23 + rightInset } : {}) }}>
           {leftBadge}
           {!isAuthenticated && !isLoading && (
             <span className={cn(

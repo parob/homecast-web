@@ -242,6 +242,7 @@ export const GET_CACHED_HOMES = gql`
   query GetCachedHomes {
     cachedHomes {
       id
+      hcId
       name
       updatedAt
       role
@@ -395,11 +396,87 @@ export const GET_AUTOMATIONS = gql`
           afterTime
           beforeEvent
           afterEvent
+          offsetMinutes
           predicateFormat
+          conditions
         }
         recurrences
         executeOnce
         activationState
+        conditionGroups
+      }
+      actions {
+        accessoryId
+        accessoryName
+        characteristicType
+        targetValue
+      }
+      lastFireDate
+      homeId
+    }
+  }
+`;
+
+// A shared home's automations, read-only, for a link to a whole home. The same
+// selection as GET_AUTOMATIONS, so a share answers the dashboard's own query
+// with it unchanged; the server leaves a location trigger's coordinates null.
+export const GET_PUBLIC_ENTITY_AUTOMATIONS = gql`
+  query GetPublicEntityAutomations($shareHash: String!, $passcode: String) {
+    publicEntityAutomations(shareHash: $shareHash, passcode: $passcode) {
+      id
+      name
+      isEnabled
+      trigger {
+        type
+        fireDate
+        recurrence
+        timeZone
+        events {
+          type
+          accessoryId
+          accessoryName
+          characteristicType
+          triggerValue
+          significantEvent
+          offsetMinutes
+          latitude
+          longitude
+          radius
+          notifyOnEntry
+          notifyOnExit
+          presenceType
+          presenceEvent
+          calendarComponents
+          durationSeconds
+        }
+        endEvents {
+          type
+          accessoryId
+          accessoryName
+          characteristicType
+          triggerValue
+          significantEvent
+          offsetMinutes
+        }
+        conditions {
+          type
+          accessoryId
+          accessoryName
+          characteristicType
+          operator
+          value
+          beforeTime
+          afterTime
+          beforeEvent
+          afterEvent
+          offsetMinutes
+          predicateFormat
+          conditions
+        }
+        recurrences
+        executeOnce
+        activationState
+        conditionGroups
       }
       actions {
         accessoryId
@@ -564,22 +641,6 @@ export const GET_STORED_ENTITIES = gql`
 export const GET_STORED_ENTITY_LAYOUT = gql`
   query GetStoredEntityLayout($entityType: String!, $entityId: String!) {
     storedEntityLayout(entityType: $entityType, entityId: $entityId) {
-      id
-      entityType
-      entityId
-      parentId
-      dataJson
-      layoutJson
-      updatedAt
-    }
-  }
-`;
-
-// --- Room Group Queries ---
-
-export const GET_ROOM_GROUPS = gql`
-  query GetRoomGroups($homeId: String!) {
-    roomGroups(homeId: $homeId) {
       id
       entityType
       entityId
@@ -948,6 +1009,13 @@ export const GET_AUTHORIZED_APPS = gql`
       homePermissions
       createdAt
       lastUsedAt
+      # Which of your homes it reaches, by the ids cachedHomes uses: the keys
+      # of homePermissions are whichever of a home's ids the server stored.
+      homes {
+        id
+        name
+        role
+      }
     }
   }
 `;
@@ -959,6 +1027,21 @@ export const GET_AUTHORIZED_APPS = gql`
 export const HC_AUTOMATIONS = gql`
   query HcAutomations($homeId: String!) {
     hcAutomations(homeId: $homeId) {
+      id
+      entityType
+      entityId
+      parentId
+      dataJson
+      updatedAt
+    }
+  }
+`;
+
+// A shared home's Homecast automations, reduced by the server to what a card
+// shows: name, on or off, and each trigger and action as its type alone.
+export const GET_PUBLIC_ENTITY_HC_AUTOMATIONS = gql`
+  query GetPublicEntityHcAutomations($shareHash: String!, $passcode: String) {
+    publicEntityHcAutomations(shareHash: $shareHash, passcode: $passcode) {
       id
       entityType
       entityId
@@ -1281,5 +1364,44 @@ export const GET_PUBLIC_ENTITY_ANALYTICS_SERIES = gql`
 export const GET_ANALYTICS_STATUS = gql`
   query GetHistoryStorageStats($homeId: String!) {
     historyStorageStats(homeId: $homeId) { enabled }
+  }
+`;
+
+// A home's Apple Home connection: whether its Homecast tiles and virtual
+// accessories can be shown in the Apple Home app, and how that is going.
+// Read with `errorPolicy: 'ignore'`: a server that does not know the field
+// answers nothing, and nothing reads as "not offered" (lib/apple-home).
+export const GET_APPLE_HOME = gql`
+  query GetAppleHome($homeId: String!) {
+    appleHome(homeId: $homeId) {
+      available
+      state
+      hosted
+      canManage
+      since
+      serial
+      setupCode
+      announcementJson
+      events {
+        kind
+        detail
+        at
+      }
+    }
+  }
+`;
+
+// A home's tiles: pictures Homecast draws. Stored like virtual accessories,
+// as a definition in `dataJson`.
+export const TILES = gql`
+  query Tiles($homeId: String!) {
+    tiles(homeId: $homeId) {
+      id
+      entityType
+      entityId
+      parentId
+      dataJson
+      updatedAt
+    }
   }
 `;

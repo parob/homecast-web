@@ -22,7 +22,6 @@ vi.mock('@/server/local-db', () => ({
   setSetting: vi.fn(async (key: string, value: string) => { mockDb.settings.set(key, value); }),
   getAutomations: vi.fn(async () => []),
   getCollections: vi.fn(async () => []),
-  getRoomGroups: vi.fn(async () => []),
 }));
 
 vi.mock('@/relay/local-handler', () => ({

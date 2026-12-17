@@ -13,7 +13,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
-import { Plus, Pencil, Trash2, Radio, ExternalLink } from 'lucide-react';
+import { Plus, Pencil, Trash2, ExternalLink } from 'lucide-react';
 import { isCommunity } from '@/lib/config';
 import { formatRelativeAgo } from '@/lib/relay-last-seen';
 import { useQuery, useMutation } from '@apollo/client/react';
@@ -25,16 +25,19 @@ import { AddBrokerDialog } from '../AddBrokerDialog';
 import { toast } from 'sonner';
 import { useHomeServing } from '@/hooks/useHomeServing';
 import { useWebSocket } from '@/contexts/WebSocketContext';
-import { HomeConnectionSummary } from '@/components/layout/status/HomeConnectionSummary';
+import { shortHomeStatus, useHomeConnection } from '@/components/layout/status/HomeConnectionSummary';
+import { useStatusLog } from '@/hooks/useStatusLog';
+import type { HomeKitHome } from '@/lib/graphql/types';
+import { SettingsRow, useSettingsLayout } from '../kit';
 
 /**
  * Per-home MQTT — the managed broker toggle (Cloud) and custom brokers
  * (Cloud over GraphQL, Community over the native bridge).
  *
- * This lived inline in HomeDetailView, which meant its three queries — one of
- * them a 15s status poll, and a 5s bridge poll in Community — ran for anyone
- * who opened any home, whether or not developer mode was even on. Now they run
- * only while this page is open.
+ * Rows in the home's MQTT group, mounted only with
+ * Developer Mode on — which is what keeps its three queries (one a 15s status
+ * poll, and a 5s bridge poll in Community) from running for everyone who opens
+ * a home.
  */
 
 /**
@@ -69,50 +72,60 @@ function statusBadge(status: string | undefined) {
   }
 }
 
-function BrokerCard({ broker, homeId, onRefresh, onRemove }: { broker: MQTTBrokerConfig; homeId: string; onRefresh: () => void; onRemove: (id: string) => void }) {
+function BrokerRow({ broker, homeId, onRefresh, onRemove }: { broker: MQTTBrokerConfig; homeId: string; onRefresh: () => void; onRemove: (id: string) => void }) {
+  const { phone } = useSettingsLayout();
   const [editOpen, setEditOpen] = useState(false);
+
+  const actions = (
+    <>
+      <Button variant="outline" size="sm" className="h-7 gap-1 text-xs" onClick={() => setEditOpen(true)}>
+        <Pencil className="h-3 w-3" /> Edit
+      </Button>
+      <AlertDialog>
+        <AlertDialogTrigger asChild>
+          <Button variant="outline" size="sm" className="h-7 gap-1 text-xs text-destructive hover:text-destructive">
+            <Trash2 className="h-3 w-3" /> Remove
+          </Button>
+        </AlertDialogTrigger>
+        <AlertDialogContent style={{ zIndex: 10060 }}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove broker?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will disconnect from {broker.name} and stop publishing state for this home.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => onRemove(broker.id)} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+              Remove
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
 
   return (
     <>
-      <div className="rounded-lg border bg-muted/30 p-3 space-y-1.5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2 min-w-0">
-            <Radio className="h-4 w-4 text-muted-foreground shrink-0" />
-            <span className="text-sm font-medium break-words">{broker.name}</span>
-          </div>
-          {statusBadge(broker.status)}
-        </div>
-        <p className="text-xs text-muted-foreground">
-          {broker.host}:{broker.port}{broker.useTLS ? ' (TLS)' : ''}
-          {broker.haDiscovery ? ' · HA Discovery' : ''}
-        </p>
-        <div className="flex gap-1.5 justify-end">
-          <Button variant="ghost" size="sm" className="h-6 text-xs gap-1" onClick={() => setEditOpen(true)}>
-            <Pencil className="h-3 w-3" /> Edit
-          </Button>
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
-              <Button variant="ghost" size="sm" className="h-6 text-xs text-destructive hover:text-destructive gap-1">
-                <Trash2 className="h-3 w-3" /> Remove
-              </Button>
-            </AlertDialogTrigger>
-            <AlertDialogContent style={{ zIndex: 10060 }}>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Remove broker?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  This will disconnect from {broker.name} and stop publishing state for this home.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction onClick={() => onRemove(broker.id)} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
-                  Remove
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        </div>
-      </div>
+      <SettingsRow
+        indent
+        testId="mqtt-broker-row"
+        title={(
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="min-w-0 break-words font-medium">{broker.name}</span>
+            {statusBadge(broker.status)}
+          </span>
+        )}
+        description={(
+          <span className="break-all font-mono text-[11px]">
+            {broker.host}:{broker.port}{broker.useTLS ? ' (TLS)' : ''}
+            {broker.haDiscovery ? ' · HA Discovery' : ''}
+          </span>
+        )}
+        control={phone ? undefined : actions}
+      >
+        {phone && <div className="mt-2 flex flex-wrap items-center gap-2">{actions}</div>}
+      </SettingsRow>
 
       <AddBrokerDialog
         open={editOpen}
@@ -233,100 +246,110 @@ export function HomeMQTTSection({
     }
   };
 
+  const mqttUrl = `https://${location.hostname.includes('staging') ? 'staging.mqtt.homecast.cloud' : 'mqtt.homecast.cloud'}`;
+  const openMqttBrowser = (e: React.MouseEvent) => {
+    const w = window as any;
+    if (w.webkit?.messageHandlers?.homecast) {
+      e.preventDefault();
+      w.webkit.messageHandlers.homecast.postMessage({ action: 'openUrl', url: mqttUrl });
+    }
+  };
+
+  // The summary under the row explains routing. This pill describes MQTT's own
+  // publishing state, and only while that cloud route exists.
+  const publishing = mqttEnabled && routeAvailable ? (() => {
+    const active = !!(mqttStatus?.serving && mqttStatus?.brokerConnected);
+    const last = mqttStatus?.lastPublishAt;
+    const tone = active
+      ? { cls: 'bg-green-500/10 text-green-600 dark:text-green-400', dot: 'bg-green-500',
+          label: 'Active',
+          tip: last ? `Last published ${formatRelativeAgo(new Date(last * 1000).toISOString())}` : 'Publishing accessory state' }
+      : { cls: 'bg-sky-500/10 text-sky-600 dark:text-sky-400', dot: 'bg-sky-500 animate-pulse',
+          label: mqttStatus ? 'Awaiting publishing' : 'Checking MQTT…',
+          tip: 'Broker enabled — waiting for the relay to start publishing (up to a minute)' };
+    return (
+      <span className={`flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${tone.cls}`} title={tone.tip}>
+        <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} />
+        {tone.label}
+      </span>
+    );
+  })() : null;
+
+  const brokersAvailable = !isCommunity || isMQTTAvailable();
+
   return (
-    <div className="space-y-2">
-      {/* Community has only one thing under MQTT — its own brokers — so this
-          outer heading would sit directly above a second one saying the same.
-          Cloud earns it: the managed broker and custom brokers are two
-          different things that both belong under it. */}
+    <div className="divide-y divide-border/70" data-home-section="mqtt">
+      {/* Cloud has two things under MQTT — the broker Homecast runs, and any of
+          your own — so the managed one leads and yours follow. Community has
+          only its own brokers, and they are simply the brokers. */}
       {!isCommunity && (
-        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">MQTT</p>
-      )}
-      {!isCommunity && <HomeConnectionSummary home={home} scope="cloud" surface="mqtt_relay" />}
-
-      {/* Homecast MQTT Broker (cloud only) */}
-      {!isCommunity && (() => {
-        const mqttUrl = `https://${location.hostname.includes('staging') ? 'staging.mqtt.homecast.cloud' : 'mqtt.homecast.cloud'}`;
-        return (
-          <div className="flex items-center justify-between py-1">
-            <div>
-              <a
-                href={mqttUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={(e) => {
-                  const w = window as any;
-                  if (w.webkit?.messageHandlers?.homecast) {
-                    e.preventDefault();
-                    w.webkit.messageHandlers.homecast.postMessage({ action: 'openUrl', url: mqttUrl });
-                  }
-                }}
-                className="inline-flex items-center gap-1 text-sm font-medium hover:underline"
-              >
-                Homecast MQTT Broker
-                <ExternalLink className="h-3 w-3 text-muted-foreground" />
-              </a>
-              <p className="text-xs text-muted-foreground">Publish device state to the managed MQTT broker</p>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              {mqttEnabled && routeAvailable && (() => {
-                // The summary explains routing. This pill describes MQTT's
-                // own publishing state only while that cloud route exists.
-                const active = !!(mqttStatus?.serving && mqttStatus?.brokerConnected);
-                const last = mqttStatus?.lastPublishAt;
-                const tone = active
-                  ? { cls: 'bg-green-500/10 text-green-600 dark:text-green-400', dot: 'bg-green-500',
-                      label: 'Active',
-                      tip: last ? `Last published ${formatRelativeAgo(new Date(last * 1000).toISOString())}` : 'Publishing device state' }
-                  : { cls: 'bg-sky-500/10 text-sky-600 dark:text-sky-400', dot: 'bg-sky-500 animate-pulse',
-                      label: mqttStatus ? 'Awaiting publishing' : 'Checking MQTT…',
-                      tip: 'Broker enabled — waiting for the relay to start publishing (up to a minute)' };
-                return (
-                  <span className={`flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-full ${tone.cls}`} title={tone.tip}>
-                    <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} />
-                    {tone.label}
-                  </span>
-                );
-              })()}
-              <Switch
-                checked={mqttEnabled}
-                disabled={mqttToggling || !isAdmin}
-                onCheckedChange={handleToggleMqtt}
-              />
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* Custom MQTT Brokers */}
-      {(!isCommunity || isMQTTAvailable()) && (
-        <>
-          <div className={`flex items-center justify-between ${isCommunity ? '' : 'pt-2'}`}>
-            {/* "Custom" only means something next to the managed broker, which
-                Community doesn't have. There, these are simply the brokers. */}
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              {isCommunity ? 'MQTT' : 'Custom MQTT Brokers'}
-            </p>
-            {isAdmin && <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={() => setAddOpen(true)}>
-              <Plus className="h-3.5 w-3.5 mr-1" /> Add
-            </Button>}
-          </div>
-
-          {brokersLoading ? (
-            <p className="text-xs text-muted-foreground py-2 text-center">Loading...</p>
-          ) : brokersError ? (
-            <p className="text-xs text-destructive py-2 text-center">{brokersError}</p>
-          ) : brokers.length === 0 ? (
-            <p className="text-xs text-muted-foreground py-2 text-center">
-              {isAdmin ? 'Add a broker with + to publish this home to MQTT.' : 'No MQTT brokers configured.'}
-            </p>
-          ) : (
-            brokers.map((broker: any) => (
-              <BrokerCard key={broker.id} broker={broker} homeId={home.id} onRefresh={() => refetchBrokersAny()} onRemove={handleRemoveBroker} />
-            ))
+        <SettingsRow
+          title={(
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              Homecast broker
+              {publishing}
+            </span>
           )}
-        </>
+          info="Publish this home's accessory state to Homecast's managed MQTT broker."
+          description={(
+            <a
+              href={mqttUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={openMqttBrowser}
+              className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+            >
+              Open MQTT Browser
+              <ExternalLink className="h-3 w-3" />
+            </a>
+          )}
+          control={(
+            <Switch
+              checked={mqttEnabled}
+              disabled={mqttToggling || !isAdmin}
+              onCheckedChange={handleToggleMqtt}
+              aria-label="Homecast MQTT broker"
+            />
+          )}
+        >
+          <MqttRouteNote home={home} />
+        </SettingsRow>
       )}
+
+      {/* Your own brokers: one row that says how many and offers to add one,
+          then each broker. It was a heading row, a "none yet" row and an
+          "add" row — three rows to say there was nothing here. */}
+      {brokersAvailable && (
+        <SettingsRow
+          title={isCommunity ? 'Brokers' : 'Your own brokers'}
+          info={isCommunity
+            ? "Publish this home's accessory state to your own MQTT brokers."
+            : "Publish this home's accessory state to MQTT brokers you run, as well as or instead of Homecast's."}
+          description={brokersLoading
+            ? 'Loading…'
+            : brokersError
+              ? <span className="text-destructive">{brokersError}</span>
+              : brokers.length === 0
+                ? 'None yet'
+                : `${brokers.length} ${brokers.length === 1 ? 'broker' : 'brokers'}`}
+          control={isAdmin ? (
+            <button
+              type="button"
+              onClick={() => setAddOpen(true)}
+              data-testid="mqtt-add-broker"
+              aria-label={isCommunity ? 'Add an MQTT broker' : 'Add a custom MQTT broker'}
+              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              Add
+            </button>
+          ) : undefined}
+        />
+      )}
+
+      {brokersAvailable && !brokersLoading && !brokersError && brokers.map((broker) => (
+        <BrokerRow key={broker.id} broker={broker} homeId={home.id} onRefresh={() => refetchBrokersAny()} onRemove={handleRemoveBroker} />
+      ))}
 
       <AddBrokerDialog
         open={addOpen}
@@ -335,5 +358,28 @@ export function HomeMQTTSection({
         onSaved={() => refetchBrokersAny()}
       />
     </div>
+  );
+}
+
+/**
+ * Whether the cloud route MQTT publishes through is up — said only when it is
+ * not. The home's own Connection group already says it is working; repeating
+ * "County Hall is working, via Cloud relay" under the MQTT switch was a second
+ * copy of the page's first fact. Still logged every time, as before, so a
+ * report about MQTT carries what this row was showing.
+ */
+function MqttRouteNote({ home }: { home: Pick<HomeKitHome, 'id' | 'name' | 'isCloudManaged'> }) {
+  const { presentation, answer, input, serving, scope } = useHomeConnection(home, 'cloud');
+  useStatusLog('mqtt_relay', {
+    homeId: home.id, scope, quality: input.quality, serving,
+    relayServing: input.relayServing, localReason: input.localReason,
+    label: presentation.label, verdict: answer.verdict, because: answer.because, colour: presentation.dotClass,
+  });
+  if (answer.tone === 'ok') return null;
+  return (
+    <p className={answer.tone === 'idle' ? 'mt-1 text-xs text-muted-foreground' : 'mt-1 text-xs text-amber-700 dark:text-amber-400'}>
+      <span className="font-medium">{shortHomeStatus(presentation, answer)}</span>
+      {answer.because && <> — {answer.because}</>}
+    </p>
   );
 }

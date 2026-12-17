@@ -113,6 +113,8 @@ export type TriggerType = Trigger['type'];
 interface BaseTrigger {
   id: string;
   enabled?: boolean;
+  /** The person's own note on this step. */
+  note?: string;
 }
 
 export interface StateTrigger extends BaseTrigger {
@@ -236,6 +238,8 @@ export type ConditionType = Condition['type'];
 interface BaseCondition {
   id: string;
   enabled?: boolean;
+  /** The person's own note on this step. */
+  note?: string;
 }
 
 export interface StateCondition extends BaseCondition {
@@ -305,6 +309,7 @@ export type Action =
   | ToggleAutomationAction
   | CallScriptAction
   | NotifyAction
+  | AgentAction
   | CodeAction
   | MergeAction
   | VirtualAccessoryAction;
@@ -321,6 +326,8 @@ interface BaseAction {
   maxRetries?: number;
   /** Delay between retries in ms (only used when onError is 'retry') */
   retryDelayMs?: number;
+  /** The person's own note on this step. */
+  note?: string;
 }
 
 export interface SetCharacteristicAction extends BaseAction {
@@ -354,6 +361,8 @@ export interface WaitForTriggerAction extends BaseAction {
   triggers: Trigger[];
   timeout?: Duration;
   continueOnTimeout?: boolean; // default true
+  /** Steps to run if the wait times out, before carrying on (or stopping, if continueOnTimeout is false). */
+  onTimeout?: Action[];
 }
 
 export interface WaitForTemplateAction extends BaseAction {
@@ -361,6 +370,8 @@ export interface WaitForTemplateAction extends BaseAction {
   expression: string;
   timeout?: Duration;
   continueOnTimeout?: boolean;
+  /** Steps to run if the wait times out, before carrying on (or stopping, if continueOnTimeout is false). */
+  onTimeout?: Action[];
 }
 
 export interface ChooseAction extends BaseAction {
@@ -468,6 +479,20 @@ export interface NotifyAction extends BaseAction {
    */
   iconColor?: string;
   data?: Record<string, unknown>; // Platform-specific extras carried on the wire (icon/iconColor are folded in here)
+}
+
+/**
+ * Ask Homecast Agent to look at, or do, something part-way through a run.
+ *
+ * Cloud only. Its answer is the node's output — `{ text, ok, skipped, changed }`
+ * — so a later Notify can send `{{ nodes.<id>.data.text }}`. Runs unattended,
+ * so the server never lets it unlock, open, disarm, delete or run a scene
+ * whatever `access` says; `read` additionally withholds every change.
+ */
+export interface AgentAction extends BaseAction {
+  type: 'agent';
+  prompt: string; // Can contain {{ template }}
+  access: 'read' | 'control';
 }
 
 export interface CodeAction extends BaseAction {
@@ -594,6 +619,32 @@ interface BaseVirtualAccessory {
    * automations; it just isn't something to prod by hand.
    */
   controllable?: boolean;
+  /**
+   * Also show it in the Apple Home app, through the home's Apple Home bridge.
+   *
+   * Undefined means no, so every accessory made before this existed stays
+   * where it was. It says where the accessory is shown and changes nothing
+   * about what it is: it works the same in Homecast either way, and the switch
+   * can be set before the home has been added to Apple Home at all, in which
+   * case the accessory simply appears once it has. Only the kinds Apple Home
+   * has an accessory for can be shown; see `lib/apple-home/things.ts`.
+   */
+  appleHome?: boolean;
+  /**
+   * The room above is the one Apple Home has it in. Set by the server when it
+   * follows a move made in the Home app, and cleared when the accessory stops
+   * being shown there. While it is set the room is Apple Home's to decide, as
+   * it is for every real accessory, and Homecast does not offer to change it.
+   */
+  roomFromAppleHome?: boolean;
+  /**
+   * The name above is the one Apple Home has for it. Set by the server once
+   * the relay has read what the Home app calls it, and cleared when the
+   * accessory stops being shown there. While it is set the name is Apple
+   * Home's to decide: a rename there is followed, and Homecast shows the name
+   * without offering to change it.
+   */
+  nameFromAppleHome?: boolean;
 }
 
 export interface BooleanVirtualAccessory extends BaseVirtualAccessory {

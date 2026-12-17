@@ -217,7 +217,7 @@ describe('MCP endpoint (handleMCP)', () => {
     expect(response.result.capabilities).toHaveProperty('tools');
   });
 
-  it('responds to tools/list with exactly 19 tools matching cloud', async () => {
+  it('responds to tools/list with exactly 23 tools matching cloud', async () => {
     const response = JSON.parse(await handleMCP(JSON.stringify({
       jsonrpc: '2.0',
       id: 2,
@@ -227,7 +227,7 @@ describe('MCP endpoint (handleMCP)', () => {
     expect(response.jsonrpc).toBe('2.0');
     expect(response.id).toBe(2);
     const tools = response.result.tools;
-    expect(tools).toHaveLength(19);
+    expect(tools).toHaveLength(23);
 
     const toolNames = tools.map((t: any) => t.name).sort();
     expect(toolNames).toEqual([
@@ -240,10 +240,14 @@ describe('MCP endpoint (handleMCP)', () => {
       'delete_scene',
       'delete_virtual_accessory',
       'get_automations',
+      'get_hc_automation_runs',
+      'get_hc_automation_versions',
       'get_hc_automations',
       'get_history',
       'get_state',
       'query_history',
+      'restore_hc_automation_version',
+      'run_hc_automation',
       'run_scene',
       'set_state',
       'update_automation',
@@ -269,7 +273,8 @@ describe('MCP endpoint (handleMCP)', () => {
     for (const name of ['create_automation', 'get_automations', 'update_automation', 'delete_automation']) {
       expect(byName(name)).toMatch(/HomeKit/);
     }
-    for (const name of ['create_hc_automation', 'get_hc_automations', 'update_hc_automation', 'delete_hc_automation']) {
+    for (const name of ['create_hc_automation', 'get_hc_automations', 'update_hc_automation', 'delete_hc_automation',
+      'run_hc_automation', 'get_hc_automation_versions', 'restore_hc_automation_version']) {
       expect(byName(name)).toMatch(/HOMECAST|Homecast/);
     }
 
@@ -278,6 +283,17 @@ describe('MCP endpoint (handleMCP)', () => {
     expect(byName('create_automation')).toContain('create_hc_automation');
     expect(byName('create_hc_automation')).toMatch(/above|below/);
     expect(byName('create_virtual_accessory')).toContain('create_hc_automation');
+  });
+
+  // Must match the cloud's READ_ONLY_TOOLS / DESTRUCTIVE_TOOLS (test_mcp_alignment.py).
+  it('annotates the run, versions and restore tools as the cloud does', async () => {
+    const response = JSON.parse(await handleMCP(JSON.stringify({ jsonrpc: '2.0', id: 15, method: 'tools/list' })));
+    const tool = (n: string) => response.result.tools.find((t: any) => t.name === n);
+    expect(tool('get_hc_automation_versions').annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+    expect(tool('run_hc_automation').annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
+    expect(tool('restore_hc_automation_version').annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
+    expect(tool('restore_hc_automation_version').inputSchema.required).toEqual(['home', 'id', 'version']);
+    expect(tool('get_hc_automations').inputSchema.properties).toHaveProperty('filter_by_name');
   });
 
   it('delete_scene requires home/name and is destructive', async () => {
@@ -590,6 +606,131 @@ describe('REST endpoint routing (handleREST)', () => {
     expect(result).toHaveProperty('_meta');
     expect(result._meta).toHaveProperty('message');
     expect(result._meta).toHaveProperty('fetched_at');
+  });
+
+  describe('what is on, and a home by its name', () => {
+    // A real home is hundreds of accessories, more than an assistant can be
+    // handed at once: asked "what's on?", one read the whole home, was cut
+    // off, and read it again room by room. `on` returns only what is on.
+    const accessory = (id: string, name: string, room: string, service: string, type: string, value: unknown) => ({
+      id, name, roomName: room, roomId: `ROOM-${room.slice(0, 4).toUpperCase()}`,
+      services: [{ serviceType: service, characteristics: [{ characteristicType: type, value, isWritable: true }] }],
+    });
+    const home = async () => {
+      const { HomeKit } = await import('@/native/homekit-bridge');
+      setAccessoryLimit(null);  // an earlier block leaves a plan limit set
+      (HomeKit.listHomes as any).mockResolvedValue([{ id: 'HOME-BCAB', name: 'George Street' }]);
+      (HomeKit.listAccessories as any).mockResolvedValue([
+        accessory('ACC-0001', 'Lamp', 'Bedroom 2', 'lightbulb', 'power_state', true),
+        accessory('ACC-0002', 'Ceiling', 'Kitchen', 'lightbulb', 'power_state', false),
+        accessory('ACC-0003', 'Kettle', 'Kitchen', 'outlet', 'power_state', false),
+        accessory('ACC-0004', 'Front Door', 'Hallway', 'lock', 'lock_current_state', 1),
+      ]);
+      (HomeKit.listServiceGroups as any).mockResolvedValue([
+        { id: 'GRP-AAAA', name: 'Mixed', accessoryIds: ['ACC-0002', 'ACC-0001'] },
+      ]);
+      return () => {
+        (HomeKit.listHomes as any).mockResolvedValue([]);
+        (HomeKit.listAccessories as any).mockResolvedValue([]);
+        (HomeKit.listServiceGroups as any).mockResolvedValue([]);
+      };
+    };
+    const names = (result: any) => Object.entries(result.george_street_bcab ?? {})
+      .filter(([room]) => !room.startsWith('_'))
+      .flatMap(([, things]) => Object.keys(things as object)).sort();
+
+    it('returns only what is switched on, and only the matching members of a group', async () => {
+      const restore = await home();
+      try {
+        const on = await handleREST({ method: 'GET', path: '/rest/state?home=George%20Street&on=true' }) as any;
+        expect(names(on)).toEqual(['lamp_0001', 'mixed_aaaa']);
+        const group = Object.values(on.george_street_bcab).flatMap((room: any) => Object.entries(room))
+          .find(([key]) => key === 'mixed_aaaa')![1] as any;
+        expect(Object.keys(group.accessories)).toEqual(['lamp_0001']);
+        // Its first member is off, but it is listed because one is on: it says on.
+        expect(group.on).toBe(true);
+
+        // Off leaves out what is on and what cannot be on or off at all (the lock).
+        const off = await handleREST({ method: 'GET', path: '/rest/state?on=false' }) as any;
+        expect(names(off)).toEqual(['ceiling_0002', 'kettle_0003', 'mixed_aaaa']);
+      } finally { restore(); }
+    });
+
+    it('treats an air conditioner that is switched off as off, whatever mode it reports', async () => {
+      // Read from a real relay: one heater-cooler service with `active: 0`
+      // and `current_heater_cooler_state: 2` (heating). The unit was off.
+      const restore = await home();
+      try {
+        const { HomeKit } = await import('@/native/homekit-bridge');
+        const unit = (id: string, name: string, doing: number, active?: boolean) => ({
+          id, name, roomName: 'Bedroom 2', roomId: 'ROOM-BED2',
+          services: [{ serviceType: 'heater_cooler', characteristics: [
+            { characteristicType: 'current_heater_cooler_state', value: doing, isWritable: false },
+            ...(active === undefined ? [] : [{ characteristicType: 'active', value: active, isWritable: true }]),
+          ] }],
+        });
+        (HomeKit.listAccessories as any).mockResolvedValue([
+          unit('ACC-0101', 'Bedroom AC', 2, false),   // says heating, switched off
+          unit('ACC-0102', 'Lounge AC', 2, true),     // heating and switched on
+          unit('ACC-0103', 'Kitchen Heating', 2),     // no power flag: judged by what it is doing
+        ]);
+        (HomeKit.listServiceGroups as any).mockResolvedValue([]);
+        const on = await handleREST({ method: 'GET', path: '/rest/state?on=true' }) as any;
+        expect(names(on)).toEqual(['kitchen_heating_0103', 'lounge_ac_0102']);
+        const off = await handleREST({ method: 'GET', path: '/rest/state?on=false' }) as any;
+        expect(names(off)).toEqual(['bedroom_ac_0101']);
+      } finally { restore(); }
+    });
+
+    it('means one room when asked for it by its exact name, and leaves virtual accessories out of on and off', async () => {
+      const restore = await home();
+      try {
+        const { HomeKit } = await import('@/native/homekit-bridge');
+        (HomeKit.listAccessories as any).mockResolvedValue([
+          accessory('ACC-0001', 'Lamp', 'Bedroom 2', 'lightbulb', 'power_state', true),
+          accessory('ACC-0002', 'Mirror', 'Bedroom 2 Ensuite', 'lightbulb', 'power_state', true),
+          // A mode the home keeps, not a thing switched on in it.
+          { ...accessory('ACC-0003', 'Guest Mode', 'Bedroom 2', 'switch', 'power_state', true), isVirtual: true },
+        ]);
+        (HomeKit.listServiceGroups as any).mockResolvedValue([]);
+        const exact = await handleREST({ method: 'GET', path: '/rest/state?room=Bedroom%202' }) as any;
+        expect(names(exact)).toEqual(['guest_mode_0003', 'lamp_0001']);
+        const part = await handleREST({ method: 'GET', path: '/rest/state?room=bedroom' }) as any;
+        expect(names(part)).toEqual(['guest_mode_0003', 'lamp_0001', 'mirror_0002']);
+        const on = await handleREST({ method: 'GET', path: '/rest/state?on=true' }) as any;
+        expect(names(on)).toEqual(['lamp_0001', 'mirror_0002']);
+        const off = await handleREST({ method: 'GET', path: '/rest/state?on=false' }) as any;
+        expect(names(off)).toEqual([]);
+      } finally { restore(); }
+    });
+
+    it('is offered by the MCP tool as a boolean', async () => {
+      const restore = await home();
+      try {
+        const listed = JSON.parse(await handleMCP(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })));
+        const tool = listed.result.tools.find((t: any) => t.name === 'get_state');
+        expect(tool.inputSchema.properties.filter_by_on.type).toBe('boolean');
+
+        const called = JSON.parse(await handleMCP(JSON.stringify({
+          jsonrpc: '2.0', id: 2, method: 'tools/call',
+          params: { name: 'get_state', arguments: { filter_by_home: 'George Street', filter_by_on: true } },
+        })));
+        const state = JSON.parse(called.result.content[0].text);
+        expect(names(state)).toEqual(['lamp_0001', 'mixed_aaaa']);
+      } finally { restore(); }
+    });
+
+    it('knows a home by the name a person calls it, and says so when there is none', async () => {
+      const restore = await home();
+      try {
+        for (const said of ['George Street', 'george street', 'george_street', 'george_street_bcab']) {
+          const found = await handleREST({ method: 'GET', path: `/rest/state?home=${encodeURIComponent(said)}` }) as any;
+          expect(names(found), said).toHaveLength(5);
+        }
+        const none = await handleREST({ method: 'GET', path: '/rest/state?home=Clitheroe' }) as any;
+        expect(none._meta.message).toBe('No home matches "Clitheroe". Homes: george_street_bcab');
+      } finally { restore(); }
+    });
   });
 
   it('routes GET /rest/accessories', async () => {

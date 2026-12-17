@@ -3,19 +3,18 @@ import { intensityFrom } from '@/lib/widget-tint';
 import { Blinds, ChevronUp, ChevronDown, Square, BatteryLow, BatteryMedium, BatteryFull } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { WidgetCard } from './WidgetCard';
-import { VerticalSlider } from './shared';
+import { VerticalSlider, coveringReading, withLowBattery } from './shared';
 import {
-  coveringMotion,
+  coveringState,
   coveringStatusText,
   coveringStopWrite,
   coveringToggleLabel,
   coveringToggleTarget,
   fromOpenness,
-  hasDeviceStarted,
-  isCommandAbandoned,
-  samePosition,
   usesStandardPositionLogic,
 } from './shared/coveringStatus';
+import { endTransit } from '@/lib/transit';
+import { useLastTransitEnd, useTransit } from '@/hooks/useTransit';
 import { WidgetProps, getCharacteristic, hasServiceType } from './types';
 import { getIconColor } from './iconColors';
 
@@ -27,25 +26,8 @@ const toPositionNumber = (value: any): number => {
   return isNaN(num) ? 0 : num;
 };
 
-/**
- * A position we asked for, and what has come back about it since.
- *
- * `from` is where the blind was when we asked, which is the only way to tell a
- * device that has begun moving from one that has merely been written to.
- * `reflected` is whether the optimistic write has appeared in the accessory we
- * render from — until it has, the target says nothing about our command.
- */
-interface Command {
-  target: number;
-  from: number;
-  reflected: boolean;
-}
-
-/** How long to wait for our own optimistic write to appear before giving up on it. */
-const UNREFLECTED_TIMEOUT_MS = 2000;
-
-/** How long a covering may plausibly still be travelling towards what we asked for. */
-const IN_FLIGHT_TIMEOUT_MS = 90000;
+/** How recently a move must have been withdrawn for the bar to flinch at it. */
+const WITHDRAWN_FLASH_WINDOW_MS = 1000;
 
 // Full-width interactive curtain visualization component
 const CurtainVisualFull: React.FC<{
@@ -188,7 +170,6 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
   hideLabel,
   isHidden,
   showHiddenItems,
-  onToggleShowHidden,
   onShare,
   locationSubtitle,
 }) => {
@@ -198,7 +179,6 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
   const noResponse = !accessory.isReachable;
   const currentPositionChar = getCharacteristic(accessory, 'current_position');
   const targetPositionChar = getCharacteristic(accessory, 'target_position');
-  const positionStateChar = getCharacteristic(accessory, 'position_state');
 
   // Battery info
   const batteryLevelChar = getCharacteristic(accessory, 'battery_level');
@@ -238,105 +218,47 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
   // the motor, so it does not jump to full colour the instant a blind is asked
   // to open and then sit there for the half-minute it actually takes.
   const intensity = intensityFrom(currentPosition, 0, 100);
-  // 0 = Decreasing, 1 = Increasing, 2 = Stopped. Absent has to mean stopped:
-  // parsing a missing characteristic gave 0, which reads as Decreasing, so a
-  // blind that simply doesn't publish position_state claimed to be closing for
-  // ever.
-  const positionState = positionStateChar ? toPositionNumber(positionStateChar.value) : 2;
+  // The move this blind is making, if any — one account shared by every surface
+  // that shows it (lib/transit). It used to be state in this component, and a
+  // tile and its open panel are two of these: the panel you pressed said
+  // "Opening…" while the tile behind it said something else.
+  const transit = useTransit(accessory.id, 'target_position');
+  const lastEnd = useLastTransitEnd(accessory.id, 'target_position');
 
-  const { isMoving, isOpening } = coveringMotion(
-    currentPosition,
-    targetPosition,
-    positionStateChar ? positionState : null,
+  const covering = coveringState({
+    openness: currentPosition,
+    target: targetPosition,
     usesStandardLogic,
-  );
-
-  // The device's own account of moving, kept apart from coveringMotion's — that
-  // one deliberately counts an un-started command as motion so the tile can
-  // respond at once, which is exactly the thing we need to be able to see past
-  // here.
-  const deviceMoving = positionStateChar ? positionState !== 2 : false;
+    transit,
+  });
+  const { moving: isMoving, opening: isOpening } = covering;
 
   const holdPositionChar = getCharacteristic(accessory, 'hold_position');
   const canHoldPosition = holdPositionChar?.isWritable === true;
 
-  // ── What we asked for, and whether it is happening ──────────────────────
+  // ── A write that was thrown away ────────────────────────────────────────
   //
   // The write path is optimistic: target_position lands in the cache before the
-  // relay is even called, and is put back if the call fails. That gives the bar
-  // its instant response, and takes away any way of telling three very
-  // different situations apart — asked and travelling, asked and ignored, and
-  // asked and refused all leave the same target sitting in the cache.
-  //
-  // So remember the command: what we asked for, and where the blind was when we
-  // asked. Everything the widget says about latency is derived from those two
-  // numbers against what has arrived since.
-  const [command, setCommand] = useState<Command | null>(null);
+  // relay is even called, and is put back if the call fails. Since the bar
+  // draws the target, that revert is visible on its own — but silently, and the
+  // bar is the thing the user just touched, so it flinches rather than just
+  // sliding back.
   const [failed, setFailed] = useState(false);
-
-  /** Openness we just wrote — call alongside every target write. */
-  const recordCommand = useCallback((targetOpenness: number) => {
-    setFailed(false);
-    setCommand({ target: targetOpenness, from: currentPosition, reflected: false });
-  }, [currentPosition]);
+  // Where the finger is taking the blind, so the panel's reading follows it.
+  const [dragCoverage, setDragCoverage] = useState<number | null>(null);
 
   useEffect(() => {
-    if (!command) return;
-
-    // Arrived. The blind is where it was asked to be; nothing left to watch.
-    if (samePosition(currentPosition, command.target)) {
-      setCommand(null);
-      return;
-    }
-
-    // Wait for the optimistic write to show up in the accessory before reading
-    // anything into the target. It normally lands in the same render — the
-    // cache is written before the relay is even called — but "the target is not
-    // what I asked for" is indistinguishable from "the target has not caught up
-    // yet", and one of those is a false alarm on every single press. Confirming
-    // first costs nothing and removes the whole class.
-    if (!command.reflected) {
-      if (samePosition(targetPosition, command.target)) {
-        setCommand(c => (c === command ? { ...c, reflected: true } : c));
-        return;
-      }
-      // Never reflected at all: this surface's write did not reach the cache we
-      // are reading. Nothing to watch, and nothing worth reporting either.
-      const timer = setTimeout(() => setCommand(null), UNREFLECTED_TIMEOUT_MS);
-      return () => clearTimeout(timer);
-    }
-
-    // The target was ours and is not any more. Either the write was rejected
-    // and reverted by writeCharacteristic, or something else took the blind
-    // over; both mean the bar is about to slide somewhere the user did not put
-    // it, and it should say so rather than just doing it.
-    if (isCommandAbandoned(command.target, targetPosition)) {
-      setCommand(null);
-      setFailed(true);
-      return;
-    }
-
-    // Accepted, under way, not there yet. A blind can genuinely take a minute,
-    // but past that the command is not in flight any more, it is lost — and a
-    // bar that pulses for ever is worse than one that gives up.
-    // Cleanup below is the guard the timer needs: it cannot outlive the command
-    // that armed it, because any change to one re-runs this effect.
-    const timer = setTimeout(() => setCommand(null), IN_FLIGHT_TIMEOUT_MS);
-    return () => clearTimeout(timer);
-  }, [command, currentPosition, targetPosition]);
-
-  // Clear the failure flash once it has been seen.
-  useEffect(() => {
-    if (!failed) return;
+    // Recent only: the registry remembers the last ending for as long as the
+    // page lives, and a tile mounting an hour later has nothing to flinch at.
+    if (lastEnd?.reason !== 'withdrawn' || Date.now() - lastEnd.at > WITHDRAWN_FLASH_WINDOW_MS) return;
+    setFailed(true);
     const timer = setTimeout(() => setFailed(false), 600);
     return () => clearTimeout(timer);
-  }, [failed]);
+  }, [lastEnd]);
 
-  // Out of the door, but the motor has not turned. This is the state the widget
-  // had no way to show: "Opening" the instant you press is a useful lie, but it
-  // made a blind that never got the message look exactly like one that did.
-  const awaitingStart = command !== null
-    && !hasDeviceStarted(command.from, currentPosition, deviceMoving);
+  // Out of the door, but the motor has not turned: the order is real and
+  // nothing has happened yet, which the bar's target edge pulses to say.
+  const awaitingStart = isMoving && !covering.started;
   const isOpen = currentPosition > 0;
   const hasControls = targetPositionChar?.isWritable;
   // Show expanded controls when not compact and has controls and reachable
@@ -371,8 +293,8 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
 
   // Compact button: Close is colored (matching theme), Open is grey.
   // Keyed on where it is heading, not where it is — see coveringToggleLabel.
-  const compactToggleLabel = coveringToggleLabel(currentPosition, targetPosition, isMoving);
-  const compactToggleTarget = coveringToggleTarget(currentPosition, targetPosition, isMoving);
+  const compactToggleLabel = coveringToggleLabel(covering);
+  const compactToggleTarget = coveringToggleTarget(covering);
   const isCompactCloseButton = compactToggleLabel === 'Close';
   const compactButtonClasses = isCompactCloseButton
     ? (iconStyle === 'colourful' && widgetColors ? `${widgetColors.accent} hover:${widgetColors.accent}/90 text-white` : '')
@@ -381,35 +303,18 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
   const statusText = coveringStatusText(isMoving, isOpening, currentPosition, !awaitingStart);
 
   /**
-   * Is the blind actually going somewhere — enough to spin the tile's ring?
-   *
-   * Deliberately NOT `isMoving`. That one takes a target differing from the
-   * current position as movement, which is what lets the tile say "Opening" the
-   * instant you press, and it is right for a word. It is wrong for a spinner,
-   * because it never expires: a blind that settles three percent short of its
-   * target satisfies it for ever, and a tile that spins for ever is not
-   * reporting progress, it is just broken furniture.
-   *
-   * Both of these end on their own. position_state is the device's own account
-   * and returns to Stopped; `command` is cleared on arrival, on abandonment, or
-   * by its own 90-second cap.
-   */
-  const changingState = deviceMoving || command !== null;
-
-  /**
-   * Ask for a position, in openness terms, and remember that we asked.
+   * Ask for a position, in openness terms.
    *
    * Every control here went through its own `isInvertedBlinds ? 100 - v : v`,
    * which is the kind of expression that is right in five places and inverted
    * in the sixth — and an inverted one drives the blind the wrong way. One door
-   * out, and the command bookkeeping cannot be forgotten at a call site because
-   * it is on the other side of it.
+   * out. Nothing to remember about the command here: the write lands in the
+   * cache, and the move is followed from there for everyone.
    */
   const writeTarget = useCallback((openness: number) => {
     if (isViewOnly) return;
-    recordCommand(openness);
     onSlider(accessory.id, 'target_position', fromOpenness(openness, usesStandardLogic));
-  }, [accessory.id, isViewOnly, onSlider, recordCommand, usesStandardLogic]);
+  }, [accessory.id, isViewOnly, onSlider, usesStandardLogic]);
 
   // hold_position is HomeKit's own answer and plenty of bridges never expose it;
   // it is also write-only, so it needs onSetValue rather than the numeric
@@ -422,15 +327,13 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
    *
    * Mid-travel used to leave one move available — command a different position
    * and wait out the rest of the journey — which is the opposite of what a
-   * blind halfway down a window is for. Clears the command rather than
-   * recording one: stopping is not a place to arrive at, and watching for
-   * arrival at a position the blind is already leaving would flag a phantom
-   * failure the moment it coasted past.
+   * blind halfway down a window is for. The move is called off first: stopping
+   * is not a place to arrive at, and a blind with no position_state would
+   * otherwise go on reading as travelling to where it was last sent.
    */
   const stopCovering = useCallback(() => {
     if (isViewOnly) return;
-    setCommand(null);
-    setFailed(false);
+    endTransit(accessory.id, 'target_position', 'stopped');
     const write = coveringStopWrite(rawCurrentPosition, canStopViaHold);
     if (write.characteristicType === 'hold_position') {
       onSetValue?.(accessory.id, write.characteristicType, write.value);
@@ -449,14 +352,17 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
   // dishonest ones. The value is the target, so the bar answers the finger
   // immediately and never slides backwards; the current position rides along as
   // a ghost, so the part that is merely asked for is drawn as asked-for.
-  const targetCoverage = 100 - targetPosition;
+  // `covering.target`, not the stored target: at rest that is where the blind
+  // stands, so a blind halted half-way draws one plain fill rather than half a
+  // journey still owed.
+  const targetCoverage = 100 - covering.target;
   const currentCoverage = 100 - currentPosition;
 
   // Nothing left to ask for. Keyed on the target, not the current position, so
   // Open also goes quiet while the blind is already on its way open — pressing
   // it again would re-send a request that is already in flight.
-  const atFullyOpen = targetPosition >= 100;
-  const atFullyClosed = targetPosition <= 0;
+  const atFullyOpen = covering.target >= 100;
+  const atFullyClosed = covering.target <= 0;
 
   const subtitle = (
     <span className="flex items-center gap-2">
@@ -483,9 +389,18 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
     <WidgetCard
       title={accessory.name}
       subtitle={subtitle}
+      reading={withLowBattery(
+        coveringReading(covering),
+        isLowBattery || (batteryLevel !== null && batteryLevel < 20),
+      )}
+      panel="tall"
+      // While the finger is down the reading is where it will go.
+      panelReading={dragCoverage !== null ? coveringReading({ openness: 100 - dragCoverage, target: 100 - dragCoverage, moving: false, opening: false, headingKnown: false }) : undefined}
       // The write lands in milliseconds and the motor turns for another half a
       // minute; the ring covers both, so the tile stops looking idle mid-travel.
-      busy={changingState}
+      // It ends on its own: the move is dropped on arrival, when the blind
+      // stops short, or when it never answers.
+      busy={isMoving}
       icon={<Blinds className="h-4 w-4" />}
       isOn={isOpen}
       intensity={intensity}
@@ -507,8 +422,12 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
         //
         // Wider than the beside-the-controls version was: centred in the panel
         // a 132px bar reads as stranded, and this is the control you drag.
-        <div className={`h-[240px] w-full max-w-[200px] ${failed ? 'animate-nudge' : ''}`}>
+        // The chosen panel's tall pill, drawn as the window: sky behind, the
+        // blind hanging from the top with its slats (Rob, 2026-12-04).
+        <div className={`h-[260px] w-[128px] ${failed ? 'animate-nudge' : ''}`}>
           <VerticalSlider
+            bare
+            onDragChange={setDragCoverage}
             // The bar IS the blind: colour is the material, hanging from the top
             // and growing downward as it closes. So it works in coverage, not
             // openness — `invert` anchors the fill to the top and, with it,
@@ -533,7 +452,6 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
             step={5}
             onCommit={(v) => writeTarget(100 - v)}
             disabled={isViewOnly || noResponse}
-            icon={Blinds}
             // A percentage of openness printed on a bar that draws coverage
             // contradicts itself at the ends — "0% Open" across a fully violet
             // bar was why this used to fill upward. At the end stops the readout
@@ -543,8 +461,9 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
               const open = Math.round(100 - v);
               return open >= 100 ? 'Open' : open <= 0 ? 'Closed' : `${open}%`;
             }}
-            fillClassName="bg-violet-400/80"
-            trackClassName="bg-black/10"
+            fillClassName="bg-violet-500"
+            fillStyle={{ backgroundImage: 'repeating-linear-gradient(to bottom, transparent 0 13px, rgba(0,0,0,0.14) 13px 15px)' }}
+            trackClassName="bg-gradient-to-b from-sky-200 to-sky-50"
             className="h-full text-slate-900"
           />
         </div>
@@ -568,7 +487,6 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
       hideLabel={hideLabel}
       isHidden={isHidden}
       showHiddenItems={showHiddenItems}
-      onToggleShowHidden={onToggleShowHidden}
       onShare={onShare}
       locationSubtitle={locationSubtitle}
       headerAction={
@@ -592,11 +510,11 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
         // The bar handles fine positioning; these are the two places you
         // actually want most of the time — until it is moving, at which point
         // the only thing you want that the bar cannot already do is halt it.
-        <div className="flex gap-2">
+        <div className="flex gap-2.5">
           {isMoving ? (
             <Button
               variant="outline"
-              className={`h-11 flex-1 ${getButtonClasses(false)} ${isViewOnly ? 'cursor-not-allowed' : ''}`}
+              className={`h-[46px] flex-1 rounded-2xl border-0 bg-black/[0.08] text-[15px] font-semibold hover:bg-black/[0.12] ${isViewOnly ? 'cursor-not-allowed' : ''}`}
               disabled={noResponse}
               onClick={(e) => {
                 e.stopPropagation();
@@ -608,28 +526,27 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
             </Button>
           ) : (
             <>
+              {/* Two words, Close the filled one: closing is what a blind's
+                  panel is opened for most, as in the chosen design. */}
               <Button
                 variant="outline"
-                className={`h-11 flex-1 ${getButtonClasses(atFullyOpen)} ${isViewOnly ? 'cursor-not-allowed' : ''}`}
+                className={`h-[46px] flex-1 rounded-2xl border-0 bg-black/[0.08] text-[15px] font-semibold hover:bg-black/[0.12] ${isViewOnly ? 'cursor-not-allowed' : ''}`}
                 disabled={noResponse || atFullyOpen}
                 onClick={(e) => {
                   e.stopPropagation();
                   writeTarget(100);
                 }}
               >
-                <ChevronUp className="mr-1 h-4 w-4" />
                 Open
               </Button>
               <Button
-                variant="outline"
-                className={`h-11 flex-1 ${getButtonClasses(atFullyClosed)} ${isViewOnly ? 'cursor-not-allowed' : ''}`}
+                className={`h-[46px] flex-1 rounded-2xl bg-violet-500 text-[15px] font-semibold text-white hover:bg-violet-500/90 ${isViewOnly ? 'cursor-not-allowed' : ''}`}
                 disabled={noResponse || atFullyClosed}
                 onClick={(e) => {
                   e.stopPropagation();
                   writeTarget(0);
                 }}
               >
-                <ChevronDown className="mr-1 h-4 w-4" />
                 Close
               </Button>
             </>
@@ -641,7 +558,7 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
           <div className={`flex-1 ${expanded ? 'h-32' : 'h-24'}`}>
             <CurtainVisualFull
               currentPosition={currentPosition}
-              targetPosition={targetPosition}
+              targetPosition={covering.target}
               onChange={writeTarget}
               disabled={isViewOnly || noResponse}
               accentColor={getAccentColor()}

@@ -33,8 +33,10 @@ const lock = {
       name: 'Aqara Smart Lock U200',
       serviceType: 'lock_mechanism',
       characteristics: [
-        char('lock_current_state', 0, false),
-        char('lock_target_state', 0),
+        // Locked: an unlocked lock's state line is amber on purpose now, and
+        // this fixture is about the tile's ordinary secondary ink.
+        char('lock_current_state', 1, false),
+        char('lock_target_state', 1),
       ],
     },
     {

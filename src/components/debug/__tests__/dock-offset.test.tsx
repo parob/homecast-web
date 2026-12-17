@@ -45,11 +45,9 @@ function renderApp(path = '/portal') {
         selectedHomeId={null}
         selectedRoomId={null}
         selectedCollectionId={null}
-        selectedCollectionGroupId={null}
         onSelectHome={vi.fn()}
         onSelectRoom={vi.fn()}
         onSelectCollection={vi.fn()}
-        onSelectCollectionGroup={vi.fn()}
         onActivate={vi.fn().mockResolvedValue(undefined)}
         renderControl={() => <div>control</div>}
         resolveStatus={(): PinnedTabStatus => 'ready'}

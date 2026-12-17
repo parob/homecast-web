@@ -2,7 +2,7 @@ import React, { memo, useState } from 'react';
 import { intensityFrom } from '@/lib/widget-tint';
 import { Lightbulb, Sun, Palette } from 'lucide-react';
 import { WidgetCard } from './WidgetCard';
-import { SliderControl, ColoredSwitch, ColorControl, VerticalSlider, ColorSwatchRow, mirrorMired, formatMirroredAsKelvin } from './shared';
+import { SliderControl, ColoredSwitch, ColorControl, VerticalSlider, ColorSwatchRow, ColorTempSwatches, mirrorMired, formatMirroredAsKelvin, levelReading } from './shared';
 import { WidgetProps, getCharacteristic } from './types';
 
 export const LightbulbWidget: React.FC<WidgetProps> = memo(({
@@ -29,11 +29,11 @@ export const LightbulbWidget: React.FC<WidgetProps> = memo(({
   hideLabel,
   isHidden,
   showHiddenItems,
-  onToggleShowHidden,
   onShare,
   locationSubtitle,
 }) => {
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [dragBrightness, setDragBrightness] = useState<number | null>(null);
   const powerChar = getCharacteristic(accessory, 'on') || getCharacteristic(accessory, 'power_state');
   const brightnessChar = getCharacteristic(accessory, 'brightness');
   const colorTempChar = getCharacteristic(accessory, 'color_temperature');
@@ -64,6 +64,12 @@ export const LightbulbWidget: React.FC<WidgetProps> = memo(({
 
   const canPickColor = expanded && !!hueChar?.isWritable && !!saturationChar?.isWritable;
   const showHero = expanded && !compact && !!brightnessChar?.isWritable;
+  // An off light's bar is empty, and dragging it up turns the light on at that
+  // level: the panel's one tall control works from either state.
+  const setBrightness = (v: number) => {
+    if (!isOn && v > 0 && powerChar) onToggle(accessory.id, powerChar.type, false);
+    onSlider(accessory.id, 'brightness', v);
+  };
 
   // The bar wears the bulb's own colour, so the control reads as the light
   // rather than as a generic slider. Colour-temperature bulbs get a warm-to-cool
@@ -86,13 +92,15 @@ export const LightbulbWidget: React.FC<WidgetProps> = memo(({
     <WidgetCard
       heroShape="block"
       hero={showHero ? (
-        <div className="h-[240px] w-[132px]">
+        <div className="h-[260px] w-[128px]">
         <VerticalSlider
-          value={brightness ?? 0}
+          bare
+          value={isOn ? (brightness ?? 0) : 0}
           min={brightnessChar.characteristic?.minValue ?? 0}
           max={brightnessChar.characteristic?.maxValue ?? 100}
           step={brightnessChar.characteristic?.stepValue ?? 1}
-          onCommit={(v) => onSlider(accessory.id, 'brightness', v)}
+          onCommit={setBrightness}
+          onDragChange={setDragBrightness}
           disabled={!accessory.isReachable}
           icon={Lightbulb}
           label="Brightness"
@@ -105,6 +113,9 @@ export const LightbulbWidget: React.FC<WidgetProps> = memo(({
       ) : undefined}
       title={accessory.name}
       subtitle={subtitle}
+      reading={levelReading(isOn, brightness)}
+      panel="tall"
+      panelReading={dragBrightness !== null ? levelReading(dragBrightness > 0, dragBrightness) : undefined}
       icon={<Lightbulb className="h-4 w-4" />}
       isOn={isOn}
       intensity={intensity}
@@ -131,7 +142,6 @@ export const LightbulbWidget: React.FC<WidgetProps> = memo(({
       hideLabel={hideLabel}
       isHidden={isHidden}
       showHiddenItems={showHiddenItems}
-      onToggleShowHidden={onToggleShowHidden}
       onShare={onShare}
       locationSubtitle={locationSubtitle}
       headerAction={
@@ -171,6 +181,18 @@ export const LightbulbWidget: React.FC<WidgetProps> = memo(({
             const ctMin = colorTempChar.characteristic?.minValue ?? 140;
             const ctMax = colorTempChar.characteristic?.maxValue ?? 500;
             const currentMired = colorTemp ?? ctMin;
+            // The open panel's: five whites to tap, warm to cool, as designed.
+            if (expanded) {
+              return (
+                <ColorTempSwatches
+                  value={currentMired}
+                  min={ctMin}
+                  max={ctMax}
+                  onSelect={(mired) => onSlider(accessory.id, 'color_temperature', mired)}
+                  disabled={!accessory.isReachable}
+                />
+              );
+            }
             return (
               <div className="space-y-2">
                 <SliderControl

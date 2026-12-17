@@ -59,6 +59,23 @@ export function thisDeviceNoun(): 'iPhone' | 'iPad' | 'Mac' | 'device' {
   return 'device';
 }
 
+/**
+ * Is this device a Mac — the Mac app, or a desktop browser on macOS?
+ *
+ * Not relay capability: a browser on a Mac cannot be the relay, but the person
+ * using it plainly has a Mac, which is all the welcome screen wants to know.
+ * iPadOS Safari presents a Macintosh user agent, so touch points rule it out,
+ * as in `thisDeviceNoun` above.
+ */
+export function isMacDevice(): boolean {
+  if (typeof navigator === 'undefined' || typeof window === 'undefined') return false;
+  if (checkIsInMacApp()) return true;
+  const w = window as Window & { isHomecastIOSApp?: boolean };
+  if (w.isHomecastIOSApp) return false;
+  const ua = navigator.userAgent || '';
+  return /Macintosh/i.test(ua) && (navigator.maxTouchPoints ?? 0) <= 1;
+}
+
 export const isInNativeAppShell = (): boolean =>
   typeof window !== 'undefined' && !!window.isHomecastApp;
 

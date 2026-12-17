@@ -1,7 +1,7 @@
 /**
  * How wide the dashboard's navigation panel is at a given window width.
  *
- * It holds names — rooms, room groups, collections — and it used to be a flat
+ * It holds names — rooms, collections — and it used to be a flat
  * 248px at every window size, so "Downstairs Bathroom" truncated on a 27"
  * display with several hundred unused pixels beside it
  * (parob/homecast-cloud#157).

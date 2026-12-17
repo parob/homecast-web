@@ -150,13 +150,13 @@ test.describe('Edit Layout holds your place', () => {
 
   test('entering does not move the page under you', async ({ page }) => {
     await page.locator('[data-tour="header-menu"]').click();
-    await expect(page.getByRole('menuitem', { name: 'Edit Layout' })).toBeVisible();
-    heldStill(await framesWhile(page, 'Edit Layout'), 2);
+    await expect(page.getByRole('menuitem', { name: 'Edit', exact: true })).toBeVisible();
+    heldStill(await framesWhile(page, 'Edit'), 2);
   });
 
   test('and Done puts it back without scrolling you down', async ({ page }) => {
     await page.locator('[data-tour="header-menu"]').click();
-    await page.getByRole('menuitem', { name: 'Edit Layout' }).click();
+    await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
     await expect(page.locator('[data-testid="edit-layout-bar"]')).toBeVisible();
     await page.waitForTimeout(700);
 
@@ -181,7 +181,7 @@ test.describe('Edit Layout holds your place', () => {
    */
   test('and Done from the bottom of the page does not scroll you up past it', async ({ page }) => {
     await page.locator('[data-tour="header-menu"]').click();
-    await page.getByRole('menuitem', { name: 'Edit Layout' }).click();
+    await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
     await expect(page.locator('[data-testid="edit-layout-bar"]')).toBeVisible();
     await page.waitForTimeout(700);
 

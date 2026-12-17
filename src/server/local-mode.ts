@@ -285,6 +285,11 @@ const NEVER_LOCAL = new Set([
   'camera.live.start',
   'camera.live.keepalive',
   'camera.live.stop',
+  // Hosting a home's Apple Home bridge is the relay's. A phone serving its own
+  // HomeKit must never be a second copy of it.
+  'appleHome.serveAll',
+  'appleHome.serve',
+  'appleHome.stop',
 ]);
 
 /** Answered locally only when the cloud cannot answer at all. See above. */

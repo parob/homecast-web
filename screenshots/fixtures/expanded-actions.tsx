@@ -9,23 +9,25 @@ import type { HomeKitAccessory } from '../../src/native/homekit-bridge';
 import '../../src/index.css';
 
 /**
- * The real expanded panel, at the width it was reported from, so the action
- * row can be photographed and measured rather than described.
+ * The real expanded panel, at the width it was reported from, so its ⋯ and
+ * what is behind it can be photographed and measured rather than described.
  *
- * Every action in the cluster is reached through the context that really gates
+ * Every action in the menu is reached through the context that really gates
  * it — Analytics through `SharedHistoryProvider`, Edit and Delete through
  * `VirtualAccessoryEditProvider`, and pinning through `PinnedTabsProvider`,
  * which is switched on so that "the panel offers no Pin" is a fact about the
  * panel rather than about a missing provider — because the point of the fixture
  * is the list `WidgetCard` builds, not a list handed to `ExpandedActionBar` by
  * the test. Price & Deals is the one exception: its gate is an Apollo query,
- * and a fifth pill proves nothing the fourth doesn't.
+ * and a fifth item proves nothing the fourth doesn't.
  *
- * `?virtual=1` adds Edit and Delete, which is the widest the cluster ever gets.
- * `?sizes=1` offers the three tile sizes, which is what put a Size button in
- * the row on the screen this fixture is a picture of.
- * `?immersive=1` is the landscape camera, where the row shares its line with
- * the accessory's name and the close control rather than sitting under a hero.
+ * `?virtual=1` adds Edit and Delete, the longest the menu ever gets.
+ * `?sizes=1` offers the three tile sizes, which is what once put a Size button
+ * on the panel.
+ * `?power=1` gives the header an Off | On of its own, as a speaker's or a
+ * purifier's has, which moves under the header once ⋯ takes the corner.
+ * `?immersive=1` is the landscape camera, where ⋯ shares its line with the
+ * accessory's name and the close control rather than sitting over a header.
  *
  * The `PinnedTabsProvider` stays although the panel no longer offers Pin
  * (homecast-cloud#173): it is what used to put the pill there, so a guard that
@@ -38,6 +40,7 @@ const params = new URLSearchParams(location.search);
 const virtual = params.get('virtual') === '1';
 const sizes = params.get('sizes') === '1';
 const immersive = params.get('immersive') === '1';
+const power = params.get('power') === '1';
 
 const accessory: HomeKitAccessory = {
   id: 'front-door',
@@ -106,7 +109,9 @@ function Panel() {
       heroShape="block"
       heroStack
       heroImmersive={immersive}
-      headerAction={immersive ? <button aria-label="Close" style={{ width: 28, height: 28, borderRadius: 999, background: 'rgba(255,255,255,0.2)' }} /> : undefined}
+      headerAction={immersive
+        ? <button aria-label="Close" style={{ width: 28, height: 28, borderRadius: 999, background: 'rgba(255,255,255,0.2)' }} />
+        : power ? <button aria-label="Power" data-power style={{ width: 96, height: 32, borderRadius: 999, background: 'rgba(0,0,0,0.1)' }}>Off | On</button> : undefined}
       size="regular"
       sizeOptions={sizes ? ['regular', 'large', 'tall'] : undefined}
       onSizeChange={() => {}}

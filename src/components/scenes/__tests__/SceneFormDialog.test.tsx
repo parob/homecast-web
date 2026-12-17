@@ -21,6 +21,7 @@ vi.mock('@/lib/config', () => ({
 
 import { SceneFormDialog } from '../SceneFormDialog';
 import { GET_ACCESSORIES, GET_HOMES } from '@/lib/graphql/queries';
+import { UPDATE_SCENE } from '@/lib/graphql/mutations';
 import type { HomeKitScene } from '@/lib/graphql/types';
 
 const HOME_ID = 'HOME-1111';
@@ -162,10 +163,10 @@ describe('SceneFormDialog action editor', () => {
     await waitFor(() => expect(off.className).toContain('bg-primary'));
   });
 
-  it('opens the searchable device picker from "Add devices"', async () => {
+  it('opens the searchable device picker from "Add accessories"', async () => {
     renderDialog();
 
-    fireEvent.click(await screen.findByRole('button', { name: /add devices/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /add accessories/i }));
 
     expect(await screen.findByPlaceholderText(/search accessories/i)).toBeTruthy();
   });
@@ -173,7 +174,7 @@ describe('SceneFormDialog action editor', () => {
   it('hides the home filter when the scene\'s home is the only one', async () => {
     renderDialog();
 
-    fireEvent.click(await screen.findByRole('button', { name: /add devices/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /add accessories/i }));
     await screen.findByPlaceholderText(/search accessories/i);
 
     const filters = screen.getAllByRole('combobox').map(el => el.textContent);
@@ -184,7 +185,7 @@ describe('SceneFormDialog action editor', () => {
   it('adds a picked device pre-set to a sensible action', async () => {
     renderDialog();
 
-    fireEvent.click(await screen.findByRole('button', { name: /add devices/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /add accessories/i }));
     fireEvent.click(await screen.findByRole('button', { name: /reading lamp/i }));
     fireEvent.click(screen.getByRole('button', { name: /done/i }));
 
@@ -217,7 +218,7 @@ describe('SceneFormDialog action editor', () => {
     expect(screen.getByText('Brightness')).toBeTruthy();
     expect(screen.getByText('10%')).toBeTruthy();
     expect(screen.queryByRole('slider')).toBeNull();
-    expect(screen.queryByRole('button', { name: /add devices/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /add accessories/i })).toBeNull();
   });
 });
 
@@ -325,5 +326,156 @@ describe('SceneFormDialog when an action names a device that is not in the list'
     renderDialog(scene([{ accessoryId: 'acc-lamp', characteristicType: 'brightness', targetValue: 30 }]));
 
     expect(await screen.findByText('Reading Lamp')).toBeTruthy();
+  });
+});
+
+
+describe('SceneFormDialog: how a scene looks and where it shows', () => {
+  const ROOMS = [{ id: 'ROOM-1', name: 'Living Room' }, { id: 'ROOM-2', name: 'Hallway' }];
+  const movie = () => scene([{ accessoryId: 'ACC-LAMP', characteristicType: 'brightness', targetValue: '100' }]);
+
+  function renderWith(props: Partial<React.ComponentProps<typeof SceneFormDialog>>, extraMocks: unknown[] = []) {
+    return render(
+      <MockedProvider mocks={[...mocks, ...extraMocks] as never}>
+        <SceneFormDialog open onOpenChange={() => {}} homeId={HOME_ID} rooms={ROOMS} {...props} />
+      </MockedProvider>,
+    );
+  }
+
+  const updateMock = {
+    request: { query: UPDATE_SCENE, variables: () => true },
+    result: { data: { updateScene: { id: 'SCENE-1', name: 'Movie Night', actionCount: 1 } } },
+  };
+
+  it('offers neither where the layout cannot be written', async () => {
+    renderWith({ scene: movie() });
+    await screen.findByText('Reading Lamp');
+    expect(screen.queryByLabelText('Change icon and colour')).toBeNull();
+    expect(screen.queryByLabelText('Scene location')).toBeNull();
+  });
+
+  it('says where Automatic lands, from what the scene sets', async () => {
+    renderWith({ scene: movie(), onSaveAppearance: vi.fn() });
+    await screen.findByText('Reading Lamp');
+    // One room's accessories: Automatic means that room.
+    expect(screen.getByLabelText('Scene location').textContent).toContain('Automatic · Living Room');
+  });
+
+  it('saves a picked icon with the scene, in one go', async () => {
+    const onSaveAppearance = vi.fn();
+    renderWith({ scene: movie(), onSaveAppearance }, [updateMock]);
+    await screen.findByText('Reading Lamp');
+
+    fireEvent.click(screen.getByLabelText('Change icon and colour'));
+    fireEvent.click(screen.getByRole('radio', { name: 'Moon' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(onSaveAppearance).toHaveBeenCalledTimes(1));
+    const [sceneId, appearance] = onSaveAppearance.mock.calls[0];
+    expect(sceneId).toBe('SCENE-1');
+    // The default for a scene of only lights is the bulb, in yellow: the icon
+    // was changed and the colour was not.
+    expect(appearance).toEqual({
+      style: { icon: 'moon', color: 'yellow' },
+      fallback: { icon: 'lightbulb', color: 'yellow' },
+      place: 'automatic',
+    });
+  });
+
+  it('stores no style when none was picked, so the default can keep following the scene', async () => {
+    const onSaveAppearance = vi.fn();
+    renderWith({ scene: movie(), onSaveAppearance }, [updateMock]);
+    await screen.findByText('Reading Lamp');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(onSaveAppearance).toHaveBeenCalledTimes(1));
+    expect(onSaveAppearance.mock.calls[0][1].style).toBeUndefined();
+  });
+
+  it('lets a scene Apple Home owns keep its own icon, and saves only that', async () => {
+    const onSaveAppearance = vi.fn();
+    const builtIn = { ...movie(), actionSetType: 'HMActionSetTypeSleep' } as HomeKitScene;
+    renderWith({ scene: builtIn, onSaveAppearance });
+    await screen.findByText('Reading Lamp');
+
+    expect(screen.getByText(/Its icon and where it shows are yours to set here/)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Change icon and colour'));
+    fireEvent.click(screen.getByRole('radio', { name: 'Sun' }));
+    // No mutation is mocked: nothing about the scene itself is sent.
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(onSaveAppearance).toHaveBeenCalledWith('SCENE-1', expect.objectContaining({
+      style: { icon: 'sun', color: 'indigo' },
+    }));
+  });
+});
+
+describe('SceneFormDialog: setting a scene from the room as it is', () => {
+  const movie = () => scene([{ accessoryId: 'ACC-LAMP', characteristicType: 'brightness', targetValue: '100' }]);
+
+  it('resets every value to what the accessory is doing now', async () => {
+    renderDialog(movie());
+    await screen.findByText('Reading Lamp');
+    expect(screen.getByText('100%')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use what is on now' }));
+
+    // The lamp is at 40.
+    expect(await screen.findByText('40%')).toBeTruthy();
+    expect(screen.queryByText('100%')).toBeNull();
+  });
+
+  it('starts a new scene from the actions it is handed', async () => {
+    render(
+      <MockedProvider mocks={mocks as never}>
+        <SceneFormDialog
+          open onOpenChange={() => {}} homeId={HOME_ID}
+          initialActions={[{ accessoryId: 'ACC-LAMP', characteristicType: 'brightness', targetValue: 25 }]}
+        />
+      </MockedProvider>,
+    );
+    expect(await screen.findByText('Reading Lamp')).toBeTruthy();
+    expect(screen.getByText('25%')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Create' })).toBeTruthy();
+  });
+
+  it('groups accessories under the room each is in', async () => {
+    renderDialog(scene([
+      { accessoryId: 'ACC-LAMP', characteristicType: 'brightness', targetValue: '100' },
+      { accessoryId: 'ACC-LOCK', characteristicType: 'lock_target_state', targetValue: '1' },
+    ]));
+    await screen.findByText('Reading Lamp');
+    expect(screen.getByText('Living Room')).toBeTruthy();
+    expect(screen.getByText('Hallway')).toBeTruthy();
+  });
+});
+
+describe('SceneFormDialog: Test', () => {
+  it('runs the actions as they stand, without saving', async () => {
+    const onTest = vi.fn().mockResolvedValue(undefined);
+    render(
+      <MockedProvider mocks={mocks as never}>
+        <SceneFormDialog
+          open onOpenChange={() => {}} homeId={HOME_ID} onTest={onTest}
+          scene={scene([{ accessoryId: 'ACC-LAMP', characteristicType: 'brightness', targetValue: '100' }])}
+        />
+      </MockedProvider>,
+    );
+    await screen.findByText('Reading Lamp');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Test' }));
+
+    await waitFor(() => expect(onTest).toHaveBeenCalledTimes(1));
+    expect(onTest.mock.calls[0][0]).toBe('Movie Night');
+    expect(onTest.mock.calls[0][1]).toEqual([
+      expect.objectContaining({ accessoryId: 'ACC-LAMP', characteristicType: 'brightness', targetValue: 100 }),
+    ]);
+  });
+
+  it('is not offered where there is nothing to run it with', async () => {
+    renderDialog(scene([{ accessoryId: 'ACC-LAMP', characteristicType: 'brightness', targetValue: '100' }]));
+    await screen.findByText('Reading Lamp');
+    expect(screen.queryByRole('button', { name: 'Test' })).toBeNull();
   });
 });

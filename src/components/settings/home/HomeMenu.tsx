@@ -1,0 +1,159 @@
+import type { ComponentType } from 'react';
+import { useQuery } from '@apollo/client/react';
+import { useAppleHome, useAppleHomeThings } from '@/components/apple-home/useAppleHome';
+import { useHomeMembers } from '@/components/home-members/useHomeMembers';
+import {
+  HomeStatusDot, useHomeConnectionWords,
+} from '@/components/layout/status/HomeConnectionSummary';
+import { useAuth } from '@/contexts/AuthContext';
+import { useNotificationMutes } from '@/hooks/useNotificationMutes';
+import { stateLabel } from '@/lib/apple-home/info';
+import { isCommunity } from '@/lib/config';
+import { GET_HISTORY_STORAGE_STATS, GET_HOME_CAMERAS_ENABLED } from '@/lib/graphql/queries';
+import type { HistoryStorageStatsData, HomeKitHome } from '@/lib/graphql/types';
+import { buildMemberRows } from '@/lib/home-members';
+import { HOME_PAGE_LABEL, type HomePageId } from '@/lib/home-settings-sections';
+import { homeMenuSharingValue } from '@/lib/home-menu-values';
+import { thisDeviceNoun } from '@/lib/platform';
+import { SettingsCard, SettingsIconTile, SettingsNavRow } from '../kit';
+import { useShareLinks } from '../ShareLinks';
+import { sharingLinkCount } from '../sharing-list';
+
+/**
+ * A home's menu, as a page: the phone's first stop for a home.
+ *
+ * A desktop lists a home's pages in Settings' side menu, under its name. A
+ * phone has no side menu, so the same pages are rows here — and since the
+ * rows have room, each says how things stand: "Recording", "On", "3 people ·
+ * 2 links". Most visits to a home's settings are to check one of those, and
+ * end on this screen.
+ *
+ * Every value is read from the cache its own page fills, with the page's own
+ * query, so opening the menu and then a page asks the server once.
+ */
+
+interface RowProps {
+  home: HomeKitHome;
+  cloudManaged: boolean;
+}
+
+function SharingValue({ home }: RowProps) {
+  // The member list is given to owners and admins only; for anyone else the
+  // row counts the links, which is all its page shows them.
+  const canSeePeople = !isCommunity && (!home.role || home.role === 'owner' || home.role === 'admin');
+  const { user } = useAuth();
+  const { members, loading } = useHomeMembers(home.id, { skip: !canSeePeople });
+  const { groups } = useShareLinks();
+  const links = sharingLinkCount(groups, home.name);
+  // Everyone with the home, the owner and the signed-in person included: the
+  // rows its People group lists.
+  const isOwner = !home.role || home.role === 'owner';
+  const rows = buildMemberRows({
+    members, ownerEmail: home.ownerEmail || (isOwner ? user?.email : undefined), selfEmail: user?.email,
+  });
+  const people = canSeePeople && !(loading && members.length === 0) ? rows.length : null;
+  return <>{homeMenuSharingValue(people, links)}</>;
+}
+
+function AnalyticsValue({ home }: RowProps) {
+  const { data } = useQuery<{ historyStorageStats: HistoryStorageStatsData }>(
+    GET_HISTORY_STORAGE_STATS,
+    { variables: { homeId: home.id }, fetchPolicy: 'cache-first' },
+  );
+  if (!data?.historyStorageStats) return null;
+  return <>{data.historyStorageStats.enabled ? 'Recording' : 'Off'}</>;
+}
+
+function CamerasValue({ home, cloudManaged }: RowProps) {
+  const { data } = useQuery<{ homeCamerasEnabled: boolean | null }>(GET_HOME_CAMERAS_ENABLED, {
+    variables: { homeId: home.id },
+    fetchPolicy: 'cache-first',
+    errorPolicy: 'ignore',
+    skip: !cloudManaged,
+  });
+  if (!cloudManaged) return <>Homecast Cloud only</>;
+  if (!data) return null;
+  return <>{data.homeCamerasEnabled === true ? 'On' : 'Off'}</>;
+}
+
+function AppleHomeValue({ home }: RowProps) {
+  const { info } = useAppleHome(home.id);
+  const { shownCount } = useAppleHomeThings(home.id, { skip: !info.available });
+  if (!info.available) return null;
+  const added = info.state !== 'not_added' && info.state !== 'adding';
+  return <>{stateLabel(info.state)}{added && shownCount > 0 && <> · {shownCount} shown</>}</>;
+}
+
+function NotificationsValue({ home }: RowProps) {
+  const { fingerprint, deviceMuted, isMuted } = useNotificationMutes();
+  // A browser has no push, so there is nothing to say about it.
+  if (!fingerprint) return null;
+  const noun = thisDeviceNoun();
+  const device = noun === 'device' ? 'this device' : `this ${noun}`;
+  return <>{deviceMuted || isMuted('home', home.id) ? `Off for ${device}` : `On for ${device}`}</>;
+}
+
+const VALUE: Partial<Record<HomePageId, ComponentType<RowProps>>> = {
+  sharing: SharingValue,
+  analytics: AnalyticsValue,
+  cameras: CamerasValue,
+  appleHome: AppleHomeValue,
+  notifications: NotificationsValue,
+};
+
+/**
+ * The home, at the head of its own menu: its mark, its name, and the verdict
+ * on it — "Online", through what, and how much it has. The dialog's bar leaves
+ * the name to this card.
+ */
+function HomeVerdict({ home }: { home: HomeKitHome }) {
+  const { words } = useHomeConnectionWords(home);
+  // The status word, not the sentence: the name is the line above.
+  const facts: string[] = [words.status];
+  if (words.through) facts.push(words.through);
+  facts.push(`${home.accessoryCount ?? 0} ${home.accessoryCount === 1 ? 'accessory' : 'accessories'}`);
+  return (
+    <SettingsCard>
+      <div className="flex flex-col items-center px-4 pb-5 pt-6 text-center" data-testid="home-menu-verdict">
+        <SettingsIconTile icon="homes" size="hero" />
+        <h2 className="mt-3 max-w-full break-words text-[1.375rem] font-bold leading-tight tracking-tight" data-testid="home-menu-name">{home.name}</h2>
+        <p className="mt-1.5 max-w-full text-balance text-sm text-muted-foreground" data-testid="home-menu-facts">
+          <span className="mr-1.5 inline-flex align-middle"><HomeStatusDot home={home} /></span>
+          {facts.join(' · ')}
+        </p>
+      </div>
+    </SettingsCard>
+  );
+}
+
+export function HomeMenu({ home, pages, cloudManaged, onOpen }: {
+  home: HomeKitHome;
+  /** The home's pages, from `useHomePages`. */
+  pages: readonly HomePageId[];
+  cloudManaged: boolean;
+  onOpen: (page: HomePageId) => void;
+}) {
+  return (
+    <>
+      <HomeVerdict home={home} />
+      <SettingsCard>
+        <nav aria-label={`${home.name} settings`} className="divide-y divide-border" data-testid="home-menu">
+          {pages.filter(page => page !== 'overview').map(page => {
+            const Value = VALUE[page];
+            return (
+              <SettingsNavRow
+                key={page}
+                testId={`home-menu-${page}`}
+                valueTestId={`home-menu-${page}-value`}
+                icon={page}
+                label={HOME_PAGE_LABEL[page]}
+                value={Value && <span className="truncate"><Value home={home} cloudManaged={cloudManaged} /></span>}
+                onClick={() => onOpen(page)}
+              />
+            );
+          })}
+        </nav>
+      </SettingsCard>
+    </>
+  );
+}

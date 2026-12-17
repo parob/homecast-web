@@ -38,8 +38,10 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { getPrimaryServiceType } from '@/components/widgets';
+import { getRoomIcon } from '@/components/widgets/roomIcons';
 import { getDisplayName } from '@/lib/graphql/types';
 import type { HomeKitAccessory, HomeKitHome, HomeKitServiceGroup } from '@/lib/graphql/types';
+import { sameId, type PickableRoom } from '@/lib/collection-items';
 import { createFuse, fuseSearch } from '@/lib/fuzzySearch';
 import { TEXT_SCALE_BASE_PX } from '@/lib/text-scale';
 
@@ -103,6 +105,16 @@ export const ROW_HEIGHT_REM =
   ROW_PADDING_Y_REM * 2 + ROW_TITLE_LINE_REM + ROW_SUBTITLE_LINE_REM;
 const ROW_HEIGHT = ROW_HEIGHT_REM * TEXT_SCALE_BASE_PX;
 
+/**
+ * The second line of a row. Where rooms are offered too, it leads with what
+ * the row is — "Room", "Accessory", "Group" — since one tap adds a room and
+ * everything in it, and another adds one thing; elsewhere it is where the
+ * accessory is and what kind it is, as it always was.
+ */
+function subtitle(parts: Array<string | undefined | false>): string {
+  return parts.filter(Boolean).join(' · ');
+}
+
 const AccessoryRow = memo(function AccessoryRow({
   accessory,
   isSelected,
@@ -110,6 +122,7 @@ const AccessoryRow = memo(function AccessoryRow({
   icon: Icon,
   displayName,
   homeName,
+  kindFirst,
   onToggle,
 }: {
   accessory: HomeKitAccessory;
@@ -118,6 +131,7 @@ const AccessoryRow = memo(function AccessoryRow({
   icon: LucideIcon;
   displayName: string;
   homeName?: string;
+  kindFirst?: boolean;
   onToggle: (id: string) => void;
 }) {
   return (
@@ -133,9 +147,41 @@ const AccessoryRow = memo(function AccessoryRow({
       <div className="flex-1 min-w-0">
         <div className="truncate">{displayName}</div>
         <div className="text-xs text-muted-foreground truncate">
-          {homeName && `${homeName} · `}
-          {accessory.roomName}
-          {accessory.category && ` · ${accessory.category}`}
+          {kindFirst
+            ? subtitle([homeName, 'Accessory', accessory.roomName])
+            : subtitle([homeName, accessory.roomName, accessory.category])}
+        </div>
+      </div>
+    </button>
+  );
+});
+
+const RoomRow = memo(function RoomRow({
+  room,
+  isSelected,
+  homeName,
+  onToggle,
+}: {
+  room: PickableRoom;
+  isSelected: boolean;
+  homeName?: string;
+  onToggle: (room: PickableRoom) => void;
+}) {
+  const Icon = getRoomIcon(room.name);
+  return (
+    <button
+      onClick={() => onToggle(room)}
+      data-testid="picker-room"
+      className="w-full flex items-center gap-3 pl-4 pr-3 py-1.5 rounded-md text-left text-sm transition-colors hover:bg-muted"
+    >
+      <div className={`h-4 w-4 rounded border flex items-center justify-center shrink-0 ${isSelected ? 'bg-primary border-primary' : 'border-muted-foreground'}`}>
+        {isSelected && <Check className="h-3 w-3 text-primary-foreground" />}
+      </div>
+      <Icon className="h-4 w-4 text-muted-foreground shrink-0" />
+      <div className="flex-1 min-w-0">
+        <div className="truncate">{room.name}</div>
+        <div className="text-xs text-muted-foreground truncate">
+          {subtitle([homeName, 'Room', 'follows what\'s in it'])}
         </div>
       </div>
     </button>
@@ -149,6 +195,7 @@ const ServiceGroupRow = memo(function ServiceGroupRow({
   homeName,
   roomLabel,
   memberCount,
+  kindFirst,
   onToggle,
 }: {
   group: HomeKitServiceGroup;
@@ -157,6 +204,7 @@ const ServiceGroupRow = memo(function ServiceGroupRow({
   homeName?: string;
   roomLabel?: string;
   memberCount: number;
+  kindFirst?: boolean;
   onToggle: (id: string) => void;
 }) {
   return (
@@ -172,9 +220,9 @@ const ServiceGroupRow = memo(function ServiceGroupRow({
       <div className="flex-1 min-w-0">
         <div className="truncate">{group.name}</div>
         <div className="text-xs text-muted-foreground truncate">
-          {homeName && `${homeName} · `}
-          {roomLabel && `${roomLabel} · `}
-          Group of {memberCount}
+          {kindFirst
+            ? subtitle([homeName, 'Group', roomLabel])
+            : subtitle([homeName, roomLabel, `Group of ${memberCount}`])}
         </div>
       </div>
     </button>
@@ -202,6 +250,15 @@ export interface AccessoryPickerProps {
    * triggers and actions — need the members, or a grouped device is unreachable.
    */
   showGroupedAccessories?: boolean;
+  /**
+   * Whole rooms to offer as well, listed first. A collection takes these: a
+   * room in a collection follows whatever is in it. Rows then say what they
+   * are ("Room", "Accessory") before where they are.
+   */
+  rooms?: PickableRoom[];
+  /** Rooms already chosen, by id in any shape. */
+  selectedRoomIds?: Set<string>;
+  onToggleRoom?: (room: PickableRoom) => void;
 }
 
 export function AccessoryPicker({
@@ -217,7 +274,11 @@ export function AccessoryPicker({
   onToggleServiceGroup,
   serviceGroupHomeMap,
   showGroupedAccessories = false,
+  rooms,
+  selectedRoomIds,
+  onToggleRoom,
 }: AccessoryPickerProps) {
+  const offersRooms = !!rooms && !!onToggleRoom;
   const [searchQuery, setSearchQuery] = useState('');
   const [filterHome, setFilterHome] = useState<string>('all');
   const [filterRoom, setFilterRoom] = useState<string>('all');
@@ -240,9 +301,12 @@ export function AccessoryPicker({
    * effect and whose other settings emptied the list.
    */
   const availableHomes = useMemo(() => {
-    const present = new Set(accessories.map(a => a.homeId).filter(Boolean));
+    const present = new Set([
+      ...accessories.map(a => a.homeId),
+      ...(rooms ?? []).map(r => r.homeId),
+    ].filter(Boolean));
     return (homes ?? []).filter(h => present.has(h.id));
-  }, [homes, accessories]);
+  }, [homes, accessories, rooms]);
   // With nothing to choose between, the Home filter is noise — drop it and let
   // Room filter directly (it's otherwise gated on picking a home first).
   const singleHome = availableHomes.length <= 1;
@@ -263,8 +327,11 @@ export function AccessoryPicker({
         }
       }
     }
+    for (const room of rooms ?? []) {
+      if (filterHome === 'all' || room.homeId === filterHome) roomMap.set(room.id, room.name);
+    }
     return Array.from(roomMap.entries()).map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
-  }, [accessories, filterHome]);
+  }, [accessories, rooms, filterHome]);
 
   // Get unique types/categories
   const availableTypes = useMemo(() => {
@@ -306,6 +373,23 @@ export function AccessoryPicker({
     if (!searchQuery) return dropdownFiltered;
     return fuseSearch(accessoryFuse, searchQuery);
   }, [accessoryFuse, searchQuery, dropdownFiltered]);
+
+  // Rooms: by name and home. A room has no type, so a type filter leaves none.
+  const searchableRooms = useMemo(() =>
+    (rooms ?? []).map(room => ({
+      ...room,
+      _searchText: `${room.name} ${getHomeName(room.homeId) || room.homeName || ''}`,
+    })),
+    [rooms, getHomeName]
+  );
+  const roomFuse = useMemo(() => createFuse(searchableRooms, ['_searchText']), [searchableRooms]);
+  const filteredRooms = useMemo(() => {
+    if (!offersRooms || filterType !== 'all') return [] as PickableRoom[];
+    let list: PickableRoom[] = searchQuery ? fuseSearch(roomFuse, searchQuery) : (rooms ?? []);
+    if (filterHome !== 'all') list = list.filter(room => room.homeId === filterHome);
+    if (filterRoom !== 'all') list = list.filter(room => sameId(room.id) === sameId(filterRoom));
+    return list;
+  }, [offersRooms, rooms, roomFuse, searchQuery, filterHome, filterRoom, filterType]);
 
   /**
    * A HomeKit service group carries no home, room or type of its own — only
@@ -418,9 +502,15 @@ export function AccessoryPicker({
   }, [accessories]);
 
   // Combine service groups + accessories into a single virtual list
-  type VirtualItem = { type: 'group'; data: HomeKitServiceGroup } | { type: 'accessory'; data: HomeKitAccessory };
+  type VirtualItem =
+    | { type: 'room'; data: PickableRoom }
+    | { type: 'group'; data: HomeKitServiceGroup }
+    | { type: 'accessory'; data: HomeKitAccessory };
   const virtualItems = useMemo<VirtualItem[]>(() => {
     const items: VirtualItem[] = [];
+    for (const room of filteredRooms) {
+      items.push({ type: 'room', data: room });
+    }
     for (const group of filteredServiceGroups) {
       items.push({ type: 'group', data: group });
     }
@@ -428,7 +518,7 @@ export function AccessoryPicker({
       items.push({ type: 'accessory', data: accessory });
     }
     return items;
-  }, [filteredServiceGroups, dedupedAccessories]);
+  }, [filteredRooms, filteredServiceGroups, dedupedAccessories]);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
@@ -448,7 +538,7 @@ export function AccessoryPicker({
         <div className="relative px-3 pr-[48px] pt-3">
           <Search className="absolute left-[22px] top-[22px] h-4 w-4 text-muted-foreground" />
           <Input
-            placeholder="Search accessories..."
+            placeholder={offersRooms ? 'Search rooms & accessories...' : 'Search accessories...'}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="pl-8 h-9"
@@ -500,12 +590,28 @@ export function AccessoryPicker({
           </div>
         ) : virtualItems.length === 0 ? (
           <div className="p-4 text-center text-sm text-muted-foreground">
-            No accessories found
+            {offersRooms ? 'Nothing found' : 'No accessories found'}
           </div>
         ) : (
           <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
             {virtualizer.getVirtualItems().map((vItem) => {
               const item = virtualItems[vItem.index];
+              if (item.type === 'room') {
+                const room = item.data;
+                return (
+                  <div
+                    key={`room-${room.id}`}
+                    style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: ROW_HEIGHT, transform: `translateY(${vItem.start}px)` }}
+                  >
+                    <RoomRow
+                      room={room}
+                      isSelected={selectedRoomIds?.has(sameId(room.id)) ?? false}
+                      homeName={singleHome ? undefined : (getHomeName(room.homeId) || room.homeName)}
+                      onToggle={onToggleRoom!}
+                    />
+                  </div>
+                );
+              }
               if (item.type === 'group') {
                 const group = item.data;
                 const isSelected = selectedServiceGroupIds?.has(group.id) ?? false;
@@ -523,6 +629,7 @@ export function AccessoryPicker({
                       homeName={singleHome ? undefined : homeName}
                       roomLabel={meta?.roomLabel}
                       memberCount={meta?.members.length ?? group.accessoryIds.length}
+                      kindFirst={offersRooms}
                       onToggle={handleGroupToggle}
                     />
                   </div>
@@ -544,6 +651,7 @@ export function AccessoryPicker({
                     icon={meta?.icon ?? CircleDot}
                     displayName={meta?.displayName ?? accessory.name}
                     homeName={singleHome ? undefined : homeNameMap.get(accessory.homeId || '')}
+                    kindFirst={offersRooms}
                     onToggle={onToggle}
                   />
                 </div>
@@ -553,12 +661,13 @@ export function AccessoryPicker({
         )}
       </div>
       <div className="p-2 border-t text-xs text-muted-foreground text-center shrink-0">
-        {filteredServiceGroups.length > 0 && `${filteredServiceGroups.length} groups · `}
+        {filteredRooms.length > 0 && `${filteredRooms.length} ${filteredRooms.length === 1 ? 'room' : 'rooms'} · `}
+        {filteredServiceGroups.length > 0 && `${filteredServiceGroups.length} ${filteredServiceGroups.length === 1 ? 'group' : 'groups'} · `}
         {dedupedAccessories.length} accessories
         {limit !== undefined
           ? ` · ${usedSlots ?? selectedIds.size} / ${limit} selected${limitReached ? ' · Maximum reached' : ''}`
-          : (selectedIds.size > 0 || (selectedServiceGroupIds?.size ?? 0) > 0)
-            ? ` · ${selectedIds.size + (selectedServiceGroupIds?.size ?? 0)} selected`
+          : (selectedIds.size > 0 || (selectedServiceGroupIds?.size ?? 0) > 0 || (offersRooms && (selectedRoomIds?.size ?? 0) > 0))
+            ? ` · ${selectedIds.size + (selectedServiceGroupIds?.size ?? 0) + (offersRooms ? (selectedRoomIds?.size ?? 0) : 0)} selected`
             : ''
         }
       </div>

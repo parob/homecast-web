@@ -9,8 +9,9 @@ import {
   ContextMenuSeparator,
   ContextMenuItem,
 } from '@/components/ui/context-menu';
-import { Trash2, Eye, EyeOff, Share2, Bug, Pencil, Tag, LineChart, Check } from 'lucide-react';
+import { Trash2, Eye, EyeOff, Share2, Bug, Pencil, Tag, LineChart, Check, House } from 'lucide-react';
 import { useLayoutEdit } from '@/contexts/LayoutEditContext';
+import { useDeveloperMode } from '@/contexts/DeveloperModeContext';
 import { PinTabMenuItem } from '@/components/shared/PinTabMenuItem';
 import { TileEditActions, HiddenLabel, type PrimaryEditAction, type SizeEditAction } from '@/components/shared/EditActions';
 import type { PinnedTab } from '@/lib/pinned-tabs';
@@ -22,14 +23,20 @@ import { getDisplayName } from '@/lib/graphql/types';
 import { getAllCharacteristics, formatCharacteristicType, formatCharacteristicValue, getAccessoryDisplayName, ServiceType } from './types';
 import { getIconColor, IconStyle, IconColor, DEFAULT_ICON_COLOR } from './iconColors';
 import { PendingRing } from './shared/PendingRing';
+import { PanelReading, TileNameAndReading, type TileReading } from './shared/TileReading';
 import { accessoryKey } from '@/lib/pending-writes';
 import { useDragHandle } from '@/components/shared/SortableItem';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useDeals } from '@/contexts/DealsContext';
 import { useHistory } from '@/contexts/HistoryContext';
+import { useAppleHomeShow } from '@/contexts/AppleHomeShowContext';
+import { isTileAccessory } from '@/lib/apple-home/tile-rooms';
 import { usePinnedTabs } from '@/contexts/PinnedTabsContext';
 import { WidgetWrapper } from './WidgetWrapper';
-import ExpandedActionBar, { type ExpandedAction } from './ExpandedActionBar';
+import { ExpandedActionMenu, type ExpandedAction } from './ExpandedActionMenu';
+import { launchAgent, useAgentAvailable, type AgentLaunch } from '@/lib/agent-launch';
+import { AgentIcon } from '@/components/icons/AgentIcon';
+import { dismissExpandedOverlays, useExpandedOverlayWidth } from '@/components/shared/ExpandedOverlay';
 import { WIDGET_SIZE_LABELS, type WidgetSize } from '@/lib/widget-sizes';
 import { useTileTone } from './useTileTone';
 
@@ -51,7 +58,20 @@ export interface WidgetColorContextType {
    * answer and children read it rather than guessing.
    */
   onDark: boolean;
+  /**
+   * The tile's accessory in the pending-write registry, so a control inside
+   * it can show the same "on its way" as the ring round its icon.
+   */
+  pendingKey?: string;
+  /**
+   * Inside an open panel laid out as one tall control (`panel="tall"`): the
+   * controls under it take their large size.
+   */
+  tallPanel?: boolean;
 }
+
+/** A tall panel's width, phone and desktop alike: one column, as designed. */
+const TALL_PANEL_WIDTH = 330;
 
 export const WidgetColorContext = createContext<WidgetColorContextType>({
   colors: DEFAULT_ICON_COLOR,
@@ -76,6 +96,24 @@ export const WidgetInteractionContext = createContext<WidgetInteractionContextTy
 interface WidgetCardProps {
   title: string;
   subtitle?: React.ReactNode;
+  /**
+   * What the accessory is doing now, as the tile's largest words — see
+   * shared/TileReading. Given, it replaces `subtitle` on the tile (not in the
+   * open panel, which keeps the sentence). Left out, the tile shows the
+   * subtitle as before: for things with no state to report, like a button.
+   */
+  reading?: TileReading;
+  /**
+   * How the open panel is laid out. `tall` is the chosen design (Rob,
+   * 2026-12-04, "A · One tall control"): the name and room at the top with ⋯
+   * for Analytics and the rest, the reading large and centred, the hero under
+   * it, then the widget's own power control, large, then its children.
+   * Lights, fans, locks, thermostats and blinds use it; left out, the panel is
+   * laid out as before.
+   */
+  panel?: 'tall';
+  /** The reading a tall panel shows, where it differs from the tile's. */
+  panelReading?: TileReading;
   icon: React.ReactNode;
   isOn?: boolean;
   isReachable?: boolean;
@@ -88,6 +126,12 @@ interface WidgetCardProps {
    * off, so a tile can be recoloured but never animated.
    */
   colorOverride?: IconColor;
+  /**
+   * The icon is saying something needs you — an unlocked lock — so it is drawn
+   * at full strength even though the tile is off. Off icons are otherwise
+   * faded, which would turn the warning into a muddy tint.
+   */
+  iconNeedsYou?: boolean;
   headerAction?: React.ReactNode;
   children?: React.ReactNode;
   childrenVisible?: boolean;
@@ -101,6 +145,11 @@ interface WidgetCardProps {
   hero?: React.ReactNode;
   /** Camera background plus an in-flow age label; never behind expanded controls. */
   collapsedPreview?: React.ReactNode;
+  /**
+   * The preview is the whole card and says its own name (a Homecast tile):
+   * the card's name is not written over it.
+   */
+  previewBare?: boolean;
   /**
    * How many grid cells this tile occupies (see lib/widget-sizes.ts).
    *
@@ -195,6 +244,12 @@ interface WidgetCardProps {
   /** Edit the accessory itself, for accessories we own rather than HomeKit. */
   onEdit?: () => void;
   editLabel?: string;
+  /**
+   * What Agent is opened with from this card, in place of words that name the
+   * accessory: a tile hands over itself. Also puts the action in the
+   * right-click menu, beside Edit. Shown only where there is an Agent.
+   */
+  agentAction?: { label: string; launch: AgentLaunch };
   /** Label for remove action (e.g., "Remove from Collection", "Remove from Group") */
   removeLabel?: string;
   /** Callback to hide accessory */
@@ -206,7 +261,6 @@ interface WidgetCardProps {
   /** Whether hidden items are currently being shown */
   showHiddenItems?: boolean;
   /** Callback to toggle showing hidden items */
-  onToggleShowHidden?: () => void;
   /** Callback to share this accessory */
   onShare?: () => void;
   /** When true, controls are disabled and show as view-only */
@@ -218,16 +272,21 @@ interface WidgetCardProps {
 export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>(({
   title,
   subtitle,
+  reading,
+  panel,
+  panelReading,
   icon,
   isOn = false,
   isReachable = true,
   colorOverride,
+  iconNeedsYou = false,
   headerAction,
   children,
   childrenVisible,
   overlayContent,
   hero,
   collapsedPreview,
+  previewBare,
   size = 'regular',
   sizeOptions,
   onSizeChange,
@@ -256,12 +315,12 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   onRemove,
   onEdit,
   editLabel,
+  agentAction,
   removeLabel,
   onHide,
   hideLabel,
   isHidden = false,
   showHiddenItems,
-  onToggleShowHidden,
   onShare,
   disabled = false,
   locationSubtitle,
@@ -269,6 +328,7 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   // Read interaction context (provided by shared views for view-only mode)
   const interactionCtx = useContext(WidgetInteractionContext);
   const { historyAvailable, openHistory } = useHistory();
+  const appleHomeShow = useAppleHomeShow();
   const canShowHistory = !!accessory && historyAvailable(accessory);
   // Read from context rather than adding a prop: there are 28 widget
   // components forwarding WidgetProps, and threading one through all of them
@@ -277,6 +337,7 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   // forgotten prop silently stops the tile re-rendering.
   const { isTracked, openPriceHistory } = useDeals();
   const canShowPrices = !!accessory && isTracked(accessory);
+  const agentAvailable = useAgentAvailable();
 
   const effectiveDisabled = disabled || interactionCtx.disabled || false;
   const effectiveOnDisabledClick = interactionCtx.onDisabledClick;
@@ -321,6 +382,11 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   // the compact stacked controls.
   const isMobile = useIsMobile();
   const showHero = !!hero && expanded && !effectiveCompact;
+  // The chosen panel: one column, the same width on a phone and a desktop.
+  const tallPanel = panel === 'tall' && expanded && !effectiveCompact;
+  // Only a tall panel asks: a camera's card asks for its own width, and a
+  // card that sent "no preference" here would clear it.
+  useExpandedOverlayWidth(TALL_PANEL_WIDTH, tallPanel);
   const heroPortrait = heroStack || isMobile !== false;
 
   // Edit Layout is for arranging, not operating. A tile that still toggled under
@@ -385,7 +451,7 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   // Icon opacity: more visible when off but reachable, very faded when not responding
   const iconOpacityClass = !isReachable
     ? 'opacity-20 grayscale'  // No Response: very faded
-    : (!effectiveIsOn ? 'opacity-70' : '');  // Off but reachable: slightly faded, On: full
+    : (!effectiveIsOn && !iconNeedsYou ? 'opacity-70' : '');  // Off but reachable: slightly faded, On or needing you: full
 
   // Effective subtitle - show "No Response" when device is not reachable
   // When locationSubtitle is provided, show it as a second line or after the main subtitle
@@ -421,7 +487,36 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   );
 
   // Compact mode header content - vertical layout matching preview style
-  const compactHeaderContent = (
+  // Declared up here because the camera tile's layout below reads it.
+  const sized = size !== 'regular';
+  // A tile that is both bigger than Regular and showing its picture.
+  const sizedPreview = sized && showTilePreview;
+
+  // A camera tile (camera tile design 1, Rob, 2026-12-04): the picture is the
+  // tile, the name sits at its foot on the shade the picture already carries,
+  // and how old the picture is sits top right. No icon over the sky.
+  //
+  // The same two rows as every other tile — one the icon's height, then the
+  // name and a line — so a camera at Regular is exactly as tall as the tiles
+  // beside it at any text size. At Tall or Large the rows spread to the top
+  // and the foot. Not positioned itself: the picture fills the card header,
+  // and a positioned box here would hold it inside the padding.
+  const previewTileContent = (
+    <div data-camera-tile-layout="" className={`flex flex-col justify-between gap-2 ${sized ? 'h-full' : ''}`}>
+      <div className={`flex min-w-0 items-start justify-end ${effectiveCompact ? 'h-8' : 'h-9'}`}>{collapsedPreview}</div>
+      {/* Kept in the layout, so the card is the height of its neighbours, and not drawn. */}
+      <div className={previewBare ? 'invisible min-w-0' : 'relative z-10 min-w-0'}>
+        <CardTitle className={`truncate font-semibold ${sized ? 'text-base leading-tight' : 'text-xs'}`}>
+          {displayTitle}
+        </CardTitle>
+        <CardDescription className={`mt-0.5 truncate ${sized ? 'text-xs' : 'text-[10px]'}`}>
+          {effectiveSubtitle || '\u00A0'}
+        </CardDescription>
+      </div>
+    </div>
+  );
+
+  const compactHeaderContent = showTilePreview ? previewTileContent : (
     <div className="space-y-2">
       <div className="flex items-start justify-between">
         <div className={showTilePreview ? 'relative z-10 shrink-0' : undefined}>{iconElement}</div>
@@ -446,12 +541,18 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
             and iOS shells' global `user-select: none`, and on a tile it did
             exactly that \u2014 a drag or a long-press highlighted the name. The
             wrapper's select-none can't outrank it, so the opt-in has to go. */}
-        <CardTitle className="text-xs font-medium truncate">
-          {displayTitle}
-        </CardTitle>
-        <CardDescription className={`text-[10px] mt-0.5 ${showTilePreview ? 'truncate' : ''}`}>
-          {effectiveSubtitle || '\u00A0'}
-        </CardDescription>
+        {reading ? (
+          <TileNameAndReading title={displayTitle} reading={reading} isReachable={isReachable} location={locationSubtitle} />
+        ) : (
+          <>
+            <CardTitle className="text-xs font-medium truncate">
+              {displayTitle}
+            </CardTitle>
+            <CardDescription className={`text-[10px] mt-0.5 ${showTilePreview ? 'truncate' : ''}`}>
+              {effectiveSubtitle || '\u00A0'}
+            </CardDescription>
+          </>
+        )}
       </div>
     </div>
   );
@@ -470,6 +571,11 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
     <div className="flex min-w-0 gap-2.5 items-center">
       {withIcon && <div className={showTilePreview ? 'relative z-10 shrink-0' : undefined}>{iconElement}</div>}
       <div className={`min-w-0 flex-1 ${showTilePreview ? 'relative z-10' : ''}`}>
+        {/* The reading on the tile; the open panel keeps the sentence, because
+            the panel's own controls already show the number large. */}
+        {reading && !expanded ? (
+          <TileNameAndReading title={displayTitle} reading={reading} isReachable={isReachable} location={locationSubtitle} />
+        ) : (
         <div className={!effectiveSubtitle && !multiLineTitle ? 'translate-y-2' : 'translate-y-0'}>
           {/* `break-words` is what makes the two-line clamp end in an ellipsis.
               Without it a word longer than the column — "Conditioner" beside a
@@ -494,6 +600,7 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
             </CardDescription>
           </div>
         </div>
+        )}
       </div>
     </div>
   );
@@ -533,7 +640,11 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
       : null;
 
   const showEditActions = editMode || (isHidden && !!onHide);
-  const editTab: PinnedTab | null = editMode && accessory
+  // A tile is not pinned: a pinned tab is found again among the home's
+  // accessories, and a tile's stand-in is only ever in its room's grid.
+  const isHomecastTile = isTileAccessory(accessory);
+  const pinnable = !!accessory && !isHomecastTile;
+  const editTab: PinnedTab | null = editMode && accessory && pinnable
     ? { type: 'accessory', id: accessory.id, name: accessory.name, homeId: accessory.homeId }
     : null;
 
@@ -542,7 +653,6 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   // `sized` is deliberately not `size !== 'regular'` at every call site — the
   // card is asked for one decision and reuses it, so the card, the wrapper and
   // the header cannot end up disagreeing about whether this tile stretches.
-  const sized = size !== 'regular';
   const offeredSizes = sizeOptions ?? [];
   const canResize = !!onSizeChange && offeredSizes.length > 1;
   // One round button in a cluster of round buttons, so it cycles rather than
@@ -634,6 +744,8 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
     expanded,
     heroDense: showHero && !heroPortrait,
     onDark: tileOnDarkWallpaper,
+    pendingKey: accessory ? accessoryKey(accessory.id) : undefined,
+    tallPanel,
   };
 
   // A widget can pass children that render nothing: a fan whose only secondary
@@ -685,6 +797,51 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   if (onShare) {
     expandedActions.push({ key: 'share', icon: 'share', label: 'Share', onClick: onShare });
   }
+  // Tiles manage publication in Edit Tile. Keep the shortcut in both menus
+  // for accessories, where it creates a reading tile or shares a virtual one.
+  const appleHomeState = appleHomeShow.offered && accessory && !isHomecastTile
+    ? appleHomeShow.stateOf(accessory) : null;
+  if (appleHomeState && accessory) {
+    expandedActions.push({
+      key: 'apple-home',
+      icon: 'appleHome',
+      label: 'Show in Apple Home',
+      checked: appleHomeState.shown,
+      onClick: () => appleHomeShow.flip(accessory),
+    });
+  }
+  // Ask Agent about this accessory. Only where there is an Agent: a Community
+  // build has none, and a cloud account only has it once the server says so.
+  //
+  // The words are a start, not a question — it names the accessory so the
+  // person can finish with "why is this on?" without saying which one. And
+  // the panel closes first: Agent's pane sits under it, so opening Agent with
+  // the panel still up would look like the button did nothing.
+  if (agentAvailable && agentAction) {
+    expandedActions.push({
+      key: 'agent',
+      icon: 'agent',
+      label: 'Agent',
+      ariaLabel: agentAction.label,
+      onClick: () => {
+        dismissExpandedOverlays();
+        launchAgent(agentAction.launch);
+      },
+    });
+  } else if (agentAvailable && accessory) {
+    // The name on the tile, which is the one the person knows it by.
+    const about = accessory.roomName ? `About ${displayTitle} in ${accessory.roomName}: ` : `About ${displayTitle}: `;
+    expandedActions.push({
+      key: 'agent',
+      icon: 'agent',
+      label: 'Agent',
+      ariaLabel: 'Ask Agent',
+      onClick: () => {
+        dismissExpandedOverlays();
+        launchAgent({ text: about, send: false });
+      },
+    });
+  }
   // Pin is deliberately NOT here, for the same reason Size is not: it was a
   // third route to one setting. On a phone — the only place pinning is offered
   // at all, `Dashboard`'s `enabled: isPhone` — Edit Layout's badge already
@@ -725,37 +882,121 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
     });
   }
 
-  // The whole card is the hero, with its chrome floating on top. Deliberately
-  // not a variant of the stacked branch below: that one's job is to give the
-  // header, the hero and the actions each their own band, and every rule in it
-  // is about sharing height between them. Here there is nothing to share.
+  // Camera controls float over the feed. A tile can draw right up to its
+  // edges, so its header takes its natural height above the drawing.
   const immersive = showHero && heroImmersive;
-
-  const immersiveInner = (
-    <div
-      className="relative overflow-hidden rounded-[inherit]"
-      onClick={(e) => e.stopPropagation()}
-      onPointerDown={(e) => e.stopPropagation()}
-    >
-      <div className={`${noResponseClass} ${hiddenClass}`}>{hero}</div>
-      {/* One bar, top-aligned: name on the left, actions and the close control
-          on the right. The gradient is what keeps a white name legible over a
-          daylit doorway — the image underneath is not ours to choose. */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-2 bg-gradient-to-b from-black/75 via-black/40 to-transparent px-3 pb-10 pt-2 [&_.text-muted-foreground]:!text-white/80 [&_h3]:!text-white [&_p]:!text-white/80">
-        <div className="pointer-events-auto min-w-0 flex-1">{renderHeaderContent(false)}</div>
-        <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
-          {/* `mt-0` undoes the row's stacked-layout top margin: here it is not
-              sitting under anything. */}
-          {expandedActions.length > 0 && (
-            <div className="[&>div]:!mt-0"><ExpandedActionBar actions={expandedActions} onDark /></div>
-          )}
-          {effectiveHeaderAction}
-        </div>
-      </div>
+  const roomLine = locationSubtitle ?? accessory?.roomName ?? null;
+  const immersiveActions = (
+    <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
+      {expandedActions.length > 0 && (
+        <ExpandedActionMenu actions={expandedActions} title={displayTitle} onDark />
+      )}
+      {effectiveHeaderAction}
     </div>
   );
 
-  const cardInner = immersive ? immersiveInner : (
+  const immersiveInner = (
+    // Keep the picture and its letterboxing dark. Room controls have their own surface.
+    <div
+      className="relative overflow-hidden rounded-[inherit] bg-[#0b0f14]"
+      onClick={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      <div className={`relative ${noResponseClass} ${hiddenClass}`}>
+        {isHomecastTile && (
+          <div data-tile-header className="flex items-center justify-between gap-2 py-3 pl-4 pr-3 text-white">
+            <div className="min-w-0">
+              <CardTitle className="line-clamp-2 break-words text-[18px] leading-tight">{displayTitle}</CardTitle>
+              {roomLine && <p className="mt-0.5 break-words text-xs leading-tight text-white/70">{roomLine}</p>}
+            </div>
+            {immersiveActions}
+          </div>
+        )}
+        {hero}
+        {!isHomecastTile && (
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-2 bg-gradient-to-b from-black/75 via-black/40 to-transparent px-3 pb-10 pt-2 [&_.text-muted-foreground]:!text-white/80 [&_h3]:!text-[18px] [&_h3]:!font-semibold [&_h3]:!text-white [&_p]:!text-white/80">
+            <div className="pointer-events-auto min-w-0 flex-1 pl-1 pt-1">{renderHeaderContent(false)}</div>
+            {immersiveActions}
+          </div>
+        )}
+      </div>
+      {/* What sits under the picture: a camera's room. White ink on the dark
+          card, whatever the tile around it would have chosen. */}
+      {children && showChildren && (
+        <div
+          data-immersive-below=""
+          style={{ ['--tile-ink' as string]: '#ffffff', ['--tile-secondary' as string]: 'rgba(255,255,255,0.68)', ['--tile-alert' as string]: '#fcd34d' }}
+          className="text-white"
+        >
+          {children}
+        </div>
+      )}
+    </div>
+  );
+
+  // The chosen panel (see `panel`). One column, top to bottom, and nothing in
+  // the header's corner but ⋯: the power control is under the hero, where the
+  // thumb already is, instead of crowding the name until it was cut off
+  // ("Ceiling L…", Rob's screenshot of 2026-12-04).
+  const tallReading = panelReading ?? reading;
+  const tallInner = (
+    <div
+      data-tall-panel=""
+      className="relative flex flex-col gap-4 p-5"
+      onClick={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      <div className={`flex items-start gap-3 ${expandedActions.length > 0 ? 'pr-11' : ''}`}>
+        {iconElement}
+        <div className="min-w-0 pt-0.5">
+          <CardTitle className="break-words text-[17px] font-semibold leading-tight tracking-normal">{displayTitle}</CardTitle>
+          {roomLine && <p className="mt-0.5 truncate text-[13px]">{roomLine}</p>}
+        </div>
+      </div>
+      {expandedActions.length > 0 && (
+        <div className="absolute right-5 top-5">
+          <ExpandedActionMenu actions={expandedActions} title={displayTitle} onDark={tileOnDarkWallpaper} />
+        </div>
+      )}
+      <div className={`relative flex flex-col gap-4 ${noResponseClass} ${hiddenClass} ${effectiveDisabled ? 'pointer-events-none' : ''}`}>
+        {tallReading && <PanelReading reading={tallReading} isReachable={isReachable} />}
+        {hero && <div className="flex justify-center">{hero}</div>}
+        {effectiveHeaderAction && <div className="flex justify-center">{effectiveHeaderAction}</div>}
+        {children && showChildren && <div className="space-y-3">{children}</div>}
+      </div>
+      {effectiveDisabled && effectiveOnDisabledClick && (
+        <div
+          className="absolute inset-0 z-50 pointer-events-auto cursor-default"
+          onClick={(e) => { e.stopPropagation(); effectiveOnDisabledClick(); }}
+        />
+      )}
+    </div>
+  );
+
+  // An open classic panel — a switch, a sensor, a speaker, a virtual
+  // accessory — carries the same ⋯ as the tall ones, in the header's corner.
+  // When it does, a control that used to stand there (an Off | On) moves to
+  // its own centred row under the header, as on the tall panels: the corner
+  // holding both cut the name short on a phone.
+  const panelMenu = expanded && !effectiveCompact && expandedActions.length > 0;
+  const headerActionBelow = panelMenu && !!effectiveHeaderAction && !showTilePreview;
+  const headerActionNode = effectiveHeaderAction && (
+    <div
+      className={`relative z-10 shrink-0 ${effectiveDisabled ? 'pointer-events-none' : ''}`}
+      onClick={headerActionBelow ? (e) => e.stopPropagation() : undefined}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      {effectiveHeaderAction}
+      {effectiveDisabled && effectiveOnDisabledClick && (
+        <div
+          className="absolute inset-0 z-50 pointer-events-auto cursor-default"
+          onClick={(e) => { e.stopPropagation(); effectiveOnDisabledClick(); }}
+        />
+      )}
+    </div>
+  );
+
+  const cardInner = tallPanel ? tallInner : immersive ? immersiveInner : (
     <>
       {/* `h-full` on a sized tile is what turns a bigger cell into a bigger
           picture. `collapsedPreview` is `absolute inset-0`, so it fills its
@@ -765,10 +1006,16 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
           Nothing else changes: the title and the age caption stay in the
           header row exactly where they already sit. */}
       <CardHeader className={`${sized ? 'h-full' : ''} ${effectiveCompact ? 'p-3' : `${expanded ? 'p-5' : 'p-4'} ${showChildren ? (tightContent ? 'pb-0' : 'pb-2') : (expanded ? 'pb-5' : 'pb-4')}`} ${showTilePreview ? 'relative [&_h3]:!text-white [&_p]:!text-white/80 [&_.text-muted-foreground]:!text-white/80' : ''}`}>
-        {effectiveCompact ? (
-          // Compact mode - vertical layout with switch inside
+        {effectiveCompact || sizedPreview || (previewBare && showTilePreview) ? (
+          // Compact mode - vertical layout with switch inside.
+          // Also a sized camera tile with compact tiles off: the full-size row
+          // (disc, name, age, all on one line) is a strip across the top of a
+          // picture several times its height, so the bigger tile takes the
+          // layout the compact one already has — age top right, name at the
+          // foot — which `compactHeaderContent` is whenever there is a preview.
           <div
-            className={`${noResponseClass} ${hiddenClass} ${isDragging ? '!cursor-grabbing' : '!cursor-pointer'}`}
+            // Full height on a resized tile, so a camera's name can sit at the foot.
+            className={`${sized ? 'h-full' : ''} ${noResponseClass} ${hiddenClass} ${isDragging ? '!cursor-grabbing' : '!cursor-pointer'}`}
             {...(dragHandle?.attributes || {})}
             {...(dragHandle?.listeners || {})}
           >
@@ -784,31 +1031,23 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
             >
               {headerContent}
             </div>
-            {(effectiveHeaderAction || showTilePreview) && (
+            {((effectiveHeaderAction && !headerActionBelow) || showTilePreview) && (
               <div className={`min-w-0 shrink-0 ${showTilePreview ? 'flex max-w-[35%] flex-col items-end' : ''}`}>
-                {effectiveHeaderAction && <div
-                  className={`relative z-10 shrink-0 ${effectiveDisabled ? 'pointer-events-none' : ''}`}
-                  onPointerDown={(e) => e.stopPropagation()}
-                >
-                  {effectiveHeaderAction}
-                  {effectiveDisabled && effectiveOnDisabledClick && (
-                    <div
-                      className="absolute inset-0 z-50 pointer-events-auto cursor-default"
-                      onClick={(e) => { e.stopPropagation(); effectiveOnDisabledClick(); }}
-                    />
-                  )}
-                </div>}
+                {!headerActionBelow && headerActionNode}
                 {showTilePreview && collapsedPreview}
               </div>
+            )}
+            {panelMenu && (
+              <ExpandedActionMenu actions={expandedActions} title={displayTitle} onDark={tileOnDarkWallpaper} />
             )}
           </div>
         )}
       </CardHeader>
-      {expanded && expandedActions.length > 0 && !children && !showHero && (
-        // Content-less widgets (a plain switch, a sensor tile) render no
-        // CardContent at all — they still get their actions.
-        <div className="px-5 pb-5 -mt-2">
-          <ExpandedActionBar actions={expandedActions} onDark={tileOnDarkWallpaper} />
+      {headerActionBelow && (
+        // Above the content, not after it: a speaker's volume or a purifier's
+        // modes follow from whether it is on at all.
+        <div className={`flex justify-center px-5 ${(children || showHero) && showChildren ? 'pb-1' : 'pb-5'}`}>
+          {headerActionNode}
         </div>
       )}
       {(children || showHero) && (
@@ -860,11 +1099,6 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
                 />
               )}
             </div>
-            {expanded && expandedActions.length > 0 && (
-              // Corner cluster, not a header icon: the top-right slot belongs
-              // to the widget's own control.
-              <ExpandedActionBar actions={expandedActions} onDark={tileOnDarkWallpaper} />
-            )}
           </CardContent>
         </AnimatedCollapse>
       )}
@@ -881,18 +1115,24 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   // menu puts `pointer-events: none` on the body, which would kill the drag.
   // By context, not by prop — same reasoning as useDeals above.
   const pins = usePinnedTabs();
-  const canPin = pins.enabled && !!accessory;
+  const canPin = pins.enabled && pinnable;
   // On touch, hiding is Edit Layout's job — the tile carries a ⊘ badge there, so
-  // the menu doesn't repeat it. Desktop has no edit mode and keeps both items.
+  // the menu doesn't repeat it. Desktop has no edit mode and keeps Hide here.
+  // Show Hidden Items is not a tile's business: it is one switch for the whole
+  // dashboard, and it lives in the top-right menu.
   const { touchMode } = useLayoutEdit();
   const menuOnHide = touchMode ? undefined : onHide;
-  const menuOnToggleShowHidden = touchMode ? undefined : onToggleShowHidden;
+  const developerMode = useDeveloperMode();
 
   // `canResize` belongs in this list or Size is unreachable on the one tile
   // that has nothing else in its menu — the menu is not rendered at all unless
   // something wants to be in it, so a size-only widget would silently have no
   // desktop route. Caught by a fixture whose camera had no other menu items.
-  const hasContextMenuContent = hasCharacteristics || homeName || accessory?.roomName || effectiveOnRemove || effectiveOnEdit || menuOnHide || menuOnToggleShowHidden || onShare || onDebug || canShowPrices || canShowHistory || canPin || canResize;
+  // Developer Mode only: see the menu below.
+  const showReadout = developerMode && hasCharacteristics;
+  // What the menu is about, said once at the top: the tile, then where it is.
+  const menuTitle = [accessory?.name, homeName, accessory?.roomName].filter(Boolean).join(' · ');
+  const hasContextMenuContent = showReadout || menuTitle || effectiveOnRemove || effectiveOnEdit || menuOnHide || onShare || onDebug || canShowPrices || canShowHistory || canPin || canResize;
   if (hasContextMenuContent && !touchMode && !editMode && !isDragging && !disableTooltip) {
     return (
       <WidgetColorContext.Provider value={colorContextValue}>
@@ -909,18 +1149,27 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
                 {cardInner}
               </Card>
             </ContextMenuTrigger>
-            <ContextMenuContent className="w-56">
-              {(homeName || accessory?.roomName) && (
+            {/* A click in the tile's menu is not a click on the tile. The menu is
+                portalled, but React bubbles through portals, so without this
+                every choice also reached whatever the tile sits in — and the
+                compact dashboard opens a tile from its wrapper's click. Choosing
+                a size opened the camera's viewer on top of the tile being
+                resized. */}
+            <ContextMenuContent className="w-56" onClick={(e) => e.stopPropagation()}>
+              {menuTitle && (
                 <>
                   <ContextMenuLabel className="text-xs text-muted-foreground font-normal">
-                    {homeName && accessory?.roomName
-                      ? `${homeName} · ${accessory.roomName}`
-                      : homeName || accessory?.roomName}
+                    {menuTitle}
                   </ContextMenuLabel>
                   <ContextMenuSeparator />
                 </>
               )}
-              {characteristics.length > 5 ? (
+              {/* The raw readout — "Power State: Yes", "Color Temperature: 320".
+                  It used to open every tile's menu, above the two or three
+                  things the menu is for; the tile already says what a person
+                  wants to know ("80% brightness"). It is still one switch away
+                  for anyone checking what the relay reports. */}
+              {showReadout && (characteristics.length > 5 ? (
                 <ScrollArea className="h-[180px]">
                   {characteristics.map((char, i) => (
                     <div key={i} className="flex justify-between px-2 py-1.5 text-sm">
@@ -940,8 +1189,8 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
                     <span>{formatCharacteristicValue(char.type, char.value)}</span>
                   </div>
                 ))
-              )}
-              {(onShare || effectiveOnRemove || effectiveOnEdit || onHide || onDebug) && characteristics.length > 0 && <ContextMenuSeparator />}
+              ))}
+              {(onShare || effectiveOnRemove || effectiveOnEdit || onHide || onDebug) && showReadout && <ContextMenuSeparator />}
               {effectiveOnEdit && (
                 <ContextMenuItem onClick={effectiveOnEdit}>
                   <Pencil className="h-4 w-4 mr-2" />
@@ -949,6 +1198,12 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
                       per-widget prop; now the editor arrives by context, and
                       the card already knows whether this is one of ours. */}
                   {editLabel || (isVirtualAccessory ? 'Edit Virtual Accessory' : 'Edit Accessory')}
+                </ContextMenuItem>
+              )}
+              {agentAvailable && agentAction && (
+                <ContextMenuItem onClick={() => launchAgent(agentAction.launch)}>
+                  <AgentIcon className="h-4 w-4 mr-2" />
+                  {agentAction.label}
                 </ContextMenuItem>
               )}
               {onShare && (
@@ -997,6 +1252,12 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
                   Price &amp; Deals
                 </ContextMenuItem>
               )}
+              {appleHomeState && accessory && (
+                <ContextMenuItem onClick={() => appleHomeShow.flip(accessory)}>
+                  <House className="h-4 w-4 mr-2" />
+                  {appleHomeState.shown ? 'Remove from Apple Home' : 'Show in Apple Home'}
+                </ContextMenuItem>
+              )}
               {menuOnHide && (
                 <ContextMenuItem onClick={menuOnHide}>
                   {isHidden ? <Eye className="h-4 w-4 mr-2" /> : <EyeOff className="h-4 w-4 mr-2" />}
@@ -1013,13 +1274,6 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
                 <ContextMenuItem onClick={effectiveOnRemove} className="text-destructive focus:text-destructive">
                   <Trash2 className="h-4 w-4 mr-2" />
                   {effectiveRemoveLabel}
-                </ContextMenuItem>
-              )}
-              {(onShare || menuOnHide || onDebug || effectiveOnRemove || effectiveOnEdit) && menuOnToggleShowHidden && <ContextMenuSeparator />}
-              {menuOnToggleShowHidden && (
-                <ContextMenuItem onClick={menuOnToggleShowHidden}>
-                  {showHiddenItems ? <EyeOff className="h-4 w-4 mr-2" /> : <Eye className="h-4 w-4 mr-2" />}
-                  {showHiddenItems ? 'Hide Hidden Items' : 'Show Hidden Items'}
                 </ContextMenuItem>
               )}
             </ContextMenuContent>

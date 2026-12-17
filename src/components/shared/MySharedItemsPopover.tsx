@@ -1,6 +1,6 @@
 import { useQuery } from '@apollo/client/react';
 import { GET_MY_SHARED_ENTITIES } from '@/lib/graphql/queries';
-import type { GetMySharedEntitiesResponse, EntityType } from '@/lib/graphql/types';
+import type { GetMySharedEntitiesResponse, SharedEntityType } from '@/lib/graphql/types';
 import {
   Popover,
   PopoverContent,
@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 
 // Entity type to icon mapping
-const ENTITY_TYPE_ICONS: Record<EntityType, typeof Folder> = {
+const ENTITY_TYPE_ICONS: Record<SharedEntityType, typeof Folder> = {
   collection: Folder,
   collection_group: Layers,
   room: DoorClosed,
@@ -67,7 +67,7 @@ export function MySharedItemsPopover({ children }: MySharedItemsPopoverProps) {
     }
     acc[key].accessTypes.add(entity.accessType);
     return acc;
-  }, {} as Record<string, { entityType: EntityType; entityId: string; entityName: string; shareUrl?: string | null; accessTypes: Set<string> }>);
+  }, {} as Record<string, { entityType: SharedEntityType; entityId: string; entityName: string; shareUrl?: string | null; accessTypes: Set<string> }>);
 
   const uniqueEntities = Object.values(entitiesByKey);
 

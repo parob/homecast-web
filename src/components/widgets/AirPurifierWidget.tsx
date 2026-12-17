@@ -33,7 +33,6 @@ export const AirPurifierWidget: React.FC<WidgetProps> = memo(({
   hideLabel,
   isHidden,
   showHiddenItems,
-  onToggleShowHidden,
   onShare,
   locationSubtitle,
 }) => {
@@ -83,6 +82,10 @@ export const AirPurifierWidget: React.FC<WidgetProps> = memo(({
         </div>
       ) : undefined}
       title={accessory.name}
+      reading={{
+        value: isActive ? (speed !== null && speed !== undefined ? `${Math.round(Number(speed))}%` : 'On') : 'Off',
+        detail: airQuality > 0 ? `${airQualityName} air` : undefined,
+      }}
       subtitle={
         <span className="flex items-center gap-2">
           {isActive && (
@@ -129,7 +132,6 @@ export const AirPurifierWidget: React.FC<WidgetProps> = memo(({
       hideLabel={hideLabel}
       isHidden={isHidden}
       showHiddenItems={showHiddenItems}
-      onToggleShowHidden={onToggleShowHidden}
       onShare={onShare}
       locationSubtitle={locationSubtitle}
       headerAction={

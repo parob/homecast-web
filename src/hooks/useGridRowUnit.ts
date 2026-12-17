@@ -31,56 +31,89 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  * Returns `null` until there is something to measure, which callers must treat
  * as "leave the grid alone": a grid of nothing but sized tiles has no ordinary
  * tile to be twice the height of, and guessing would be worse than not acting.
+ *
+ * ## One unit, every grid
+ *
+ * The dashboard is a grid per room, and they all share this one measurement:
+ * ordinary tiles are the same height in every room, and a room holding nothing
+ * but a Large camera has no ordinary tile of its own to be twice the height of.
+ *
+ * So grids **register**, and each registration hands back its own way out. The
+ * first version was a single callback ref handed to every room, which cannot
+ * tell which grid is leaving: React calls it with `null` for any of them. A
+ * hidden room is on screen in Edit Layout and gone at Done, and when it went it
+ * took the measurement with it — the Large tile in another room kept its two
+ * columns, lost its row track, and fell to the height of its own contents.
  */
-export function useGridRowUnit(enabled: boolean): [(el: HTMLElement | null) => void, number | null] {
+export type RegisterGrid = (grid: HTMLElement) => () => void;
+
+export function useGridRowUnit(enabled: boolean): [RegisterGrid, number | null] {
   const [rowUnit, setRowUnit] = useState<number | null>(null);
-  const elementRef = useRef<HTMLElement | null>(null);
+  const gridsRef = useRef(new Set<HTMLElement>());
+  const observedRef = useRef(new Set<Element>());
   const observerRef = useRef<ResizeObserver | null>(null);
 
   const measure = useCallback(() => {
-    const grid = elementRef.current;
-    if (!grid) return;
+    // No observer means not armed (or nowhere to observe from): leave the
+    // registered grids alone rather than read styles nobody will use.
+    const observer = observerRef.current;
+    if (!observer) return;
+    const present = new Set<Element>();
     let tallest = 0;
-    for (const child of Array.from(grid.children)) {
-      if (!(child instanceof HTMLElement)) continue;
-      // A spanning tile is excluded: it is the thing being sized, and letting it
-      // feed the track it stretches into would chase its own tail — literally.
-      // Checking `gridRowEnd` alone does not work and the failure is a runaway:
-      // the `grid-row: span 2` shorthand sets *start* to `span 2` and leaves
-      // *end* at `auto`, so the sized tile passed the filter, measured itself at
-      // 202px, made the track 202px, became 412px, and grew without bound until
-      // Playwright gave up waiting for the page to stop moving.
-      const rowStyle = getComputedStyle(child);
-      const spans = (v: string) => !!v && v !== 'auto' && v !== 'span 1';
-      if (spans(rowStyle.gridRowStart) || spans(rowStyle.gridRowEnd)) continue;
-      tallest = Math.max(tallest, child.getBoundingClientRect().height);
+    for (const grid of gridsRef.current) {
+      present.add(grid);
+      for (const child of Array.from(grid.children)) {
+        if (!(child instanceof HTMLElement)) continue;
+        present.add(child);
+        // A spanning tile is excluded: it is the thing being sized, and letting it
+        // feed the track it stretches into would chase its own tail — literally.
+        // Checking `gridRowEnd` alone does not work and the failure is a runaway:
+        // the `grid-row: span 2` shorthand sets *start* to `span 2` and leaves
+        // *end* at `auto`, so the sized tile passed the filter, measured itself at
+        // 202px, made the track 202px, became 412px, and grew without bound until
+        // Playwright gave up waiting for the page to stop moving.
+        const rowStyle = getComputedStyle(child);
+        const spans = (v: string) => !!v && v !== 'auto' && v !== 'span 1';
+        if (spans(rowStyle.gridRowStart) || spans(rowStyle.gridRowEnd)) continue;
+        tallest = Math.max(tallest, child.getBoundingClientRect().height);
+      }
     }
+    // Observe the grids and their children: a tile growing (a longer name
+    // wrapping, a status line appearing) changes the unit just as a resize
+    // does. Kept in step on every pass, so a tile that arrived since is watched
+    // and one that left is let go.
+    for (const el of present) if (!observedRef.current.has(el)) observer.observe(el);
+    for (const el of observedRef.current) if (!present.has(el)) observer.unobserve(el);
+    observedRef.current = present;
     // Round to whole pixels: sub-pixel churn from a font metric would otherwise
     // re-render the grid on every observer callback.
     const next = tallest > 0 ? Math.round(tallest) : null;
     setRowUnit(prev => (prev === next ? prev : next));
   }, []);
 
-  const ref = useCallback((el: HTMLElement | null) => {
-    elementRef.current = el;
-    observerRef.current?.disconnect();
-    observerRef.current = null;
-    if (!el || !enabled || typeof ResizeObserver === 'undefined') {
-      if (!el || !enabled) setRowUnit(null);
+  useEffect(() => {
+    if (!enabled || typeof ResizeObserver === 'undefined') {
+      setRowUnit(null);
       return;
     }
-    // Observe the grid and its children: a tile growing (a longer name wrapping,
-    // a status line appearing) changes the unit just as a resize does.
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    for (const child of Array.from(el.children)) {
-      if (child instanceof HTMLElement) observer.observe(child);
-    }
-    observerRef.current = observer;
+    observerRef.current = new ResizeObserver(measure);
+    // Grids register from their own effects, which run before this one.
     measure();
+    return () => {
+      observerRef.current?.disconnect();
+      observerRef.current = null;
+      observedRef.current = new Set();
+    };
   }, [enabled, measure]);
 
-  useEffect(() => () => observerRef.current?.disconnect(), []);
+  const register = useCallback<RegisterGrid>((grid) => {
+    gridsRef.current.add(grid);
+    measure();
+    return () => {
+      gridsRef.current.delete(grid);
+      measure();
+    };
+  }, [measure]);
 
-  return [ref, enabled ? rowUnit : null];
+  return [register, enabled ? rowUnit : null];
 }

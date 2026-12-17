@@ -9,6 +9,8 @@ import {
   isHomeActionVisible,
   withSummarySectionVisibility,
   withHomeActionVisibility,
+  isAccessoryExcluded,
+  withHomeActionExclusion,
   type HomeActionId,
 } from '../summary-sections';
 
@@ -183,5 +185,33 @@ describe('hiding an individual Apple Home scene', () => {
     const hidden = withSceneVisibility(['scene-from-an-offline-relay'], 'scene-1', false);
 
     expect(hidden).toContain('scene-from-an-offline-relay');
+  });
+});
+
+describe('accessories left out of a Homecast scene', () => {
+  it('reads absent as nothing left out', () => {
+    expect(isAccessoryExcluded(undefined, 'lights', 'A')).toBe(false);
+    expect(isAccessoryExcluded({}, 'lights', 'A')).toBe(false);
+  });
+
+  it('leaves one out, and matches it whatever the case of its id', () => {
+    const next = withHomeActionExclusion(undefined, 'lights', 'abc', false);
+    expect(next).toEqual({ lights: ['abc'] });
+    expect(isAccessoryExcluded(next, 'lights', 'ABC')).toBe(true);
+    expect(isAccessoryExcluded(next, 'fans', 'abc')).toBe(false);
+  });
+
+  it('puts one back, and drops the key once nothing is left out', () => {
+    const next = withHomeActionExclusion({ lights: ['a', 'b'] }, 'lights', 'A', true);
+    expect(next).toEqual({ lights: ['b'] });
+    expect(withHomeActionExclusion(next, 'lights', 'b', true)).toEqual({});
+  });
+
+  it('does not store the same accessory twice', () => {
+    expect(withHomeActionExclusion({ lights: ['a'] }, 'lights', 'A', false)).toEqual({ lights: ['A'] });
+  });
+
+  it('leaves other scenes alone', () => {
+    expect(withHomeActionExclusion({ fans: ['f'] }, 'lights', 'a', false)).toEqual({ fans: ['f'], lights: ['a'] });
   });
 });

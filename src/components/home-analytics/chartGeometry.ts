@@ -10,3 +10,5 @@
  */
 export const PLOT_LEFT = 52;
 export const PLOT_RIGHT = 12;
+/** The chart's own gutter: its numbers, then the 8px between them and the plot. */
+export const CHART_GUTTER = PLOT_LEFT - 8;
