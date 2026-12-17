@@ -246,8 +246,13 @@ function actionText(data: FlowNodeData, names: StepNames): StepText {
       const message = (config.message as string | undefined)?.trim();
       const title = (config.title as string | undefined)?.trim();
       if (!message) return { kind: 'Notify', title: 'Write a notification', empty: true };
+      // The sentence says what the step does, as every other step's does. It
+      // used to be the notification's own title, which only reads as a
+      // notification under the small "Notify" label — and the outline has no
+      // such label, so a step read "Living room" and nothing more.
       // Not clipped through a value: the outline shows `{{ … }}` by name.
-      return { kind: 'Notify', title: title || 'Send a notification', detail: message.includes('{{') ? message.replace(/\s+/g, ' ') : clip(message) };
+      const body = message.includes('{{') ? message.replace(/\s+/g, ' ') : clip(message);
+      return { kind: 'Notify', title: 'Send a notification', detail: title ? `${title}: ${body}` : body };
     }
     case 'agent': {
       const prompt = (config.prompt as string | undefined)?.trim();

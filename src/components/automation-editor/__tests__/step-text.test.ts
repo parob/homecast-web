@@ -86,8 +86,9 @@ describe('an action reads as what it does', () => {
     expect(stepText(step('action', 'run_scene', { sceneId: 'night' }), names).title).toBe('Run Good Night');
     expect(stepText(step('action', 'delay', { minutes: 5 })).title).toBe('Wait 5 minutes');
     expect(stepText(step('action', 'notify', { title: 'Front door opened', message: 'The front door has opened.' })))
-      .toEqual({ kind: 'Notify', title: 'Front door opened', detail: 'The front door has opened.' });
-    expect(stepText(step('action', 'notify', { message: 'Hello' })).title).toBe('Send a notification');
+      .toEqual({ kind: 'Notify', title: 'Send a notification', detail: 'Front door opened: The front door has opened.' });
+    expect(stepText(step('action', 'notify', { message: 'Hello' })))
+      .toEqual({ kind: 'Notify', title: 'Send a notification', detail: 'Hello' });
     expect(stepText(step('action', 'agent', { prompt: 'Check the cameras' }))).toEqual({ kind: 'Agent', title: 'Ask the Agent', detail: 'Check the cameras' });
     expect(stepText(step('action', 'virtual', { accessoryId: 'helper-home-mode', operation: 'set', value: 'Home' }), names).title)
       .toBe('Set Home Mode to Home');
