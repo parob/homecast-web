@@ -96,9 +96,9 @@ function renderSection(
 /** Card names in the order they are painted. Every card titles its name. */
 async function names(expected: number) {
   await waitFor(() => {
-    expect(document.querySelectorAll('p[title]')).toHaveLength(expected);
+    expect(document.querySelectorAll('h3[title]')).toHaveLength(expected);
   });
-  return Array.from(document.querySelectorAll('p[title]')).map(n => n.getAttribute('title'));
+  return Array.from(document.querySelectorAll('h3[title]')).map(n => n.getAttribute('title'));
 }
 
 describe('the merged Scenes grid', () => {
@@ -121,7 +121,7 @@ describe('the merged Scenes grid', () => {
     };
     renderSection([scene('s1', 'Movie Night'), scene('s2', 'Good Night')], [light], layout);
 
-    expect(await names(4)).toEqual(['Movie Night', 'All lights', 'Good Night', 'Turn everything off']);
+    expect(await names(4)).toEqual(['Movie Night', 'All lights', 'Good Night', 'Everything off']);
   });
 
   it('skips an order entry whose card is gone, without disturbing the rest', async () => {
@@ -151,7 +151,7 @@ describe('the merged Scenes grid', () => {
     // reading the grid before the scenes query had answered — the two
     // shortcuts paint first — so it failed whenever the query won the race.
     const layout: HomeLayoutData = { visibility: { hiddenSummarySections: ['scenes'] } };
-    // A lone light earns two shortcuts: All lights, and Turn everything off.
+    // A lone light earns two shortcuts: All lights, and Everything off.
     renderSection([scene('s1', 'Movie Night')], [light], layout);
 
     const order = await names(3);
@@ -159,11 +159,14 @@ describe('the merged Scenes grid', () => {
     expect(order).toContain('All lights');
   });
 
-  it('drops the shortcut cards when only that half is switched off', async () => {
+  it('keeps the shortcut cards when the old per-home switch for them is set', async () => {
+    // The switch is gone; one you do not use is hidden in Edit instead.
     const layout: HomeLayoutData = { visibility: { hiddenSummarySections: ['actions'] } };
     renderSection([scene('s1', 'Movie Night')], [light], layout);
 
-    expect(await names(1)).toEqual(['Movie Night']);
+    const shown = await names(3);
+    expect(shown).toContain('Movie Night');
+    expect(shown).toContain('All lights');
   });
 });
 
@@ -194,7 +197,7 @@ describe('hiding an Apple Home scene', () => {
     const layout: HomeLayoutData = { visibility: { hiddenScenes: ['s1'] } };
     renderSection([scene('s1', 'Movie Night')], [light], layout);
 
-    expect(await names(2)).toEqual(['All lights', 'Turn everything off']);
+    expect(await names(2)).toEqual(['All lights', 'Everything off']);
   });
 
   it('reveals a hidden scene under Show Hidden Items, without editing', async () => {

@@ -8,16 +8,21 @@ import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { PasswordRequirements, validatePassword } from '@/components/ui/password-requirements';
 import { useAuth } from '@/contexts/AuthContext';
+import { rememberSavedName, useAccountName } from '@/hooks/useAccountName';
+import { ACCOUNT_AVATAR_GRADIENT, accountInitials } from '@/lib/account-initials';
 import { CHANGE_MY_PASSWORD, UPDATE_MY_NAME } from '@/lib/graphql/mutations';
+import { cn } from '@/lib/utils';
+import { ChevronRight } from 'lucide-react';
+import { SettingsCard, SettingsRow, useSettingsLayout } from './kit';
 
 /**
  * Who you are signed in as, and the two things about it you can change: your
  * name and your password (Cloud only — Community accounts live on the relay
  * and are managed from its Users list).
  *
- * Before this the name given at signup could never be changed, and changing a
- * password meant signing out to use the reset email. The server asks for the
- * current password again, as account deletion does.
+ * The name and address head the page, with Edit beside them; the password is
+ * the one row under them. The server asks for the current password again, as
+ * account deletion does.
  */
 
 export interface AccountChangeResult {
@@ -44,29 +49,94 @@ function failure(e: unknown): AccountChangeResult {
 }
 
 export function AccountDetailsView({ email, name, onSaveName, onChangePassword }: AccountDetailsViewProps) {
+  const [editing, setEditing] = useState(false);
+  const { phone } = useSettingsLayout();
+
+  // A phone: who you are heads the page, centred, as on iOS; the name is then
+  // a row like the password, and opens its field in place.
+  if (phone) {
+    return (
+      <section id="profile" data-settings-group="profile" className="scroll-mt-4 space-y-5">
+        <div className="flex flex-col items-center px-4 pt-1 text-center" data-testid="account-identity">
+          <AccountInitials name={name} email={email} hero />
+          <p className="mt-3 max-w-full break-words text-[1.375rem] font-bold leading-tight tracking-tight" data-testid="account-name">
+            {name || email}
+          </p>
+          {name && <p className="mt-0.5 max-w-full truncate text-sm text-muted-foreground" data-testid="account-email">{email}</p>}
+        </div>
+        <SettingsCard>
+          {editing ? (
+            <div className="px-4 py-3"><NameEditor name={name} onSave={onSaveName} onDone={() => setEditing(false)} /></div>
+          ) : (
+            <SettingsRow
+              testId="account-name-row"
+              title={<span className="font-normal">Name</span>}
+              onClick={() => setEditing(true)}
+              control={(
+                <>
+                  <span className="max-w-[11rem] truncate text-sm text-muted-foreground">{name || 'Add your name'}</span>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/50" aria-hidden="true" />
+                </>
+              )}
+            />
+          )}
+          <PasswordRow onChange={onChangePassword} />
+        </SettingsCard>
+      </section>
+    );
+  }
+
   return (
-    <div className="space-y-4">
-      <div className="space-y-1">
-        <p className="text-xs text-muted-foreground">Signed in as</p>
-        <p className="text-sm font-medium">{email}</p>
-      </div>
-      <NameRow name={name} onSave={onSaveName} />
-      <PasswordRow onChange={onChangePassword} />
-    </div>
+    <section id="profile" data-settings-group="profile" className="scroll-mt-4 space-y-5">
+      {/* Who you are, at the top and not in a card: it is the page's subject,
+          not one of its settings. It was three rows under a "Profile" heading
+          — "Signed in as", Name, Password — to say a name and an address. */}
+      {editing ? (
+        <NameEditor name={name} onSave={onSaveName} onDone={() => setEditing(false)} />
+      ) : (
+        <div className="flex items-center gap-3.5 px-0.5" data-testid="account-identity">
+          <AccountInitials name={name} email={email} />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[1.0625rem] font-semibold leading-snug" data-testid="account-name">
+              {name || 'Add your name'}
+            </p>
+            <p className="truncate text-sm text-muted-foreground" data-testid="account-email">{email}</p>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => setEditing(true)}>Edit</Button>
+        </div>
+      )}
+      <SettingsCard>
+        <PasswordRow onChange={onChangePassword} />
+      </SettingsCard>
+    </section>
   );
 }
 
-function NameRow({ name, onSave }: { name: string | null; onSave: AccountDetailsViewProps['onSaveName'] }) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState('');
+function AccountInitials({ name, email, hero }: { name: string | null; email: string; hero?: boolean }) {
+  const initials = accountInitials(name, email);
+  return (
+    <span
+      aria-hidden="true"
+      style={hero ? { backgroundImage: ACCOUNT_AVATAR_GRADIENT } : undefined}
+      className={cn(
+        'flex shrink-0 items-center justify-center rounded-full font-semibold',
+        hero ? 'h-[4.5rem] w-[4.5rem] text-[1.6875rem] text-white' : 'h-14 w-14 bg-muted text-lg text-muted-foreground',
+      )}
+    >
+      {initials}
+    </span>
+  );
+}
+
+/** The name, being changed: a field in place of the name and address it replaces. */
+function NameEditor({ name, onSave, onDone }: {
+  name: string | null;
+  onSave: AccountDetailsViewProps['onSaveName'];
+  onDone: () => void;
+}) {
+  const [draft, setDraft] = useState(name ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const startEditing = () => {
-    setDraft(name ?? '');
-    setError(null);
-    setEditing(true);
-  };
 
   const save = async () => {
     if (saving) return;
@@ -80,26 +150,14 @@ function NameRow({ name, onSave }: { name: string | null; onSave: AccountDetails
     }
     setSaving(false);
     if (result.success) {
-      setEditing(false);
+      onDone();
     } else {
       setError(result.error || 'Your name could not be saved. Please try again.');
     }
   };
 
-  if (!editing) {
-    return (
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm font-medium">Name</p>
-          <p className="text-xs text-muted-foreground truncate" data-testid="account-name">{name || 'Not set'}</p>
-        </div>
-        <Button variant="outline" size="sm" onClick={startEditing}>Edit</Button>
-      </div>
-    );
-  }
-
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-1.5 px-0.5">
       <Label htmlFor="account-name-input" className="text-sm font-medium">Name</Label>
       <div className="flex gap-2">
         <Input
@@ -117,7 +175,7 @@ function NameRow({ name, onSave }: { name: string | null; onSave: AccountDetails
           {saving && <Loader2 className="h-4 w-4 animate-spin mr-1.5" />}
           Save
         </Button>
-        <Button variant="ghost" size="sm" onClick={() => setEditing(false)} disabled={saving}>Cancel</Button>
+        <Button variant="ghost" size="sm" onClick={onDone} disabled={saving}>Cancel</Button>
       </div>
       {error && <p className="text-xs text-destructive" role="alert">{error}</p>}
     </div>
@@ -131,6 +189,7 @@ function PasswordRow({ onChange }: { onChange: AccountDetailsViewProps['onChange
   const [showNext, setShowNext] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { phone } = useSettingsLayout();
 
   const reset = (isOpen: boolean) => {
     if (saving) return;
@@ -164,12 +223,20 @@ function PasswordRow({ onChange }: { onChange: AccountDetailsViewProps['onChange
   };
 
   return (
-    <div className="flex items-center justify-between gap-3">
-      <div>
-        <p className="text-sm font-medium">Password</p>
-        <p className="text-xs text-muted-foreground">Change the password you sign in with</p>
-      </div>
-      <Button variant="outline" size="sm" onClick={() => reset(true)}>Change</Button>
+    <>
+      {phone ? (
+        <SettingsRow
+          testId="account-password-row"
+          title={<span className="font-normal">Password</span>}
+          onClick={() => reset(true)}
+          control={<ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/50" aria-hidden="true" />}
+        />
+      ) : (
+        <SettingsRow
+          title="Password"
+          control={<Button variant="outline" size="sm" onClick={() => reset(true)}>Change</Button>}
+        />
+      )}
 
       <Dialog open={open} onOpenChange={reset}>
         <DialogContent className="sm:max-w-sm">
@@ -226,19 +293,17 @@ function PasswordRow({ onChange }: { onChange: AccountDetailsViewProps['onChange
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   );
 }
 
 export function AccountDetailsSection({ email }: { email: string }) {
   const { user } = useAuth();
-  // The auth context's user is not refreshed by a save, so the row keeps its
-  // own copy rather than showing the old name until the next sign-in.
-  const [savedName, setSavedName] = useState<string | null | undefined>(undefined);
+  // A name just saved is in here too: the auth context's user is not refreshed
+  // by a save (see the hook).
+  const name = useAccountName();
   const [updateMyName] = useMutation<{ updateMyName: AccountChangeResult }>(UPDATE_MY_NAME);
   const [changeMyPassword] = useMutation<{ changeMyPassword: AccountChangeResult }>(CHANGE_MY_PASSWORD);
-
-  const name = savedName !== undefined ? savedName : (user?.name ?? null);
 
   return (
     <AccountDetailsView
@@ -249,7 +314,7 @@ export function AccountDetailsSection({ email }: { email: string }) {
         const res = await updateMyName({ variables: { name: clean || null } });
         const result = res.data?.updateMyName ?? { success: false, error: res.error?.message };
         if (result.success) {
-          setSavedName(clean || null);
+          if (user) rememberSavedName(user.id, clean || null);
           toast.success(clean ? 'Name saved' : 'Name removed');
         }
         return result;

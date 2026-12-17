@@ -79,3 +79,29 @@ export function useIsPhone() {
 
   return !!isPhone;
 }
+
+/**
+ * Whether the window is at least this wide. For layout decisions that are not
+ * the phone/desktop split — whether there is room for another column, say.
+ */
+export function useMinWidth(px: number) {
+  const [wide, setWide] = React.useState(false);
+
+  React.useEffect(() => {
+    const mql = window.matchMedia(`(min-width: ${px}px)`);
+    const update = () => setWide(mql.matches);
+
+    mql.addEventListener("change", update);
+    // Same fallbacks as above: WKWebView and Mac Catalyst do not always fire `change`.
+    window.addEventListener("resize", update);
+    window.addEventListener("nativeResize", update);
+    update();
+    return () => {
+      mql.removeEventListener("change", update);
+      window.removeEventListener("resize", update);
+      window.removeEventListener("nativeResize", update);
+    };
+  }, [px]);
+
+  return wide;
+}

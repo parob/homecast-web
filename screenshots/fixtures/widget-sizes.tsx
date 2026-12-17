@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Video, Lightbulb, Lock, Thermometer } from 'lucide-react';
 import { WidgetCard } from '../../src/components/widgets/WidgetCard';
@@ -126,7 +126,9 @@ function CameraTile() {
 // its height. Measuring it here rather than hard-coding one keeps the fixture
 // honest: if the hook stops working, the spec's height assertions fail.
 function Grid() {
-  const [gridRef, rowUnit] = useGridRowUnit(size !== 'regular');
+  const [registerGrid, rowUnit] = useGridRowUnit(size !== 'regular');
+  const gridRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => registerGrid(gridRef.current!), [registerGrid]);
   return (
     <div
       ref={gridRef}

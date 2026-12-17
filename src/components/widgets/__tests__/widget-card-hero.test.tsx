@@ -56,7 +56,8 @@ describe('WidgetCard expanded panel', () => {
       />,
     );
     expect(screen.getByTestId('rocker')).toBeTruthy();
-    expect(screen.getByLabelText('Analytics')).toBeTruthy();
+    // Its actions are behind the header's ⋯, as on every panel.
+    expect(screen.getByRole('button', { name: /^More for / })).toBeTruthy();
   });
 
   it('still renders the header action when there is no hero', () => {
@@ -69,7 +70,22 @@ describe('WidgetCard expanded panel', () => {
         headerAction={<button>toggle</button>}
       />,
     );
+    const toggle = screen.getByRole('button', { name: 'toggle' });
+    const more = screen.getByRole('button', { name: /^More for / });
+    // The header's corner is ⋯'s; the control moves to its own row under it.
+    expect(more.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('keeps the header action in the corner of a panel with nothing behind ⋯', () => {
+    render(
+      <WidgetCard
+        title="Desk Switch"
+        icon={<span />}
+        expanded
+        headerAction={<button>toggle</button>}
+      />,
+    );
     expect(screen.getByRole('button', { name: 'toggle' })).toBeTruthy();
-    expect(screen.getByLabelText('Analytics')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^More for / })).toBeNull();
   });
 });

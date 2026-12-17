@@ -1,4 +1,4 @@
-/** Room visibility is independent between the home grid and navigation menu. */
+/** A hidden room is hidden from the home grid and the navigation menu alike. */
 import { test, expect, type Page } from '@playwright/test';
 import { setupMocks, waitForDashboard, overrideEntityLayouts, overrideSettings } from './mocks';
 import { HOME_ID } from './fixtures';
@@ -6,11 +6,15 @@ import { HOME_ID } from './fixtures';
 const KITCHEN = 'room-kitchen';
 const GARDEN = 'room-garden';
 
+// Hide means hidden everywhere. A layout written while the home view and the
+// left menu kept separate lists is read as the union: hidden on either is
+// hidden on both (lib/room-visibility.ts).
 const cases = [
-  { name: 'hidden from the home only', visibility: { hiddenRoomsHome: [KITCHEN], hiddenRoomsMenu: [] }, home: ['Garden'], menu: ['Kitchen', 'Garden'] },
-  { name: 'hidden from the menu only', visibility: { hiddenRoomsHome: [], hiddenRoomsMenu: [KITCHEN] }, home: ['Kitchen', 'Garden'], menu: ['Garden'] },
-  { name: 'different rooms hidden on each surface', visibility: { hiddenRoomsHome: [KITCHEN], hiddenRoomsMenu: [GARDEN] }, home: ['Garden'], menu: ['Kitchen'] },
-  { name: 'legacy layout still hides on both surfaces', visibility: { hiddenRooms: [KITCHEN] }, home: ['Garden'], menu: ['Garden'] },
+  { name: 'hidden from the home only, before Hide was one thing', visibility: { hiddenRoomsHome: [KITCHEN], hiddenRoomsMenu: [] }, home: ['Garden'], menu: ['Garden'] },
+  { name: 'hidden from the menu only, before Hide was one thing', visibility: { hiddenRoomsHome: [], hiddenRoomsMenu: [KITCHEN] }, home: ['Garden'], menu: ['Garden'] },
+  { name: 'different rooms hidden on each old surface', visibility: { hiddenRoomsHome: [KITCHEN], hiddenRoomsMenu: [GARDEN] }, home: [], menu: [] },
+  { name: 'hidden, as Hide now writes it', visibility: { hiddenRooms: [KITCHEN], hiddenRoomsHome: [KITCHEN], hiddenRoomsMenu: [KITCHEN] }, home: ['Garden'], menu: ['Garden'] },
+  { name: 'legacy single list', visibility: { hiddenRooms: [KITCHEN] }, home: ['Garden'], menu: ['Garden'] },
 ];
 
 async function checkHome(page: Page, expected: string[]) {

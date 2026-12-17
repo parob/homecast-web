@@ -6,6 +6,12 @@ import {
   findGroupForTopic,
   getEffectivePayload,
   rowTypeForTopic,
+  buildHomeSections,
+  filterTopics,
+  expandAll,
+  countHome,
+  formatCounts,
+  type HomeBucket,
   type TopicMessage,
 } from '../topic-tree';
 
@@ -130,5 +136,99 @@ describe('rowTypeForTopic', () => {
     expect(rowTypeForTopic(KITCHEN_LAMP, groupMembers)).toBe('accessory');
     // Same depth as the home status row, but it is an accessory
     expect(rowTypeForTopic(HOME_LEVEL_HELPER, groupMembers)).toBe('accessory');
+  });
+});
+
+describe('home headers', () => {
+  const bucket = (slug: string): HomeBucket => ({ slug, rooms: [], plain: [], groups: [], allTopicCount: 0 });
+  const home = (slug: string, mqttEnabled = true) => ({ slug, mqttEnabled });
+
+  it('gives every home a header, whether or not it has published', () => {
+    const sections = buildHomeSections([bucket('beach-1111')], [home('beach-1111'), home('county-2222')], { filtering: false });
+    expect(sections.map(s => s.slug)).toEqual(['beach-1111', 'county-2222']);
+    expect(sections[0].bucket && sections[0].home).toBeTruthy();
+    expect(sections[1].bucket).toBeUndefined();
+  });
+
+  it('keeps a slug that only topics name', () => {
+    const sections = buildHomeSections([bucket('shared-9999')], [], { filtering: false });
+    expect(sections).toEqual([{ slug: 'shared-9999', bucket: bucket('shared-9999') }]);
+  });
+
+  it('leaves a home with no matching topic out while a search is narrowing the list', () => {
+    const sections = buildHomeSections([bucket('beach-1111')], [home('beach-1111'), home('county-2222')], { filtering: true });
+    expect(sections.map(s => s.slug)).toEqual(['beach-1111']);
+  });
+
+  it('sorts homes with MQTT off after the ones that can publish, and unhomed topics last', () => {
+    const sections = buildHomeSections(
+      [bucket(''), bucket('zebra-3333')],
+      [home('alpha-0000', false), home('zebra-3333'), home('middle-4444')],
+      { filtering: false },
+    );
+    expect(sections.map(s => s.slug)).toEqual(['middle-4444', 'zebra-3333', 'alpha-0000', '']);
+  });
+
+  it('counts an accessory once, wherever it is listed', () => {
+    const lamp: [string, TopicMessage] = ['homecast/h/kitchen/lamp', msg({ on: true })];
+    const far: [string, TopicMessage] = ['homecast/h/hall/lamp-2', msg({ on: false })];
+    const fan: [string, TopicMessage] = ['homecast/h/kitchen/fan', msg({ active: 1 })];
+    const loose: [string, TopicMessage] = ['homecast/h/mode', msg({ mode: 'Home' })];
+    const group = (topic: string, members: Array<[string, TopicMessage]>) => ({ topic, payload: msg({ on: true }), memberTopics: members });
+    const h: HomeBucket = {
+      slug: 'h', allTopicCount: 4, plain: [loose],
+      // The same lamp is in two groups; it is still one accessory.
+      groups: [group('homecast/h/all-lights', [lamp, far])],
+      rooms: [{ slug: 'kitchen', plain: [fan], groups: [group('homecast/h/kitchen/lights', [lamp])] }],
+    };
+    expect(countHome(h)).toEqual({ rooms: 1, accessories: 4, groups: 2 });
+  });
+
+  it('writes counts in words, leaving out what there is none of', () => {
+    expect(formatCounts({ rooms: 2, accessories: 9, groups: 1 })).toBe('2 rooms · 9 accessories · 1 group');
+    expect(formatCounts({ accessories: 1, groups: 0 })).toBe('1 accessory');
+    expect(formatCounts({})).toBe('');
+  });
+});
+
+describe('searching', () => {
+  const GROUP = 'homecast/h/kitchen/lights';
+  const LAMP = 'homecast/h/kitchen/lamp';
+  const FAN = 'homecast/h/kitchen/fan';
+  const messages = { [GROUP]: msg({ on: true }), [LAMP]: msg({ on: true }), [FAN]: msg({ active: 1 }) };
+  const groupMembers = { [GROUP]: ['lamp'] };
+  const slugToTopic = buildSlugToTopicMap(messages);
+  const topics = (filter: string, groupByGroup: boolean) =>
+    filterTopics(messages, filter, groupMembers, slugToTopic, { groupByGroup }).map(([t]) => t);
+
+  it('with no search, lists every top-level topic in topic order and nests members', () => {
+    expect(topics('', true)).toEqual([FAN, GROUP]);
+  });
+
+  it('finds a group by one of its members — the member is not in the list to be found itself', () => {
+    expect(topics('lamp', true)).toEqual([GROUP]);
+  });
+
+  it('still finds a group by its own name, and ignores case', () => {
+    expect(topics('LIGHTS', true)).toEqual([GROUP]);
+    expect(topics('fan', true)).toEqual([FAN]);
+  });
+
+  it('with groups off, the member is an accessory like any other and the group is gone', () => {
+    expect(topics('', false)).toEqual([FAN, LAMP]);
+    expect(topics('l', false)).toEqual([LAMP]);
+  });
+
+  it('opens everything a search finds, and keeps what the user folds folded', () => {
+    const tree = buildTopicTree(filterTopics(messages, 'lamp', groupMembers, slugToTopic, { groupByGroup: true }),
+      groupMembers, slugToTopic, messages, { groupByHome: true, groupByRoom: true, groupByGroup: true });
+    const all = expandAll(tree, new Set());
+    expect([...all.homes]).toEqual(['h']);
+    expect([...all.rooms]).toEqual(['h/kitchen']);
+    expect([...all.groups]).toEqual([GROUP]);
+    const folded = expandAll(tree, new Set(['room:h/kitchen', `group:${GROUP}`]));
+    expect([...folded.homes]).toEqual(['h']);
+    expect(folded.rooms.size).toBe(0);
+    expect(folded.groups.size).toBe(0);
   });
 });

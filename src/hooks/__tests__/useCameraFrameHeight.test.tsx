@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, waitFor } from '@testing-library/react';
+import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { useCameraFrameHeight } from '../useCameraFrameHeight';
 
 const disconnectResize = vi.fn();
@@ -28,6 +28,26 @@ describe('camera image height budget', () => {
     await waitFor(() => expect(view.getByTestId('frame').style.height).toBe('578px'));
     view.rerender(<Viewer limit={350} />);
     await waitFor(() => expect(view.getByTestId('frame').style.height).toBe('228px'));
+  });
+
+  it('settles when the measured controls round to alternating heights one pixel apart', () => {
+    let measure!: () => void;
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { measure = callback; }
+      observe() {}
+      disconnect() {}
+    });
+    const view = render(<Viewer limit={500} />);
+    const frame = view.getByTestId('frame');
+    const scroller = frame.parentElement!;
+    // A fractional picture height can round the total and the picture in opposite directions.
+    Object.defineProperty(scroller, 'scrollHeight', {
+      get: () => frame.offsetHeight + (frame.offsetHeight === 378 ? 121 : 120),
+    });
+    act(() => measure());
+    const settled = frame.style.height;
+    act(() => measure());
+    expect(frame.style.height).toBe(settled);
   });
 
   it('disconnects both observers when the viewer unmounts', () => {

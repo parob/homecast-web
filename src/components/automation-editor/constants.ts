@@ -1,8 +1,8 @@
 // Automation Editor - Constants
-// Simplified node types: 3 triggers + 5 actions + 2 logic = 10 palette types
-// These map to the engine's detailed types during serialization
+// The kinds of step the editor knows, by the editor's own names. They map to
+// the engine's types in serialization/step-convert.ts.
 
-import { randomUUID } from '../../lib/uuid';
+import { newWebhookId } from '../../lib/automation-webhook';
 
 // ============================================================
 // Node Categories
@@ -64,10 +64,10 @@ export const CATEGORY_STYLES: Record<NodeCategory, {
 export const TRIGGER_NODES: NodeDefinition[] = [
   {
     type: 'device_changed',
-    label: 'Device Changed',
+    label: 'Accessory Changes',
     icon: 'Zap',
     category: 'trigger',
-    description: 'When a device state changes (on/off, brightness, temperature, etc.)',
+    description: 'Power, brightness, temperature',
   },
   {
     type: 'schedule',
@@ -92,10 +92,10 @@ export const TRIGGER_NODES: NodeDefinition[] = [
   },
   {
     type: 'device_offline',
-    label: 'Device Offline',
+    label: 'Accessory Offline',
     icon: 'WifiOff',
     category: 'trigger',
-    description: 'When a device stops responding — Apple Home cannot detect this at all',
+    description: 'Unresponsive, or back online',
   },
 ];
 
@@ -106,17 +106,17 @@ export const TRIGGER_NODES: NodeDefinition[] = [
 export const ACTION_NODES: NodeDefinition[] = [
   {
     type: 'set_device',
-    label: 'Set Device',
+    label: 'Set Accessory',
     icon: 'Lightbulb',
     category: 'action',
-    description: 'Control a HomeKit device (turn on, set brightness, etc.)',
+    description: 'Control an accessory: turn it on, set its brightness and so on',
   },
   {
     type: 'run_scene',
     label: 'Run Scene',
     icon: 'Play',
     category: 'action',
-    description: 'Execute a HomeKit scene',
+    description: 'Run one of your Apple Home scenes',
   },
   {
     type: 'delay',
@@ -131,6 +131,13 @@ export const ACTION_NODES: NodeDefinition[] = [
     icon: 'Bell',
     category: 'action',
     description: 'Send a push notification',
+  },
+  {
+    type: 'agent',
+    label: 'Agent',
+    icon: 'Agent',
+    category: 'action',
+    description: 'Ask Homecast Agent to check or do something, and use its answer',
   },
   {
     type: 'http_request',
@@ -156,74 +163,38 @@ export const ACTION_NODES: NodeDefinition[] = [
 ];
 
 // ============================================================
-// Logic (2 simplified types)
+// Logic: deciding, waiting, and steps that hold their own steps
 // ============================================================
 
 export const LOGIC_NODES: NodeDefinition[] = [
-  {
-    type: 'if',
-    label: 'IF',
-    icon: 'GitBranch',
-    category: 'logic',
-    description: 'Split flow based on a condition (true/false outputs)',
-  },
-  {
-    type: 'wait',
-    label: 'Wait',
-    icon: 'Pause',
-    category: 'logic',
-    description: 'Pause until a device changes or a timeout',
-  },
-  {
-    type: 'merge',
-    label: 'Merge',
-    icon: 'GitMerge',
-    category: 'logic',
-    description: 'Combine data from multiple branches',
-  },
-  {
-    type: 'sub_workflow',
-    label: 'Sub-workflow',
-    icon: 'Workflow',
-    category: 'logic',
-    description: 'Execute another automation as a sub-flow',
-  },
-  // The engine has always executed these; they were simply never in the palette.
-  {
-    type: 'repeat',
-    label: 'Repeat',
-    icon: 'Repeat',
-    category: 'logic',
-    description: 'Loop a sequence — a fixed count, over a list, or while a condition holds',
-  },
-  {
-    type: 'choose',
-    label: 'Choose',
-    icon: 'ListTree',
-    category: 'logic',
-    description: 'Pick the first matching branch out of many (multi-way IF)',
-  },
-  {
-    type: 'parallel',
-    label: 'Parallel',
-    icon: 'Split',
-    category: 'logic',
-    description: 'Run several branches at the same time',
-  },
-  {
-    type: 'variables',
-    label: 'Set Variable',
-    icon: 'Variable',
-    category: 'logic',
-    description: 'Store a value for later steps to reference',
-  },
-  {
-    type: 'stop',
-    label: 'Stop',
-    icon: 'CircleStop',
-    category: 'logic',
-    description: 'End the automation here',
-  },
+  { type: 'if', label: 'If, otherwise', icon: 'GitBranch', category: 'logic', description: 'Two paths' },
+  { type: 'choose', label: 'Choose one path', icon: 'ListTree', category: 'logic', description: 'The first of several that matches' },
+  { type: 'parallel', label: 'At the same time', icon: 'Split', category: 'logic', description: 'Several paths at once' },
+  { type: 'repeat', label: 'Repeat', icon: 'Repeat', category: 'logic', description: 'A number of times, while or until' },
+  { type: 'wait', label: 'Wait until', icon: 'Hourglass', category: 'logic', description: 'Until something happens, with a limit on how long' },
+  { type: 'stop', label: 'Stop here', icon: 'CircleStop', category: 'logic', description: 'End the automation' },
+  { type: 'sub_workflow', label: 'Run another automation', icon: 'Workflow', category: 'logic', description: 'And carry on when it ends' },
+  { type: 'variables', label: 'Remember a value', icon: 'Variable', category: 'logic', description: 'For later steps to use' },
+  // Not offered when adding a step: what it did, the step after a block and
+  // a value from an earlier step now do. Kept so automations that have one
+  // still open, run and save.
+  { type: 'merge', label: 'Merge', icon: 'GitMerge', category: 'logic', description: 'Combine data from several paths' },
+  { type: 'wait_for_template', label: 'Wait until a formula is true', icon: 'Hourglass', category: 'logic', description: 'With a limit on how long' },
+];
+
+// ============================================================
+// Conditions: what "Only if" and each path's condition can check
+// ============================================================
+
+export const CONDITION_NODES: NodeDefinition[] = [
+  { type: 'state', label: 'An accessory is…', icon: 'Lightbulb', category: 'condition', description: 'On, open, locked, a number' },
+  { type: 'time', label: 'A time of day', icon: 'Clock', category: 'condition', description: 'After, before, or between two times' },
+  { type: 'sun', label: 'Daylight', icon: 'Sunset', category: 'condition', description: 'After sunset, before sunrise' },
+  { type: 'template', label: 'A formula is true', icon: 'Code', category: 'condition', description: 'For anything else' },
+  // Read back only: written by older editors, MCP or the Agent.
+  { type: 'numeric_state', label: 'An accessory is…', icon: 'Lightbulb', category: 'condition', description: 'Above or below a number' },
+  { type: 'trigger', label: 'Started by', icon: 'Zap', category: 'condition', description: 'Which trigger started it' },
+  { type: 'condition_group', label: 'A group of conditions', icon: 'GitBranch', category: 'condition', description: 'Any of, all of, none of' },
 ];
 
 // ============================================================
@@ -236,7 +207,7 @@ export const ANNOTATION_NODES: NodeDefinition[] = [
     label: 'Sticky Note',
     icon: 'StickyNote',
     category: 'annotation',
-    description: 'Add a note to the canvas (not part of the automation)',
+    description: 'Note on the canvas',
   },
 ];
 
@@ -248,6 +219,7 @@ export const ALL_NODE_DEFINITIONS: NodeDefinition[] = [
   ...TRIGGER_NODES,
   ...ACTION_NODES,
   ...LOGIC_NODES,
+  ...CONDITION_NODES,
   ...ANNOTATION_NODES,
 ];
 
@@ -255,6 +227,7 @@ export const NODE_DEFINITIONS_BY_CATEGORY: Partial<Record<NodeCategory, NodeDefi
   trigger: TRIGGER_NODES,
   action: ACTION_NODES,
   logic: LOGIC_NODES,
+  condition: CONDITION_NODES,
   annotation: ANNOTATION_NODES,
 };
 
@@ -273,8 +246,40 @@ export const PALETTE_CATEGORIES: NodeCategory[] = ['trigger', 'action', 'logic',
 // Node dimensions — Node-RED rectangular style
 // ============================================================
 
-export const NODE_WIDTH = 220;
-export const NODE_HEIGHT = 40; // Minimum height — expands with subtitle
+/**
+ * The connection points a node draws, by id.
+ *
+ * One list, read by the node that renders the handles and by the code that
+ * writes edges to them. They were two lists once: the node drew a handle called
+ * `output` while the automatic layout wired its edges to one called `pass`,
+ * which no node has. React Flow drops an edge whose handle it cannot find, so
+ * every automation without a saved layout — anything made by an assistant or
+ * over MCP — opened as a column of unconnected nodes.
+ */
+export interface NodeHandle { id: string; label?: string }
+
+export function nodeInputHandles(nodeType: string): NodeHandle[] {
+  if (nodeType === 'merge') return [{ id: 'input-a', label: 'A' }, { id: 'input-b', label: 'B' }];
+  return [{ id: 'input' }];
+}
+
+export function nodeOutputHandles(nodeType: string): NodeHandle[] {
+  if (nodeType === 'if') return [{ id: 'true', label: 'If yes' }, { id: 'false', label: 'Otherwise' }];
+  if (nodeType === 'wait') return [{ id: 'triggered', label: 'It happened' }, { id: 'timeout', label: 'Time ran out' }];
+  return [{ id: 'output' }];
+}
+
+export const NODE_WIDTH = 240;
+/**
+ * How far apart, top to top, the automatic layout puts one step and the next.
+ *
+ * A step is about 65px tall and about 85 when its title wraps, and the
+ * connector between two of them carries a "+" for adding a step there. At 120
+ * the gap left was barely taller than that button, which sat on the connector
+ * and covered it, arrowhead and all. This leaves line showing above and below.
+ */
+export const STEP_SPACING = 160;
+export const NODE_HEIGHT = 52; // Minimum height — expands with a second line
 
 // ============================================================
 // Flow node data shape (stored in React Flow node.data)
@@ -291,6 +296,8 @@ export type FlowNodeData = {
   config: Record<string, unknown>;
   isConfigured: boolean;
   enabled: boolean;
+  /** The person's own note on this step. */
+  note?: string;
   // Display
   subtitle?: string;
   // Execution state
@@ -302,7 +309,8 @@ export type FlowNodeData = {
 export function createDefaultNodeData(def: NodeDefinition): FlowNodeData {
   // Default config for specific node types
   const defaultConfigs: Record<string, Record<string, unknown>> = {
-    webhook: { webhookId: randomUUID().slice(0, 8) },
+    // The address's only credential: minted, unguessable.
+    webhook: { webhookId: newWebhookId() },
   };
 
   return {
@@ -378,6 +386,15 @@ export const NODE_OUTPUT_SCHEMAS: Record<string, NodeOutputField[]> = {
     { field: 'rateLimited', type: 'boolean', label: 'Rate Limited' },
     { field: 'reason', type: 'string', label: 'Reason' },
   ],
+  // Exactly what the server sends back for an Agent step. `skipped` is why it
+  // did nothing (out of allowance, rate limited, switched off, unavailable),
+  // so an IF after it can tell "nothing to report" from "did not look".
+  agent: [
+    { field: 'text', type: 'string', label: 'Answer' },
+    { field: 'ok', type: 'boolean', label: 'Answered' },
+    { field: 'skipped', type: 'string', label: 'Skipped Because' },
+    { field: 'changed', type: 'number', label: 'Accessories Changed' },
+  ],
   http_request: [
     { field: 'status', type: 'number', label: 'HTTP Status' },
     { field: 'statusText', type: 'string', label: 'Status Text' },
@@ -448,15 +465,20 @@ export function isNodeConfigured(nodeType: string, category: string, config: Rec
       case 'run_scene': return !!config.sceneId;
       case 'delay': return !!((config.hours as number) || (config.minutes as number) || (config.seconds as number));
       case 'notify': return !!config.message;
+      case 'agent': return !!(config.prompt as string | undefined)?.trim();
       case 'http_request': return !!config.url;
       case 'code': return !!config.code;
     }
   }
   if (category === 'condition') {
     switch (nodeType) {
-      case 'state': return !!(config.accessoryId && config.characteristicType);
+      case 'state':
+      case 'numeric_state': return !!(config.accessoryId && config.characteristicType);
       case 'time': return !!(config.after || config.before);
+      case 'sun': return !!(config.after || config.before);
       case 'template': return !!config.expression;
+      case 'trigger': return !!config.triggerId;
+      case 'condition_group': return true;
     }
   }
   if (category === 'logic') {
@@ -472,6 +494,9 @@ export function isNodeConfigured(nodeType: string, category: string, config: Rec
       );
     }
     if (nodeType === 'sub_workflow') return !!config.automationId;
+    // A wait that waits for nothing never ends before its time limit.
+    if (nodeType === 'wait') return !!(config.accessoryId || config.serviceGroupId || config.waitTriggersCustom);
+    if (nodeType === 'wait_for_template') return !!(config.expression as string)?.trim();
     if (nodeType === 'repeat') {
       return ((config.mode as string) ?? 'count') !== 'count' || !!(config.count as number);
     }

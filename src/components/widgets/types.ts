@@ -55,7 +55,6 @@ export interface WidgetProps {
   /** Whether hidden items are currently being shown */
   showHiddenItems?: boolean;
   /** Callback to toggle showing hidden items */
-  onToggleShowHidden?: () => void;
   /** Callback to share this accessory */
   onShare?: () => void;
   /** Location subtitle (e.g., "Home · Room") shown after main subtitle in collections */

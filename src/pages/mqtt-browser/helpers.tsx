@@ -1,8 +1,8 @@
 import { useState, useEffect, useMemo } from 'react';
-import { CircleDot } from 'lucide-react';
+import { Check, CircleDot, Copy } from 'lucide-react';
 import { getAccessoryIcon } from '@/components/AccessoryPicker';
+import { cn } from '@/lib/utils';
 import { inferServiceType, type DeviceInfo } from './widget-adapter';
-import type { MqttRowType } from './topic-tree';
 
 const RANGES: Record<string, { min: number; max: number }> = {
   brightness: { min: 0, max: 100 }, color_temp: { min: 50, max: 500 },
@@ -38,7 +38,7 @@ export function pickPrimaryBool(payload: string): string | null {
   const p = parsePayload(payload); if (!p) return null;
   // Only actionable booleans get an inline toggle. Sensor-style booleans
   // (motion, contact) live in BOOLS for type detection but aren't surfaced
-  // on the row — they're read-only and shown via FmtVal instead.
+  // on the row — they are read-only and shown in the state summary instead.
   for (const k of BOOL_PRIORITY) if (k in p && (typeof p[k] === 'boolean' || p[k] === 0 || p[k] === 1)) return k;
   return null;
 }
@@ -51,22 +51,6 @@ export function pickPrimaryNumeric(payload: string): string | null {
 
 export function getRange(name: string): { min: number; max: number } | undefined {
   return RANGES[name];
-}
-
-// Entity-type tag shown on the left of each MQTT browser row.
-export function TypeBadge({ type }: { type: MqttRowType }) {
-  const meta: Record<MqttRowType, { label: string; cls: string }> = {
-    home: { label: 'Home', cls: 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/30' },
-    room: { label: 'Room', cls: 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/30' },
-    group: { label: 'Group', cls: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30' },
-    accessory: { label: 'Accessory', cls: 'bg-muted text-muted-foreground border-border' },
-  };
-  const m = meta[type];
-  return (
-    <span className={`shrink-0 inline-flex items-center justify-center rounded border px-1 h-4 text-[9px] font-medium uppercase tracking-wide leading-none ${m.cls}`}>
-      {m.label}
-    </span>
-  );
 }
 
 // Lucide icon for the accessory type derived from the MQTT payload.
@@ -201,25 +185,80 @@ export function TopicPath({ topic, known, full }: { topic: string; known?: PathC
     <>
       {/* The plain list: the topic exactly as a subscriber sees it. */}
       {full && <span className="text-muted-foreground">{p[0]}/</span>}
-      {showHome && <><span className="text-blue-500">{p[1]}</span>/</>}
-      {showRoom && <><span className="text-purple-400">{room}</span>/</>}
-      <span className="text-foreground">{name}</span>
+      {showHome && <span className="text-muted-foreground">{p[1]}/</span>}
+      {showRoom && <span className="text-muted-foreground">{room}/</span>}
+      <span>{name}</span>
     </>
   );
 }
 
-export function FmtVal({ payload, omitKeys }: { payload: string; omitKeys?: string[] }) {
-  try {
-    const obj = JSON.parse(payload);
-    const skip = new Set(omitKeys || []);
-    const entries = Object.entries(obj).filter(([k]) => !skip.has(k));
-    if (entries.length === 0) return null;
-    return <>{entries.map(([k, v], i) => (
-      <span key={k}>
-        {i > 0 && <span className="text-muted-foreground"> · </span>}
-        <span className="text-muted-foreground">{k}: </span>
-        {v === true ? <span className="text-green-500">on</span> : v === false ? <span className="text-red-400">off</span> : typeof v === 'number' ? <span className="text-amber-400">{v}</span> : <span>{String(v)}</span>}
-      </span>
-    ))}</>;
-  } catch { return <>{payload}</>; }
+/** "14:32:07" — the time a message arrived in this browser. */
+export function formatClock(timestamp: number): string {
+  return new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
+
+/**
+ * A payload as `key value` pairs on one line. Keys are muted, values are the
+ * raw values a subscriber gets — `true` is the only one given a colour, so a
+ * row can be read for "is it on" without the line turning into confetti.
+ * Anything that is not a JSON object is shown as the text it is.
+ */
+export function StateSummary({ payload }: { payload: string }) {
+  let obj: unknown;
+  try { obj = JSON.parse(payload); } catch { return <>{payload}</>; }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return <>{payload}</>;
+  const entries = Object.entries(obj as Record<string, unknown>);
+  if (entries.length === 0) return null;
+  return (
+    <>
+      {entries.map(([k, v]) => (
+        <span key={k} className="mr-3.5 last:mr-0">
+          <span className="text-muted-foreground">{k}</span>{' '}
+          {v === true
+            ? <span className="text-green-700 dark:text-green-400">true</span>
+            : <span>{v !== null && typeof v === 'object' ? JSON.stringify(v) : String(v)}</span>}
+        </span>
+      ))}
+    </>
+  );
+}
+
+/** Message time. Green for the first seconds after an update, then it settles
+ *  — keyed on the timestamp so each update restarts it without remounting the
+ *  row (which would drop keyboard focus from the row being read). */
+export function FreshTime({ timestamp, className }: { timestamp: number; className?: string }) {
+  const fresh = Date.now() - timestamp < 8000;
+  return (
+    <span key={fresh ? timestamp : 'settled'} className={cn('tabular-nums', fresh && 'animate-mqtt-fresh', className)}>
+      {formatClock(timestamp)}
+    </span>
+  );
+}
+
+export function SectionLabel({ children, className }: { children: React.ReactNode; className?: string }) {
+  return <h3 className={cn('text-[11px] font-semibold uppercase tracking-wider text-muted-foreground', className)}>{children}</h3>;
+}
+
+export function CopyButton({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(t);
+  }, [copied]);
+  return (
+    <button
+      type="button"
+      aria-label={copied ? 'Copied' : label}
+      title={copied ? 'Copied' : label}
+      // The clipboard API is absent outside a secure context (a relay reached over plain HTTP).
+      onClick={() => { void navigator.clipboard?.writeText(text).then(() => setCopied(true)).catch(() => {}); }}
+      className="shrink-0 rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+    >
+      {copied ? <Check className="h-3.5 w-3.5 text-green-600 dark:text-green-400" /> : <Copy className="h-3.5 w-3.5" />}
+    </button>
+  );
+}
+
+/** One thing sent to a `/set` topic from this browser. */
+export interface PublishEntry { topic: string; payload: string; timestamp: number }

@@ -1,5 +1,6 @@
 import type { HomeReliability } from '@/lib/reliability';
-import type { SummarySectionId, HomeActionId } from '@/lib/summary-sections';
+import type { SummarySectionId, HomeActionId, HomeActionExclusions } from '@/lib/summary-sections';
+import type { StoredSceneStyles } from '@/lib/scene-style';
 import type { WidgetSizeMap } from '@/lib/widget-sizes';
 
 export interface User {
@@ -316,18 +317,29 @@ export interface AutomationEvent {
   durationSeconds?: number;
 }
 
+/**
+ * One of a trigger's conditions. The trigger's list is all-of; a node of type
+ * "group" combines its parts with `operator` "or" (any one holds), "not" (none
+ * holds) or "and". Read them through `fromGraphQLConditions`
+ * (components/automations/conditions.ts).
+ */
 export interface AutomationTriggerCondition {
   type: string;
   accessoryId?: string;
   accessoryName?: string;
   characteristicType?: string;
+  /** A characteristic condition's comparison, or a group's "and" | "or" | "not". */
   operator?: string;
   value?: string | null;  // JSON-encoded
   beforeTime?: string | null;
   afterTime?: string | null;
   beforeEvent?: string;
   afterEvent?: string;
+  /** Minutes after the sun event; negative is before it. */
+  offsetMinutes?: number | null;
   predicateFormat?: string;
+  /** A group's parts: JSON, in the relay's own shape (values not encoded again). */
+  conditions?: string | null;
 }
 
 export interface AutomationTrigger {
@@ -341,6 +353,9 @@ export interface AutomationTrigger {
   recurrences?: string | null;  // JSON-encoded array of DateComponents
   executeOnce?: boolean;
   activationState?: string;
+  /** Set by relays that read conditions as the tree they are. Without it, two
+   *  or more conditions may be "any of" shown as a list. */
+  conditionGroups?: boolean | null;
 }
 
 export interface HomeKitAutomation {
@@ -387,6 +402,8 @@ export interface HomeKitServiceGroup {
 
 // HomeKit query responses
 export interface CachedHome {
+  hcId?: string | null;
+  mqttEnabled?: boolean;
   id: string;
   name: string;
   updatedAt: string;
@@ -528,52 +545,47 @@ export interface Collection {
   createdAt: string;
 }
 
-// Collection payload structure
+// Collection payload structure. See lib/collection-items.ts.
 export interface CollectionPayload {
-  groups: CollectionGroup[];
   items: CollectionItem[];
 }
 
-// Collection group (like a room within a collection)
-export interface CollectionGroup {
-  id: string;
-  name: string;
-}
-
-
-// Helper type for parsed payload items
-// Either accessory_id OR service_group_id should be set (mutually exclusive)
+// One thing a collection holds: exactly one of accessory_id, service_group_id
+// or room_id is set.
 export interface CollectionItem {
   home_id: string;
   home_name?: string;          // Stored for display fallback when home UUID changes
   accessory_id?: string;       // Individual accessory
-  service_group_id?: string;   // HomeKit service group (native grouped accessories)
-  group_id?: string;           // Collection group (our custom grouping) - null/undefined = ungrouped
+  service_group_id?: string;   // Apple Home accessory group
+  room_id?: string;            // A whole room: follows whatever is in it
+  room_name?: string;          // Display fallback while the room's home is not answering
 }
 
-// Helper to parse collection payload (handles both old array format and new object format)
+/**
+ * Parse a collection's stored payload.
+ *
+ * Reads every shape one has been stored in: the first, a bare array of items;
+ * and the object form, which until groups inside collections were retired
+ * also carried `groups` and a `group_id` on each item. Those are dropped here,
+ * so a collection that had groups reads as one flat list — every item still
+ * shown, none of them lost.
+ */
 export function parseCollectionPayload(payload: string): CollectionPayload {
   try {
     const parsed = JSON.parse(payload);
-    // Handle old array format (migrate to new format)
-    if (Array.isArray(parsed)) {
-      return {
-        groups: [],
-        items: parsed.map(item => ({
-          home_id: item.home_id,
-          accessory_id: item.accessory_id,
-          service_group_id: item.service_group_id,
-          group_id: undefined,
-        })),
-      };
+    const raw: unknown[] = Array.isArray(parsed)
+      ? parsed
+      : Array.isArray(parsed?.items) ? parsed.items : [];
+    const items: CollectionItem[] = [];
+    for (const entry of raw) {
+      if (!entry || typeof entry !== 'object') continue;
+      const { group_id: _retired, ...item } = entry as CollectionItem & { group_id?: unknown };
+      void _retired;
+      items.push(item);
     }
-    // New object format - explicitly check for arrays to avoid .map() errors on non-array values
-    return {
-      groups: Array.isArray(parsed.groups) ? parsed.groups : [],
-      items: Array.isArray(parsed.items) ? parsed.items : [],
-    };
+    return { items };
   } catch {
-    return { groups: [], items: [] };
+    return { items: [] };
   }
 }
 
@@ -640,7 +652,7 @@ export interface DeviceDisplaySettings {
   pinnedTabs?: PinnedTab[];
   lastView?:
     | { type: 'home'; homeId: string; roomId?: string }
-    | { type: 'collection'; collectionId: string; collectionGroupId?: string };
+    | { type: 'collection'; collectionId: string };
 }
 
 // Keys that are per-device (display/layout) vs global (ordering/data)
@@ -650,7 +662,14 @@ export const DEVICE_SETTING_KEYS: readonly (keyof DeviceDisplaySettings)[] = [
   'fontSize', 'autoBackgrounds', 'fullWidth', 'showHomeStatus', 'tabBarMode', 'pinnedTabs', 'lastView',
 ] as const;
 
-// Get display settings for a specific device, falling back to legacy flat fields
+/**
+ * Display settings for a specific device, falling back to legacy flat fields.
+ *
+ * Read as stored. For a week (web#351) six of them — tab bar, group by room,
+ * counts, home status, info-only accessories, full width — were not offered
+ * and were overridden with their defaults here; they are offered again, so a
+ * choice made before then is back as it was saved.
+ */
 export function getDeviceSettings(settings: UserSettingsData, deviceId: string): DeviceDisplaySettings {
   const deviceSettings = settings.devices?.[deviceId];
   if (deviceSettings) return deviceSettings;
@@ -687,7 +706,7 @@ export interface UserSettingsData {
   pinnedTabs?: PinnedTab[];
   lastView?:
     | { type: 'home'; homeId: string; roomId?: string }
-    | { type: 'collection'; collectionId: string; collectionGroupId?: string };
+    | { type: 'collection'; collectionId: string };
 
   // Global settings (shared across all devices)
   homeOrder?: string[];
@@ -747,7 +766,23 @@ export interface UpdateSettingsResponse {
 
 // --- Entity Access Types (Unified Sharing) ---
 
-export type EntityType = 'collection' | 'collection_group' | 'room' | 'accessory_group' | 'home' | 'accessory' | 'room_group';
+/** What a share link can name. */
+export type EntityType = 'collection' | 'room' | 'accessory_group' | 'home' | 'accessory';
+
+/**
+ * Share kinds retired with the things they named: room groups, and groups
+ * inside collections. None can be made. A link of either kind opens as no
+ * longer available, and its row still lists in Shared Items, so it can be
+ * removed — the server keeps the rows.
+ */
+export type RetiredEntityType = 'room_group' | 'collection_group';
+
+/** Any kind a stored share row may carry. */
+export type SharedEntityType = EntityType | RetiredEntityType;
+
+export function isRetiredEntityType(type: string): type is RetiredEntityType {
+  return type === 'room_group' || type === 'collection_group';
+}
 export type AccessType = 'public' | 'passcode' | 'user' | 'member';
 export type AccessRole = 'view' | 'control';
 
@@ -767,7 +802,7 @@ export interface AccessSchedule {
 
 export interface EntityAccessInfo {
   id: string;
-  entityType: EntityType;
+  entityType: SharedEntityType;
   entityId: string;
   entityName?: string | null;  // Name of the entity (for display)
   accessType: AccessType;
@@ -780,8 +815,9 @@ export interface EntityAccessInfo {
   accessSchedule?: string | null;
   createdAt?: string | null;
   // For room/accessory/group entities, the parent home ID. NOT always a home:
-  // for collection_group this carries a collection id, and for a home share it
-  // is normally null (entityId is the home). Resolve via homeKeyForSharedEntity.
+  // for a retired collection_group share it carried a collection id, and for a
+  // home share it is normally null (entityId is the home). Resolve via
+  // homeKeyForSharedEntity.
   homeId?: string | null;
 }
 
@@ -804,7 +840,7 @@ export interface SharingInfo {
 }
 
 export interface SharedEntityData {
-  entityType: EntityType;
+  entityType: SharedEntityType;
   entityId: string;
   entityName: string;
   role: AccessRole;
@@ -894,7 +930,7 @@ export interface GetPublicEntityAccessoriesResponse {
 
 export interface StoredEntity {
   id: string;
-  entityType: 'home' | 'room' | 'collection' | 'collection_group';
+  entityType: 'home' | 'room' | 'collection';
   entityId: string;
   parentId?: string | null;
   dataJson: string;
@@ -915,21 +951,6 @@ export interface RoomData {
 export interface CollectionData {
   name: string;
   items: CollectionItem[];
-}
-
-export interface CollectionGroupData {
-  name: string;
-  order: number;
-}
-
-export interface RoomGroupData {
-  name: string;
-  roomIds: string[];
-}
-
-export interface RoomGroupLayout {
-  roomOrder?: string[];
-  background?: BackgroundSettings;
 }
 
 // Background settings for customizable backgrounds
@@ -964,7 +985,7 @@ export interface GetUserBackgroundsResponse {
 
 // Layout data structures (stored in layoutJson)
 export interface HomeLayoutData {
-  roomOrder?: string[];  // Can include room IDs and room group IDs (prefixed with 'room-group-')
+  roomOrder?: string[];  // Room IDs. May still hold a retired room group's 'room-group-…' id, which is skipped
   /**
    * Arrangement of the Scenes section's cards, as prefixed keys
    * (`action:lights`, `scene:<uuid>`). See lib/home-cards.ts — the two kinds
@@ -972,6 +993,23 @@ export interface HomeLayoutData {
    * than pruned, because a shortcut comes and goes with the home's contents.
    */
   sceneCardOrder?: string[];
+  /** Display placement only; absent infers from scene targets, null means whole home. */
+  sceneRooms?: Record<string, string | null>;
+  /** Mixed device/scene order for the Whole home shelf and ungrouped view. */
+  dashboardItemOrder?: Record<string, string[]>;
+  /**
+   * Icon and colour per Apple Home scene, by scene id. Homecast's own — Apple
+   * Home stores neither. Absent means the default the scene's contents
+   * suggest. See lib/scene-style.ts.
+   */
+  sceneStyles?: StoredSceneStyles;
+  /**
+   * Accessories left out of a Homecast scene, per scene id. Absent means the
+   * scene covers everything of its kind. See lib/summary-sections.ts.
+   */
+  actionExclusions?: HomeActionExclusions;
+  /** The one-time card introducing Homecast scenes has been dismissed. */
+  scenesIntroDismissed?: boolean;
   /**
    * Arrangement of the Automations section's cards, as prefixed keys
    * (`hk:<uuid>`, `hc:<id>`). See lib/automation-cards.ts — HomeKit's engine
@@ -1042,7 +1080,7 @@ export interface CollectionLayoutData {
 export interface PublicEntityAccessoriesData {
   accessories: HomeKitAccessory[];
   serviceGroups?: HomeKitServiceGroup[];
-  layout?: HomeLayoutData & { rooms?: Record<string, RoomLayoutData>; roomGroups?: Array<{ id: string; name: string; roomIds: string[]; layout?: Record<string, any> }> };
+  layout?: HomeLayoutData & { rooms?: Record<string, RoomLayoutData> };
   entityName?: string;
   // True when the share's target accessory / service group no longer exists
   // on the relay (renamed or removed in HomeKit). Lets the UI distinguish a
@@ -1091,6 +1129,7 @@ export interface AdminUserSummary {
   sessionCount: number;
   homeCount: number;
   totalAccessoryCount: number;
+  automationCount?: number;
   recentControlCommands: number;
   recentCharacteristicUpdates: number;
   emailVerified: boolean;
@@ -1638,6 +1677,13 @@ export interface AuthorizedAppInfo {
   homePermissions: string | null;  // JSON string: { homeId: 'view'|'control' }
   createdAt: string;
   lastUsedAt: string | null;
+  /**
+   * Which of the caller's homes it reaches, by the ids `cachedHomes` gives
+   * them — resolved by the server, which alone can tell that two ids are one
+   * home. Null when nothing is listed (no restriction), and from a relay's own
+   * server, where there is one id per home and `homePermissions` is enough.
+   */
+  homes?: { id: string; name: string; role: 'view' | 'control' }[] | null;
 }
 
 export interface RevokeAuthorizedAppResult {
@@ -1943,6 +1989,7 @@ export interface ManagedRelayInfo {
   totalWebClientCount: number;
   totalSubscriptionCount: number;
   totalWebhookCount: number;
+  totalAutomationCount?: number;
 }
 
 export interface MyManagedRelayInfoResponse {
@@ -2275,6 +2322,13 @@ export interface AnalyticsDashboard {
 }
 
 export interface AnalyticsInternalData {
+  mqtt?: {
+    enabledHomes: number;
+    customBrokers: number;
+    connectedClients: number;
+    retainedMessages: number;
+    browserSessions: number;
+  } | null;
   environment: string;
   kpis: AnalyticsKPIs;
   signups: TimeseriesPoint[];

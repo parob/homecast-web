@@ -50,8 +50,20 @@ const sensor: HomeKitAccessory = {
   ],
 };
 
-function rowButton() {
-  return screen.getByRole('button', { name: 'Analytics' });
+/** Opens the temperature bubble's panel and presses its chart button. */
+async function openTemperatureAnalytics() {
+  const bubble = screen.getByRole('button', { name: /21\.4/ });
+  await act(async () => {
+    fireEvent.pointerDown(bubble, { pointerType: 'mouse', button: 0 });
+    fireEvent.click(bubble, { detail: 1 });
+  });
+  // Radix mirrors tooltip content into a visually hidden a11y copy, so the
+  // button genuinely exists twice — either one is the same button.
+  const [inPanel] = screen.getAllByRole('button', { name: 'Analytics for 21.4°C' });
+  await act(async () => {
+    fireEvent.click(inPanel);
+  });
+  return bubble;
 }
 
 describe('AreaSummary analytics buttons', () => {
@@ -68,31 +80,11 @@ describe('AreaSummary analytics buttons', () => {
     vi.unstubAllGlobals();
   });
 
-  it('offers a row-level button covering every bubble', async () => {
-    render(<AreaSummary accessories={[sensor]} />);
-
-    await act(async () => {
-      fireEvent.click(rowButton());
-    });
-
-    expect(history.openStatusHistory).toHaveBeenCalledTimes(1);
-    const [homeId, scope] = history.openStatusHistory.mock.calls[0];
-    expect(homeId).toBe('HOME-1');
-    expect(scope.title).toBe('Status');
-    expect(scope.categories.map((c: { key: string }) => c.key)).toEqual(['temperature', 'motion']);
-  });
-
-  it('names the area and says what is inside, not just "Status"', async () => {
+  it('has no row-level chart button: each reading keeps its own', () => {
+    // The row's trailing chart button went with the good news (Rob,
+    // 2026-12-03). The home's whole Analytics is in ⋯.
     render(<AreaSummary accessories={[sensor]} areaName="Hallway" />);
-
-    await act(async () => {
-      fireEvent.click(rowButton());
-    });
-
-    const [, scope] = history.openStatusHistory.mock.calls[0];
-    expect(scope.title).toBe('Status · Hallway');
-    // One accessory reporting both — one sensor, two categories.
-    expect(scope.subtitle).toBe('temperature and motion · 1 sensor');
+    expect(screen.queryByRole('button', { name: 'Analytics' })).toBeNull();
   });
 
   it('names the area on a single bubble too', async () => {
@@ -113,23 +105,11 @@ describe('AreaSummary analytics buttons', () => {
     expect(scope.subtitle).toBe('1 sensor');
   });
 
-  it('falls back to the bare name when the area is unknown', async () => {
-    render(<AreaSummary accessories={[sensor]} />);
-
-    await act(async () => {
-      fireEvent.click(rowButton());
-    });
-
-    expect(history.openStatusHistory.mock.calls[0][1].title).toBe('Status');
-  });
-
   it('passes the caller-supplied scope through to "Open in Analytics"', async () => {
     const analyticsScope = { level: 'category' as const, category: 'climate' as const, room: 'Hallway' };
     render(<AreaSummary accessories={[sensor]} analyticsScope={analyticsScope} />);
 
-    await act(async () => {
-      fireEvent.click(rowButton());
-    });
+    await openTemperatureAnalytics();
 
     expect(history.openStatusHistory.mock.calls[0][1].analyticsScope).toEqual(analyticsScope);
   });
@@ -158,10 +138,15 @@ describe('AreaSummary analytics buttons', () => {
     expect(bubble.getAttribute('data-state')).toBe('closed');
   });
 
-  it('offers nothing when the home does not record', () => {
+  it('offers nothing when the home does not record', async () => {
     history.recording = false;
     render(<AreaSummary accessories={[sensor]} />);
 
-    expect(screen.queryByRole('button', { name: 'Analytics' })).toBeNull();
+    const bubble = screen.getByRole('button', { name: /21\.4/ });
+    await act(async () => {
+      fireEvent.pointerDown(bubble, { pointerType: 'mouse', button: 0 });
+      fireEvent.click(bubble, { detail: 1 });
+    });
+    expect(screen.queryAllByRole('button', { name: /^Analytics/ })).toHaveLength(0);
   });
 });

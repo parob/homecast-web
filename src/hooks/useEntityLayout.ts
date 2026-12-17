@@ -7,13 +7,14 @@ import type {
   UpdateStoredEntityLayoutResponse,
   BackgroundSettings,
 } from '@/lib/graphql/types';
-import type { SummarySectionId, HomeActionId } from '@/lib/summary-sections';
+import type { SummarySectionId, HomeActionId, HomeActionExclusions } from '@/lib/summary-sections';
+import type { StoredSceneStyles } from '@/lib/scene-style';
 import type { WidgetSizeMap } from '@/lib/widget-sizes';
 
 /**
  * Hook to get and update entity layout configuration.
  *
- * @param entityType - Type of entity ('home', 'room', 'collection', 'collection_group')
+ * @param entityType - Type of entity ('home', 'room', 'collection')
  * @param entityId - ID of the entity
  * @returns Layout data and setter function
  */
@@ -142,6 +143,19 @@ export interface HomeLayoutData {
   /** Mixed device/scene order for the Whole home shelf and ungrouped view. */
   dashboardItemOrder?: Record<string, string[]>;
   /**
+   * Icon and colour per Apple Home scene, by scene id. Homecast's own — Apple
+   * Home stores neither. Absent means the default the scene's contents
+   * suggest. See lib/scene-style.ts.
+   */
+  sceneStyles?: StoredSceneStyles;
+  /**
+   * Accessories left out of a Homecast scene, per scene id. Absent means the
+   * scene covers everything of its kind. See lib/summary-sections.ts.
+   */
+  actionExclusions?: HomeActionExclusions;
+  /** The one-time card introducing Homecast scenes has been dismissed. */
+  scenesIntroDismissed?: boolean;
+  /**
    * Arrangement of the Automations section's cards, as prefixed keys
    * (`hk:<uuid>`, `hc:<id>`). See lib/automation-cards.ts — HomeKit's engine
    * and Homecast's share no id space, and a key that no longer resolves is
@@ -207,11 +221,6 @@ export interface CollectionLayoutData {
   background?: BackgroundSettings;
 }
 
-export interface CollectionGroupLayoutData {
-  background?: BackgroundSettings;
-  iconStyle?: string;
-}
-
 /**
  * Hook for home layout with typed interface.
  */
@@ -231,23 +240,4 @@ export function useRoomLayout(roomId: string | null | undefined) {
  */
 export function useCollectionLayout(collectionId: string | null | undefined) {
   return useEntityLayout<CollectionLayoutData>('collection', collectionId);
-}
-
-/**
- * Hook for collection group layout with typed interface.
- */
-export function useCollectionGroupLayout(groupId: string | null | undefined) {
-  return useEntityLayout<CollectionGroupLayoutData>('collection_group', groupId);
-}
-
-export interface RoomGroupLayoutData {
-  roomOrder?: string[];
-  background?: BackgroundSettings;
-}
-
-/**
- * Hook for room group layout with typed interface.
- */
-export function useRoomGroupLayout(groupId: string | null | undefined) {
-  return useEntityLayout<RoomGroupLayoutData>('room_group', groupId);
 }

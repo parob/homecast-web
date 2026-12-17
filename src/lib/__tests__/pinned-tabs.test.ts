@@ -3,6 +3,7 @@ import {
   pinKey,
   samePin,
   pinBehaviour,
+  isPinnableType,
   PIN_TYPE_LABELS,
   MAX_PINNED_TABS,
   type PinnedTab,
@@ -39,9 +40,9 @@ describe('pinKey', () => {
     expect(key.split(':')).toHaveLength(3);
   });
 
-  it('scopes a collectionGroup by its collection', () => {
-    const a = { type: 'collectionGroup', id: 'G1', collectionId: 'C1' } as const;
-    const b = { type: 'collectionGroup', id: 'G1', collectionId: 'C2' } as const;
+  it('scopes a room by its home', () => {
+    const a = { type: 'room', id: 'R1', homeId: 'H1' } as const;
+    const b = { type: 'room', id: 'R1', homeId: 'H2' } as const;
 
     expect(samePin(a, b)).toBe(false);
   });
@@ -59,12 +60,19 @@ describe('pinKey', () => {
   });
 });
 
+describe('isPinnableType', () => {
+  it('drops a pin of a retired kind, and keeps every kind the bar draws', () => {
+    // A group inside a collection could be pinned until collections lost groups.
+    expect(isPinnableType('collectionGroup')).toBe(false);
+    for (const type of Object.keys(PIN_TYPE_LABELS)) expect(isPinnableType(type)).toBe(true);
+  });
+});
+
 describe('pinBehaviour', () => {
   it('routes each type to exactly one behaviour', () => {
     expect(pinBehaviour('home')).toBe('navigate');
     expect(pinBehaviour('room')).toBe('navigate');
     expect(pinBehaviour('collection')).toBe('navigate');
-    expect(pinBehaviour('collectionGroup')).toBe('navigate');
     // Both used to be 'run' and fired on touch. The two most consequential
     // things you can pin were the two easiest to set off by accident.
     expect(pinBehaviour('action')).toBe('popover');

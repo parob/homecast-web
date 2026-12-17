@@ -27,8 +27,8 @@
  * it exists.
  */
 
-/** The four controls, named as the native bar names them. */
-export type NativeHeaderControl = 'menu' | 'status' | 'search' | 'overflow';
+/** The controls, named as the native bar names them. */
+export type NativeHeaderControl = 'menu' | 'status' | 'search' | 'agent' | 'overflow';
 
 /**
  * What the page publishes down for the native bar to draw.
@@ -47,8 +47,8 @@ export interface NativeHeaderState {
   /** The home's name — what the compact bar carries. */
   title?: string;
   /**
-   * What the large text at the top says, when it is not the home: the room,
-   * room group or collection being viewed. Absent or equal to `title` means
+   * What the large text at the top says, when it is not the home: the
+   * room or collection being viewed. Absent or equal to `title` means
    * the home view, where the large text is the home name and hands over to
    * the bar's title as you scroll. A distinct heading is a page heading: the
    * bar keeps the home name throughout and the heading simply scrolls away
@@ -65,6 +65,15 @@ export interface NativeHeaderState {
   statusColor?: string | null;
   showMenu?: boolean;
   showSearch?: boolean;
+  /**
+   * Whether the bar draws Agent's own button, between search and ⋯ where the
+   * web header has it. True only where Agent is offered to this person.
+   *
+   * A shell that predates the button ignores the key, so the page asks
+   * `nativeHeaderDrawsAgent()` first and keeps Agent in the ⋯ menu when the
+   * answer is no. Exactly one of the two is ever offered.
+   */
+  showAgent?: boolean;
   showOverflow?: boolean;
   /**
    * Whether the bar should draw the large title band at all. False in the
@@ -283,6 +292,8 @@ interface NativeHeaderWindow extends Window {
   homecastNativeHeaderAvailable?: boolean;
   /** The bar is drawing right now. Kept in step by `setEnabled` below. */
   homecastNativeHeaderEnabled?: boolean;
+  /** This build's bar can draw Agent's button. Absent on every build before it. */
+  homecastNativeHeaderAgent?: boolean;
   __homecastNativeHeader?: {
     tap: (control: string) => void;
     setEnabled: (enabled: boolean, barInset?: number, statusInset?: number, baseInset?: number, eyebrow?: number) => void;
@@ -342,6 +353,46 @@ export function isNativeHeaderEnabled(): boolean {
 }
 
 /**
+ * Will the native bar draw Agent's button if asked?
+ *
+ * The bar is on screen and this build knows the button. An installed build is
+ * routinely older than the page, and one that predates the button would leave
+ * Agent with no way in at all if the page took it out of the ⋯ menu on trust.
+ */
+export function nativeHeaderDrawsAgent(): boolean {
+  return isNativeHeaderEnabled() && win()?.homecastNativeHeaderAgent === true;
+}
+
+/**
+ * The page's own appearance, as the page last said it, and the paint of the
+ * cover over it while there is one.
+ *
+ * ## Why `appearance` follows a cover too
+ *
+ * The status bar's ink should follow what is painted under it. A build with
+ * homecast#71 (every build after 79) reads `coverAppearance` for that while
+ * covered, and `appearance` only for the page. Build 79 — the App Store's iOS
+ * build as of 2026-12-02 — reads `appearance` alone: over a full-screen light
+ * sheet (Settings, Analytics) on a dark wallpaper it kept white glyphs, and
+ * the clock, signal and battery vanished.
+ *
+ * So while a cover is up, `appearance` carries the cover's paint as well, and
+ * the page's own value goes back the moment it closes — only once the page
+ * has said what that is, so there is always something to hand back. A build
+ * that reads `coverAppearance` uses that while covered and is told nothing
+ * different; the native bar itself is hidden behind a cover, so its own style
+ * is not affected either. Drop this once no supported build predates #71.
+ */
+let pageAppearance: 'dark' | 'light' | undefined;
+let coverPaint: 'dark' | 'light' | null = null;
+
+/** Test-only: forget what the page and its covers have said. */
+export function __resetNativeHeaderAppearance(): void {
+  pageAppearance = undefined;
+  coverPaint = null;
+}
+
+/**
  * Tell the native bar what to draw.
  *
  * Safe and cheap to call on every render: it is a no-op off iOS, and the native
@@ -352,6 +403,10 @@ export function isNativeHeaderEnabled(): boolean {
  */
 export function publishHeaderState(state: NativeHeaderState): boolean {
   if (!isNativeHeaderAvailable()) return false;
+  // The page's word on its own appearance is kept whatever is over it, so it
+  // can be handed back; while covered, the cover's paint goes out instead.
+  if (state.appearance !== undefined) pageAppearance = state.appearance;
+  const appearance = state.appearance !== undefined && coverPaint !== null ? coverPaint : state.appearance;
 
   // Only the keys the caller actually set. Sending `undefined` for the rest
   // would be indistinguishable from setting them, and the native side merges —
@@ -362,19 +417,58 @@ export function publishHeaderState(state: NativeHeaderState): boolean {
   if (state.statusColor !== undefined) message.statusColor = state.statusColor;
   if (state.showMenu !== undefined) message.showMenu = state.showMenu;
   if (state.showSearch !== undefined) message.showSearch = state.showSearch;
+  if (state.showAgent !== undefined) message.showAgent = state.showAgent;
   if (state.showOverflow !== undefined) message.showOverflow = state.showOverflow;
   if (state.largeTitle !== undefined) message.largeTitle = state.largeTitle;
   if (state.subtitle !== undefined) message.subtitle = state.subtitle;
   if (state.homes !== undefined) message.homes = state.homes;
   if (state.currentHomeId !== undefined) message.currentHomeId = state.currentHomeId;
   if (state.menu !== undefined) message.menu = state.menu;
-  if (state.appearance !== undefined) message.appearance = state.appearance;
+  if (appearance !== undefined) message.appearance = appearance;
   if (state.covered !== undefined) message.covered = state.covered;
   if (state.coverAppearance !== undefined) message.coverAppearance = state.coverAppearance;
   if (state.dimmed !== undefined) message.dimmed = state.dimmed;
   if (state.navigation !== undefined) message.navigation = state.navigation;
 
   return post(message);
+}
+
+/**
+ * Publish on the cover's behalf: `appearance` here is the cover's paint, or
+ * the page's own handed back — never a new word from the page, so it must not
+ * replace `pageAppearance` the way `publishHeaderState` does.
+ */
+function sendHeaderState(state: NativeHeaderState, appearance: 'dark' | 'light' | undefined) {
+  if (!isNativeHeaderAvailable()) return;
+  const message: Record<string, unknown> = { action: 'header.setState' };
+  if (appearance !== undefined) message.appearance = appearance;
+  if (state.covered !== undefined) message.covered = state.covered;
+  if (state.coverAppearance !== undefined) message.coverAppearance = state.coverAppearance;
+  if (state.dimmed !== undefined) message.dimmed = state.dimmed;
+  post(message);
+}
+
+/**
+ * Whether a page header has installed the bar's bridge — and so speaks for
+ * the status bar itself, through `appearance` and the cover watcher.
+ */
+export function hasNativeHeaderBridge(): boolean {
+  return win()?.__homecastNativeHeader !== undefined;
+}
+
+/**
+ * Say what is painted under the status bar, for a screen with no header to
+ * say it: sign-in, setup, the loading screen. The shell keeps the last word
+ * it heard across a reload, so without this a sign-out from a dark wallpaper
+ * left white glyphs over the white sign-in page; and a first launch, having
+ * heard nothing, followed the phone's light or dark setting rather than the
+ * page. Sent as both values, because a build with homecast#71 reads
+ * `coverAppearance` while the bar is hidden and build 79 reads `appearance`.
+ * A no-op while a header's bridge is installed.
+ */
+export function publishUnheadedPaint(paint: 'dark' | 'light'): boolean {
+  if (!isNativeHeaderAvailable() || hasNativeHeaderBridge()) return false;
+  return post({ action: 'header.setState', appearance: paint, coverAppearance: paint });
 }
 
 /**
@@ -517,7 +611,7 @@ export function installNativeHeaderBridge(handlers: {
   if (!w) return () => {};
 
   const isControl = (value: string): value is NativeHeaderControl =>
-    value === 'menu' || value === 'status' || value === 'search' || value === 'overflow';
+    value === 'menu' || value === 'status' || value === 'search' || value === 'agent' || value === 'overflow';
 
   w.__homecastNativeHeader = {
     tap: (control: string) => {
@@ -656,10 +750,23 @@ export function watchNativeHeaderCover(root: HTMLElement = document.body): () =>
     // Re-read on every mutation while covered, not only when `covered` flips:
     // a second, taller dialog can open over the first.
     const paint = covered ? coverAppearance(root) : null;
-    if (paint !== null && paint !== lastCoverAppearance) { lastCoverAppearance = paint; state.coverAppearance = paint; }
-    if (!covered) lastCoverAppearance = null;
+    let appearance: 'dark' | 'light' | undefined;
+    if (paint !== null && paint !== lastCoverAppearance) {
+      lastCoverAppearance = paint;
+      state.coverAppearance = paint;
+      // For a build that reads only `appearance` (see `coverPaint`).
+      if (pageAppearance !== undefined) {
+        coverPaint = paint;
+        appearance = paint;
+      }
+    }
+    if (!covered) {
+      if (coverPaint !== null) appearance = pageAppearance;
+      lastCoverAppearance = null;
+      coverPaint = null;
+    }
     if (dimmed !== lastDimmed) { lastDimmed = dimmed; state.dimmed = dimmed; }
-    if (Object.keys(state).length > 0) publishHeaderState(state);
+    if (Object.keys(state).length > 0 || appearance !== undefined) sendHeaderState(state, appearance);
   };
   const observer = new MutationObserver(check);
   observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-state', NATIVE_HEADER_COVER_ATTR, 'data-expanded-overlay'] });

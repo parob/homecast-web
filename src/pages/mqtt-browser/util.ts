@@ -13,6 +13,25 @@ export function useIsLgUp(): boolean {
   return isLgUp;
 }
 
+/** The managed broker, as this page reaches it (MQTT over WebSocket). */
+export const MQTT_BROKER_HOST = 'mqtt.homecast.cloud';
+export const MQTT_BROKER_WS_PORT = 8084;
+export const MQTT_BROKER_WS_URL = `wss://${MQTT_BROKER_HOST}:${MQTT_BROKER_WS_PORT}/mqtt`;
+/** Everything the page subscribes to. */
+export const MQTT_SUBSCRIPTION = 'homecast/#';
+
+/** A clock that re-renders its caller — for the uptime, which no message moves. */
+export function useNow(intervalMs: number, active = true): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), intervalMs);
+    return () => clearInterval(t);
+  }, [intervalMs, active]);
+  return now;
+}
+
 /** True when the page is hosted on `mqtt.*` (cross-subdomain cookie auth). */
 export function isMqttDomain(): boolean {
   return location.hostname.includes('mqtt.');

@@ -43,9 +43,8 @@ interface BackgroundSettingsDialogProps {
   onSaveToAllHomes?: (settings: BackgroundSettings) => Promise<void>;
   onSaveToAllRooms?: (settings: BackgroundSettings) => Promise<void>;
   onSaveToAllCollections?: (settings: BackgroundSettings) => Promise<void>;
-  onSaveToAllGroups?: (settings: BackgroundSettings) => Promise<void>;
   entityName?: string; // e.g., "Living Room", "My Home"
-  entityType?: 'home' | 'room' | 'collection' | 'roomGroup';
+  entityType?: 'home' | 'room' | 'collection';
   // Auto backgrounds support - pre-populate dialog with auto background when no explicit background is set
   autoBackgroundsEnabled?: boolean;
   entityId?: string;
@@ -90,7 +89,6 @@ export function BackgroundSettingsDialog({
   onSaveToAllHomes,
   onSaveToAllRooms,
   onSaveToAllCollections,
-  onSaveToAllGroups,
   entityName,
   entityType = 'home',
   autoBackgroundsEnabled,
@@ -331,15 +329,8 @@ export function BackgroundSettingsDialog({
       });
     }
 
-    if (entityType === 'roomGroup' && onSaveToAllGroups) {
-      options.push({
-        label: 'Apply to All Groups',
-        handler: () => handleSaveToAll(onSaveToAllGroups, 'all groups'),
-      });
-    }
-
     return options;
-  }, [entityType, onSaveToAllHomes, onSaveToAllRooms, onSaveToAllCollections, onSaveToAllGroups, handleSaveToAll]);
+  }, [entityType, onSaveToAllHomes, onSaveToAllRooms, onSaveToAllCollections, handleSaveToAll]);
 
   const handleClose = useCallback(() => {
     if (!isSaving && !isUploading) {
@@ -351,8 +342,8 @@ export function BackgroundSettingsDialog({
     }
   }, [isSaving, isUploading, previewUrl, onOpenChange]);
 
-  const entityLabel = entityType === 'roomGroup' ? 'group' : entityType;
-  const entityTypeLabel = entityType === 'roomGroup' ? 'Group' : entityType === 'collection' ? 'Collection' : entityType === 'room' ? 'Room' : 'Home';
+  const entityLabel = entityType;
+  const entityTypeLabel = entityType === 'collection' ? 'Collection' : entityType === 'room' ? 'Room' : 'Home';
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>

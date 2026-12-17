@@ -19,8 +19,10 @@
  * `/support` is absent for the same reason: it is what the App Store and Play
  * "Support URL" point at, and a link to it from inside an app must land on it.
  *
- * `/features` is absent too: it is an alias that only ever redirects, so it has
- * no page of its own to suppress a badge on or to collapse.
+ * `/features`, `/how-it-works` and `/pricing` are absent too: each only ever
+ * redirects (the second was a page until its content moved onto the plans,
+ * and the third is the plans page's old address), so none has a page of its
+ * own to suppress a badge on or to collapse.
  *
  * The blog is a section rather than a page — /blog and every /blog/<slug> —
  * so it is matched by prefix. A prefix claims the path itself and anything
@@ -28,7 +30,7 @@
  */
 
 export const MARKETING_PATHS: readonly string[] = [
-  '/', '/how-it-works', '/pricing', '/terms', '/privacy', '/cookies',
+  '/', '/plans', '/terms', '/privacy', '/cookies',
 ];
 
 export const MARKETING_PREFIXES: readonly string[] = ['/blog'];

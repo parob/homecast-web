@@ -1,6 +1,7 @@
 import { Toaster } from "@/components/ui/sonner";
 import { ActionFailureSheet } from "@/components/actions/ActionFailureSheet";
 import { MacAppInsetVar } from "@/components/MacAppInsetVar";
+import { NativeStatusBar } from "@/components/NativeStatusBar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApolloProvider } from "@apollo/client/react";
@@ -26,6 +27,7 @@ import { RelayRouteBanner } from "@/components/layout/RelayRouteBanner";
 // any first-paint path — a signed-in user going straight to /portal was paying
 // for all of them in the entry chunk.
 import Login from "./pages/Login";
+import { isDemo } from "./demo/mode";
 const Signup = lazy(() => import("./pages/Signup"));
 const OAuthConsent = lazy(() => import("./pages/OAuthConsent"));
 const NotFound = lazy(() => import("./pages/NotFound"));
@@ -33,8 +35,7 @@ const ShareControlRedirect = lazy(() => import("./pages/ShareControlRedirect"));
 
 // Heavy pages — lazy loaded so the entry chunk stays small
 const Index = lazy(() => import("./pages/Index"));
-const HowItWorks = lazy(() => import("./pages/HowItWorks"));
-const Pricing = lazy(() => import("./pages/Pricing"));
+const Plans = lazy(() => import("./pages/Plans"));
 const Terms = lazy(() => import("./pages/Terms"));
 const Privacy = lazy(() => import("./pages/Privacy"));
 const Cookies = lazy(() => import("./pages/Cookies"));
@@ -142,7 +143,7 @@ const MainRoutes = () => (
           for everyone else — see ShakeToReport. */}
       <ShakeToReport />
       {/* Wraps the signed-in app so the request log can dock beneath it. A
-          no-op render unless the log is switched on in Settings → Account. */}
+          no-op render unless the log is switched on in Settings → Advanced. */}
       <DebugDock>
       <Suspense fallback={<AppBootFallback />}>
         <Routes>
@@ -158,6 +159,7 @@ const MainRoutes = () => (
               <Route path="/reset-password" element={<ToPortal />} />
               <Route path="/how-it-works" element={<ToPortal />} />
               <Route path="/pricing" element={<ToPortal />} />
+              <Route path="/plans" element={<ToPortal />} />
               <Route path="/portal" element={<Dashboard />} />
               <Route path="/portal/admin/*" element={<Dashboard />} />
               <Route path="/mqtt" element={<MQTTBrowser />} />
@@ -171,8 +173,15 @@ const MainRoutes = () => (
           ) : (
             <>
               <Route path="/" element={location.hostname.includes('mqtt.') ? <MQTTBrowser /> : marketing(<Index />)} />
-              <Route path="/how-it-works" element={marketing(<HowItWorks />)} />
-              <Route path="/pricing" element={marketing(<Pricing />)} />
+              {/* The real app on its sandbox, for the frame on the home page
+                  (src/demo/mode.ts) and for first run's "None of these yet"
+                  (src/demo/entry.ts). Anywhere but in demo mode this address is nothing. */}
+              <Route path="/demo" element={isDemo ? <Dashboard /> : <NotFound />} />
+              {/* The page is gone: what it explained is on the plans now. Old links land there. */}
+              <Route path="/how-it-works" element={marketing(<Navigate to="/plans" replace />)} />
+              <Route path="/plans" element={marketing(<Plans />)} />
+              {/* The page was called Pricing. Links to it are in sent emails, the docs and search results. */}
+              <Route path="/pricing" element={marketing(<Navigate to="/plans" replace />)} />
               <Route path="/features" element={marketing(<Navigate to="/" replace />)} />
               <Route path="/terms" element={marketing(<Terms />)} />
               <Route path="/privacy" element={marketing(<Privacy />)} />
@@ -211,6 +220,7 @@ const App = () => (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <MacAppInsetVar />
+        <NativeStatusBar />
         <Toaster />
         {/* Beside the Toaster, and for the same reason: it is opened from a
             toast callback, and a pinned shortcut can be pressed from anywhere

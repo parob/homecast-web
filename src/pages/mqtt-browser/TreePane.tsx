@@ -1,9 +1,22 @@
-import { ChevronDown, ChevronRight } from 'lucide-react';
-import { TypeBadge, AccessoryTypeIcon, FmtVal, TopicPath, type PathContext } from './helpers';
-import { TreeRow, rowKey } from './TreeRow';
-import { rowTypeForTopic } from './topic-tree';
-import type { HomeBucket, RoomBucket, GroupBucket, TopicMessage } from './topic-tree';
+import { ChevronDown, ChevronRight, Home } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { StateSummary, TopicPath, FreshTime, AccessoryTypeIcon, type PathContext } from './helpers';
+import {
+  TreeRow, AvailabilityDot, ROW_GRID, CELL_TOPIC, CELL_STATE, CELL_UPDATES, CELL_LAST, SELECTED_ROW, indentStyle,
+} from './TreeRow';
+import { buildHomeSections, countHome, formatCounts } from './topic-tree';
+import type { HomeBucket, RoomBucket, GroupBucket, HomeSection, TopicMessage } from './topic-tree';
 import type { DeviceInfo } from './widget-adapter';
+
+/** A home the account has, as its header needs it. `relay` is the cloud
+ *  route's presentation — MQTT never rides on this device's Local Mode. */
+export interface TreeHome {
+  id: string;
+  name: string;
+  slug: string;
+  mqttEnabled?: boolean;
+  relay: { label: string; tone?: string; dotClass?: string; pulse?: boolean };
+}
 
 // Shared context threaded through the section components — cheaper than
 // ten individual props at every level.
@@ -23,25 +36,27 @@ interface TreeCtx {
   getEffectivePayload: (topic: string, payload: string) => string;
 }
 
-// Pluralize and join: [[3, 'device'], [1, 'group']] → "3 devices · 1 group"
-const fmtCounts = (parts: Array<[number, string]>) =>
-  parts.filter(([n]) => n > 0).map(([n, label]) => `${n} ${label}${n === 1 ? '' : 's'}`).join(' · ');
+// Headers put their summary where a leaf puts its state, and let it run under
+// the two number columns — a header has no update count or time of its own.
+const CELL_SUMMARY = 'col-start-2 row-start-1 sm:col-span-3 flex items-center gap-2 min-w-0 text-[12px] text-muted-foreground';
+const TOGGLE = 'flex min-w-0 items-center gap-2 text-left';
+const Chevron = ({ open }: { open: boolean }) => {
+  const Icon = open ? ChevronDown : ChevronRight;
+  return <Icon aria-hidden="true" className="h-3 w-3 shrink-0 text-muted-foreground" />;
+};
 
-const SELECTED_ROW = 'bg-primary/10 shadow-[inset_2px_0_0_0_hsl(var(--primary))]';
-
-function LeafRows({ entries, indentPx, known, full, ctx }: { entries: Array<[string, TopicMessage]>; indentPx: number; known: PathContext; full?: boolean; ctx: TreeCtx }) {
+function LeafRows({ entries, depth, known, full, ctx }: { entries: Array<[string, TopicMessage]>; depth: number; known: PathContext; full?: boolean; ctx: TreeCtx }) {
   return (
     <>
       {entries.map(([topic, m]) => (
         <TreeRow
-          key={rowKey(topic, m)}
+          key={topic}
           topic={topic}
           message={m}
           effectivePayload={ctx.getEffectivePayload(topic, m.payload)}
           availability={ctx.availability[topic]}
           info={ctx.deviceInfo[topic]}
-          rowType={rowTypeForTopic(topic, ctx.groupMembers)}
-          indentPx={indentPx}
+          depth={depth}
           known={known}
           full={full}
           selected={ctx.selectedTopic === topic}
@@ -53,115 +68,181 @@ function LeafRows({ entries, indentPx, known, full, ctx }: { entries: Array<[str
 }
 
 // Group node: the chevron toggles member visibility, clicking anywhere else
-// on the header selects the group for the inspector. Members stay visible
-// while other topics are inspected — tree state and selection are decoupled.
-function GroupNode({ g, headerDepth, known, ctx }: { g: GroupBucket; headerDepth: number; known: PathContext; ctx: TreeCtx }) {
+// on the row selects the group for the inspector. Members stay visible while
+// other topics are inspected — tree state and selection are decoupled.
+function GroupNode({ g, depth, known, ctx }: { g: GroupBucket; depth: number; known: PathContext; ctx: TreeCtx }) {
   const ep = ctx.getEffectivePayload(g.topic, g.payload.payload);
-  const headerPadLeft = 12 + headerDepth * 16;
   const isOpen = ctx.openGroups.has(g.topic);
   const selected = ctx.selectedTopic === g.topic;
+  const slug = g.topic.split('/').pop() || g.topic;
+  const members = g.memberTopics.length;
   return (
-    <div>
-      <div
-        role="button" tabIndex={0}
-        onClick={() => ctx.onSelect(g.topic)}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ctx.onSelect(g.topic); } }}
-        className={`w-full flex items-center justify-between pr-3 py-1.5 text-xs font-semibold text-left cursor-pointer hover:bg-muted/50 ${selected ? SELECTED_ROW : 'bg-muted/30'}`}
-        style={{ paddingLeft: headerPadLeft }}
-      >
-        <span className="flex items-center justify-between gap-2 min-w-0 w-full">
-          <span className="flex items-center gap-1.5 min-w-0">
-            <button
-              onClick={(e) => { e.stopPropagation(); ctx.onToggleGroup(g.topic); }}
-              onKeyDown={(e) => e.stopPropagation()}
-              className="p-1 -m-1 rounded hover:bg-muted shrink-0"
-              title={isOpen ? 'Hide members' : 'Show members'}
-            >
-              {isOpen ? <ChevronDown className="h-3 w-3 text-muted-foreground" /> : <ChevronRight className="h-3 w-3 text-muted-foreground" />}
-            </button>
-            <AccessoryTypeIcon payload={ep} />
-            <TypeBadge type="group" />
-            <span className="font-mono truncate"><TopicPath topic={g.topic} known={known} /></span>
-          </span>
-          <span className="flex items-center gap-2 min-w-0">
-            <span className="font-mono text-[11px] font-normal text-right truncate min-w-0"><FmtVal payload={ep} /></span>
-            <span className="text-[10px] text-muted-foreground font-normal tabular-nums shrink-0">{fmtCounts([[g.memberTopics.length, 'device']])}</span>
-          </span>
-        </span>
-      </div>
-      {isOpen && (
-        <div className="divide-y border-l-2 border-border/50" style={{ marginLeft: headerPadLeft + 5 }}>
-          <LeafRows entries={g.memberTopics} indentPx={12} known={known} ctx={ctx} />
-        </div>
-      )}
-    </div>
-  );
-}
-
-function RoomSection({ r, homeSlug, headerDepth, homeKnown, ctx }: { r: RoomBucket; homeSlug: string; headerDepth: number; homeKnown: PathContext; ctx: TreeCtx }) {
-  const known: PathContext = { ...homeKnown, room: r.slug || undefined };
-  const body = (innerDepth: number) => (
     <>
-      {r.groups.map(g => <GroupNode key={g.topic} g={g} headerDepth={innerDepth} known={known} ctx={ctx} />)}
-      <LeafRows entries={r.plain} indentPx={innerDepth * 16 + 20} known={known} ctx={ctx} />
+      <div
+        data-mqtt-row
+        onClick={() => ctx.onSelect(g.topic)}
+        className={cn(ROW_GRID, 'cursor-pointer hover:bg-muted/50', selected && SELECTED_ROW)}
+        style={indentStyle(depth)}
+      >
+        <div className={CELL_TOPIC}>
+          <button
+            type="button"
+            aria-expanded={isOpen}
+            aria-label={`${isOpen ? 'Hide' : 'Show'} members of ${slug}`}
+            onClick={(e) => { e.stopPropagation(); ctx.onToggleGroup(g.topic); }}
+            className="-m-1.5 shrink-0 rounded p-1.5 hover:bg-muted"
+          >
+            <Chevron open={isOpen} />
+          </button>
+          <AvailabilityDot availability={ctx.availability[g.topic]} />
+          <AccessoryTypeIcon payload={ep} />
+          <button
+            type="button"
+            data-mqtt-topic-name
+            aria-current={selected ? 'true' : undefined}
+            title={g.topic}
+            className={cn('min-w-0 truncate text-left font-mono text-[12px]', selected && 'font-semibold')}
+          >
+            <TopicPath topic={g.topic} known={known} />
+          </button>
+          {/* Short, and never cut: half of it would be a fragment, not a note. */}
+          <span className="shrink-0 whitespace-nowrap text-[11px] text-muted-foreground">
+            {members} {members === 1 ? 'member' : 'members'}
+          </span>
+        </div>
+        <div className={CELL_STATE}><StateSummary payload={ep} /></div>
+        <div className={CELL_UPDATES}>{g.payload.updates > 0 ? g.payload.updates : '—'}</div>
+        <div className={CELL_LAST}><FreshTime timestamp={g.payload.timestamp} /></div>
+      </div>
+      {isOpen && <LeafRows entries={g.memberTopics} depth={depth + 1} known={known} ctx={ctx} />}
     </>
   );
-  if (!r.slug) return <div className="divide-y">{body(headerDepth)}</div>;
+}
+
+function RoomSection({ r, homeSlug, depth, homeKnown, ctx }: { r: RoomBucket; homeSlug: string; depth: number; homeKnown: PathContext; ctx: TreeCtx }) {
+  const known: PathContext = { ...homeKnown, room: r.slug || undefined };
+  const body = (inner: number) => (
+    <>
+      {r.groups.map(g => <GroupNode key={g.topic} g={g} depth={inner} known={known} ctx={ctx} />)}
+      <LeafRows entries={r.plain} depth={inner} known={known} ctx={ctx} />
+    </>
+  );
+  if (!r.slug) return body(depth);
   const roomKey = `${homeSlug}/${r.slug}`;
   const isOpen = ctx.openRooms.has(roomKey);
-  const headerPadLeft = 12 + headerDepth * 16;
   return (
-    <div>
-      <button
+    <>
+      <div
         onClick={() => ctx.onToggleRoom(roomKey)}
-        className="w-full flex items-center justify-between pr-3 py-1.5 bg-muted/30 hover:bg-muted/50 text-xs font-semibold"
-        style={{ paddingLeft: headerPadLeft }}
+        className={cn(ROW_GRID, 'cursor-pointer hover:bg-muted/50')}
+        style={indentStyle(depth)}
       >
-        <span className="flex items-center gap-1.5">
-          {isOpen ? <ChevronDown className="h-3 w-3 text-muted-foreground" /> : <ChevronRight className="h-3 w-3 text-muted-foreground" />}
-          <TypeBadge type="room" />
-          <span className="font-mono">{r.slug}</span>
-        </span>
-        <span className="text-[10px] text-muted-foreground font-normal">{fmtCounts([[r.plain.length, 'device'], [r.groups.length, 'group']])}</span>
-      </button>
-      {isOpen && <div className="divide-y">{body(headerDepth + 1)}</div>}
-    </div>
+        <div className={CELL_TOPIC}>
+          <button type="button" aria-expanded={isOpen} className={TOGGLE}>
+            <Chevron open={isOpen} />
+            <span className="truncate font-mono text-[12px] font-semibold">{r.slug}</span>
+          </button>
+        </div>
+        <div className={CELL_SUMMARY}>
+          <span className="truncate">{formatCounts({ accessories: r.plain.length, groups: r.groups.length })}</span>
+        </div>
+      </div>
+      {isOpen && body(depth + 1)}
+    </>
   );
 }
 
-function HomeBody({ h, rowDepth, ctx }: { h: HomeBucket; rowDepth: number; ctx: TreeCtx }) {
+function HomeBody({ h, depth, ctx }: { h: HomeBucket; depth: number; ctx: TreeCtx }) {
   // Only a home header names the home; at depth 0 there is none.
-  const known: PathContext = rowDepth > 0 && h.slug ? { home: h.slug } : {};
+  const known: PathContext = depth > 0 && h.slug ? { home: h.slug } : {};
   return (
     <>
       {/* Groups first, then loose accessories, then rooms */}
-      {h.groups.map(g => <GroupNode key={g.topic} g={g} headerDepth={rowDepth} known={known} ctx={ctx} />)}
-      <LeafRows entries={h.plain} indentPx={rowDepth * 16 + (rowDepth > 0 ? 20 : 0)} known={known} ctx={ctx} />
-      {ctx.groupByRoom && h.rooms.map(r => <RoomSection key={r.slug || '_noroom'} r={r} homeSlug={h.slug} headerDepth={rowDepth} homeKnown={known} ctx={ctx} />)}
+      {h.groups.map(g => <GroupNode key={g.topic} g={g} depth={depth} known={known} ctx={ctx} />)}
+      <LeafRows entries={h.plain} depth={depth} known={known} ctx={ctx} />
+      {ctx.groupByRoom && h.rooms.map(r => <RoomSection key={r.slug || '_noroom'} r={r} homeSlug={h.slug} depth={depth} homeKnown={known} ctx={ctx} />)}
     </>
   );
 }
 
-function HomeSection({ h, ctx }: { h: HomeBucket; ctx: TreeCtx }) {
-  const isOpen = ctx.openHomes.has(h.slug);
-  const homeDevices = h.plain.length + h.rooms.reduce((s, r) => s + r.plain.length, 0);
-  const homeGroups = h.groups.length + h.rooms.reduce((s, r) => s + r.groups.length, 0);
+const TONE_TEXT: Record<string, string> = {
+  ok: 'text-foreground',
+  warn: 'text-amber-700 dark:text-amber-400',
+  bad: 'text-red-700 dark:text-red-400',
+};
+
+/** The home's standing, and the way into its details. This is what the row of
+ *  home chips above the list used to be. */
+function HomeStatus({ home, selected, onSelect }: { home: TreeHome; selected: boolean; onSelect: (id: string) => void }) {
+  const off = !home.mqttEnabled;
+  const text = off ? 'MQTT off' : home.relay.label;
   return (
-    <div>
-      <button
-        onClick={() => ctx.onToggleHome(h.slug)}
-        className="w-full flex items-center justify-between px-3 py-1.5 bg-muted/20 hover:bg-muted/40 text-xs font-semibold"
+    <button
+      type="button"
+      aria-label={`${home.name}: ${text}`}
+      aria-pressed={selected}
+      // The relay's standing either way: it is what MQTT would ride on.
+      title={home.relay.label}
+      onClick={(e) => { e.stopPropagation(); onSelect(home.id); }}
+      className={cn(
+        '-mx-1.5 inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-1.5 py-0.5 hover:bg-muted',
+        off ? 'text-muted-foreground' : TONE_TEXT[home.relay.tone ?? ''] ?? 'text-muted-foreground',
+        selected && 'bg-primary/10',
+      )}
+    >
+      {!off && <span aria-hidden="true" className={cn('h-1.5 w-1.5 shrink-0 rounded-full', home.relay.dotClass, home.relay.pulse && 'animate-pulse')} />}
+      {text}
+    </button>
+  );
+}
+
+function HomeSectionView({ section, selectedHomeId, onSelectHome, ctx }: {
+  section: HomeSection<TreeHome>;
+  selectedHomeId: string | null;
+  onSelectHome: (id: string) => void;
+  ctx: TreeCtx;
+}) {
+  const { slug, home, bucket } = section;
+  const isOpen = !!bucket && ctx.openHomes.has(slug);
+  const counts = bucket ? formatCounts(countHome(bucket)) : home?.mqttEnabled ? 'No topics yet' : '';
+  const title = (
+    <>
+      <Home aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+      {home && <span className="truncate text-[13px] font-semibold">{home.name}</span>}
+      <span className={cn('truncate font-mono text-[12px]', home ? 'text-muted-foreground' : 'font-semibold')}>{slug}</span>
+    </>
+  );
+  return (
+    <>
+      <div
+        data-mqtt-home={slug}
+        onClick={bucket ? () => ctx.onToggleHome(slug) : undefined}
+        className={cn(ROW_GRID, 'bg-muted/30', bucket && 'cursor-pointer hover:bg-muted/50', !bucket && 'text-muted-foreground')}
+        style={indentStyle(0)}
       >
-        <span className="flex items-center gap-1.5">
-          {isOpen ? <ChevronDown className="h-3 w-3 text-muted-foreground" /> : <ChevronRight className="h-3 w-3 text-muted-foreground" />}
-          <TypeBadge type="home" />
-          <span className="font-mono">{h.slug}</span>
-        </span>
-        <span className="text-[10px] text-muted-foreground font-normal">
-          {fmtCounts([[h.rooms.length, 'room'], [homeDevices, 'device'], [homeGroups, 'group']])}
-        </span>
-      </button>
-      {isOpen && <div className="divide-y"><HomeBody h={h} rowDepth={1} ctx={ctx} /></div>}
+        <div className={CELL_TOPIC}>
+          {bucket
+            ? <button type="button" aria-expanded={isOpen} className={TOGGLE}><Chevron open={isOpen} />{title}</button>
+            // Nothing to open — no chevron, and its slot kept so names line up.
+            : <span className={TOGGLE}><span aria-hidden="true" className="w-3 shrink-0" />{title}</span>}
+        </div>
+        <div className={CELL_SUMMARY}>
+          {home && <HomeStatus home={home} selected={selectedHomeId === home.id} onSelect={onSelectHome} />}
+          {counts && <span className="hidden truncate sm:inline">{counts}</span>}
+        </div>
+      </div>
+      {isOpen && bucket && <HomeBody h={bucket} depth={1} ctx={ctx} />}
+    </>
+  );
+}
+
+function ColumnHeader() {
+  return (
+    <div
+      aria-hidden="true"
+      className="sticky top-0 z-[1] hidden grid-cols-[minmax(0,5fr)_minmax(0,7fr)_56px_84px] items-center gap-x-4 border-b border-border/60 bg-background py-1.5 pl-4 pr-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground sm:grid"
+    >
+      <span>Topic</span><span>State</span><span className="text-right">Updates</span><span className="text-right">Last</span>
     </div>
   );
 }
@@ -175,24 +256,40 @@ interface TreePaneProps extends TreeCtx {
    * here; a member is a topic like any other.
    */
   flatTopics?: Array<[string, TopicMessage]>;
+  /** The account's homes. Each gets a header when grouping by home, whether or
+   *  not it has published anything. */
+  homes?: TreeHome[];
+  /** A search is narrowing the list: homes with no matching topic are left out. */
+  filtering?: boolean;
+  selectedHomeId?: string | null;
+  onSelectHome?: (id: string) => void;
 }
 
-export function TreePane({ tree, groupByHome, flatTopics, ...ctx }: TreePaneProps) {
+export function TreePane({ tree, groupByHome, flatTopics, homes = [], filtering = false, selectedHomeId = null, onSelectHome = () => {}, ...ctx }: TreePaneProps) {
   if (flatTopics) {
     return (
-      <div className="border rounded-lg overflow-hidden divide-y min-w-0">
-        <LeafRows entries={flatTopics} indentPx={12} known={{}} full ctx={ctx} />
+      <div className="min-w-0">
+        <ColumnHeader />
+        <LeafRows entries={flatTopics} depth={0} known={{}} full ctx={ctx} />
+      </div>
+    );
+  }
+  if (!groupByHome) {
+    return (
+      <div className="min-w-0">
+        <ColumnHeader />
+        {tree.map(h => <HomeBody key={h.slug || '_flat'} h={h} depth={0} ctx={ctx} />)}
       </div>
     );
   }
   return (
-    <div className="border rounded-lg overflow-hidden divide-y min-w-0">
-      {tree.map(h => {
-        if (!groupByHome || !h.slug) {
-          return <div key={h.slug || '_flat'} className="divide-y"><HomeBody h={h} rowDepth={0} ctx={ctx} /></div>;
-        }
-        return <HomeSection key={h.slug} h={h} ctx={ctx} />;
-      })}
+    <div className="min-w-0">
+      <ColumnHeader />
+      {buildHomeSections(tree, homes, { filtering }).map(section => (
+        section.slug
+          ? <HomeSectionView key={section.slug} section={section} selectedHomeId={selectedHomeId} onSelectHome={onSelectHome} ctx={ctx} />
+          : section.bucket && <HomeBody key="_flat" h={section.bucket} depth={0} ctx={ctx} />
+      ))}
     </div>
   );
 }

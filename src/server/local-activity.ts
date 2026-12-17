@@ -163,7 +163,30 @@ export function hasLocalActivityListeners(): boolean {
  * Publish one entry. Never throws: this is called from the request path, and a
  * diagnostic must not be able to break the thing it describes.
  */
-export function emitLocalRelayActivity(entry: RelayActivityEntry): void {
+/**
+ * Calls and events whose contents are never kept, whatever their size.
+ *
+ * What a relay is told to be for Apple Home holds the bridge's setup code and
+ * signing key, and what it reports back holds them again. That these happened,
+ * when, and how long they took is recorded like anything else; what was in
+ * them is not. This is the one place every entry passes through, so it is
+ * decided here and not by each caller remembering to.
+ */
+const WITHHELD_ACTIONS = new Set(['appleHome.serveAll', 'appleHome.serve', 'appleHome.changed']);
+const WITHHELD = { withheld: 'holds secrets' };
+
+export function withholdSecrets(entry: RelayActivityEntry): RelayActivityEntry {
+  const action = (entry as { action?: unknown }).action;
+  if (typeof action !== 'string' || !WITHHELD_ACTIONS.has(action)) return entry;
+  const kept = { ...entry } as unknown as Record<string, unknown>;
+  for (const key of PAYLOAD_KEYS) {
+    if (kept[key] !== undefined && kept[key] !== null) kept[key] = WITHHELD;
+  }
+  return kept as unknown as RelayActivityEntry;
+}
+
+export function emitLocalRelayActivity(given: RelayActivityEntry): void {
+  const entry = withholdSecrets(given);
   const bounded = boundPayloads(entry);
   const size = measure(bounded);
 

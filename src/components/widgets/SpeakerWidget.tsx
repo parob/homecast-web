@@ -29,7 +29,6 @@ export const SpeakerWidget: React.FC<WidgetProps> = memo(({
   hideLabel,
   isHidden,
   showHiddenItems,
-  onToggleShowHidden,
   onShare,
   locationSubtitle,
 }) => {
@@ -68,6 +67,9 @@ export const SpeakerWidget: React.FC<WidgetProps> = memo(({
       ) : undefined}
       title={accessory.name}
       subtitle={isMuted ? 'Muted' : `${Math.round(volume)}% volume`}
+      // The number alone, like a light's: the icon and the name already say what
+      // it is the level of.
+      reading={{ value: isMuted ? 'Muted' : `${Math.round(volume)}%` }}
       icon={<Speaker className="h-4 w-4" />}
       isOn={!isMuted && volume > 0}
       intensity={intensity}
@@ -94,7 +96,6 @@ export const SpeakerWidget: React.FC<WidgetProps> = memo(({
       hideLabel={hideLabel}
       isHidden={isHidden}
       showHiddenItems={showHiddenItems}
-      onToggleShowHidden={onToggleShowHidden}
       onShare={onShare}
       locationSubtitle={locationSubtitle}
       headerAction={

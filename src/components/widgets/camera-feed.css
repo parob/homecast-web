@@ -23,3 +23,28 @@
     display: none;
   }
 }
+
+/* The view's extra controls (full screen, the big play) give way first on a
+   narrow feed, before the status a person needs. */
+.camera-feed-wide {
+  display: none;
+}
+
+@container camera-feed (min-width: 200px) {
+  .camera-feed-wide {
+    display: flex;
+  }
+}
+
+/* Live's dot breathes, so a frozen frame and a live one look different. */
+.camera-live-dot {
+  animation: camera-live-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes camera-live-pulse {
+  50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .camera-live-dot { animation: none; }
+}

@@ -3,6 +3,7 @@ import type { IconStyle } from './iconColors';
 import { useBackgroundContext } from '@/contexts/BackgroundContext';
 import { resolveWidgetTint, STANDARD_TINT } from '@/lib/widget-tint';
 import { useWallpaperRegion } from '@/hooks/useWallpaperRegion';
+import { useLayoutEdit } from '@/contexts/LayoutEditContext';
 
 // A wallpaper's darkness isn't known until its image decodes, so a widget first
 // paints with the light recipe and then recolours. These transitions run at the
@@ -90,7 +91,11 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
   hiddenItem = false,
   fill = false,
 }) => {
-  const { isDarkBackground, effectiveLuminance, wallpaperImage, wallpaperBrightness } = useBackgroundContext();
+  const { panelRgb, isDarkBackground, effectiveLuminance, wallpaperImage, wallpaperBrightness } = useBackgroundContext();
+  // A hidden thing is only on screen while editing, and there it is drawn as
+  // the mockups draw it: an empty slot. See `hiddenEdge` below.
+  const { editMode } = useLayoutEdit();
+  const hiddenInEdit = hiddenItem && editMode;
   const wrapperRef = React.useRef<HTMLDivElement>(null);
   const wallpaperRgb = useWallpaperRegion(wrapperRef, wallpaperImage, wallpaperBrightness);
 
@@ -100,8 +105,11 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
   const { backgroundColor, tone, ringColor, foregroundColor, secondaryColor } = resolveWidgetTint({
     tint: iconStyle === 'colourful' ? tint : STANDARD_TINT,
     intensity,
-    isOn,
+    // Painted as off while it is a hidden slot: a lit fill said "this is on"
+    // louder than anything said "this is hidden", and the two read alike.
+    isOn: isOn && !hiddenInEdit,
     isDarkWallpaper: isDarkBackground,
+    panelRgb,
     // If CORS prevents sampling, retain the dark/light fallback instead of
     // mistaking the unavailable image average for a measured local patch.
     wallpaperLuminance: wallpaperImage && !wallpaperRgb ? null : effectiveLuminance,
@@ -142,18 +150,49 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
   // background sitting still while everything inside it moved.
   const pressClass = `transition-transform duration-fast ease-standard ${pressed ? 'scale-[0.97]' : ''}`;
 
+  // A hidden thing on show in Edit: dimmed (its content, by the caller) and
+  // drawn with a dashed edge, as the mockups draw it — "this is here only
+  // because you are editing". On the wrapper, so it follows the tile's corners;
+  // inset (negative offset), so paint containment does not clip it.
+  //
+  // In the tile's own ink, not a colour picked from the wallpaper: a lit tile
+  // on a dark photo is pale, and half-white on it was invisible. 2px, because
+  // Chrome snaps a 1.5px outline to 1px, and a 1px dash under a dimmed tile
+  // was not there for anyone looking at it.
+  //
+  // With the glass faded to half (below) and the fill painted as off, the
+  // edge is most of what is left of the tile, so it is the ink at 75%.
+  const hiddenEdge: React.CSSProperties | undefined = hiddenInEdit
+    ? {
+        outlineStyle: 'dashed',
+        outlineWidth: 2,
+        outlineOffset: -2,
+        outlineColor: `color-mix(in srgb, ${foregroundColor} 75%, transparent)`,
+      }
+    : undefined;
+  // The glass of a hidden slot. A class and not an inline style: the exit and
+  // entrance rules in index.css animate this layer's opacity from wherever it
+  // rests, and an inline style would beat them — the fade on Done would stop.
+  const hiddenGlass = hiddenInEdit ? 'opacity-50' : '';
+
   /** See `hiddenItem`. Both layers, never the wrapper. */
   const leavingMark = hiddenItem ? { 'data-hidden-item': 'true' } : {};
 
   return (
     <div
       ref={wrapperRef}
+      // Whether the tile is lit — read by tests, and by nothing that styles.
+      data-tile-on={isOn ? 'true' : undefined}
       className={`relative rounded-2xl ${fill ? 'h-full' : 'h-fit'} ${NO_SELECT} ${RECOLOR_TRANSITION} ${borderClass} ${inkClass} ${darkModeClass} ${className}`}
-      style={{ contain: 'layout style paint', ['--tw-ring-color' as string]: ringColor, ['--tile-ink' as string]: foregroundColor, ['--tile-secondary' as string]: secondaryColor }}
+      // The alert inks follow the same decision as the ink itself: a light
+      // amber or red on a dark tile, a deep one on a pale tile. Read by a tile's
+      // reading when the accessory wants you (shared/TileReading).
+      style={{ contain: 'layout style paint', ['--tw-ring-color' as string]: ringColor, ['--tile-ink' as string]: foregroundColor, ['--tile-secondary' as string]: secondaryColor, ['--tile-alert' as string]: tone === 'light' ? '#fcd34d' : '#b45309', ['--tile-danger' as string]: tone === 'light' ? '#fca5a5' : '#b91c1c', ...hiddenEdge }}
+      data-hidden-edge={hiddenEdge ? 'true' : undefined}
     >
       {/* Blur layer - separate from content so it doesn't break during height animation */}
       <div
-        className={`absolute inset-0 rounded-2xl backdrop-blur-xl shadow-sm transition-colors duration-300 transform-gpu ${pressClass}`}
+        className={`absolute inset-0 rounded-2xl backdrop-blur-xl shadow-sm transition-colors duration-300 transform-gpu ${hiddenGlass} ${pressClass}`}
         style={{ backgroundColor }}
         {...leavingMark}
       />

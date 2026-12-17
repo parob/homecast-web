@@ -649,42 +649,6 @@ export const UPDATE_STORED_ENTITY_LAYOUT = gql`
   }
 `;
 
-// --- Room Group Mutations ---
-
-export const CREATE_ROOM_GROUP = gql`
-  mutation CreateRoomGroup($name: String!, $homeId: String!, $roomIds: [String!]!) {
-    createRoomGroup(name: $name, homeId: $homeId, roomIds: $roomIds) {
-      id
-      entityType
-      entityId
-      parentId
-      dataJson
-      layoutJson
-      updatedAt
-    }
-  }
-`;
-
-export const UPDATE_ROOM_GROUP = gql`
-  mutation UpdateRoomGroup($groupId: String!, $name: String, $roomIds: [String!]) {
-    updateRoomGroup(groupId: $groupId, name: $name, roomIds: $roomIds) {
-      id
-      entityType
-      entityId
-      parentId
-      dataJson
-      layoutJson
-      updatedAt
-    }
-  }
-`;
-
-export const DELETE_ROOM_GROUP = gql`
-  mutation DeleteRoomGroup($groupId: String!) {
-    deleteRoomGroup(groupId: $groupId)
-  }
-`;
-
 // --- Access Token Mutations ---
 
 export const CREATE_ACCESS_TOKEN = gql`
@@ -975,6 +939,11 @@ export const UPDATE_AUTHORIZED_APP = gql`
         scope
         homePermissions
         createdAt
+        homes {
+          id
+          name
+          role
+        }
       }
     }
   }
@@ -1131,5 +1100,53 @@ export const SET_HISTORY_SERIES_CONFIG = gql`
 export const PURGE_HISTORY = gql`
   mutation PurgeHistory($homeId: String!, $accessoryId: String, $characteristicType: String, $beforeTs: Float) {
     purgeHistory(homeId: $homeId, accessoryId: $accessoryId, characteristicType: $characteristicType, beforeTs: $beforeTs)
+  }
+`;
+
+// Apple Home. Adding makes the home's bridge if it has none and shows the
+// setup code for ten minutes; the bridge is added empty, and what appears in
+// Apple Home is whatever is switched on to show there.
+export const BEGIN_APPLE_HOME = gql`
+  mutation BeginAppleHome($homeId: String!) {
+    beginAppleHome(homeId: $homeId) {
+      available
+      state
+      hosted
+      canManage
+      since
+      serial
+      setupCode
+      announcementJson
+      events {
+        kind
+        detail
+        at
+      }
+    }
+  }
+`;
+
+export const REMOVE_APPLE_HOME = gql`
+  mutation RemoveAppleHome($homeId: String!) {
+    removeAppleHome(homeId: $homeId)
+  }
+`;
+
+export const SAVE_TILE = gql`
+  mutation SaveTile($homeId: String!, $tileId: String, $data: String!, $expectedUpdatedAt: String) {
+    saveTile(homeId: $homeId, tileId: $tileId, data: $data, expectedUpdatedAt: $expectedUpdatedAt) {
+      id
+      entityType
+      entityId
+      parentId
+      dataJson
+      updatedAt
+    }
+  }
+`;
+
+export const DELETE_TILE = gql`
+  mutation DeleteTile($tileId: String!, $homeId: String, $expectedUpdatedAt: String) {
+    deleteTile(tileId: $tileId, homeId: $homeId, expectedUpdatedAt: $expectedUpdatedAt)
   }
 `;

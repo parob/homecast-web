@@ -199,6 +199,8 @@ export interface TintInput {
   isDarkWallpaper: boolean;
   /** The wallpaper's luminance 0-1, or null while it is unknown. */
   wallpaperLuminance: number | null | undefined;
+  /** A dark controls panel has a known fill. Use lighter cards over it. */
+  panelRgb?: readonly [number, number, number];
   /** Local sampled image colour when available; includes brightness adjustment. */
   wallpaperRgb?: readonly number[] | null;
   /** The alpha this accent paints at when full. Defaults to {@link TINT_ALPHA}. */
@@ -219,6 +221,36 @@ export interface TintResult {
 }
 
 /**
+ * Which ink a tile takes.
+ *
+ * **The off end follows the page, not the patch of wallpaper under the tile.**
+ * Choosing it per tile from a sampled region (homecast-web#232) gave one
+ * screen a mix — white on one off tile, black on its neighbour, over the same
+ * photograph — which reads as broken (homecast-cloud#258). An off tile is a
+ * faint wash, so its ink is the page's: white unless the app calls the
+ * wallpaper light, which `isDarkLuminance` only does for a very bright one.
+ *
+ * **The on end is decided by contrast**, because a full-strength accent is an
+ * opaque-ish pale fill whatever the wallpaper is, and needs dark ink.
+ *
+ * Between them the tile keeps the off end's ink until the fill is past half
+ * strength, so a dimming light crosses over once, not at an arbitrary point
+ * set by whatever image is behind it.
+ */
+function inkTone(
+  level: number,
+  on: Rgba,
+  backdrop: number,
+  wallpaperRgb: readonly number[] | null | undefined,
+  isDarkWallpaper: boolean,
+): Tone {
+  const offTone: Tone = isDarkWallpaper ? 'light' : 'dark';
+  const onTone: Tone = surfaceLuminance(compositeSurface(on, backdrop, wallpaperRgb)) < INK_CROSSOVER ? 'light' : 'dark';
+  if (offTone === onTone) return offTone;
+  return level < 0.5 ? offTone : onTone;
+}
+
+/**
  * Resolve everything a tile needs to paint itself at a given intensity.
  *
  * The fill and ring retain the wallpaper's appearance; text follows the
@@ -231,9 +263,12 @@ export function resolveWidgetTint({
   isDarkWallpaper,
   wallpaperLuminance,
   wallpaperRgb,
+  panelRgb,
   alpha = TINT_ALPHA,
 }: TintInput): TintResult {
-  const off = isDarkWallpaper ? OFF_TINT_DARK : OFF_TINT_LIGHT;
+  const off = panelRgb
+    ? { r: 255, g: 255, b: 255, a: 0.14 }
+    : isDarkWallpaper ? OFF_TINT_DARK : OFF_TINT_LIGHT;
   const accentRgb = parseColor(tint || STANDARD_TINT) ?? parseColor(STANDARD_TINT)!;
   const on: Rgba = { ...accentRgb, a: alpha };
 
@@ -248,17 +283,20 @@ export function resolveWidgetTint({
     wallpaperLuminance ??
     (isDarkWallpaper ? ASSUMED_LUMINANCE_DARK : ASSUMED_LUMINANCE_LIGHT);
 
-  const surface = compositeSurface(fill, backdrop, wallpaperRgb);
-  const tone: Tone = surfaceLuminance(surface) < INK_CROSSOVER ? 'light' : 'dark';
+  const surface = compositeSurface(fill, backdrop, panelRgb ?? wallpaperRgb);
+  // The panel is uniform, so use the actual painted colour even for a dim light.
+  const tone = panelRgb
+    ? (surfaceLuminance(surface) < INK_CROSSOVER ? 'light' : 'dark')
+    : inkTone(level, on, backdrop, wallpaperRgb, isDarkWallpaper);
   const channel = tone === 'light' ? 255 : 0;
 
   // The ring marks an off tile's edge. Dropping it at the on/off boundary made
   // it pop, so it fades out as the fill comes up. Over a dark wallpaper it was
   // always transparent and stays that way — the class has to stay applied
   // either way, because an inset box-shadow cannot interpolate to `none`.
-  const ringColor = isDarkWallpaper
-    ? 'transparent'
-    : rgbaToCss({ ...OFF_RING, a: 1 - level });
+  const ringColor = panelRgb
+    ? 'rgba(255, 255, 255, 0.12)'
+    : isDarkWallpaper ? 'transparent' : rgbaToCss({ ...OFF_RING, a: 1 - level });
 
   return {
     backgroundColor: rgbaToCss(fill),

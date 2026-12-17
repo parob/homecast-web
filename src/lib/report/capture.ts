@@ -146,6 +146,19 @@ export async function captureScreenshot(): Promise<CapturedMedia | null> {
     }
   }
 
+  return capturePage();
+}
+
+/**
+ * The page as the DOM describes it, with no native capture and no prompt.
+ *
+ * `captureScreenshot` falls back to this. It is also what Agent uses when it
+ * asks to see what the person is looking at, on every platform: there the
+ * point is the page itself, and a native capture would be a picture of
+ * Agent's own sheet where that covers the screen. Anything marked
+ * `data-report-exclude` is left out.
+ */
+export async function capturePage(): Promise<CapturedMedia | null> {
   try {
     // Loaded on demand: this is a heavy dependency used by one rarely-opened
     // sheet, and bundling it into the main chunk would cost every page load.

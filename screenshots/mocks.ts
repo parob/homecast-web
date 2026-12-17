@@ -90,7 +90,7 @@ function resolveGraphQL(
     // The dashboard uses WebSocket reads; the editor's pickers use GraphQL.
     // Both must see the same fixtures or a picker can pass while always empty.
     case 'GetHomes':
-      return { homes: HOMES };
+      return { homes: effectiveHomes() };
 
     case 'GetAccessories':
       return handleWsRequest('accessories.list', variables ?? {});
@@ -102,15 +102,18 @@ function resolveGraphQL(
       return handleWsRequest('serviceGroups.list', variables ?? {});
 
     case 'GetMe':
-      return { me: MOCK_USER };
+      return { me: accountTypeOverride ? { ...MOCK_USER, accountType: accountTypeOverride } : MOCK_USER };
 
     case 'GetSettings':
       return { settings: getEffectiveSettings() };
 
     case 'GetAccount':
-      return { account: MOCK_ACCOUNT };
+      return { account: accountTypeOverride ? { ...MOCK_ACCOUNT, accountType: accountTypeOverride } : MOCK_ACCOUNT };
 
     case 'GetSessions':
+      // An account given no homes has no relay either; with one signed in the
+      // dashboard believes something is serving it and shows an empty home.
+      if (homesOverride && homesOverride.length === 0 && !keepRelaySession) return { sessions: [] };
       return {
         sessions: [
           {
@@ -128,6 +131,7 @@ function resolveGraphQL(
       return { accessTokens: MOCK_ACCESS_TOKENS };
 
     case 'GetCollections':
+      if (noCollections) return { collections: [] };
       return {
         collections: COLLECTIONS.map((c) => {
           const data = JSON.parse(c.dataJson);
@@ -150,14 +154,11 @@ function resolveGraphQL(
     case 'GetPendingInvitations':
       return { pendingInvitations: [] };
 
-    case 'GetRoomGroups':
-      return { roomGroups: [] };
-
     case 'GetHomeMembers':
       return { homeMembers: HOME_MEMBERS };
 
     case 'GetCachedHomes':
-      return { cachedHomes: CACHED_HOMES };
+      return { cachedHomes: homesOverride ? [] : CACHED_HOMES };
 
     case 'GetUserBackgrounds':
       return { userBackgrounds: [] };
@@ -216,6 +217,8 @@ function resolveGraphQL(
       return { hcAutomations: MOCK_HC_AUTOMATIONS };
 
     case 'VirtualAccessories':
+      // Virtual accessories belong to a home; an account with none has none.
+      if (homesOverride && homesOverride.length === 0) return { virtualAccessories: [] };
       return { virtualAccessories: MOCK_VIRTUAL_ACCESSORIES };
 
     case 'SaveHcAutomation':
@@ -229,7 +232,15 @@ function resolveGraphQL(
       return { syncEntities: { success: true, syncedCount: 0 } };
 
     case 'UpdateSettings':
-      return { updateSettings: { success: true } };
+      // Echo the saved settings back, as the server does. The dashboard writes
+      // them into its cache from this answer; without them a save changed
+      // nothing it could read, and the welcome screen reopened after "Skip".
+      return {
+        updateSettings: {
+          success: true,
+          settings: typeof variables?.data === 'string' ? { data: variables.data } : null,
+        },
+      };
 
     default:
       return undefined;
@@ -287,6 +298,20 @@ function handleWsRequest(
 ): Record<string, unknown> {
   const homeId = payload.homeId as string | undefined;
 
+  // A relay with no homes has nothing in them either. Without this the
+  // fixtures' rooms and accessories are served for whatever id is asked for,
+  // including none, and the dashboard draws a home that does not exist.
+  if (homesOverride && homesOverride.length === 0) {
+    switch (action) {
+      case 'rooms.list': return { rooms: [] };
+      case 'accessories.list': return { accessories: [] };
+      case 'scenes.list': return { scenes: [] };
+      case 'serviceGroups.list': return { serviceGroups: [] };
+      case 'automations.list': return { automations: [] };
+      default: break;
+    }
+  }
+
   switch (action) {
     // Helper accessories read their live values from the engine, and operating
     // one round-trips through the relay — both have to answer or every tile
@@ -303,9 +328,10 @@ function handleWsRequest(
 
     case 'homes.list':
       return {
-        homes: HOMES.map((h) => ({
+        homes: effectiveHomes().map((h) => ({
           ...h,
           role: h.id === SHARED_HOME_ID ? 'control' : 'owner',
+          ...homeFields?.[h.id],
         })),
       };
 
@@ -374,6 +400,70 @@ let settingsOverride: Record<string, unknown> | null = null;
 /** Override the settings returned by GetSettings for the next setupMocks call. */
 export function overrideSettings(settings: Record<string, unknown>) {
   settingsOverride = settings;
+}
+
+// ── Homes override ─────────────────────────────────────────────────────
+
+/**
+ * Serve a different list of homes — in practice an empty one.
+ *
+ * Every other capture is of an account with a working home, so the fixtures
+ * have always had one. The welcome screen is what an account with none sees,
+ * and it is the screen most new people never get past. Pass `null` to go back
+ * to the fixtures; a spec that sets this must reset it, because the override
+ * outlives the test that made it.
+ */
+let homesOverride: typeof HOMES | null = null;
+
+export function overrideHomes(homes: typeof HOMES | null) {
+  homesOverride = homes;
+}
+
+function effectiveHomes() {
+  return homesOverride ?? HOMES;
+}
+
+/**
+ * Extra fields on a home in the relay's `homes.list` answer, by home id: the
+ * `serving` fact, `isAdmin`, counts — what the fixtures leave out, so the
+ * status reads "Checking…" and the home's facts are empty. Reset it after.
+ */
+let homeFields: Record<string, Record<string, unknown>> | null = null;
+
+export function overrideHomeFields(fields: Record<string, Record<string, unknown>> | null) {
+  homeFields = fields;
+}
+
+/**
+ * Keep the relay's session while serving no homes: a relay that is connected
+ * and that Apple Home has given nothing. Without this an account with no homes
+ * has no relay either, which is the welcome screen, a different state.
+ */
+let keepRelaySession = false;
+
+export function overrideRelaySession(keep: boolean) {
+  keepRelaySession = keep;
+}
+
+/**
+ * Serve an account that has never made a collection. The fixtures have two,
+ * which is the minority case: most accounts have none.
+ */
+let noCollections = false;
+
+export function overrideNoCollections(none: boolean) {
+  noCollections = none;
+}
+
+/**
+ * Sign the fixture account in on a different plan. The fixtures are a paying
+ * Standard account; someone meeting the welcome screen is on the free one.
+ * Pass `null` to reset, for the same reason as `overrideHomes`.
+ */
+let accountTypeOverride: string | null = null;
+
+export function overrideAccountType(accountType: string | null) {
+  accountTypeOverride = accountType;
 }
 
 // ── Room name overrides ────────────────────────────────────────────────
@@ -503,4 +593,17 @@ export async function setupMocks(page: Page) {
  */
 export async function waitForDashboard(page: Page, timeout = 20000) {
   await page.locator('[data-tour="header-menu"]').first().waitFor({ state: 'visible', timeout });
+}
+
+/**
+ * Go to the home's Automations page.
+ *
+ * It is a page of the home, opened from the ⋯ menu at every width. (A share
+ * link has no ⋯ menu and keeps a row among the rooms; shared-page.spec.ts has
+ * its own opener for that.)
+ */
+export async function openAutomationsPage(page: Page) {
+  await page.locator('[data-tour="header-menu"]').filter({ visible: true }).first().click({ force: true });
+  await page.getByRole('menuitem', { name: 'Automations', exact: true }).click();
+  await page.getByTestId('automations-page').waitFor({ state: 'visible' });
 }

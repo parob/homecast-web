@@ -28,7 +28,6 @@ vi.mock('@/server/local-db', () => ({
   getUsers: vi.fn(async () => []),
   getAutomations: vi.fn(async () => []),
   getCollections: vi.fn(async () => []),
-  getRoomGroups: vi.fn(async () => []),
   getStoredEntities: vi.fn(async () => []),
   getHistorySeries: vi.fn(async () => mockDb.series),
   getHistorySeriesById: vi.fn(async (id: string) => mockDb.series.find(s => s.id === id) ?? null),

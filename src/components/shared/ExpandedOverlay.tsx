@@ -53,6 +53,20 @@ export interface ExpandedOverlayProps {
 /** Dashboard default: above the widget grid, below dialogs. */
 const DEFAULT_Z = 10017;
 
+// Every panel that is open right now, by its close function.
+//
+// A panel's action bar mostly opens dialogs, which land above it. Agent is the
+// exception: its pane belongs to the dashboard and sits below this scrim, so an
+// action that opens it has to take the panel down first or nothing appears to
+// happen. The action cannot reach the panel's owner (it may be the dashboard,
+// a pinned tab or search), so the open panels are listed here instead.
+const openOverlays = new Set<() => void>();
+
+/** Close every expanded panel that is open. */
+export function dismissExpandedOverlays(): void {
+  for (const close of [...openOverlays]) close();
+}
+
 // Carries the caller's elevation down to nested overlays. Portals preserve React
 // context, so a per-accessory overlay opened from inside an already-open group
 // overlay stacks above it instead of dropping back to the dashboard default.
@@ -65,13 +79,20 @@ export function useExpandedOverlayClose() {
   return useContext(OverlayCloseContext);
 }
 
-/** A wide media surface can request room without every caller knowing its type. */
-export function useExpandedOverlayWidth(width: number | undefined) {
+/**
+ * A wide media surface can request room without every caller knowing its type.
+ *
+ * `enabled: false` asks for nothing — not even "no preference". A card that
+ * only sometimes wants a width (a tall panel) sits inside widgets that ask for
+ * their own (a camera), and its "undefined" would otherwise clear theirs.
+ */
+export function useExpandedOverlayWidth(width: number | undefined, enabled = true) {
   const setWidth = useContext(OverlayWidthContext);
   useLayoutEffect(() => {
+    if (!enabled) return;
     setWidth?.(width);
     return () => setWidth?.(undefined);
-  }, [setWidth, width]);
+  }, [setWidth, width, enabled]);
 }
 
 // Portrait panels are narrower so the hero control reads as a tall bar; on
@@ -162,6 +183,17 @@ const getOverlayPositionAndCoords = (element: HTMLElement | null, overlayWidth: 
 export const ExpandedOverlay: React.FC<ExpandedOverlayProps> = ({ isExpanded, onClose, onMouseEnter, onMouseLeave, width, zIndex, bottomInset = 0, centred = false, children }) => {
   const inheritedZ = useContext(OverlayZContext);
   const baseZ = zIndex ?? inheritedZ ?? DEFAULT_Z;
+
+  // Listed while open, for dismissExpandedOverlays. Through a ref so a caller
+  // passing a fresh onClose each render does not re-list the panel each time.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; });
+  useEffect(() => {
+    if (!isExpanded) return;
+    const close = () => onCloseRef.current();
+    openOverlays.add(close);
+    return () => { openOverlays.delete(close); };
+  }, [isExpanded]);
 
   // Publish where this panel sits while it is up, so a dialog its action bar
   // opens can clear it. Only matters when the panel has been raised ABOVE

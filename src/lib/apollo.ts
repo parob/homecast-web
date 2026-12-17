@@ -2,12 +2,15 @@ import { ApolloClient, InMemoryCache, createHttpLink, ApolloLink, Observable } f
 import { SetContextLink } from "@apollo/client/link/context";
 import { RetryLink } from "@apollo/client/link/retry";
 import { ErrorLink } from "@apollo/client/link/error";
-import { print } from "graphql";
+import { GraphQLError, print } from "graphql";
+import { getMainDefinition } from "@apollo/client/utilities";
 import { generateTraceId, getClientType } from "./tracing";
-import { config, isCommunity } from "./config";
+import { config } from "./config";
 import { browserLogger } from "./browser-logger";
 import { toastError } from "./toast-bus";
 import { isRelayCapable } from "../native/homekit-bridge";
+import { isDemo } from "../demo/mode";
+import { isShare } from "../share/mode";
 
 // Time-out individual GraphQL requests so a stuck backend surfaces as a visible
 // error instead of hanging the page until the LB cuts the connection at 30s.
@@ -56,7 +59,9 @@ const httpLink = createHttpLink({
 
 // Auth link - adds authorization header
 const authLink = new SetContextLink((prevContext) => {
-  const token = localStorage.getItem("homecast-token");
+  // A share link's page has no session: the token in its storage is a
+  // placeholder that means nothing, and must not be sent as if it did.
+  const token = isShare ? null : localStorage.getItem("homecast-token");
   const existingHeaders = prevContext?.headers || {};
   return {
     headers: {
@@ -169,17 +174,86 @@ const errorReportingLink = new ErrorLink(({ error, operation }) => {
   }
 });
 
+// Demo mode: every operation is answered from the sandbox, and nothing below
+// this link — auth, retry, HTTP — ever runs. See src/demo/mode.ts.
+const demoLink = new ApolloLink((operation, forward) => {
+  if (!isDemo) return forward(operation);
+  return new Observable(observer => {
+    import('../demo/backend').then(({ demoGraphQL, DEMO_ONLY }) => {
+      // An operation the sandbox does not know gets empty data, never the network.
+      const data = demoGraphQL(operation.operationName, operation.variables);
+      if (data === undefined && import.meta.env.DEV) console.warn(`[demo] no sandbox answer for ${operation.operationName}`);
+      // A change the sandbox cannot make is refused in so many words. Answering
+      // it with nothing would read as having worked, or as a fault.
+      const asked = getMainDefinition(operation.query);
+      const refused = data === undefined && asked.kind === 'OperationDefinition' && asked.operation === 'mutation';
+      observer.next(refused ? { errors: [new GraphQLError(DEMO_ONLY)] } : { data: data ?? {} });
+      observer.complete();
+    }).catch(error => observer.error(error));
+  });
+});
+
+// A share link's page: the public share operations go to the server as they
+// are, and everything else the dashboard asks is answered from the share.
+// Nothing a signed-in account would send — a session, a setting, a layout —
+// leaves the page. See src/share/mode.ts.
+const shareLink = new ApolloLink((operation, forward) => {
+  if (!isShare) return forward(operation);
+  return new Observable(observer => {
+    let inner: { unsubscribe(): void } | null = null;
+    let cancelled = false;
+    import('../share/backend').then(({ shareGraphQL, PUBLIC_OPERATIONS, SHARE_ONLY }) => {
+      if (cancelled) return;
+      if (PUBLIC_OPERATIONS.has(operation.operationName ?? '')) {
+        inner = forward(operation).subscribe(observer);
+        return;
+      }
+      const answer = shareGraphQL(operation.operationName, operation.variables);
+      if (answer === undefined && import.meta.env.DEV) console.warn(`[share] no answer for ${operation.operationName}`);
+      // A change the share cannot make is refused in so many words. Answering
+      // it with nothing would read as having worked, or as a fault.
+      const asked = getMainDefinition(operation.query);
+      const refused = answer === undefined && asked.kind === 'OperationDefinition' && asked.operation === 'mutation';
+      if (refused) {
+        observer.next({ errors: [new GraphQLError(SHARE_ONLY)] });
+        observer.complete();
+        return;
+      }
+      // Some answers are the server's, asked through the share's own public
+      // operations; a failure there is reported as one, not as an empty list.
+      return Promise.resolve(answer).then(
+        (data) => {
+          if (cancelled) return;
+          observer.next({ data: data ?? {} });
+          observer.complete();
+        },
+        (error: unknown) => {
+          if (cancelled) return;
+          observer.next({ errors: [new GraphQLError(error instanceof Error ? error.message : String(error))] });
+          observer.complete();
+        },
+      );
+    }).catch(error => observer.error(error));
+    return () => {
+      cancelled = true;
+      inner?.unsubscribe();
+    };
+  });
+});
+
 // Community mode on relay Mac: handle GraphQL locally (no HTTP round-trip).
 // This avoids the circular request issue where WKWebView → HTTP → Swift → JS → same WKWebView.
 const communityLocalLink = new ApolloLink((operation, forward) => {
-  if (!(isCommunity && isRelayCapable())) {
+  // A share link's page opened on the relay Mac itself is still answered
+  // here: it is served by this relay, whatever paths the page then runs.
+  if (!(config.isCommunityHost && isRelayCapable())) {
     return forward(operation);
   }
 
   return new Observable(observer => {
     // Lazy import to avoid circular dependency at module load time
     import('../server/local-graphql').then(({ handleGraphQL }) => {
-      const token = typeof localStorage !== 'undefined' ? localStorage.getItem('homecast-token') : null;
+      const token = !isShare && typeof localStorage !== 'undefined' ? localStorage.getItem('homecast-token') : null;
       handleGraphQL({
         operationName: operation.operationName,
         query: print(operation.query),
@@ -201,6 +275,8 @@ export const apolloClient = new ApolloClient({
   // Order: local fast path → auth → trace → logging → error reporting →
   // retry (closest to network so backoff wraps the fetch) → http.
   link: ApolloLink.from([
+    demoLink,
+    shareLink,
     communityLocalLink,
     authLink,
     traceLink,

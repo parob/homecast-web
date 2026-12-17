@@ -1,38 +1,56 @@
 import { useEffect } from 'react';
 import { Badge } from '@/components/ui/badge';
-import { Home as HomeIcon } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { useHomes } from '@/hooks/useHomeKitData';
-import type { HomeSettingsSectionId } from '@/lib/home-settings-sections';
+import {
+  HOME_PAGE_LABEL, resolveHomePage, type HomePageId, type HomeSettingsSectionId,
+} from '@/lib/home-settings-sections';
 import type { HomeKitHome } from '@/lib/graphql/types';
-import { HomeScreenSection } from './HomeScreenSection';
 import { HomeHistorySettings } from './HistorySection';
 import { HomeOverviewSection } from './home/HomeOverviewSection';
 import { HomeNotificationsSection } from './home/HomeNotificationsSection';
 import { HomeMQTTSection } from './home/HomeMQTTSection';
 import { HomeCamerasSection } from './home/HomeCamerasSection';
+import { HomeAppleHomeSection } from './home/HomeAppleHomeSection';
+import { HomeMenu } from './home/HomeMenu';
 import { RemoveFromCloudRelay } from './home/RemoveFromCloudRelay';
+import { HomeMembers } from '@/components/home-members/HomeMembers';
+import { HomeShareLinks } from './ShareLinks';
+import { useAuth } from '@/contexts/AuthContext';
+import { DevBadge, SettingsCard, SettingsPageHeader, useSettingsLayout } from './kit';
 
 /**
- * One home's settings, on one page.
+ * One home's settings: a small menu of pages, and the one that is showing.
  *
- * The overview leads (its Connection card carries Reliability too), every
- * section this home offers is stacked beneath it under its own heading, and the
- * one destructive action — leaving the cloud relay — comes last. They used to be pages of their own behind a third
- * navigation level — a tap in and a tap back for each handful of switches.
+ * A home was one page of ten groups. It is pages now, each a screen at most:
+ * Overview (is it working, and the way out), Sharing (who has it, and the
+ * links handed out to it), then a page per feature. On a desktop the menu is
+ * in Settings' own side menu, under the home's name, and this draws the page.
+ * A phone lists the same pages in the overview, above the connection details.
  *
- * The container keeps what every section shares: one live `home` object, polled
- * here rather than in each section so the poll can't be duplicated.
+ * The container keeps what every page shares: one live `home` object, polled
+ * here rather than in each of them so the poll can't be duplicated.
  */
 
 interface HomeDetailViewProps {
   home: HomeKitHome;
   developerMode?: boolean;
-  /** Sections available for this home, from `visibleHomeSettingsSections`. */
+  /** What this home offers, from `visibleHomeSettingsSections`. */
   sections: HomeSettingsSectionId[];
   /** `isCloudManagedHome` — only these homes can turn cameras on. */
   cloudManaged: boolean;
+  /** The pages this home has, from `useHomePages`: the same list the menu shows. */
+  pages: readonly HomePageId[];
+  /**
+   * Which page to show. A null selection opens the overview.
+   */
+  page: HomePageId | null;
+  /** Go to one of this home's pages. */
+  onOpenPage: (page: HomePageId) => void;
   /** Called after this home's cloud relay enrollment is removed (navigates back). */
   onCloudRelayRemoved?: () => void;
+  /** Open one of this home's share links as a page of its own. */
+  onOpenShare?: (key: string, title: string) => void;
 }
 
 export function HomeDetailView({
@@ -40,8 +58,13 @@ export function HomeDetailView({
   developerMode,
   sections,
   cloudManaged,
+  pages,
+  page,
+  onOpenPage,
   onCloudRelayRemoved,
+  onOpenShare,
 }: HomeDetailViewProps) {
+  const { phone } = useSettingsLayout();
   // Keep the detail view fresh so relayLastSeenAt / relayConnected reflect the
   // live server state instead of a frozen snapshot taken at settings-open time.
   const { data: liveHomes, refetch: refetchHomes } = useHomes();
@@ -57,52 +80,96 @@ export function HomeDetailView({
   // actually go stale, which are the relay's.
   const home: HomeKitHome = live ? { ...homeProp, ...live, role: homeProp.role } : homeProp;
   const isOwner = !home.role || home.role === 'owner';
-  const isShared = !isOwner;
   const isAdmin = !home.role || home.role === 'owner' || home.role === 'admin';
+  const { user } = useAuth();
+  // A shared home names its owner; your own does not, because it is you.
+  const ownerEmail = home.ownerEmail || (isOwner ? user?.email : undefined);
 
-  const renderSection = (section: HomeSettingsSectionId) => {
-    switch (section) {
-      case 'home-screen':
-        return <HomeScreenSection home={home} />;
-      case 'notifications':
-        return <HomeNotificationsSection home={home} />;
+  const badges = home.isPrimary
+    ? <Badge variant="secondary" className="px-1.5 py-0 text-[10px] font-medium">Primary</Badge>
+    : undefined;
+
+  // A page that is not offered for this home shows the Overview instead: a
+  // search result is about "a home", and Apple Home can be switched off for
+  // one while its page is open.
+  const current = resolveHomePage(page, pages);
+  const overview = current === 'overview';
+
+  if (phone && overview) {
+    return (
+      <div className="space-y-5" data-testid="home-settings" data-home-id={home.id} data-home-page="overview">
+        {badges && <div className="flex flex-wrap items-center gap-1.5">{badges}</div>}
+        <HomeMenu home={home} pages={pages} cloudManaged={cloudManaged} onOpen={onOpenPage} />
+        <HomeOverviewSection home={home} developerMode={developerMode} />
+        <RemoveFromCloudRelay home={home} onRemoved={onCloudRelayRemoved} />
+      </div>
+    );
+  }
+
+  // "Maple Road › Sharing": the home is the way back to its Overview. The
+  // Overview is titled with the home's own name and needs no way back.
+  const breadcrumb = overview ? undefined : (
+    <span className="inline-flex min-w-0 items-center gap-1">
+      <button type="button" onClick={() => onOpenPage('overview')} className="hover:text-foreground hover:underline">
+        {home.name}
+      </button>
+      <ChevronRight className="h-3 w-3 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 break-words">{HOME_PAGE_LABEL[current]}</span>
+    </span>
+  );
+
+  const renderPage = () => {
+    switch (current) {
+      case 'overview':
+        return (
+          <>
+            <HomeOverviewSection home={home} developerMode={developerMode} />
+            <RemoveFromCloudRelay home={home} onRemoved={onCloudRelayRemoved} />
+          </>
+        );
+      case 'sharing':
+        return (
+          <>
+            {sections.includes('members') && (
+              <div data-home-section="members">
+                <HomeMembers homeId={home.id} homeName={home.name} ownerEmail={ownerEmail} layout="settings-group" />
+              </div>
+            )}
+            {/* The links into this home, right under the people in it. */}
+            {onOpenShare && <HomeShareLinks home={home} onOpen={onOpenShare} />}
+          </>
+        );
+      // A feature's page is that feature: its rows in one card, under the
+      // page's title. No group heading, which would only say the title again.
       case 'analytics':
-        return <HomeHistorySettings home={home} isAdmin={isAdmin} />;
+        return <SettingsCard><HomeHistorySettings home={home} isAdmin={isAdmin} /></SettingsCard>;
       case 'cameras':
-        return <HomeCamerasSection home={home} isAdmin={isAdmin} cloudManaged={cloudManaged} />;
+        return <SettingsCard><HomeCamerasSection home={home} isAdmin={isAdmin} cloudManaged={cloudManaged} /></SettingsCard>;
+      case 'notifications':
+        return <SettingsCard><HomeNotificationsSection home={home} /></SettingsCard>;
       case 'mqtt':
-        return <HomeMQTTSection home={home} isAdmin={isAdmin} />;
+        return <SettingsCard><HomeMQTTSection home={home} isAdmin={isAdmin} /></SettingsCard>;
+      case 'appleHome':
+        return null;
     }
   };
 
   return (
-    <div className="space-y-4">
-      {/* The desktop content pane has no chrome of its own, so the home's name
-          leads the page. */}
-      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-        <HomeIcon className="h-5 w-5 shrink-0 text-muted-foreground" />
-        <h3 className="min-w-0 text-base font-semibold break-words">{home.name}</h3>
-        {home.isPrimary && (
-          <Badge variant="outline" className="text-[10px] px-1.5 py-0">Primary</Badge>
-        )}
-        {isShared && (
-          <Badge variant="outline" className="text-[10px] px-1.5 py-0">Shared</Badge>
-        )}
-      </div>
-
-      <HomeOverviewSection home={home} developerMode={developerMode} />
-
-      {sections.map(id => (
-        <section
-          key={id}
-          data-home-section={id}
-          className="border-t pt-4"
-        >
-          {renderSection(id)}
-        </section>
-      ))}
-
-      <RemoveFromCloudRelay home={home} onRemoved={onCloudRelayRemoved} />
+    <div className="space-y-6" data-testid="home-settings" data-home-id={home.id} data-home-page={current}>
+      {current === 'appleHome' ? (
+        // Draws its own header: the connection's state and its menu sit
+        // beside the title, and only it knows them.
+        <HomeAppleHomeSection home={home} breadcrumb={breadcrumb} />
+      ) : (
+        <>
+          <SettingsPageHeader
+            title={overview ? home.name : HOME_PAGE_LABEL[current]}
+            badges={overview ? badges : current === 'mqtt' ? <DevBadge /> : undefined}
+            breadcrumb={breadcrumb}
+          />
+          {renderPage()}
+        </>
+      )}
     </div>
   );
 }

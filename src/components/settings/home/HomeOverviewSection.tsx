@@ -1,19 +1,59 @@
-import { useState, useCallback, useMemo } from 'react';
-import { Users, Sparkles, X } from 'lucide-react';
+import { useState } from 'react';
 import { isCommunity } from '@/lib/config';
-import { homeAccessLabel, homeAccessHint } from '@/lib/homekit-errors';
-import { isNoticeDismissed, dismissNotice } from '@/lib/notice-dismissal';
+import { canEditAccessories } from '@/lib/home-connection-words';
+import { cn } from '@/lib/utils';
 import { RelayFullAccessDialog } from './RelayFullAccessDialog';
 import type { HomeKitHome } from '@/lib/graphql/types';
-import { UptimeSection } from '../UptimeSection';
+import { UptimeSectionView, useHomeUptime } from '../UptimeSection';
+import { ReliabilityCheck, ReliabilityHistory, ReliabilityWindows } from '../HomeReliabilityView';
 import { useCloudEnrollment } from './RemoveFromCloudRelay';
-import { HomeConnectionSummary } from '@/components/layout/status/HomeConnectionSummary';
-import { useHomeServing } from '@/hooks/useHomeServing';
+import { TONE_TEXT, useHomeConnectionWords } from '@/components/layout/status/HomeConnectionSummary';
+import { useStatusLog } from '@/hooks/useStatusLog';
+import { DevBadge, SettingsFact, SettingsGroup, SettingsRow } from '../kit';
 
 /**
- * The top of a home's page — who and what it is, and how well it has been
- * reachable. The Connection card carries Reliability's history beneath the
- * live facts, since both answer "is this home working".
+ * "Connected through — Your Mac · Online": what the home goes through, and
+ * whether that is online, in plain words (`lib/home-connection-words`). A line
+ * under it says what is going on when it is not the usual way.
+ */
+function ConnectedThroughRow({ home }: { home: HomeKitHome }) {
+  const { words, tone, presentation, answer, input, serving, scope } = useHomeConnectionWords(home);
+  useStatusLog('home_settings_detail', {
+    homeId: home.id, scope, quality: input.quality, serving,
+    relayServing: input.relayServing, localReason: input.localReason,
+    label: words.status, verdict: answer.verdict, because: words.note, colour: presentation.dotClass,
+  });
+  return (
+    <SettingsRow
+      title="Connected through"
+      description={(words.through || words.note) && (
+        <>
+          {words.through && <span className="block" data-testid="home-connected-through">{words.through}</span>}
+          {words.note && <span className="mt-0.5 block" data-testid="home-connection-note">{words.note}</span>}
+        </>
+      )}
+      control={(
+        <span className={cn('text-sm font-semibold', TONE_TEXT[tone])} data-testid="home-connection-status">
+          {words.status}
+        </span>
+      )}
+    />
+  );
+}
+
+/**
+ * The top of a home's page: its Connection group — is this home working, and
+ * how well has it been.
+ *
+ * Connection is one card because its halves answer one question. What the
+ * home goes through and whether Homecast can change it sit on the left, with
+ * the facts about the home under them; what the server has measured sits
+ * beside them (under them, where there is no room for two columns); the last
+ * seven days run across the bottom.
+ *
+ * In plain words throughout. It used to say "Relay operator", "Serving device"
+ * and "Apple Home access: Control only"; the word "relay" is for Settings →
+ * Advanced now, where the relay is set up.
  */
 export function HomeOverviewSection({
   home,
@@ -22,22 +62,6 @@ export function HomeOverviewSection({
   home: HomeKitHome;
   developerMode?: boolean;
 }) {
-  const serving = useHomeServing(home.id);
-  // Dismissed for good, by id *and* name — a home's id varies in case between
-  // sources and can be re-minted, and the old one-key-per-id scheme let the
-  // notice come back when it did. See lib/notice-dismissal.ts.
-  // Recomputed per home rather than read once into state: this component is
-  // reused across homes, so a `useState` initializer would answer for whichever
-  // home happened to mount it first.
-  const [dismissTick, setDismissTick] = useState(0);
-  const editRightsDismissed = useMemo(
-    () => isNoticeDismissed('editrights', { id: home.id, name: home.name }, [`hc_editrights_dismissed_${home.id}`]),
-    [home.id, home.name, dismissTick],
-  );
-  const dismissEditRights = useCallback(() => {
-    dismissNotice('editrights', { id: home.id, name: home.name });
-    setDismissTick(t => t + 1);
-  }, [home.id, home.name]);
   const [accessDialogOpen, setAccessDialogOpen] = useState(false);
 
   const isOwner = !home.role || home.role === 'owner';
@@ -45,6 +69,9 @@ export function HomeOverviewSection({
   const isCloudManaged = home.isCloudManaged === true;
 
   const cloudEnrollment = useCloudEnrollment(home);
+  // Reliability — uptime samples are recorded server-side, so CE has none.
+  const { summary: uptime, loading: uptimeLoading } = useHomeUptime(home.id, isCommunity);
+  const evidence = uptime?.reliability ?? null;
 
   const roleLabel = isShared
     ? (home.role === 'admin' ? 'Admin'
@@ -53,44 +80,14 @@ export function HomeOverviewSection({
        : 'Shared')
     : null;
 
+  // Whether Homecast may add and edit accessories in Apple Home (reported by
+  // relay 1.1.2+; the row is left out when unknown). "No" is the one answer
+  // with something to do about it, and the way to do it sits beside it — the
+  // home works perfectly well without, so it is not a warning.
+  const canEdit = canEditAccessories(home.isAdmin);
+
   return (
-    <div className="space-y-4">
-      {/* Optional prompt: grant the relay editing rights so Homecast can manage
-          HomeKit scenes and automations. One line — the home works without it,
-          so the explanation lives behind "How" rather than above the home's own
-          details. Dismissing hides it for this home for good. */}
-      {!isCommunity && home.isAdmin === false && !editRightsDismissed && (
-        <div className="flex items-center gap-2 rounded-lg border border-amber-500/50 bg-amber-500/5 px-3 py-2">
-          <Sparkles className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-500" />
-          {/* Says what you get, not what you must go and do — "give the relay
-              Full access" named the mechanism and left the point unstated. The
-              steps live behind "How", so this line only has to make someone
-              want to read them.
-
-              Never truncated: it wraps to a second line on a narrow phone
-              instead of trailing off mid-sentence, which on the old one-line
-              version could cut the word that carried the meaning. */}
-          <p className="min-w-0 flex-1 text-xs">
-            <span className="font-medium">Let Homecast edit scenes and automations</span>
-            <span className="text-muted-foreground"> · Optional</span>
-          </p>
-          <button
-            onClick={() => setAccessDialogOpen(true)}
-            className="shrink-0 text-xs font-medium text-amber-700 hover:underline dark:text-amber-500"
-          >
-            How
-          </button>
-          <button
-            onClick={dismissEditRights}
-            className="shrink-0 text-muted-foreground/60 hover:text-foreground"
-            title="Dismiss"
-            aria-label="Dismiss"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
-
+    <div className="space-y-6">
       {accessDialogOpen && (
         <RelayFullAccessDialog
           open={accessDialogOpen}
@@ -100,95 +97,99 @@ export function HomeOverviewSection({
         />
       )}
 
-      {/* Connection / Home */}
-      <div className="space-y-2">
-        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{isCommunity ? 'Home' : 'Connection'}</p>
-        <div className="rounded-lg border bg-muted/30 p-3 space-y-2 text-xs">
-          {!isCommunity && (
-            <>
-              <HomeConnectionSummary home={home} surface="home_settings_detail" />
-
-              {roleLabel && (
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Your access</span>
-                  <span className="font-medium">{roleLabel}</span>
-                </div>
+      <SettingsGroup
+        id="connection"
+        title={isCommunity ? 'About this home' : 'Connection'}
+        description={isCommunity ? undefined : 'Is this home working, and how well has it been.'}
+        cardClassName="text-xs"
+      >
+        {/* Two columns where they fit, one where they do not — decided by the
+            room the card actually has, not the window's: the same page sits
+            beside a rail on a desktop and fills a phone. The hairline between
+            them is the grid's own gap showing through, so it is a rule down the
+            middle in one case and across in the other. */}
+        <div
+          className="grid gap-px bg-border/70"
+          // Two columns only when each can hold a fact and its value on one
+          // line, and the three uptime tiles side by side; narrower than that
+          // the second column broke emails mid-word and stacked every tile's
+          // caption a word a line.
+          style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 21rem), 1fr))' }}
+        >
+          <div className="min-w-0 bg-card">
+            <div className="divide-y divide-border/70 border-b border-border/70" data-testid="home-connection-rows">
+              {!isCommunity && <ConnectedThroughRow home={home} />}
+              {canEdit && (
+                <SettingsRow
+                  title="Can add and edit accessories"
+                  control={canEdit === 'Yes' ? (
+                    <span className={cn('text-sm font-semibold', TONE_TEXT.ok)} data-testid="home-can-edit">Yes</span>
+                  ) : (
+                    <span className="inline-flex flex-wrap items-center justify-end gap-2">
+                      <span className="text-sm font-semibold text-muted-foreground" data-testid="home-can-edit">No</span>
+                      <button
+                        type="button"
+                        onClick={() => setAccessDialogOpen(true)}
+                        className="inline-flex h-6 items-center rounded-full border border-primary/30 bg-primary/5 px-2.5 text-[11px] font-medium text-primary transition-colors hover:bg-primary/10"
+                      >
+                        Allow editing
+                      </button>
+                    </span>
+                  )}
+                />
               )}
-
-              {isShared && home.ownerEmail && (
-                <div className="flex justify-between gap-2">
-                  <span className="text-muted-foreground shrink-0">Home owner</span>
-                  <span className="font-medium truncate max-w-[180px]" title={home.ownerEmail}>{home.ownerEmail}</span>
-                </div>
-              )}
-
-              {home.relayOwnerEmail && home.relayOwnerEmail !== home.ownerEmail && (
-                <div className="flex justify-between gap-2">
-                  <span className="text-muted-foreground shrink-0 flex items-center gap-1">
-                    <Users className="h-3 w-3" /> Relay operator
-                  </span>
-                  <span className="font-medium break-all text-right">{home.relayOwnerEmail}</span>
-                </div>
-              )}
-            </>
-          )}
-
-          {/* Relay's Apple Home permission level (reported by relay 1.1.2+; hidden when unknown) */}
-          {typeof home.isAdmin === 'boolean' && (
-            <div className="space-y-1">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Apple Home access</span>
-                {/* View-only is the one value with something to do about it, so
-                    it doubles as the way back to the instructions once the
-                    notice above has been dismissed for good. */}
-                {home.isAdmin === false ? (
-                  <button
-                    onClick={() => setAccessDialogOpen(true)}
-                    className="font-medium underline decoration-dotted underline-offset-2 hover:text-foreground"
-                  >
-                    {homeAccessLabel(home.isAdmin)}
-                  </button>
-                ) : (
-                  <span className="font-medium">{homeAccessLabel(home.isAdmin)}</span>
-                )}
-              </div>
-              <p className="text-[11px] text-muted-foreground/70 leading-snug">
-                {homeAccessHint(home.isAdmin)}
-              </p>
             </div>
-          )}
 
-          <div className="flex justify-between">
-            <span className="text-muted-foreground">Accessories</span>
-            <span className="font-medium">{home.accessoryCount ?? 0}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-muted-foreground">Rooms</span>
-            <span className="font-medium">{home.roomCount ?? 0}</span>
+            <div className="py-1.5">
+              {!isCommunity && roleLabel && <SettingsFact label="Your access" value={roleLabel} />}
+
+              {!isCommunity && isShared && home.ownerEmail && (
+                <SettingsFact label="Home owner" value={<span className="break-all">{home.ownerEmail}</span>} />
+              )}
+
+              <SettingsFact label="Accessories" value={home.accessoryCount ?? 0} />
+              <SettingsFact label="Rooms" value={home.roomCount ?? 0} />
+
+              {developerMode && (
+                <SettingsFact
+                  label={<span className="inline-flex items-center gap-1.5">Home ID <DevBadge /></span>}
+                  value={<span className="break-all">{home.id}</span>}
+                  mono
+                />
+              )}
+            </div>
           </div>
 
-          {!isCommunity && serving?.by && (
-            <div className="flex justify-between gap-2">
-              <span className="text-muted-foreground shrink-0">Serving device</span>
-              <span className="font-mono text-[10px] truncate max-w-[180px]" title={serving.by}>{serving.by}</span>
-            </div>
-          )}
-
-          {developerMode && (
-            <div className="flex justify-between gap-2">
-              <span className="text-muted-foreground shrink-0">Home ID</span>
-              <span className="font-mono text-[10px] truncate max-w-[180px]" title={home.id}>{home.id}</span>
-            </div>
-          )}
-
-          {/* Reliability — uptime samples are recorded server-side, so CE has none. */}
-          {!isCommunity && (
-            <div className="border-t pt-3">
-              <UptimeSection homeId={home.id} embedded />
+          {!isCommunity && (evidence || uptimeLoading) && (
+            <div className="min-w-0 space-y-4 bg-card p-4" data-testid="home-reliability-summary">
+              {evidence ? (
+                <>
+                  {/* No badge: the row on the left already says whether the
+                      home is online, live rather than as last recorded. */}
+                  <ReliabilityCheck evidence={evidence} badge={false} />
+                  <ReliabilityWindows evidence={evidence} />
+                </>
+              ) : (
+                <p className="text-muted-foreground">Loading reliability…</p>
+              )}
             </div>
           )}
         </div>
-      </div>
+
+        {!isCommunity && evidence && (
+          <div className="p-4" data-testid="home-reliability-history">
+            <ReliabilityHistory evidence={evidence} />
+          </div>
+        )}
+
+        {/* A server from before the evidence model answers with the older
+            summary; it has no parts to lay out, so it is shown whole. */}
+        {!isCommunity && uptime && !evidence && (
+          <div className="p-4">
+            <UptimeSectionView summary={uptime} embedded />
+          </div>
+        )}
+      </SettingsGroup>
     </div>
   );
 }

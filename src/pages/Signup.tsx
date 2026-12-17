@@ -13,21 +13,20 @@ import { Eye, EyeOff, Loader2, Mail } from 'lucide-react';
 import { PasswordRequirements, validatePassword } from '@/components/ui/password-requirements';
 import { isCommunity } from '@/lib/config';
 import { getPricing, usePricing } from '@/lib/pricing';
-import { parsePlan, rememberSignupPlan, subscribePath, type PaidPlan } from '@/lib/signup-plan';
+import { parsePlan, rememberSignupPlan, subscribePath } from '@/lib/signup-plan';
+import { PAID_PLAN_NAME } from '@/lib/plan';
 import { AuthShell, AuthCard, AuthTitle, AuthDescription, AuthLoading, isWebsite } from '@/components/auth/AuthShell';
 
-const PLAN_NAMES: Record<PaidPlan, string> = { standard: 'Standard', cloud: 'Cloud' };
-
-/** The plan picked on the Pricing page, shown so nobody wonders what they're signing up for. */
-function PlanSummary({ plan }: { plan: PaidPlan }) {
+/** The plan picked on the Plans page, shown so nobody wonders what they're signing up for. */
+function PlanSummary() {
   const pricing = usePricing() ?? getPricing();
   return (
     <div className="flex items-center justify-between gap-3 rounded-xl border bg-muted/40 px-4 py-3">
       <div className="min-w-0">
-        <p className="text-sm font-medium">{PLAN_NAMES[plan]} plan</p>
-        <p className="text-xs text-muted-foreground">{pricing[plan].formatted}/month · checkout after you verify your email</p>
+        <p className="text-sm font-medium">{PAID_PLAN_NAME} plan</p>
+        <p className="text-xs text-muted-foreground">{pricing.standard.formatted}/month · checkout after you verify your email</p>
       </div>
-      <Link to="/pricing" className="shrink-0 text-xs font-medium text-primary hover:underline">Change</Link>
+      <Link to="/plans" className="shrink-0 text-xs font-medium text-primary hover:underline">Change</Link>
     </div>
   );
 }
@@ -116,7 +115,7 @@ const Signup = () => {
               <AuthDescription>
                 We sent a verification link to <strong className="text-foreground">{email}</strong>.
                 {plan
-                  ? ` Open it on this device and we'll take you straight to checkout for the ${PLAN_NAMES[plan]} plan.`
+                  ? ` Open it on this device and we'll take you straight to checkout for the ${PAID_PLAN_NAME} plan.`
                   : ' Click the link to verify your account.'}
                 {' '}It may take a minute to arrive — check your spam or junk folder if you don't see it.
               </AuthDescription>
@@ -146,7 +145,7 @@ const Signup = () => {
             </CardHeader>
             <form onSubmit={handleSubmit}>
               <CardContent className="space-y-4">
-                {plan && <PlanSummary plan={plan} />}
+                {plan && <PlanSummary />}
                 {isWaitlist && (
                   <div className="rounded-lg border bg-muted/50 p-3 text-sm text-muted-foreground">
                     New accounts are currently waitlisted. We'll email you when your account is activated.

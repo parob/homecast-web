@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight, Home, Layers, LayoutGrid, Search } from 'lucide-react';
+import { ChevronRight, Home, Layers, Search } from 'lucide-react';
 import { accessoryIcon } from './accessoryIcons';
 import type { AnalyticsScope, ScopeRoom, ScopeTreeModel } from './scope';
 
@@ -59,9 +59,6 @@ export default function ScopeTree({
   // "opened" rooms could only ever add.
   const [manual, setManual] = useState<Record<string, boolean>>({});
   const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
-  // A room group opens when you are standing anywhere inside it, and closes
-  // when you press its chevron — the same two-way rule rooms follow.
-  const [openRoomGroups, setOpenRoomGroups] = useState<Record<string, boolean>>({});
   // Collapsing the home you are IN is a display choice, not a navigation. Its
   // chevron used to call onSelect, which on a phone closed the whole menu:
   // the one gesture meaning "show me less of this" ended the browse.
@@ -84,9 +81,6 @@ export default function ScopeTree({
     return next;
   });
 
-  const toggleRoomGroup = (id: string, isOpen: boolean) =>
-    setOpenRoomGroups(prev => ({ ...prev, [id]: !isOpen }));
-
   const needle = filter.trim().toLowerCase();
   const rooms = useMemo(() => {
     if (!needle) return tree.rooms;
@@ -105,20 +99,6 @@ export default function ScopeTree({
       })
       .filter(r => r.accessories.length > 0 || r.groups.length > 0 || r.label.toLowerCase().includes(needle));
   }, [tree.rooms, needle]);
-
-  const roomGroups = useMemo(() => {
-    if (!needle) return tree.roomGroups;
-    return tree.roomGroups
-      .map(g => ({
-        ...g,
-        rooms: g.name.toLowerCase().includes(needle)
-          ? g.rooms
-          : g.rooms.filter(r => r.label.toLowerCase().includes(needle)
-            || r.accessories.some(a => a.name.toLowerCase().includes(needle))
-            || r.groups.some(x => x.name.toLowerCase().includes(needle))),
-      }))
-      .filter(g => g.rooms.length > 0 || g.name.toLowerCase().includes(needle));
-  }, [tree.roomGroups, needle]);
 
   const groups = useMemo(() => (
     needle ? tree.groups.filter(g => g.name.toLowerCase().includes(needle)) : tree.groups
@@ -273,7 +253,7 @@ export default function ScopeTree({
                     if (!isCurrent) { onSelectHome?.(home.id); return; }
                     setCollapsedHomes(prev => ({ ...prev, [home.id]: false }));
                     onSelect({ level: 'home' }, {
-                      hasChildren: roomGroups.length > 0 || rooms.length > 0,
+                      hasChildren: rooms.length > 0,
                     });
                   }}
                 >
@@ -282,43 +262,6 @@ export default function ScopeTree({
               </div>
               {homeOpen && (
                 <div>
-        {roomGroups.map(group => {
-          const inside = group.rooms.some(r => r.room === openRoom || r.room === roomOfActive);
-          const explicit = openRoomGroups[group.id];
-          const groupOpen = explicit !== undefined ? explicit : (!!needle || inside);
-          const isGroupScope = scope.level === 'roomGroup' && scope.groupId === group.id;
-          return (
-            <div key={group.id}>
-              {/* A room group is where the sidebar puts these rooms, so the
-                  tree puts them there too — and only there, the way a service
-                  group's members are reachable through the group rather than
-                  beside it. */}
-              <div className={`${rowBase} ${isGroupScope ? selected : plain}`} style={indent(1)}>
-                <button
-                  className="rounded p-0.5 hover:bg-muted"
-                  onClick={() => toggleRoomGroup(group.id, groupOpen)}
-                  aria-label={groupOpen ? `Collapse ${group.name}` : `Expand ${group.name}`}
-                >
-                  <ChevronRight className={`h-4 w-4 transition-transform ${groupOpen ? 'rotate-90' : ''}`} />
-                </button>
-                <LayoutGrid className="h-4 w-4 shrink-0 opacity-70" />
-                <button
-                  className="min-w-0 flex-1 truncate text-left"
-                  onClick={() => {
-                    setOpenRoomGroups(prev => ({ ...prev, [group.id]: true }));
-                    onSelect({ level: 'roomGroup', groupId: group.id }, {
-                      hasChildren: group.rooms.length > 0,
-                    });
-                  }}
-                >
-                  {group.name}
-                </button>
-                <span className="shrink-0 text-xs opacity-60">{group.total}</span>
-              </div>
-              {groupOpen && group.rooms.map(room => renderRoom(room, 2))}
-            </div>
-          );
-        })}
         {rooms.map(room => renderRoom(room))}
                 </div>
               )}

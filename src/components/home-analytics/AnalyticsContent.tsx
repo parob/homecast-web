@@ -3,8 +3,8 @@ import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 import { getRecordableCharacteristics, hvacModeOf, type WritableChar } from '@/components/automations/characteristics';
 import { resolveWidgetType } from '@/components/widgets/resolve-widget-type';
 import { getAccessoryDisplayName } from '@/components/widgets/types';
-import { isHiddenRoom, type AccessoryInfoEntry } from '@/history/categories';
-import { isMockHistoryEnabled, mockAccessories, mockRoomGroups, mockServiceGroups } from '@/history/mock';
+import { isHiddenRoom, measureOf, type AccessoryInfoEntry } from '@/history/categories';
+import { isMockHistoryEnabled, mockAccessories, mockServiceGroups } from '@/history/mock';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useEdgeSwipeOpen } from '@/hooks/useDrawerSwipe';
@@ -64,7 +64,6 @@ export default function AnalyticsContent({
   onSelectHome,
   accessories,
   serviceGroups,
-  roomGroups,
   recordingEnabled,
   nav,
 }: {
@@ -83,8 +82,6 @@ export default function AnalyticsContent({
   /** Host-provided accessory data — the component never fetches relay data. */
   accessories: HomeKitAccessory[] | null;
   serviceGroups?: HomeKitServiceGroup[] | null;
-  /** The sidebar's room groups, resolved to room names by the host. */
-  roomGroups?: Array<{ id: string; name: string; roomNames: string[] }>;
   /** Does this home have recording switched on? undefined = the host cannot say. */
   recordingEnabled?: boolean;
   nav: AnalyticsScopeState;
@@ -177,9 +174,8 @@ export default function AnalyticsContent({
     () => buildScopeTree(
       recorded, accessoryInfo, groups,
       roomOrderKey ? roomOrderKey.split('\u0000') : [],
-      mock ? mockRoomGroups() : (roomGroups ?? []),
     ),
-    [recorded, accessoryInfo, groups, roomOrderKey, roomGroups],
+    [recorded, accessoryInfo, groups, roomOrderKey],
   );
 
   if (seriesError) {
@@ -230,7 +226,7 @@ export default function AnalyticsContent({
               was. */}
           {recordingEnabled === false
             ? 'Analytics is off for this home. Turn it on in Settings → Homes → your home.'
-            : 'Nothing recorded here yet — charts build as your accessories report changes.'}
+            : 'Nothing recorded here yet.'}
         </p>
         <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => void refetch()}>
           <RefreshCw className="mr-1 h-3 w-3" /> Check again
@@ -239,9 +235,12 @@ export default function AnalyticsContent({
     );
   }
 
-  const crumbs = scopeCrumbs(
-    nav.scope, homeName, accessoryInfo, groups, mock ? mockRoomGroups() : (roomGroups ?? []),
-  );
+  const crumbs = scopeCrumbs(nav.scope, homeName, accessoryInfo, groups);
+  // One measure opened out is a step further in: it ends the trail, and the
+  // place before it becomes the way back to the board.
+  if (nav.measure) {
+    crumbs.push({ label: nav.measure === 'lighting' ? 'Lights' : measureOf(nav.measure).title, scope: nav.scope });
+  }
 
   return (
     <div ref={rootRef} className="flex h-full min-h-0 flex-col gap-3">
@@ -259,7 +258,9 @@ export default function AnalyticsContent({
           // windowEnd is also what re-runs every view's fetch — clearing the
           // cache alone leaves their effect deps untouched.
           clearSeriesCache();
-          nav.setSettings({ windowEnd: Date.now() });
+          // A window between two fixed instants stays where it was put: what
+          // was recorded then has not changed, and "now" is not part of it.
+          if (!nav.settings.pinned) nav.setSettings({ windowEnd: Date.now() });
           void refetch();
         }}
       />
@@ -272,7 +273,7 @@ export default function AnalyticsContent({
             only way to navigate on a phone behind the screen it navigates. */}
         <SheetContent
           side="left"
-          className="z-[10060] w-72 md:hidden"
+          className="z-[10060] w-72"
           overlayClassName="z-[10055]"
           // No ✕ here — SheetContent leaves it off every left sheet, because a
           // menu you leave by using it does not need a third way out.
@@ -280,7 +281,8 @@ export default function AnalyticsContent({
           // first thing it finds, which here is the filter box.
           onOpenAutoFocus={(e) => e.preventDefault()}
           style={{
-            paddingTop: 'calc(var(--safe-area-top, 0px) + 0.75rem)',
+            // Below a phone's status bar and the Mac app's window controls.
+            paddingTop: 'calc(var(--safe-area-top, 0px) + var(--mac-app-inset, 0px) + 0.75rem)',
             paddingBottom: 'calc(var(--safe-area-bottom, 0px) + 1rem)',
             paddingLeft: 'calc(var(--safe-area-left, 0px) + 1rem)',
             paddingRight: '1rem',
@@ -313,18 +315,9 @@ export default function AnalyticsContent({
         </SheetContent>
       </Sheet>
 
-      <div className="flex min-h-0 flex-1 gap-4">
-        <div className="hidden w-52 shrink-0 md:block">
-          <ScopeTree
-            tree={tree}
-            scope={nav.scope}
-            homeName={homeName}
-            homes={homes}
-            homeId={homeId}
-            onSelectHome={onSelectHome}
-            onSelect={nav.setScope}
-          />
-        </div>
+      {/* No column of its own for the tree: the charts get the whole width,
+          and the places are one tap away behind the menu button at any size. */}
+      <div className="flex min-h-0 flex-1">
         <div className="min-w-0 flex-1 overflow-y-auto pr-1">
           <ScopeDashboard
             scope={nav.scope}
@@ -335,7 +328,11 @@ export default function AnalyticsContent({
             accessoryInfo={accessoryInfo}
             charByAccessory={charByAccessory}
             groups={groups}
-            roomGroups={mock ? mockRoomGroups() : roomGroups}
+            measure={nav.measure}
+            onMeasure={nav.setMeasure}
+            onSettings={nav.setSettings}
+            homeName={homeName}
+            onLeave={onClose}
           />
         </div>
       </div>

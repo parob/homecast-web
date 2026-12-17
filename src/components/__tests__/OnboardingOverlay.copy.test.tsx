@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, cleanup } from '@testing-library/react';
+import { render, cleanup, fireEvent } from '@testing-library/react';
+import { getPricing } from '@/lib/pricing';
 
 /**
  * The onboarding dialog is the first screen a new account sees, and its copy is
@@ -35,6 +36,13 @@ vi.mock('@apollo/client/react', () => ({
   useMutation: () => [vi.fn(), {}],
 }));
 
+// Choosing the demo navigates the page; here it only needs to be asked to.
+const openDemoHome = vi.fn();
+vi.mock('@/demo/entry', async (original) => ({
+  ...(await original<typeof import('@/demo/entry')>()),
+  openDemoHome: () => openDemoHome(),
+}));
+
 const { OnboardingOverlay } = await import('../OnboardingOverlay');
 
 type Step = 'intent' | 'mac-setup' | 'cloud-setup' | 'shared-home';
@@ -58,6 +66,7 @@ const PROSE_DASH = /[–—]/;
 
 afterEach(() => {
   community = false;
+  openDemoHome.mockClear();
   cleanup();
 });
 
@@ -92,10 +101,63 @@ describe('OnboardingOverlay copy', () => {
     expect(text).not.toMatch(PROSE_DASH);
   });
 
-  // The old line was "Free · 10 accessories · Standard · $8/mo · unlimited":
-  // four middots doing two different jobs, wrapping mid-thought on a phone.
-  it('states the two plans as one sentence rather than a run of middots', () => {
-    const text = renderStep('intent');
-    expect(text).toContain('Free for 10 accessories, or $8/mo on Standard for unlimited.');
+  // The first screen is a question and three answers. What each costs is on
+  // the step the answer leads to, so no variant of it may quote a price.
+  it('asks what you have at home, and quotes no price on the first screen', () => {
+    for (const props of [
+      {},
+      { isInMacApp: true },
+      { accountType: 'standard' },
+      { accountType: 'cloud', hasHomes: true, onAddHomeInSettings: () => {} },
+      { cloudSignupsAvailable: false },
+    ]) {
+      const text = renderStep('intent', props);
+      expect(text, `variant ${JSON.stringify(props)}`).toContain('What do you have at home?');
+      expect(text, `variant ${JSON.stringify(props)}`).not.toMatch(/[$£€]|\/mo/);
+      cleanup();
+    }
+  });
+
+  it('offers a Mac, an Apple TV or HomePod, an invitation, and a demo home for none of them', () => {
+    renderStep('intent');
+    const titles = [...document.querySelectorAll('[data-testid^="setup-option-"]')]
+      .map(el => el.getAttribute('data-testid'));
+    expect(titles.slice(0, 3).sort()).toEqual(['setup-option-hub', 'setup-option-invitation', 'setup-option-mac']);
+    expect(titles[3]).toBe('setup-option-demo');
+    expect(document.body.textContent).not.toContain('Skip for now');
+  });
+
+  // "Skip" used to put the same question back on an empty dashboard. Its
+  // replacement leads somewhere, and answers nothing on the account's behalf.
+  it('opens the demo home from "None of these yet" without finishing setup', () => {
+    const onComplete = vi.fn();
+    renderStep('intent', { onComplete });
+    fireEvent.click(document.querySelector('[data-testid="setup-option-demo"]')!);
+    expect(openDemoHome).toHaveBeenCalledTimes(1);
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  // The Mac app is the relay: its page is never sent to the sandbox.
+  it('offers no demo home inside the Mac app', () => {
+    renderStep('intent', { isInMacApp: true });
+    expect(document.querySelector('[data-testid="setup-option-demo"]')).toBeNull();
+  });
+
+  // The price and the requirement moved; they did not go away.
+  it('states both plans on the Mac step and the one price on the hub step', () => {
+    // The price is the web price for wherever the tests run, so it is read
+    // from the same place the dialog reads it rather than written down twice.
+    const price = `${getPricing().standard.formatted}/mo`;
+    const mac = renderStep('mac-setup');
+    expect(mac).toContain('Free');
+    expect(mac).toContain(price);
+    expect(mac).toContain('Your Mac must stay on');
+    cleanup();
+    // The cloud relay is part of Standard, so the hub step sells Standard.
+    const cloud = renderStep('cloud-setup');
+    expect(cloud).toContain('Standard');
+    expect(cloud).toContain(price);
+    expect(cloud).toContain('cloud relay included');
+    expect(cloud).toContain('Requires an Apple Home Hub');
   });
 });

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { setupMocks, overrideSettings } from './mocks';
+import { setupMocks, overrideSettings, openAutomationsPage } from './mocks';
 import { HOME_ID } from './fixtures';
 
 const sceneName = 'Relax with warm evening lighting throughout the living room';
@@ -57,9 +57,7 @@ test('room scenes, readable names, inline status and automation menu', async ({ 
   await page.keyboard.press('Escape');
   await expect(page.getByRole('tooltip')).toHaveCount(0);
   await page.screenshot({ path: `test-results/room-scenes-${info.project.name}.png`, fullPage: true });
-  await page.locator('[data-tour="header-menu"]').click();
-  await page.getByRole('menuitem', { name: 'Automations', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Automations', exact: true })).toBeVisible();
+  await openAutomationsPage(page);
   await expect(page.getByText('Motion Light - Living Room', { exact: true }).first()).toBeVisible();
   await page.screenshot({ path: `test-results/automations-${info.project.name}.png` });
   expect(errors).toEqual([]);
@@ -67,9 +65,17 @@ test('room scenes, readable names, inline status and automation menu', async ({ 
 
 test('scene location changes the grid without changing its targets', async ({ page }) => {
   const { saves } = await openHome(page);
-  await page.getByText(sceneName, { exact: true }).click();
-  await page.getByLabel('Scene location').selectOption('room-bedroom');
-  await expect.poll(() => saves.length).toBeGreaterThan(0);
+  // A press on the tile runs the scene now. Its editor is behind the dots:
+  // details first, Edit one step further in.
+  await page.getByRole('button', { name: `${sceneName} details`, exact: true }).click();
+  // Edit is in the sheet's ⋯, beside its close button.
+  await page.getByRole('dialog').getByRole('button', { name: `More for ${sceneName}` }).click();
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+  await page.getByLabel('Scene location').click();
+  await page.getByRole('option', { name: 'Bedroom', exact: true }).click();
+  // Placement is saved with the rest of the scene, in one write, not on change.
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => saves.some(s => JSON.stringify(s.variables).includes('sceneRooms'))).toBe(true);
   const saved = saves.find(s => JSON.stringify(s.variables).includes('sceneRooms'));
   expect(JSON.stringify(saved.variables)).toContain('room-bedroom');
 });
@@ -79,7 +85,7 @@ test('touch editing can hide and restore an in-room scene', async ({ page }, inf
   test.skip(info.project.name !== 'iphone-screenshots', 'Touch editing');
   const { saves } = await openHome(page);
   const sizes = () => page.locator('[data-scene-tile-content]').evaluateAll(nodes => nodes.map(node => ({
-    name: node.querySelector('p')!.textContent,
+    name: node.querySelector('h3')!.textContent,
     height: (node.parentElement as HTMLElement).offsetHeight,
     width: (node.parentElement as HTMLElement).offsetWidth,
   })));
@@ -89,7 +95,7 @@ test('touch editing can hide and restore an in-room scene', async ({ page }, inf
   await expect.poll(async () => new Set((await sizes()).map(size => size.height)).size).toBe(1);
   const before = await sizes();
   await page.locator('[data-tour="header-menu"]').click();
-  await page.getByRole('menuitem', { name: 'Edit Layout', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
   await expect(page.getByRole('button', { name: `Hide ${sceneName}`, exact: true })).toBeVisible();
   await expect.poll(sizes).toEqual(before);
   await page.getByRole('button', { name: `Hide ${sceneName}`, exact: true }).click();
@@ -101,6 +107,7 @@ test('touch editing can hide and restore an in-room scene', async ({ page }, inf
   expect(layouts.at(-1).visibility.hiddenScenes).toEqual([]);
 });
 
+// Both ways a home is laid out: "Group by room" is a setting again.
 for (const grouped of [true, false]) test(`desktop scenes reorder in ${grouped ? 'rooms' : 'the ungrouped home'}`, async ({ page }, info) => {
   test.skip(info.project.name !== 'screenshots', 'Mouse drag');
   const { saves } = await openHome(page, grouped);
@@ -128,7 +135,7 @@ test('revealing hidden scenes keeps visible scene heights unchanged', async ({ p
   const height = () => card.evaluate(el => (el.closest('[data-scene-tile-content]')!.parentElement as HTMLElement).offsetHeight);
   const before = await height();
   await page.locator('[data-tour="header-menu"]').click();
-  await page.getByRole('menuitem', { name: 'Edit Layout', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
   await expect(page.getByText(hiddenSceneName, { exact: true })).toBeVisible();
   await expect.poll(height).toBe(before);
   const hiddenText = page.getByText(hiddenSceneName, { exact: true });

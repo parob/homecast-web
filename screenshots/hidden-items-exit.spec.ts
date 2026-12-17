@@ -27,6 +27,8 @@ import { setupMocks, overrideEntityLayouts } from './mocks';
 import { HOME_ID } from './fixtures';
 
 const LIVING_ROOM = 'room-living-room';
+/** How long a worker's first page may take on a cold dev server. */
+const COLD_START_MS = 25_000;
 const CEILING_LIGHT = 'acc-lr-ceiling';
 
 /** A tile in the view, by the name it renders. Scoped to `main` — the left
@@ -37,11 +39,25 @@ const tile = (page: Page, name: string) =>
 const tileCount = (page: Page, name: string) =>
   page.locator('main').getByText(name, { exact: true });
 
+/**
+ * Open the home and wait for `name` to render.
+ *
+ * The first page a worker opens can be the dev server's cold compile: on CI it
+ * has taken 7s to load and 11s for the home to arrive. That is the runner, not
+ * the app, and which test meets it depends on how the shard was dealt — so
+ * every test's first look goes through here, not only the one that failed
+ * first. (The reduced-motion test was the next to draw it, on main, 12-05.)
+ */
+async function openHome(page: Page, name: string) {
+  await page.goto(`/portal?home=${HOME_ID}`);
+  await expect(tile(page, name)).toBeVisible({ timeout: COLD_START_MS });
+}
+
 /** Edit Layout is entered by a hold or from the ⋮ menu; the menu is the route
  *  that does not also pick a tile up. */
 async function enterEditLayout(page: Page) {
   await page.locator('[data-tour="header-menu"]').click();
-  await page.getByRole('menuitem', { name: 'Edit Layout' }).click();
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
   await expect(page.locator('[data-testid="edit-layout-bar"]')).toBeVisible();
   await page.waitForTimeout(500);
 }
@@ -97,8 +113,7 @@ test.describe('hidden items on the way out of Edit Layout', () => {
       [`room:${LIVING_ROOM}`]: { visibility: { hiddenAccessoriesHome: [CEILING_LIGHT], hiddenAccessoriesRoom: [] } },
     });
     await setupMocks(page);
-    await page.goto(`/portal?home=${HOME_ID}`);
-    await expect(tile(page, 'Coffee Maker')).toBeVisible();
+    await openHome(page, 'Coffee Maker');
     await enterEditLayout(page);
     await expect(tile(page, 'Ceiling Light')).toBeVisible();
     // Hold the actual transitions, so re-entry exercises cancellation even on
@@ -128,8 +143,7 @@ test.describe('hidden items on the way out of Edit Layout', () => {
       [`room:${LIVING_ROOM}`]: { visibility: { hiddenAccessoriesHome: [CEILING_LIGHT], hiddenAccessoriesRoom: [] } },
     });
     await setupMocks(page);
-    await page.goto(`/portal?home=${HOME_ID}`);
-    await expect(tile(page, 'Coffee Maker')).toBeVisible();
+    await openHome(page, 'Coffee Maker');
     await enterEditLayout(page);
     await expect(tile(page, 'Ceiling Light')).toBeVisible();
     await page.getByRole('button', { name: 'Done' }).click();
@@ -145,11 +159,10 @@ test.describe('hidden items on the way out of Edit Layout', () => {
     });
     await setupMocks(page);
 
-    await page.goto(`/portal?home=${HOME_ID}`);
-    await page.waitForTimeout(3500);
     // Fail loudly if the home never rendered, rather than reading an empty
     // screen as "the accessory was hidden".
-    await expect(tile(page, 'Coffee Maker')).toBeVisible();
+    await openHome(page, 'Coffee Maker');
+    await page.waitForTimeout(3500);
     await expect(tileCount(page, 'Ceiling Light')).toHaveCount(0);
 
     await enterEditLayout(page);
@@ -198,9 +211,10 @@ test.describe('hidden items on the way out of Edit Layout', () => {
     overrideEntityLayouts({ [`home:${HOME_ID}`]: { visibility: { hiddenRoomsHome: ['room-kitchen'], hiddenRoomsMenu: [] } } });
     await setupMocks(page);
 
-    await page.goto(`/portal?home=${HOME_ID}`);
+    // Then let the page settle before the fade is sampled, so the sampler is
+    // not sharing the CPU with it.
+    await openHome(page, 'Thermostat');
     await page.waitForTimeout(3500);
-    await expect(tile(page, 'Thermostat')).toBeVisible();
     await expect(tileCount(page, 'Coffee Maker')).toHaveCount(0);
 
     await enterEditLayout(page);

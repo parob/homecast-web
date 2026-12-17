@@ -8,6 +8,7 @@ import type { SyncTransport } from './sync/AutomationSyncManager';
 import type { ServiceGroupResolver } from './engine/TriggerManager';
 import type { ExecutionTrace } from './types/execution';
 import type { NotifyDelivery } from './types/notify';
+import type { AgentStepRequest, AgentStepResult } from './types/agent';
 import type { HomeKitEvent } from '../native/homekit-bridge';
 import { valuesMatch } from './state/valueMatch';
 import { canonicalCharacteristic } from '../lib/characteristic-aliases';
@@ -31,6 +32,8 @@ export type { Automation, Trigger, Condition, Action, Script, VirtualAccessoryDe
 export type { ExecutionTrace, TraceStep, ExecutionStatus } from './types/execution';
 export type { NotifyDelivery } from './types/notify';
 export { NOTIFY_DELIVERY_UNKNOWN } from './types/notify';
+export type { AgentStepRequest, AgentStepResult, AgentStepSkip } from './types/agent';
+export { AGENT_STEP_UNAVAILABLE, normaliseAgentStepResult } from './types/agent';
 export type { ExpressionContext } from './expression/ExpressionEngine';
 
 let engineInstance: AutomationEngine | null = null;
@@ -45,6 +48,8 @@ export interface InitOptions {
   transport?: SyncTransport;
   subscribeToHomeKit: (handler: (event: HomeKitEvent) => void) => () => void;
   onNotify: (message: string, title?: string, data?: Record<string, unknown>, automationId?: string) => Promise<NotifyDelivery | void>;
+  /** Ask Homecast Agent on behalf of an Agent step. Omit where there is none. */
+  onAgent?: (request: AgentStepRequest) => Promise<AgentStepResult>;
   /** Required for service-group triggers to fire at all. */
   serviceGroupResolver?: ServiceGroupResolver;
   /** Required for sun triggers/conditions to resolve against the real location. */
@@ -99,6 +104,7 @@ export async function initAutomationEngine(options: InitOptions): Promise<Automa
       syncInstance?.pushVirtualState(accessoryId, state);
     },
     onNotify: options.onNotify,
+    onAgent: options.onAgent,
     // Live run view in the local editor. Same-context only — remote fanout
     // (community local-broadcast / cloud sync push) is documented in
     // live-execution.ts and deliberately not wired yet.

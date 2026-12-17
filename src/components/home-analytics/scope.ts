@@ -19,9 +19,7 @@ export type AnalyticsScope =
   /** `room: null` is the roomless bucket (virtual accessories, Default Room). */
   | { level: 'room'; room: string | null }
   | { level: 'accessory'; accessoryId: string }
-  | { level: 'group'; groupId: string }
-  /** A user-defined group of rooms — the sidebar's room groups. */
-  | { level: 'roomGroup'; groupId: string };
+  | { level: 'group'; groupId: string };
 
 export const RANGES = [
   { label: '6h', ms: 6 * 3_600_000 },
@@ -47,6 +45,32 @@ export interface AnalyticsSettings {
    * cached; Refresh replaces it with an exact instant.
    */
   windowEnd: number;
+  /**
+   * The window is between two chosen instants rather than "the last so long":
+   * it came from a link, a chart or a pair of dates, and stays where it was
+   * put. Unset, the window ends now and moves when it is asked about again.
+   */
+  pinned?: boolean;
+  /**
+   * Another stretch of the same length to read this one against, drawn faint
+   * behind it. Belongs to the session like the range does: comparing with the
+   * day before and then opening a room should not quietly stop comparing.
+   */
+  compare?: AnalyticsCompare | null;
+}
+
+export type AnalyticsCompare =
+  /** The stretch of the same length that ended where this one starts. */
+  | { kind: 'previous' }
+  /** The stretch of the same length starting at a chosen instant. */
+  | { kind: 'from'; from: number };
+
+/** Where the compared stretch starts, for a window. Null when nothing is being compared. */
+export function compareStart(settings: AnalyticsSettings): number | null {
+  const compare = settings.compare;
+  if (!compare) return null;
+  const from = settings.windowEnd - settings.rangeMs;
+  return compare.kind === 'previous' ? from - settings.rangeMs : compare.from;
 }
 
 /**
@@ -88,19 +112,7 @@ export interface ScopeRoom {
   total: number;
 }
 
-export interface ScopeRoomGroupNode {
-  id: string;
-  name: string;
-  /** The group's rooms, in the navigation's order. */
-  rooms: ScopeRoom[];
-  /** Everything recording across them — what the count means. */
-  total: number;
-}
-
 export interface ScopeTreeModel {
-  /** Room groups, each holding its own rooms. */
-  roomGroups: ScopeRoomGroupNode[];
-  /** Rooms that no group claims. */
   rooms: ScopeRoom[];
   /** Groups that span rooms, so they belong to no single one. */
   groups: ScopeGroupNode[];
@@ -120,8 +132,6 @@ export function buildScopeTree(
   groups: Array<{ id: string; name: string; memberIds: string[] }>,
   /** Room names in the order the main navigation shows them. */
   roomOrder: string[] = [],
-  /** The sidebar's room groups, already resolved to room NAMES by the host. */
-  roomGroups: Array<{ id: string; name: string; roomNames: string[] }> = [],
 ): ScopeTreeModel {
   const counts = new Map<string, number>();
   for (const series of recorded) {
@@ -229,28 +239,8 @@ export function buildScopeTree(
     (n, r) => n + r.accessories.length + r.groups.reduce((m, g) => m + g.members.length, 0),
     0,
   );
-  // Room groups take their rooms OUT of the top level: a room reachable
-  // through its group and also loose beside it is the same duplication the
-  // tree already refuses for a service group's members. A group needs two
-  // recorded rooms to be worth a layer — one is that room with a lid on it.
-  const claimedRooms = new Set<string>();
-  const groupedRooms: ScopeRoomGroupNode[] = [];
-  for (const group of roomGroups) {
-    const wanted = new Set(group.roomNames.map(n => n.trim().toLowerCase()));
-    const mine = rooms.filter(r => r.room && wanted.has(r.room.trim().toLowerCase()));
-    if (mine.length < 2) continue;
-    mine.forEach(r => claimedRooms.add(r.label));
-    groupedRooms.push({
-      id: group.id,
-      name: group.name,
-      rooms: mine,
-      total: mine.reduce((n, r) => n + r.total, 0),
-    });
-  }
-
   return {
-    roomGroups: groupedRooms,
-    rooms: rooms.filter(r => !claimedRooms.has(r.label)),
+    rooms,
     groups: crossRoom,
     accessoryCount: placed,
   };
@@ -262,23 +252,13 @@ export function scopeCrumbs(
   homeName: string,
   accessoryInfo: Map<string, AccessoryInfoEntry>,
   groups: Array<{ id: string; name: string }>,
-  roomGroups: Array<{ id: string; name: string; roomNames: string[] }> = [],
 ): Array<{ label: string; scope: AnalyticsScope }> {
   const home = { label: homeName, scope: { level: 'home' } as AnalyticsScope };
   switch (scope.level) {
     case 'home':
       return [home];
-    case 'room': {
-      const crumbs = [home];
-      const owner = scope.room
-        ? roomGroups.find(g => g.roomNames.some(n => n.trim().toLowerCase() === scope.room!.trim().toLowerCase()))
-        : undefined;
-      if (owner) {
-        crumbs.push({ label: owner.name, scope: { level: 'roomGroup', groupId: owner.id } });
-      }
-      crumbs.push({ label: scope.room ?? 'Elsewhere', scope });
-      return crumbs;
-    }
+    case 'room':
+      return [home, { label: scope.room ?? 'Elsewhere', scope }];
     case 'accessory': {
       const info = accessoryInfo.get(scope.accessoryId.toUpperCase());
       const crumbs = [home];
@@ -290,18 +270,29 @@ export function scopeCrumbs(
       const group = groups.find(g => g.id === scope.groupId);
       return [home, { label: group?.name ?? 'Group', scope }];
     }
-    case 'roomGroup': {
-      const group = roomGroups.find(g => g.id === scope.groupId);
-      return [home, { label: group?.name ?? 'Rooms', scope }];
-    }
   }
 }
 
 export interface AnalyticsScopeState {
   scope: AnalyticsScope;
+  /**
+   * The one measure being read on its own ("temperature"), or null for the
+   * scope's whole board. Part of where you are, so it is a step Back undoes.
+   */
+  measure: string | null;
   settings: AnalyticsSettings;
   setScope: (next: AnalyticsScope) => void;
+  /** Open one measure of the current scope, or (null) return to its board. */
+  setMeasure: (next: string | null) => void;
   setSettings: (next: Partial<AnalyticsSettings>) => void;
+  /**
+   * Arrive somewhere from outside (a menu, a chart, a link): that place is
+   * where Back stops, and the window is the one given, or else the last so
+   * long ending NOW. The window used to be minted once, when the dashboard
+   * mounted, so opening Analytics an hour later showed an hour-old window
+   * until something made it ask again.
+   */
+  open: (scope: AnalyticsScope, settings?: Partial<AnalyticsSettings>, measure?: string | null) => void;
   back: () => void;
   canGoBack: boolean;
 }
@@ -313,13 +304,14 @@ function sameScope(a: AnalyticsScope | undefined, b: AnalyticsScope): boolean {
     case 'home': return true;
     case 'room': return a.room === (b as { room: string | null }).room;
     case 'accessory': return a.accessoryId === (b as { accessoryId: string }).accessoryId;
-    case 'group':
-    case 'roomGroup': return a.groupId === (b as { groupId: string }).groupId;
+    case 'group': return a.groupId === (b as { groupId: string }).groupId;
   }
 }
 
-export function useAnalyticsScope(initial?: AnalyticsScope): AnalyticsScopeState {
-  const [history, setHistory] = useState<AnalyticsScope[]>([initial ?? { level: 'home' }]);
+interface Place { scope: AnalyticsScope; measure: string | null }
+
+export function useAnalyticsScope(initial?: AnalyticsScope, initialMeasure: string | null = null): AnalyticsScopeState {
+  const [history, setHistory] = useState<Place[]>([{ scope: initial ?? { level: 'home' }, measure: initialMeasure }]);
   const [settings, setSettingsState] = useState<AnalyticsSettings>(defaultSettings);
 
   const setScope = useCallback((next: AnalyticsScope) => {
@@ -327,7 +319,24 @@ export function useAnalyticsScope(initial?: AnalyticsScope): AnalyticsScopeState
     // which only showed up as a back button that needed pressing twice; now
     // that a container row can be tapped repeatedly without closing the tree,
     // it would stack a whole run of them.
-    setHistory(h => (sameScope(h[h.length - 1], next) ? h : [...h, next]));
+    setHistory(h => {
+      const top = h[h.length - 1];
+      return sameScope(top.scope, next) && top.measure === null ? h : [...h, { scope: next, measure: null }];
+    });
+  }, []);
+  const setMeasure = useCallback((next: string | null) => {
+    setHistory(h => {
+      const top = h[h.length - 1];
+      if (top.measure === next) return h;
+      if (next !== null) return [...h, { scope: top.scope, measure: next }];
+      // Leaving a measure for its board is going back to it, when that is
+      // where you came from; otherwise (arrived on the measure by a link) the
+      // board takes its place.
+      const below = h[h.length - 2];
+      return below && sameScope(below.scope, top.scope) && below.measure === null
+        ? h.slice(0, -1)
+        : [...h.slice(0, -1), { scope: top.scope, measure: null }];
+    });
   }, []);
   const back = useCallback(() => {
     setHistory(h => (h.length > 1 ? h.slice(0, -1) : h));
@@ -339,18 +348,28 @@ export function useAnalyticsScope(initial?: AnalyticsScope): AnalyticsScopeState
       // rather than about whenever the surface happened to open. Refresh
       // passes windowEnd explicitly and keeps it.
       ...(next.rangeMs !== undefined && next.windowEnd === undefined
-        ? { windowEnd: analyticsWindowEnd() }
+        ? { windowEnd: analyticsWindowEnd(), pinned: false }
         : null),
       ...next,
     }));
   }, []);
+  const open = useCallback((scope: AnalyticsScope, given?: Partial<AnalyticsSettings>, measure: string | null = null) => {
+    setHistory([{ scope, measure }]);
+    setSettingsState(s => (given?.pinned
+      ? { ...s, ...given }
+      : { ...s, pinned: false, ...given, windowEnd: given?.windowEnd ?? analyticsWindowEnd() }));
+  }, []);
 
+  const place = history[history.length - 1];
   return useMemo(() => ({
-    scope: history[history.length - 1],
+    scope: place.scope,
+    measure: place.measure,
     settings,
     setScope,
+    setMeasure,
     setSettings,
+    open,
     back,
     canGoBack: history.length > 1,
-  }), [history, settings, setScope, setSettings, back]);
+  }), [place, history.length, settings, setScope, setMeasure, setSettings, open, back]);
 }

@@ -114,7 +114,7 @@ describe('virtual accessory controls', () => {
     for (const char of VIRTUAL_CHARS) {
       cleanup();
       renderWidget(char);
-      if (!screen.queryByLabelText(/^(Set|Increase|Start|Cancel) /)) missing.push(char);
+      if (!screen.queryByLabelText(/^(Set|Increase|Start|Stop) /)) missing.push(char);
     }
 
     expect(missing).toEqual([]);
@@ -162,7 +162,7 @@ describe('virtual accessory controls', () => {
       />,
     );
 
-    expect(screen.getByLabelText('Cancel Test Value')).toBeTruthy();
+    expect(screen.getByLabelText('Stop Test Value')).toBeTruthy();
   });
 
   it('writes the text a user types, on Enter', () => {
@@ -562,7 +562,7 @@ describe('virtual accessory controls', () => {
     );
 
     expect(screen.getByText('2:05 left')).toBeTruthy();
-    expect(screen.getByLabelText('Cancel Test Value')).toBeTruthy();
+    expect(screen.getByLabelText('Stop Test Value')).toBeTruthy();
   });
 
   // A compact tile is a glance. A text field or a date picker crammed into that
@@ -833,7 +833,7 @@ describe('virtual accessory controls', () => {
 
       act(() => { vi.advanceTimersByTime(2_000); });
       expect(screen.queryByRole('status')).toBeNull();
-      expect(screen.getByText(/^Finished /)).toBeTruthy();
+      expect(document.querySelector('[data-tile-reading]')?.textContent).toMatch(/^Finished /);
     } finally {
       vi.useRealTimers();
     }
@@ -914,7 +914,7 @@ describe('virtual accessory controls', () => {
 
     // The press is believed at once, without waiting to be told what the tile
     // already knows.
-    expect(screen.getByRole('button', { name: /cancel/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^stop/i })).toBeTruthy();
   });
 
   it('hands back to the reported value once it agrees', () => {
@@ -933,12 +933,12 @@ describe('virtual accessory controls', () => {
 
     const view = render(<VirtualAccessoryWidget {...props('idle')} />);
     fireEvent.click(screen.getByRole('button', { name: /start/i }));
-    expect(screen.getByRole('button', { name: /cancel/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^stop/i })).toBeTruthy();
 
     // The relay confirms. From here the reported value is in charge again —
     // the press has been believed and is no longer needed.
     view.rerender(<VirtualAccessoryWidget {...props('active')} />);
-    expect(screen.getByRole('button', { name: /cancel/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^stop/i })).toBeTruthy();
 
     // And a later stop is reflected, which it would not be if the press were
     // still being held onto.
@@ -1029,7 +1029,7 @@ describe('virtual accessory controls', () => {
     cleanup();
     renderWidget('virtual_timer', { virtualFinishedAt: Date.now() - 3_600_000 });
     expect(screen.queryByRole('status')).toBeNull();
-    expect(screen.getByText(/^Finished /)).toBeTruthy();
+    expect(document.querySelector('[data-tile-reading]')?.textContent).toMatch(/^Finished /);
   });
 
   // cancelTimer leaves finishedAt alone on purpose, so a cancelled timer has

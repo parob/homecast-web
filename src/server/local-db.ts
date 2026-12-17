@@ -1,7 +1,7 @@
 /**
  * Community mode: IndexedDB persistence layer.
  *
- * Stores settings, collections, stored entities, room groups, and
+ * Stores settings, collections, stored entities, and
  * HC automations locally. Replaces the cloud PostgreSQL database
  * for Community mode.
  */
@@ -63,6 +63,8 @@ function openDB(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains('stored_entities')) {
         db.createObjectStore('stored_entities', { keyPath: 'id' });
       }
+      // Room groups were retired. The store stays so the database's shape,
+      // and whatever an existing install has in it, are left as they were.
       if (!db.objectStoreNames.contains('room_groups')) {
         db.createObjectStore('room_groups', { keyPath: 'id' });
       }
@@ -327,46 +329,6 @@ export async function updateStoredEntityLayout(entityType: string, entityId: str
   }
   await put('stored_entities', entity);
   return entity;
-}
-
-// --- Room Groups ---
-
-interface RoomGroup {
-  id: string;
-  name: string;
-  homeId: string;
-  roomIds: string[];
-  createdAt: string;
-}
-
-export async function getRoomGroups(): Promise<RoomGroup[]> {
-  return getAll<RoomGroup>('room_groups');
-}
-
-export async function createRoomGroup(name: string, homeId: string, roomIds: string[]): Promise<RoomGroup> {
-  const group: RoomGroup = {
-    id: randomUUID(),
-    name,
-    homeId,
-    roomIds,
-    createdAt: new Date().toISOString(),
-  };
-  await put('room_groups', group);
-  return group;
-}
-
-export async function updateRoomGroup(groupId: string, name?: string, roomIds?: string[]): Promise<RoomGroup | null> {
-  const group = await getById<RoomGroup>('room_groups', groupId);
-  if (!group) return null;
-  if (name !== undefined) group.name = name;
-  if (roomIds !== undefined) group.roomIds = roomIds;
-  await put('room_groups', group);
-  return group;
-}
-
-export async function deleteRoomGroup(groupId: string): Promise<boolean> {
-  await remove('room_groups', groupId);
-  return true;
 }
 
 // --- HC Automations ---

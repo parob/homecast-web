@@ -31,15 +31,17 @@ async function openCompactBar(page: Page) {
     developerMode: true,
     homeOrder: [HOME_ID],
     lastView: { type: 'home', homeId: HOME_ID },
-    // The bar's own setting, so this measures the bar as people normally see
-    // it rather than only the arranging variant.
-    tabBarMode: 'compact',
     pinnedTabs: MIXED_PINS,
   });
   await setupMocks(page);
   await page.goto(`/portal?home=${HOME_ID}`);
   await waitForDashboard(page);
   await expect(page.locator('[data-testid="tab-bar"] [data-tab-key]').first()).toBeVisible();
+  // The compact bar is the one arranging draws: the tab bar style is no
+  // longer a setting (it is held at Regular where stored settings are read),
+  // so Edit is where the two-line boxes are now seen.
+  await page.locator('[data-tour="header-menu"]').first().click({ force: true });
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
   await page.waitForTimeout(600);
 }
 

@@ -44,11 +44,9 @@ function setup(tabs: PinnedTab[], overrides: Partial<React.ComponentProps<typeof
     selectedHomeId: null,
     selectedRoomId: null,
     selectedCollectionId: null,
-    selectedCollectionGroupId: null,
     onSelectHome: vi.fn(),
     onSelectRoom: vi.fn(),
     onSelectCollection: vi.fn(),
-    onSelectCollectionGroup: vi.fn(),
     onActivate: vi.fn().mockResolvedValue(undefined),
     renderControl: vi.fn((tab: PinnedTab) => <div>control for {tab.name}</div>),
     resolveStatus: vi.fn((): PinnedTabStatus => 'ready'),
@@ -227,9 +225,9 @@ describe('labels and identity', () => {
       <MobileTabBar
         pinnedTabs={[]}
         selectedHomeId={null} selectedRoomId={null}
-        selectedCollectionId={null} selectedCollectionGroupId={null}
+        selectedCollectionId={null}
         onSelectHome={vi.fn()} onSelectRoom={vi.fn()}
-        onSelectCollection={vi.fn()} onSelectCollectionGroup={vi.fn()}
+        onSelectCollection={vi.fn()}
         onActivate={vi.fn()} renderControl={vi.fn()}
         resolveStatus={() => 'ready'} resolveAccessory={() => undefined}
       />,
@@ -349,9 +347,9 @@ describe('edit mode', () => {
       <MobileTabBar
         pinnedTabs={[]}
         selectedHomeId={null} selectedRoomId={null}
-        selectedCollectionId={null} selectedCollectionGroupId={null}
+        selectedCollectionId={null}
         onSelectHome={vi.fn()} onSelectRoom={vi.fn()}
-        onSelectCollection={vi.fn()} onSelectCollectionGroup={vi.fn()}
+        onSelectCollection={vi.fn()}
         onActivate={vi.fn()} renderControl={vi.fn()}
         resolveStatus={() => 'ready'} resolveAccessory={() => undefined}
         editMode onReorder={vi.fn()} onRename={vi.fn()} onUnpin={vi.fn()}
@@ -1023,9 +1021,9 @@ describe('a pinned accessory while the data reloads', () => {
       <MobileTabBar
         pinnedTabs={[TABS.accessory]}
         selectedHomeId={null} selectedRoomId={null}
-        selectedCollectionId={null} selectedCollectionGroupId={null}
+        selectedCollectionId={null}
         onSelectHome={vi.fn()} onSelectRoom={vi.fn()}
-        onSelectCollection={vi.fn()} onSelectCollectionGroup={vi.fn()}
+        onSelectCollection={vi.fn()}
         onActivate={vi.fn().mockResolvedValue(undefined)}
         renderControl={() => <div />}
         resolveStatus={() => 'ready' as PinnedTabStatus}

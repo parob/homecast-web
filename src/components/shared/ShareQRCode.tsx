@@ -13,9 +13,11 @@ import { toast } from 'sonner';
 interface ShareQRCodeProps {
   shareUrl: string;
   entityName: string;
+  /** Sizes the trigger to the row it sits in. */
+  className?: string;
 }
 
-export function ShareQRCode({ shareUrl, entityName }: ShareQRCodeProps) {
+export function ShareQRCode({ shareUrl, entityName, className }: ShareQRCodeProps) {
   const [open, setOpen] = useState(false);
 
   const handleSaveImage = async () => {
@@ -101,8 +103,10 @@ export function ShareQRCode({ shareUrl, entityName }: ShareQRCodeProps) {
       <Button
         variant="outline"
         size="icon"
+        className={className}
         onClick={() => setOpen(true)}
         title="QR Code"
+        aria-label="Show QR code"
       >
         <QrCode className="h-4 w-4" />
       </Button>

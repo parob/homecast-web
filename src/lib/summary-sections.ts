@@ -62,7 +62,7 @@ export const SUMMARY_PILL_LABEL: Record<SummarySectionId, string> = {
 export const SUMMARY_SECTION_META: Record<SummarySectionId, { label: string; description: string }> = {
   actions: {
     label: 'Homecast scenes',
-    description: 'Built for you from what this home contains — all lights off, close the blinds, lock up',
+    description: 'Scenes Homecast builds from this home\'s accessories, such as All lights and Lock up',
   },
   scenes: {
     label: 'Apple Home scenes',
@@ -85,6 +85,49 @@ interface VisibilityCarrier {
     hiddenActions?: string[];
     hiddenScenes?: string[];
   };
+}
+
+/**
+ * Accessories left out of a Homecast scene, per scene.
+ *
+ * "All lights" means every light — until there is one it should not mean: the
+ * fish tank, the lamp on a timer. Stored as the ones left *out*, like every
+ * other flag here, so absent means "everything this home has" and a light
+ * added tomorrow joins without anyone touching a setting.
+ */
+export type HomeActionExclusions = Partial<Record<HomeActionId, string[]>>;
+
+const sameId = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+export function isAccessoryExcluded(
+  exclusions: HomeActionExclusions | undefined,
+  id: HomeActionId,
+  accessoryId: string,
+): boolean {
+  return !!exclusions?.[id]?.some(excluded => sameId(excluded, accessoryId));
+}
+
+/**
+ * Leave one accessory out of a Homecast scene, or put it back.
+ *
+ * Sorted for the reason `withSceneVisibility` is: two writes of the same set
+ * produce the same JSON. Not filtered through the home's accessory list — that
+ * list is empty while the relay is offline, and filtering through it would
+ * silently re-include everything the moment someone touched a switch then. An
+ * id that no longer resolves is harmless; it excludes nothing.
+ */
+export function withHomeActionExclusion(
+  exclusions: HomeActionExclusions | undefined,
+  id: HomeActionId,
+  accessoryId: string,
+  included: boolean,
+): HomeActionExclusions {
+  const next: HomeActionExclusions = { ...exclusions };
+  const kept = (exclusions?.[id] ?? []).filter(excluded => !sameId(excluded, accessoryId));
+  if (!included) kept.push(accessoryId);
+  if (kept.length > 0) next[id] = kept.sort();
+  else delete next[id];
+  return next;
 }
 
 export function isSummarySectionVisible(

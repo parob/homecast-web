@@ -30,7 +30,6 @@ export const ValveWidget: React.FC<WidgetProps> = memo(({
   hideLabel,
   isHidden,
   showHiddenItems,
-  onToggleShowHidden,
   onShare,
   locationSubtitle,
 }) => {
@@ -72,6 +71,7 @@ export const ValveWidget: React.FC<WidgetProps> = memo(({
         />
       ) : undefined}
       title={accessory.name}
+      reading={{ value: inUse ? 'Running' : 'Off', detail: inUse && remaining ? formatDuration(remaining) : undefined }}
       // Plain text, like every other tile. A filled badge made this the one
       // widget wearing a chip under its name, and what the chip said was the
       // valve type — which on a valve actually called "Irrigation" was the
@@ -108,7 +108,6 @@ export const ValveWidget: React.FC<WidgetProps> = memo(({
       hideLabel={hideLabel}
       isHidden={isHidden}
       showHiddenItems={showHiddenItems}
-      onToggleShowHidden={onToggleShowHidden}
       onShare={onShare}
       locationSubtitle={locationSubtitle}
       headerAction={!showHero &&

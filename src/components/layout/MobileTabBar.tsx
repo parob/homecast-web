@@ -127,11 +127,9 @@ interface MobileTabBarProps {
   selectedHomeId: string | null;
   selectedRoomId: string | null;
   selectedCollectionId: string | null;
-  selectedCollectionGroupId: string | null;
   onSelectHome: (homeId: string) => void;
   onSelectRoom: (homeId: string, roomId: string) => void;
   onSelectCollection: (collectionId: string) => void;
-  onSelectCollectionGroup: (collectionId: string, groupId: string) => void;
   /** Runs a pinned scene or action. Resolves when it's done, for the spinner. */
   onActivate: (tab: PinnedTab) => Promise<void>;
   /** The control panel for a popover-type tab, or null while it can't resolve. */
@@ -142,7 +140,8 @@ interface MobileTabBarProps {
   resolveAccessory: (tab: PinnedTab) => HomeKitAccessory | undefined;
   isDarkBackground?: boolean;
   /**
-   * How much of each pin to draw. A Display setting; see lib/tab-bar-mode.ts.
+   * How much of each pin to draw; see lib/tab-bar-mode.ts. Chosen on
+   * Settings → Appearance, on a phone.
    *
    * Arranging always uses `compact` whatever this says — five chips at their
    * full width do not fit a phone, and a row you have to scroll is a row you
@@ -186,11 +185,9 @@ export function MobileTabBar({
   selectedHomeId,
   selectedRoomId,
   selectedCollectionId,
-  selectedCollectionGroupId,
   onSelectHome,
   onSelectRoom,
   onSelectCollection,
-  onSelectCollectionGroup,
   onActivate,
   renderControl,
   resolveStatus,
@@ -325,8 +322,7 @@ export function MobileTabBar({
     switch (tab.type) {
       case 'home': return selectedHomeId === tab.id && !selectedRoomId && !selectedCollectionId;
       case 'room': return selectedRoomId === tab.id;
-      case 'collection': return selectedCollectionId === tab.id && !selectedCollectionGroupId;
-      case 'collectionGroup': return selectedCollectionGroupId === tab.id;
+      case 'collection': return selectedCollectionId === tab.id;
       // Every non-navigation pin now opens a panel, scenes and shortcuts
       // included — none of them latch as somewhere you are, only as something
       // that is open.
@@ -410,7 +406,6 @@ export function MobileTabBar({
       case 'home': return House;
       case 'room': return getRoomIcon(tab.name);
       case 'collection': return Folder;
-      case 'collectionGroup': return Layers;
       case 'scene': return Zap;
       // Keyed, not derived: the tab has to draw itself before the home's
       // accessories have loaded, and deriving would leave it blank until then.
@@ -496,7 +491,6 @@ export function MobileTabBar({
           case 'home': return onSelectHome(tab.id);
           case 'room': return onSelectRoom(tab.homeId!, tab.id);
           case 'collection': return onSelectCollection(tab.id);
-          case 'collectionGroup': return onSelectCollectionGroup(tab.collectionId!, tab.id);
         }
         return;
       case 'popover': {

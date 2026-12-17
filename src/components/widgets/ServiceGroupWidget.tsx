@@ -1,7 +1,8 @@
 import React, { useState, useCallback, useContext, useMemo, useLayoutEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { TriStateToggle } from '@/components/ui/tri-state-toggle';
+import { PowerSegments } from '@/components/ui/power-segments';
 import { isOn as isPowerOn, triState, powerCountDescription } from '@/components/widgets/shared/powerState';
+import { TileNameAndReading, coveringReading, type TileReading } from '@/components/widgets/shared/TileReading';
 import { Slider } from '@/components/ui/slider';
 import { AnimatedCollapse } from '@/components/ui/animated-collapse';
 import { SliderControl } from '@/components/widgets/shared/SliderControl';
@@ -9,7 +10,8 @@ import { VerticalSlider } from '@/components/widgets/shared/VerticalSlider';
 import { ColorSwatchRow } from '@/components/widgets/shared/ColorSwatchRow';
 import { ColorControl } from '@/components/widgets/shared/ColorControl';
 import { mirrorMired, formatMirroredAsKelvin } from '@/components/widgets/shared/colorTemp';
-import { coveringMotion, coveringStatusText, usesStandardPositionLogic, toOpenness, fromOpenness } from '@/components/widgets/shared/coveringStatus';
+import { combineCoveringStates, coveringStateOf, coveringStatusText, standardLogicOf, fromOpenness, type CoveringState } from '@/components/widgets/shared/coveringStatus';
+import { useTransitsVersion } from '@/hooks/useTransit';
 import { ExpandedOverlay } from '@/components/shared/ExpandedOverlay';
 // Import directly from source files to avoid circular dependency with barrel export
 import { AccessoryWidget } from '@/components/widgets/AccessoryWidget';
@@ -17,9 +19,10 @@ import { getPrimaryServiceType } from '@/components/widgets/types';
 import { getIconColor, type IconStyle, DEFAULT_ICON_COLOR } from '@/components/widgets/iconColors';
 import { WidgetColorContext, WidgetInteractionContext } from '@/components/widgets/WidgetCard';
 import { PendingRing } from '@/components/widgets/shared/PendingRing';
-import { groupKey } from '@/lib/pending-writes';
+import { accessoryKey, groupKey } from '@/lib/pending-writes';
 import { usePinnedTabs } from '@/contexts/PinnedTabsContext';
 import { useLayoutEdit } from '@/contexts/LayoutEditContext';
+import { useDeveloperMode } from '@/contexts/DeveloperModeContext';
 import { PinTabMenuItem } from '@/components/shared/PinTabMenuItem';
 import { TileEditActions, HiddenLabel, type PrimaryEditAction } from '@/components/shared/EditActions';
 import type { PinnedTab } from '@/lib/pinned-tabs';
@@ -32,7 +35,7 @@ import { useDeals } from '@/contexts/DealsContext';
 import { findDealForAccessory, pickGroupPriceAccessory } from '@/lib/deals';
 // Direct from source, like AccessoryWidget above — the barrel export cycles.
 import { DealBadge } from '@/components/widgets/DealBadge';
-import ExpandedActionBar, { type ExpandedAction } from './ExpandedActionBar';
+import { ExpandedActionMenu, type ExpandedAction } from './ExpandedActionMenu';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -61,6 +64,13 @@ import {
   LineChart,
   Tag,
 } from 'lucide-react';
+
+/**
+ * "5 accessories" — what a group says when it has nothing more specific to
+ * report. It said "devices", which is the one word this app does not use for
+ * the things in a home.
+ */
+const memberCountLabel = (count: number) => `${count} ${count === 1 ? 'accessory' : 'accessories'}`;
 
 /**
  * The group header's status line: how many members are on, and how many are
@@ -203,11 +213,18 @@ export interface ServiceGroupWidgetProps {
   /** Whether hidden items are currently being shown */
   showHiddenItems?: boolean;
   /** Callback to toggle showing hidden items */
-  onToggleShowHidden?: () => void;
   /** Icon style for colourful theme */
   iconStyle?: IconStyle;
   /** Callback to share this service group */
   onShare?: () => void;
+  /**
+   * Share one member, from the panel it opens into here. Without it a light
+   * opened from inside its group offered no Share, though the same light
+   * opened from the dashboard did.
+   */
+  onShareAccessory?: (accessory: HomeKitAccessory) => void;
+  /** The caller's own actions, added to the panel's ⋯ menu after the group's. */
+  extraActions?: ExpandedAction[];
   /** Callback to debug this service group */
   onDebug?: () => void;
   /** When true, controls are disabled and show as view-only */
@@ -237,9 +254,10 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
   hideLabel,
   isHidden,
   showHiddenItems,
-  onToggleShowHidden,
   iconStyle = 'standard',
   onShare,
+  onShareAccessory,
+  extraActions,
   onDebug,
   disabled = false,
   locationSubtitle,
@@ -390,57 +408,35 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
     return count > 0 ? { value: Math.round(total / count), min: minTemp, max: maxTemp } : null;
   }, [accessories, getEffectiveValue]);
 
-  // Which way round each member counts. HomeKit's 0-100 means openness on some
-  // blinds and coverage on others, and a group can hold both; averaging the raw
-  // numbers mixed the two and the tile read backwards on ordinary hardware.
-  const standardLogicFor = useCallback((accessory: HomeKitAccessory) => {
-    let manufacturer = '';
-    let model = '';
-    for (const service of accessory.services || []) {
-      for (const char of service.characteristics || []) {
-        if (char.characteristicType === 'manufacturer') manufacturer = String(char.value ?? '');
-        if (char.characteristicType === 'model') model = String(char.value ?? '');
-      }
-    }
-    return usesStandardPositionLogic(manufacturer, model);
-  }, []);
 
   // True when every member counts the same way, so one written value suits them
   // all and the group can stay a single call.
   const blindsShareConvention = useMemo(() => {
     const conventions = new Set(accessories.filter(a =>
-      a.services?.some(sv => sv.serviceType === 'window_covering')).map(standardLogicFor));
+      a.services?.some(sv => sv.serviceType === 'window_covering')).map(standardLogicOf));
     return conventions.size <= 1;
-  }, [accessories, standardLogicFor]);
+  }, [accessories]);
 
   const blindsConvention = useMemo(() => {
     const first = accessories.find(a => a.services?.some(sv => sv.serviceType === 'window_covering'));
-    return first ? standardLogicFor(first) : true;
-  }, [accessories, standardLogicFor]);
+    return first ? standardLogicOf(first) : true;
+  }, [accessories]);
 
-  /** Average openness (0 closed → 100 open) across the group's blinds. */
-  const averageOpenness = useCallback((characteristicType: 'current_position' | 'target_position') => {
-    let total = 0;
-    let count = 0;
-    for (const accessory of accessories) {
-      const standard = standardLogicFor(accessory);
-      for (const service of accessory.services || []) {
-        for (const char of service.characteristics || []) {
-          if (char.characteristicType === characteristicType) {
-            const value = getEffectiveValue ? getEffectiveValue(accessory.id, char.characteristicType, char.value) : char.value;
-            const numValue = value !== null && value !== undefined ? Number(value) : null;
-            if (numValue !== null && !isNaN(numValue)) {
-              total += toOpenness(numValue, standard);
-              count++;
-            }
-          }
-        }
-      }
-    }
-    return count > 0 ? Math.round(total / count) : 0;
-  }, [accessories, getEffectiveValue, standardLogicFor]);
-
-  const getAveragePosition = useCallback(() => averageOpenness('current_position'), [averageOpenness]);
+  // The blinds as one: where they are, where they are heading, whether any is
+  // on its way — each member read exactly as its own tile reads it, so the
+  // group cannot say one thing while a member inside it says another.
+  const transitsVersion = useTransitsVersion();
+  const blinds = useMemo(() => {
+    if (!isBlindsGroup) return null;
+    const states = accessories
+      .filter(a => a.services?.some(sv => sv.serviceType === 'window_covering'))
+      .map(coveringStateOf)
+      .filter((state): state is CoveringState => state !== null);
+    return combineCoveringStates(states);
+    // transitsVersion: a move beginning or ending changes the answer without
+    // changing the accessories.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accessories, isBlindsGroup, transitsVersion]);
 
   const { onCount, total: powerTotal } = getPowerCounts();
 
@@ -450,13 +446,9 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
   const groupOn = allNoResponse ? false : onCount > 0;
   const brightness = isLightsGroup ? getAverageBrightness() : null;
   const colorTempInfo = hasColorTemp ? getColorTempInfo() : null;
-  const position = isBlindsGroup ? getAveragePosition() : 0;
-  // Same vocabulary as a single blind. The group has no position_state of its
-  // own, so movement is read from the gap between where the members are and
-  // where they have been told to go.
-  const blindsTarget = isBlindsGroup ? averageOpenness('target_position') : 0;
-  const blindsMotion = coveringMotion(position, blindsTarget, null, true);
-  const blindsStatus = coveringStatusText(blindsMotion.isMoving, blindsMotion.isOpening, position);
+  const position = blinds?.openness ?? 0;
+  // Same vocabulary as a single blind.
+  const blindsStatus = blinds ? coveringStatusText(blinds.moving, blinds.opening, position, blinds.started) : '';
 
   /**
    * Send an openness to the group's blinds, in whatever each one counts in.
@@ -470,9 +462,9 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
     }
     for (const acc of accessories) {
       if (!acc.services?.some(sv => sv.serviceType === 'window_covering')) continue;
-      onAccessorySlider(acc.id, 'target_position', fromOpenness(openness, standardLogicFor(acc)));
+      onAccessorySlider(acc.id, 'target_position', fromOpenness(openness, standardLogicOf(acc)));
     }
-  }, [accessories, blindsShareConvention, blindsConvention, onAccessorySlider, onSlider, standardLogicFor]);
+  }, [accessories, blindsShareConvention, blindsConvention, onAccessorySlider, onSlider]);
 
   /** The blind drawn as itself: colour is material, hanging from the top. */
   const blindsReadout = (coverageValue: number) => {
@@ -578,7 +570,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
   // On touch, hiding is Edit Layout's job — see WidgetCard.
   const { touchMode } = useLayoutEdit();
   const menuOnHide = touchMode ? undefined : onHide;
-  const menuOnToggleShowHidden = touchMode ? undefined : onToggleShowHidden;
+  const developerMode = useDeveloperMode();
 
   // Right-click only. On touch a long press lifts the tile into Edit Layout, and
   // an open Radix menu would take the pointer with it — see WidgetCard.
@@ -650,10 +642,19 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
   const compactSubtitle = allNoResponse
     ? 'No Response'
     : isBlindsGroup ? blindsStatus
-    : powerTotal === 0 ? `${accessories.length} device${accessories.length !== 1 ? 's' : ''}`
+    : powerTotal === 0 ? memberCountLabel(accessories.length)
     : groupState === 'mixed' ? powerCountDescription(onCount, powerTotal)
     : groupState === 'on' ? 'On'
     : 'Off';
+
+  // The same, as the tile's reading — the large words an accessory tile shows,
+  // so a group sitting among accessories reads the same way. A group with no
+  // power to report keeps its member count as a plain subtitle.
+  const compactReading: TileReading | undefined = isBlindsGroup
+    ? coveringReading(blinds ?? { openness: 0, target: 0, moving: false, opening: false, headingKnown: false })
+    : powerTotal === 0 ? undefined
+    : groupState === 'mixed' ? { value: `${onCount} of ${powerTotal}`, detail: 'on' }
+    : { value: groupState === 'on' ? 'On' : 'Off' };
 
   // Editing is for arranging, not operating. The group's switches and sliders are
   // scattered through this card, so rather than gate each one, the whole card goes
@@ -686,7 +687,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
           >
             <div className="space-y-2">
               <div className="flex items-start justify-between">
-                <PendingRing pendingKey={groupKey(group.id)} className={`h-8 w-8 ${groupIconTextClass}`}>
+                <PendingRing pendingKey={groupKey(group.id)} pending={blinds?.moving || undefined} className={`h-8 w-8 ${groupIconTextClass}`}>
                   <div className={`shrink-0 flex items-center justify-center h-8 w-8 rounded-full ${groupIconBgClass} ${groupIconTextClass}`}>
                     {isBlindsGroup
                       ? <Blinds className="h-4 w-4" />
@@ -700,14 +701,14 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                     onClick={(e) => e.stopPropagation()}
                     onPointerDown={(e) => e.stopPropagation()}
                   >
-                    <TriStateToggle
+                    <PowerSegments
                       state={groupState}
-                      wide
                       onCheckedChange={onToggle}
                       disabled={effectiveDisabled}
                       className="shrink-0"
                       label={getDisplayName(group.name, roomName)}
                       description={powerDescription}
+                      pendingKey={groupKey(group.id)}
                       checkedColorClass={iconStyle === 'colourful' && iconColor ? iconColor.switchBg : undefined}
                     />
                     {effectiveDisabled && effectiveOnDisabledClick && (
@@ -720,14 +721,25 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                 )}
               </div>
               <div>
-                <CardTitle className={`text-xs font-medium truncate `}>
-                  {getDisplayName(group.name, roomName)}
-                </CardTitle>
-                <CardDescription className={`text-[10px] mt-0.5 truncate `}>
-                  {locationSubtitle
-                    ? <>{compactSubtitle}<span className="opacity-60"> {locationSubtitle}</span></>
-                    : compactSubtitle}
-                </CardDescription>
+                {compactReading ? (
+                  <TileNameAndReading
+                    title={getDisplayName(group.name, roomName)}
+                    reading={compactReading}
+                    isReachable={!allNoResponse}
+                    location={locationSubtitle}
+                  />
+                ) : (
+                  <>
+                    <CardTitle className={`text-xs font-medium truncate `}>
+                      {getDisplayName(group.name, roomName)}
+                    </CardTitle>
+                    <CardDescription className={`text-[10px] mt-0.5 truncate `}>
+                      {locationSubtitle
+                        ? <>{compactSubtitle}<span className="opacity-60"> {locationSubtitle}</span></>
+                        : compactSubtitle}
+                    </CardDescription>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -739,7 +751,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
               {...(dragHandle?.attributes || {})}
               {...(dragHandle?.listeners || {})}
             >
-              <PendingRing pendingKey={groupKey(group.id)} className={`h-8 w-8 ${groupIconTextClass}`}>
+              <PendingRing pendingKey={groupKey(group.id)} pending={blinds?.moving || undefined} className={`h-8 w-8 ${groupIconTextClass}`}>
                 <div className={`shrink-0 flex items-center justify-center h-8 w-8 rounded-full ${groupIconBgClass} ${groupIconTextClass}`}>
                   {isBlindsGroup
                     ? <Blinds className="h-4 w-4" />
@@ -756,7 +768,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                     <span className="whitespace-nowrap">
                       {allNoResponse
                         ? 'No Response'
-                        : isBlindsGroup ? blindsStatus : `${accessories.length} device${accessories.length !== 1 ? 's' : ''}`}
+                        : isBlindsGroup ? blindsStatus : memberCountLabel(accessories.length)}
                     </span>
                     {locationSubtitle && <span className="opacity-60">{locationSubtitle}</span>}
                   </span>
@@ -776,14 +788,14 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                 onClick={(e) => e.stopPropagation()}
                 onPointerDown={(e) => e.stopPropagation()}
               >
-                <TriStateToggle
+                <PowerSegments
                   state={groupState}
-                  wide
                   onCheckedChange={onToggle}
                   disabled={effectiveDisabled}
                   className="shrink-0"
                   label={getDisplayName(group.name, roomName)}
                   description={powerDescription}
+                  pendingKey={groupKey(group.id)}
                   checkedColorClass={iconStyle === 'colourful' && iconColor ? iconColor.switchBg : undefined}
                 />
                 {effectiveDisabled && effectiveOnDisabledClick && (
@@ -925,11 +937,12 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                         )}
                       </div>
                       {!isBlind && powerCharType && onAccessoryToggle && (
-                        <TriStateToggle
+                        <PowerSegments
                           state={accIsOn ? 'on' : 'off'}
                           onCheckedChange={() => onAccessoryToggle(accessory.id, powerCharType!, accIsOn)}
                           disabled={effectiveDisabled || !accessory.isReachable}
-                          className="scale-75"
+                          size="compact"
+                          pendingKey={accessoryKey(accessory.id)}
                           label={getDisplayName(accessory.name, accessory.roomName)}
                           checkedColorClass={iconStyle === 'colourful' && iconColor ? iconColor.switchBg : undefined}
                         />
@@ -967,6 +980,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                         iconStyle={iconStyle}
                         disabled={effectiveDisabled}
                         expanded={true}
+                        onShare={onShareAccessory ? () => onShareAccessory(accessory) : undefined}
                       />
                     </ExpandedOverlay>
                   )}
@@ -985,7 +999,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
   }, []);
 
   // Expanded card content for the overlay (non-compact, shares state with parent)
-  // Group panels carry the same corner cluster as accessory panels.
+  // Group panels offer the same actions as accessory panels.
   const groupActions: ExpandedAction[] = [];
   if (canShowHistory) {
     groupActions.push({ key: 'analytics', icon: 'analytics', label: 'Analytics', onClick: () => openGroupHistory(group, accessories) });
@@ -999,13 +1013,18 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
   // No Pin here, for the reason WidgetCard states at length: Edit Layout's
   // badge is where a phone pins from, and the panel was a second route to it.
   // homecast-cloud#173.
+  //
+  // All of it behind the header's ⋯, whether the members are showing or not.
+  // It was a row of words after the member tiles, inside their collapse — so a
+  // group with its accessories folded away offered none of it at all.
+  const menuActions = extraActions?.length ? [...groupActions, ...extraActions] : groupActions;
 
   const expandedCardContent = (
     <Card className={`relative ${expandedCardBgClass} ${noResponseClass} cursor-pointer`} onClick={handleExpandedCardClick}>
       <CardHeader className={`p-5 ${(isBlindsGroup || (isLightsGroup && groupOn && (brightness !== null || colorTempInfo))) ? 'pb-2' : 'pb-5'}`}>
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center min-w-0 flex-1 gap-2.5 cursor-pointer">
-            <PendingRing pendingKey={groupKey(group.id)} className={`h-11 w-11 ${groupIconTextClass}`}>
+            <PendingRing pendingKey={groupKey(group.id)} pending={blinds?.moving || undefined} className={`h-11 w-11 ${groupIconTextClass}`}>
               <div className={`shrink-0 flex items-center justify-center h-11 w-11 rounded-full ${groupIconBgClass} ${groupIconTextClass}`}>
                 {isBlindsGroup
                   ? <Blinds className="h-5 w-5" />
@@ -1021,7 +1040,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                 <span className="whitespace-nowrap">
                   {allNoResponse
                     ? 'No Response'
-                    : isBlindsGroup ? blindsStatus : `${accessories.length} device${accessories.length !== 1 ? 's' : ''}`}
+                    : isBlindsGroup ? blindsStatus : memberCountLabel(accessories.length)}
                 </span>
                 {!allNoResponse && (
                   <GroupStatusLine
@@ -1033,30 +1052,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
               </CardDescription>
             </div>
           </div>
-          {!isBlindsGroup && (
-            <div
-              className={`relative shrink-0 ${effectiveDisabled ? 'pointer-events-none' : ''}`}
-              onClick={(e) => e.stopPropagation()}
-              onPointerDown={(e) => e.stopPropagation()}
-            >
-              <TriStateToggle
-                state={groupState}
-                wide
-                onCheckedChange={onToggle}
-                disabled={effectiveDisabled}
-                className="shrink-0"
-                label={getDisplayName(group.name, roomName)}
-                description={powerDescription}
-                checkedColorClass={iconStyle === 'colourful' && iconColor ? iconColor.switchBg : undefined}
-              />
-              {effectiveDisabled && effectiveOnDisabledClick && (
-                <div
-                  className="absolute inset-0 z-50 pointer-events-auto cursor-default"
-                  onClick={(e) => { e.stopPropagation(); effectiveOnDisabledClick(); }}
-                />
-              )}
-            </div>
-          )}
+          <ExpandedActionMenu actions={menuActions} title={getDisplayName(group.name, roomName)} onDark={groupOnDark} />
         </div>
       </CardHeader>
       <AnimatedCollapse open={!allNoResponse && (isBlindsGroup || (isLightsGroup && groupOn && brightness !== null))}>
@@ -1071,7 +1067,14 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                   // Coverage, filling from the top, exactly as a single blind
                   // draws itself — this bar showed openness growing upward, so
                   // a closed group read as an empty track labelled 0%.
-                  value={100 - position}
+                  // The fill is the order and the lighter band the travel still
+                  // owed, as on a single blind: drawing only where they are
+                  // threw the bar back on release and crawled it up again.
+                  value={100 - (blinds?.target ?? position)}
+                  ghostValue={100 - position}
+                  readoutValue={100 - position}
+                  pending={!!blinds?.moving && !blinds.started}
+                  commitMode="release"
                   invert
                   step={5}
                   onCommit={(v) => commitBlindsOpenness(100 - v)}
@@ -1160,6 +1163,34 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
           )}
         </CardContent>
       </AnimatedCollapse>
+      {!isBlindsGroup && (
+        // Off | On under the bars, as on a light's own tall panel: the header's
+        // corner is ⋯'s now, and holding both cut the group's name short.
+        <div className="flex justify-center px-5 pb-4">
+          <div
+            className={`relative shrink-0 ${effectiveDisabled ? 'pointer-events-none' : ''}`}
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <PowerSegments
+              state={groupState}
+              onCheckedChange={onToggle}
+              disabled={effectiveDisabled}
+              className="shrink-0"
+              label={getDisplayName(group.name, roomName)}
+              description={powerDescription}
+              pendingKey={groupKey(group.id)}
+              checkedColorClass={iconStyle === 'colourful' && iconColor ? iconColor.switchBg : undefined}
+            />
+            {effectiveDisabled && effectiveOnDisabledClick && (
+              <div
+                className="absolute inset-0 z-50 pointer-events-auto cursor-default"
+                onClick={(e) => { e.stopPropagation(); effectiveOnDisabledClick(); }}
+              />
+            )}
+          </div>
+        </div>
+      )}
       <AnimatedCollapse open={isExpanded}>
         {/* px-5, the same inset as the header above and the bars between them.
             This was px-4 with a pr-1 on the grid below, and 16 + 4 happens to
@@ -1220,6 +1251,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                           expanded
                           iconStyle={iconStyle}
                           disabled={effectiveDisabled}
+                          onShare={onShareAccessory ? () => onShareAccessory(accessory) : undefined}
                         />
                       </ExpandedOverlay>
                     </>
@@ -1234,7 +1266,6 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
               onClick={(e) => { e.stopPropagation(); effectiveOnDisabledClick(); }}
             />
           )}
-          <ExpandedActionBar actions={groupActions} onDark={groupOnDark} />
         </CardContent>
       </AnimatedCollapse>
     </Card>
@@ -1267,45 +1298,46 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
     return (
       <div className={wiggleClass} style={wiggleOffset}>
       <WidgetColorContext.Provider value={colorContextValue}>
-        <WidgetWrapper isOn={groupOn} iconStyle={iconStyle} tint={iconColor?.tint} tintAlpha={iconColor?.tintAlpha} intensity={groupIntensity} pressed={pressed}>
+        <WidgetWrapper isOn={groupOn} iconStyle={iconStyle} tint={iconColor?.tint} tintAlpha={iconColor?.tintAlpha} intensity={groupIntensity} pressed={pressed} hiddenItem={!!isHidden}>
           <ContextMenu>
             <ContextMenuTrigger asChild>
               {cardContent}
             </ContextMenuTrigger>
             <ContextMenuContent className="w-56">
-              {(homeName || roomName) && (
+              <ContextMenuLabel className="text-xs text-muted-foreground font-normal">
+                {[group.name, homeName, roomName].filter(Boolean).join(' · ')}
+              </ContextMenuLabel>
+              <ContextMenuSeparator />
+              {/* Counts and averages are a Developer Mode readout, as on an
+                  accessory tile — see WidgetCard. The tile already carries
+                  "3 of 4 on". */}
+              {developerMode && (
                 <>
-                  <ContextMenuLabel className="text-xs text-muted-foreground font-normal">
-                    {homeName && roomName
-                      ? `${homeName} · ${roomName}`
-                      : homeName || roomName}
-                  </ContextMenuLabel>
+                  <div className="flex justify-between px-2 py-1.5 text-sm">
+                    <span className="text-muted-foreground">Accessories</span>
+                    <span>{accessories.length}</span>
+                  </div>
+                  {!isBlindsGroup && (
+                    <div className="flex justify-between px-2 py-1.5 text-sm">
+                      <span className="text-muted-foreground">On</span>
+                      <span>{onCount} / {powerTotal}</span>
+                    </div>
+                  )}
+                  {isLightsGroup && brightness !== null && (
+                    <div className="flex justify-between px-2 py-1.5 text-sm">
+                      <span className="text-muted-foreground">Brightness (avg)</span>
+                      <span>{brightness}%</span>
+                    </div>
+                  )}
+                  {isBlindsGroup && (
+                    <div className="flex justify-between px-2 py-1.5 text-sm">
+                      <span className="text-muted-foreground">Position (avg)</span>
+                      <span>{position}%</span>
+                    </div>
+                  )}
                   <ContextMenuSeparator />
                 </>
               )}
-              <div className="flex justify-between px-2 py-1.5 text-sm">
-                <span className="text-muted-foreground">Devices</span>
-                <span>{accessories.length}</span>
-              </div>
-              {!isBlindsGroup && (
-                <div className="flex justify-between px-2 py-1.5 text-sm">
-                  <span className="text-muted-foreground">On</span>
-                  <span>{onCount} / {powerTotal}</span>
-                </div>
-              )}
-              {isLightsGroup && brightness !== null && (
-                <div className="flex justify-between px-2 py-1.5 text-sm">
-                  <span className="text-muted-foreground">Brightness (avg)</span>
-                  <span>{brightness}%</span>
-                </div>
-              )}
-              {isBlindsGroup && (
-                <div className="flex justify-between px-2 py-1.5 text-sm">
-                  <span className="text-muted-foreground">Position (avg)</span>
-                  <span>{position}%</span>
-                </div>
-              )}
-              <ContextMenuSeparator />
               {canShowHistory && (
                 <ContextMenuItem onClick={() => openGroupHistory(group, accessories)}>
                   <LineChart className="h-4 w-4 mr-2" />
@@ -1357,7 +1389,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                 }
               }}>
                 <Eye className="h-4 w-4 mr-2" />
-                {(showCompact ? (isExpanded && isWidgetExpanded) : isExpanded) ? 'Hide Devices' : 'Show Devices'}
+                {(showCompact ? (isExpanded && isWidgetExpanded) : isExpanded) ? 'Hide Accessories' : 'Show Accessories'}
               </ContextMenuItem>
               {menuOnHide && (
                 <ContextMenuItem onClick={menuOnHide}>
@@ -1369,13 +1401,6 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                 <ContextMenuItem onClick={onRemove} className="text-destructive focus:text-destructive">
                   <Trash2 className="h-4 w-4 mr-2" />
                   {removeLabel || 'Remove Accessory Group'}
-                </ContextMenuItem>
-              )}
-              {menuOnToggleShowHidden && <ContextMenuSeparator />}
-              {menuOnToggleShowHidden && (
-                <ContextMenuItem onClick={menuOnToggleShowHidden}>
-                  {showHiddenItems ? <EyeOff className="h-4 w-4 mr-2" /> : <Eye className="h-4 w-4 mr-2" />}
-                  {showHiddenItems ? 'Hide Hidden Items' : 'Show Hidden Items'}
                 </ContextMenuItem>
               )}
             </ContextMenuContent>
@@ -1406,7 +1431,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
   return (
     <div className={wiggleClass} style={wiggleOffset}>
     <WidgetColorContext.Provider value={colorContextValue}>
-      <WidgetWrapper isOn={groupOn} iconStyle={iconStyle} tint={iconColor?.tint} tintAlpha={iconColor?.tintAlpha} intensity={groupIntensity} pressed={pressed}>
+      <WidgetWrapper isOn={groupOn} iconStyle={iconStyle} tint={iconColor?.tint} tintAlpha={iconColor?.tintAlpha} intensity={groupIntensity} pressed={pressed} hiddenItem={!!isHidden}>
         {cardContent}
         {hiddenLabel}
         {editActions}

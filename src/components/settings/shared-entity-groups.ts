@@ -18,17 +18,24 @@
  *     here is case-insensitive.
  */
 
-import type { EntityType } from '@/lib/graphql/types';
+import type { SharedEntityType } from '@/lib/graphql/types';
 
 export interface SharedEntityLike {
-  entityType: EntityType;
+  entityType: SharedEntityType;
   entityId: string;
   homeId?: string | null;
 }
 
 export interface HomeLike {
   id: string;
+  /** Stable Homecast identity. Shares can use either this or the live HomeKit UUID. */
+  hcId?: string | null;
   name: string;
+}
+
+export function matchesHomeId(home: HomeLike, id: string): boolean {
+  const key = id.toUpperCase();
+  return home.id.toUpperCase() === key || home.hcId?.toUpperCase() === key;
 }
 
 export interface SharedEntityGroup<T> {
@@ -68,7 +75,10 @@ export function groupSharedEntitiesByHome<T extends SharedEntityLike>(
   homes: HomeLike[],
 ): SharedEntityGroup<T>[] {
   const nameById = new Map<string, string>();
-  for (const home of homes) nameById.set(home.id.toUpperCase(), home.name);
+  for (const home of homes) {
+    nameById.set(home.id.toUpperCase(), home.name);
+    if (home.hcId) nameById.set(home.hcId.toUpperCase(), home.name);
+  }
 
   // Keyed by home NAME so the duplicate-id case collapses to one heading.
   const byName = new Map<string, SharedEntityGroup<T>>();

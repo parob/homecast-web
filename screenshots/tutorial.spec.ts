@@ -6,7 +6,9 @@ const card = (page: Page) => page.getByTestId('tutorial-card');
 async function openTutorial(page: Page) {
   await page.locator('[data-tour="header-menu"]').click();
   await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
-  await page.getByRole('button', { name: 'Account', exact: true }).click();
+  // Replay lives on Settings → Help & About. A phone's index row may carry the
+  // app's version after the name, so the row is matched by how its name starts.
+  await page.getByRole('dialog').first().getByRole('button', { name: /^Help & About/ }).first().click();
   await page.getByRole('button', { name: 'Replay', exact: true }).click();
   await expect(card(page).locator('h3')).toHaveText('Welcome to Homecast');
 }
@@ -42,10 +44,10 @@ test.describe('Tutorial Spotlight Tour', () => {
     const steps = [
       ['Your Homes', phone ? 'home-selector' : 'sidebar-homes'],
       ['Accessory Widgets', 'widget-area'],
-      ['Share homes, rooms, or accessories', phone ? 'header-menu' : 'widget-area'],
-      ['Then choose Share', phone ? 'share-menu-item' : 'sidebar-home-share-item'],
+      ['Share homes, rooms, or accessories', 'header-menu'],
+      ['Then choose Share', 'share-menu-item'],
       ['Collections', phone ? 'home-navigation-menu' : 'sidebar-collections'],
-      ['Automations', 'header-menu'],
+      ['Automations', 'automations-menu-item'],
       ['Settings & More', 'header-menu'],
     ];
     for (const [title, target] of steps) {
@@ -60,7 +62,8 @@ test.describe('Tutorial Spotlight Tour', () => {
     await card(page).getByText('Done', { exact: true }).click();
     await expect(card(page)).toHaveCount(0);
     await expect(page.locator('[data-tour="home-navigation-menu"]')).toHaveCount(0);
-    await expect(page.locator('[data-tour="sidebar-home-share-item"]')).toHaveCount(0);
+    await expect(page.locator('[data-tour="share-menu-item"]')).toHaveCount(0);
+    await expect(page.locator('[data-tour="automations-menu-item"]')).toHaveCount(0);
   });
 
   test('Previous step returns to the welcome card', async ({ page }) => {
@@ -89,9 +92,9 @@ test.describe('Tutorial Spotlight Tour', () => {
       await card(page).getByText('Next', { exact: true }).click();
     }
     await expect(card(page).locator('h3')).toHaveText('Then choose Share');
-    await expect(page.locator('[data-tour="share-menu-item"], [data-tour="sidebar-home-share-item"]')).toBeVisible();
+    await expect(page.locator('[data-tour="share-menu-item"]')).toBeVisible();
     await card(page).locator('[aria-label="Close tutorial"]').click();
     await expect(card(page)).toHaveCount(0);
-    await expect(page.locator('[data-tour="share-menu-item"], [data-tour="sidebar-home-share-item"]')).toHaveCount(0);
+    await expect(page.locator('[data-tour="share-menu-item"]')).toHaveCount(0);
   });
 });

@@ -8,16 +8,16 @@
  * undefined — no error, nothing in the trace — and the IF quietly took its
  * else branch every time.
  *
- * Built from an editor graph, so the test follows the path a user's automation
- * actually takes: Schedule → Code → IF → Set Device.
+ * Built from the editor's outline, so the test follows the path a user's
+ * automation actually takes: Schedule → Code → IF → Set Device.
  */
 
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
-import type { Node, Edge } from '@xyflow/react';
 import { AutomationEngine } from '../engine/AutomationEngine';
 import type { Action, Automation } from '../types/automation';
 import type { ExecutionTrace } from '../types/execution';
-import { graphToAutomation } from '@/components/automation-editor/serialization/graphToAutomation';
+import { outlineToAutomation } from '@/components/automation-editor/outline/convert';
+import type { OutlineStep } from '@/components/automation-editor/outline/model';
 import type { FlowNodeData } from '@/components/automation-editor/constants';
 
 let engine: AutomationEngine;
@@ -38,17 +38,8 @@ const inlineCodeSandbox = {
   terminate() {},
 };
 
-function node(id: string, category: FlowNodeData['category'], nodeType: string, config: Record<string, unknown> = {}): Node<FlowNodeData> {
-  return {
-    id,
-    type: 'automationNode',
-    position: { x: 0, y: 0 },
-    data: { category, nodeType, label: nodeType, icon: 'Zap', config, isConfigured: true, enabled: true },
-  };
-}
-
-function edge(source: string, target: string, sourceHandle?: string): Edge {
-  return { id: `${source}-${target}${sourceHandle ? `-${sourceHandle}` : ''}`, source, target, sourceHandle, type: 'controlFlow' };
+function step(id: string, category: FlowNodeData['category'], nodeType: string, config: Record<string, unknown> = {}, paths?: OutlineStep['paths']): OutlineStep {
+  return { id, data: { category, nodeType, label: nodeType, icon: 'Zap', config, isConfigured: true, enabled: true }, ...(paths ? { paths } : {}) };
 }
 
 const setLight = (id: string, value: unknown): Action => ({
@@ -77,20 +68,19 @@ afterEach(() => {
 
 describe('an IF after a Code node', () => {
   function rainAutomation(rain: boolean): Automation {
-    const nodes = [
-      node('t1', 'trigger', 'schedule', { scheduleMode: 'time', at: '07:00' }),
-      node('code1', 'action', 'code', { code: `return { rain: ${rain} };` }),
-      node('if1', 'logic', 'if', { conditionMode: 'expression', expression: "nodes['code1'].data.rain" }),
-      node('a-then', 'action', 'set_device', { accessoryId: 'light-1', characteristicType: 'power_state', value: 'then' }),
-      node('a-else', 'action', 'set_device', { accessoryId: 'light-1', characteristicType: 'power_state', value: 'else' }),
-    ];
-    const edges = [
-      edge('t1', 'code1'),
-      edge('code1', 'if1'),
-      edge('if1', 'a-then', 'true'),
-      edge('if1', 'a-else', 'false'),
-    ];
-    return { ...graphToAutomation(nodes, edges, 'Rain check', 'home-1'), id: 'auto-1' };
+    const outline = {
+      triggers: [step('t1', 'trigger', 'schedule', { scheduleMode: 'time', at: '07:00' })],
+      conditions: [],
+      conditionLogic: 'and' as const,
+      steps: [
+        step('code1', 'action', 'code', { code: `return { rain: ${rain} };` }),
+        step('if1', 'logic', 'if', { conditionMode: 'expression', expression: "nodes['code1'].data.rain" }, [
+          { id: 'if1:then', kind: 'then', steps: [step('a-then', 'action', 'set_device', { accessoryId: 'light-1', characteristicType: 'power_state', value: 'then' })] },
+          { id: 'if1:else', kind: 'else', steps: [step('a-else', 'action', 'set_device', { accessoryId: 'light-1', characteristicType: 'power_state', value: 'else' })] },
+        ]),
+      ],
+    };
+    return outlineToAutomation(outline, { id: 'auto-1', name: 'Rain check', homeId: 'home-1', enabled: true });
   }
 
   it("takes the then branch when the Code node's output says so", async () => {

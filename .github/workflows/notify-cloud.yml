@@ -5,7 +5,54 @@ on:
       - main
   pull_request:
 jobs:
+  # On main: has this exact content already passed, on the pull request it came
+  # from?
+  #
+  # GitHub tests a pull request as it would look merged into main. When main
+  # has not moved since, the commit the merge puts on main has exactly the tree
+  # that was tested — and `attest`, below, recorded that tree. Running the same
+  # tests on the same files a second time took ~12 minutes of every deploy.
+  #
+  # When main moved first the tree is different, no record is found, and the
+  # tests run here as they always did.
+  #
+  # This is only what lets main skip its own run. The deploy does not take this
+  # job's word for it: homecast-cloud's tested-web-source.py finds the record
+  # itself and checks the run behind it before it builds anything.
+  attested:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      tested: ${{ steps.find.outputs.tested }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Any failure to find out means "not tested": the tests then run.
+        run: |
+          tested=false
+          tree="$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha || true)"
+          if [[ "$tree" =~ ^[0-9a-f]{40}$ ]]; then
+            # Not expired, and recorded by a run from this repository: a fork's
+            # pull request runs the fork's copy of this workflow.
+            records="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=tested-tree-$tree&per_page=30" \
+              --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_repository_id == .workflow_run.repository_id)] | length' || true)"
+            if [[ "$records" =~ ^[1-9][0-9]*$ ]]; then tested=true; fi
+          fi
+          echo "tested=$tested" >> "$GITHUB_OUTPUT"
+          if [ "$tested" = true ]; then
+            echo "**Already tested.** Tree \`$tree\` passed before it merged; the tests are not run again." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "**Not tested yet.** No passing run recorded for tree \`$tree\`; running the tests." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   test:
+    needs: attested
+    # `attested` is skipped on a pull request, which must not skip this.
+    if: ${{ !cancelled() && needs.attested.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -53,7 +100,8 @@ jobs:
   # Ubuntu mirror on every run, and a slow mirror alone took 11-15 minutes —
   # on 2026-10-26 it cancelled the same shard three times and held two deploys.
   browser:
-    needs: playwright-version
+    needs: [attested, playwright-version]
+    if: ${{ !cancelled() && needs.attested.outputs.tested != 'true' && needs.playwright-version.result == 'success' }}
     runs-on: ubuntu-latest
     container:
       image: mcr.microsoft.com/playwright:v${{ needs.playwright-version.outputs.version }}-noble
@@ -84,9 +132,43 @@ jobs:
           path: screenshots/test-results/
           retention-days: 7
 
-  notify:
+  # Records that this exact content passed, under the hash of its tree, for
+  # `attested` (and the deploy) to find after it merges. On a pull request the
+  # checkout is the merge with main, so the tree is what main will have if
+  # nothing lands first. Not for a fork's pull request: nothing it records is
+  # believed.
+  attest:
     needs: [test, browser]
-    if: github.event_name == 'push'
+    # Spelt out, not left to the default "everything before me succeeded":
+    # that default also counts `attested`, two jobs back, which a pull request
+    # skips — and a skipped ancestor skips this job with it.
+    if: >-
+      ${{ !cancelled() && needs.test.result == 'success' && needs.browser.result == 'success' &&
+          (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: tree
+        run: |
+          echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+          echo "$GITHUB_SHA tested in run $GITHUB_RUN_ID" > tested.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tested-tree-${{ steps.tree.outputs.tree }}
+          path: tested.txt
+          if-no-files-found: error
+          # Long enough for a pull request to sit a while between passing and
+          # merging; after that main's own run is the fallback.
+          retention-days: 30
+
+  notify:
+    needs: [attested, test, browser]
+    # After the tests pass here, or when the same content passed before it
+    # merged and they were skipped.
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' &&
+          (needs.attested.outputs.tested == 'true' ||
+           (needs.test.result == 'success' && needs.browser.result == 'success')) }}
     runs-on: ubuntu-latest
     steps:
       - name: Trigger cloud staging deploy

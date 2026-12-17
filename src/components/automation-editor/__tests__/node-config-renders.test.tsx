@@ -24,7 +24,7 @@ vi.mock('@/lib/config', () => ({
   isClientMode: () => false,
   isRelaySetupComplete: () => false,
   getRelayAddress: () => null,
-  config: { isCommunity: false, apiBase: 'https://api.test', graphqlUrl: 'https://api.test/', wsUrl: 'wss://api.test/ws' },
+  config: { isCommunity: false, apiUrl: 'https://api.test', apiBase: 'https://api.test', graphqlUrl: 'https://api.test/', wsUrl: 'wss://api.test/ws' },
 }));
 
 vi.mock('../help/useNodeHelp', () => ({
@@ -88,7 +88,6 @@ function renderPanel(data: FlowNodeData) {
           node={{ id: 'n1', type: 'base', position: { x: 0, y: 0 }, data } as never}
           onUpdateData={vi.fn()}
           onDelete={() => {}}
-          homeId="HOME-1"
           {...CONTEXT}
         />
       </ReactFlowProvider>

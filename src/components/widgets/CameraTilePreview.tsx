@@ -37,7 +37,9 @@ export function CameraTilePreview({ accessory, paused = false }: { accessory: Ho
   </div>
     {/* In the header row, not absolutely positioned over title/status. The
         normal icon determines row height, so preview tiles match neighbours. */}
-    <div data-camera-tile-caption className="pointer-events-none relative z-10 min-w-0 max-w-full flex-1 self-center truncate px-1 text-right text-[10px] leading-none text-white/80"
+    {/* A pill top right: how old the picture is. A tile shows stills, so it
+        says the age, never "Live" — that is the open view's word. */}
+    <div data-camera-tile-caption className="pointer-events-none relative z-10 flex h-[22px] min-w-0 max-w-full shrink items-center truncate rounded-full bg-black/45 px-2 text-[11px] font-semibold leading-none text-white backdrop-blur-md"
       aria-label={caption} title={`${caption}${picture?.capturedAt ? ` · ${picture.capturedAt}` : ''}`}>
       {age ? <time dateTime={picture?.capturedAt}>{age}</time> : status.kind === 'error' ? 'Unavailable' : 'Waiting'}
     </div>

@@ -19,7 +19,11 @@ export function useCameraFrameHeight(expanded: boolean) {
       if (!Number.isFinite(budget)) return;
       const chrome = scroller.scrollHeight - frame.offsetHeight;
       // scrollHeight/offsetHeight round to whole pixels. Leave two for rounding.
-      setMaxHeight(Math.max(0, Math.floor(budget - chrome - 2)));
+      const next = Math.max(0, Math.floor(budget - chrome - 2));
+      // Panel width follows picture height. If the two measurements round
+      // differently at the new width, growing back one pixel can keep the
+      // entire panel moving. Keep the smaller fit until more space opens up.
+      setMaxHeight(previous => previous !== undefined && next === previous + 1 ? previous : next);
     };
     measure();
     const observer = new ResizeObserver(measure);

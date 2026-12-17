@@ -45,6 +45,7 @@ describe('shared home reliability', () => {
   });
   it('does not imply one verified read confirms all accessories', () => {
     render(<HomeReliabilityView evidence={{...base, checkStatus: 'verified', checkReason: null}} />);
-    expect(screen.getByText(/does not verify every device/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'About the live read' }));
+    expect(screen.getByText(/does not verify every accessory/)).toBeTruthy();
   });
 });

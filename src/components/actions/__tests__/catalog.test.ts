@@ -1,6 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
+import { __resetTransits, noteCharacteristic } from '@/lib/transit';
 import type { HomeKitAccessory } from '@/native/homekit-bridge';
-import { deriveHomeActions, isOn, HOME_ACTION_ORDER } from '../catalog';
+import { deriveHomeActions, homeActionMembers, isOn, HOME_ACTION_ORDER } from '../catalog';
 
 type Char = { characteristicType: string; value: unknown; isWritable?: boolean };
 
@@ -132,6 +133,8 @@ describe('deriveHomeActions — service-type priority', () => {
 });
 
 describe('deriveHomeActions — blinds', () => {
+  beforeEach(() => { __resetTransits(); });
+
   it('closes a mixed-vendor pair in opposite raw directions', () => {
     // Lutron counts 0 = closed; most other hardware counts 0 = open.
     const actions = deriveHomeActions([blind('lutron', 80, 'Lutron'), blind('aqara', 20, 'Aqara')]);
@@ -143,6 +146,47 @@ describe('deriveHomeActions — blinds', () => {
     const writes = writesOf(actions, 'blinds');
     expect(writes.find(w => w.accessoryId === 'lutron')!.value).toBe(0);
     expect(writes.find(w => w.accessoryId === 'aqara')!.value).toBe(100);
+  });
+
+  it('goes by where the blinds are heading, once they have been told', () => {
+    // Half a minute after "Close all blinds" every blind is still open and on
+    // its way down. Reading where they were, the card went on counting them
+    // open and offered to close them again — the order they were already obeying.
+    // Told to close (raw 100 on a blind that counts coverage) from where each
+    // stood, as the cache hears it — the move in flight is what makes a blind
+    // "on its way", never what it has stored about moving.
+    const closing = (id: string, coverage: number) => {
+      noteCharacteristic(id, 'target_position', 100, type => (type === 'position_state' ? 2 : coverage));
+      return acc(id, [
+        { serviceType: 'window_covering', characteristics: [
+          { characteristicType: 'current_position', value: coverage },
+          { characteristicType: 'target_position', value: 100 },
+          { characteristicType: 'position_state', value: 2 },
+        ] },
+      ]);
+    };
+    const blinds = find(deriveHomeActions([closing('a', 20), closing('b', 55)]), 'blinds')!;
+
+    expect(blinds.subtitle).toBe('2 closing');
+    // The press worth having now is the one that turns them round.
+    expect(blinds.label).toBe('Open all blinds');
+    expect(blinds.turningOn).toBe(true);
+    expect(blinds.targetCount).toBe(2);
+  });
+
+  it('gives each blind\'s row the reading its own tile shows', () => {
+    noteCharacteristic('a', 'target_position', 100, type => (type === 'position_state' ? 2 : 45));
+    const closing = acc('a', [
+      { serviceType: 'window_covering', characteristics: [
+        { characteristicType: 'current_position', value: 45 },
+        { characteristicType: 'target_position', value: 100 },
+        { characteristicType: 'position_state', value: 2 },
+      ] },
+    ]);
+    const [row] = homeActionMembers('blinds', [closing]);
+    expect(row.covering).toMatchObject({ openness: 55, target: 0, moving: true, opening: false, headingKnown: true });
+    // On its way down, the row's own button offers Open, as the tile's does.
+    expect(row.control).toMatchObject({ kind: 'set', label: 'Open', value: 0 });
   });
 
   it('opens both in opposite raw directions when everything is shut', () => {
@@ -509,5 +553,57 @@ describe('George Street, as production actually reports it', () => {
     ] as never).find(a => a.id === 'lights')!;
 
     expect(action.toggle!.state).toBe('mixed');
+  });
+});
+
+describe('leaving accessories out of a Homecast scene', () => {
+  const home = [light('tank', true), light('desk', true), light('hall', false)];
+
+  it('drops an excluded accessory from the press and from the count', () => {
+    const list = deriveHomeActions(home, { lights: ['tank'] });
+    expect(find(list, 'lights')?.subtitle).toBe('1 of 2 on');
+    expect(find(list, 'lights')?.memberIds).toEqual(['desk', 'hall']);
+  });
+
+  it('narrows one scene at a time: All lights says nothing about Everything off', () => {
+    const list = deriveHomeActions(home, { lights: ['tank'] });
+    expect(writesOf(list, 'everything-off').map(w => w.accessoryId)).toEqual(['tank', 'desk']);
+  });
+
+  it('matches the id whatever its case', () => {
+    expect(find(deriveHomeActions(home, { lights: ['TANK'] }), 'lights')?.memberIds).toEqual(['desk', 'hall']);
+  });
+
+  it('takes the scene away entirely once everything it covers is left out', () => {
+    expect(find(deriveHomeActions(home, { lights: ['tank', 'desk', 'hall'] }), 'lights')).toBeUndefined();
+  });
+
+  it('ignores an excluded id that no longer resolves', () => {
+    expect(find(deriveHomeActions(home, { lights: ['long-gone'] }), 'lights')?.memberIds).toEqual(['tank', 'desk', 'hall']);
+  });
+});
+
+describe('homeActionMembers', () => {
+  it('lists everything a scene could cover, including what was left out', () => {
+    const members = homeActionMembers('lights', [light('tank', true), light('desk', false)], { lights: ['tank'] });
+    expect(members.map(m => [m.accessoryId, m.state, m.included])).toEqual([
+      ['tank', 'On', false],
+      ['desk', 'Off', true],
+    ]);
+  });
+
+  it('speaks each scene\'s own words, and knows when a lock is already done', () => {
+    const members = homeActionMembers('locks', [lock('front', 0), lock('back', 1)]);
+    expect(members.map(m => [m.state, m.settled])).toEqual([['Unlocked', false], ['Locked', true]]);
+  });
+
+  it('counts an accessory that is off as done for Everything off', () => {
+    const members = homeActionMembers('everything-off', [light('a', true), light('b', false)]);
+    expect(members.map(m => m.settled)).toEqual([false, true]);
+  });
+
+  it('uses the builders\' own eligibility: a blind is not a light', () => {
+    expect(homeActionMembers('lights', [blind('b', 100, 'Acme')])).toEqual([]);
+    expect(homeActionMembers('blinds', [blind('b', 100, 'Acme')])).toHaveLength(1);
   });
 });

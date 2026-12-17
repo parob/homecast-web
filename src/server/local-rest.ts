@@ -298,6 +298,11 @@ export function formatValue(value: any, simpleName: string): any {
 export function getDeviceType(accessory: any): string {
   const services = (accessory.services || []).map((s: any) => (s.serviceType || '').toLowerCase());
   const category = (accessory.category || '').toLowerCase();
+  // Engine-owned helpers, as the cloud classifies them: their services are
+  // named virtual_* and a boolean one is published as a switch, so without
+  // this they came back as 'switch' or 'other' and filter_by_type="virtual"
+  // could never match here.
+  if (accessory.isVirtual || services.some((s: string) => s.startsWith('virtual_'))) return 'virtual';
   if (services.includes('lightbulb')) return 'light';
   if (services.includes('switch')) return 'switch';
   if (services.includes('outlet')) return 'outlet';
@@ -382,8 +387,68 @@ export function nameMatches(needle: string, key: string, name: string | undefine
   return false;
 }
 
+/**
+ * Whether an accessory is on, for the kinds that can be: a light, plug, switch
+ * or fan reports `on`, heating and valves report `active`. Null for what has no
+ * such state (a sensor, a lock, a blind).
+ *
+ * The power flag is the answer wherever there is one, and what the accessory
+ * says it is doing is not. Real air conditioners report `hvac_state: heating`
+ * with `active: false`: the mode they would run in, while switched off.
+ * Reading "heating" as on listed three of them as on. Only an accessory with
+ * no power flag at all, a plain thermostat, is judged by whether it is heating
+ * or cooling.
+ */
+function switchedOn(state: Record<string, any>): boolean | null {
+  // A virtual accessory is a value the home keeps, not a thing switched on in
+  // it: a virtual switch that reads `on` is a mode. Neither on nor off here.
+  if (state.type === 'virtual') return null;
+  for (const key of ['on', 'active']) {
+    if (typeof state[key] === 'boolean') return state[key];
+  }
+  if (state.hvac_state === 'heating' || state.hvac_state === 'cooling') return true;
+  return null;
+}
+
+/**
+ * Which rooms a room filter means, given the home's rooms as [key, name].
+ *
+ * A filter that is exactly one room's name means that room. Asked for
+ * "Bedroom 2", a home that also has "Bedroom 2 Ensuite" returned both, because
+ * every room containing the words matched. Only when no room is called
+ * exactly that does it fall back to matching part of a name or slug.
+ */
+function roomMatcher(roomFilter: string | null, rooms: Array<[string, string]>): (key: string, name: string) => boolean {
+  if (!roomFilter) return () => true;
+  const wanted = roomFilter.trim().toLowerCase();
+  const spaced = wanted.replace(/_/g, ' ');
+  const exact = new Set(rooms
+    .filter(([key, name]) => [wanted, spaced].includes((name ?? '').trim().toLowerCase()) || key.toLowerCase() === wanted)
+    .map(([key]) => key));
+  if (exact.size > 0) return (key) => exact.has(key);
+  return (key, name) => nameMatches(roomFilter, key, name);
+}
+
+/**
+ * The homes an app's token may read, or null for a token that says nothing
+ * about homes (one from before apps were given a list).
+ *
+ * An empty list is no homes, as on the cloud. It used to be read as no list
+ * at all, so an app whose every home had been turned off could read all of
+ * them — the opposite of what the page that turned them off said.
+ */
+export function homesAllowedBy(payload: { home_permissions?: unknown } | null | undefined): Set<string> | null {
+  const permissions = payload?.home_permissions;
+  if (!permissions || typeof permissions !== 'object' || Array.isArray(permissions)) return null;
+  return new Set(Object.keys(permissions as Record<string, string>));
+}
+
 async function getState(params: URLSearchParams, authorization?: string): Promise<Record<string, any>> {
   const homeFilter = params.get('home')?.toLowerCase() || null;
+  // "What's on?" in one small read: only what is switched on (or off). A whole
+  // home is hundreds of accessories, more than an assistant can be handed.
+  const onParam = params.get('on');
+  const onFilter = onParam === 'true' ? true : onParam === 'false' ? false : null;
   const roomFilter = params.get('room')?.toLowerCase() || null;
   const typeFilter = params.get('type')?.toLowerCase() || null;
   const nameFilter = params.get('name')?.toLowerCase() || null;
@@ -394,9 +459,7 @@ async function getState(params: URLSearchParams, authorization?: string): Promis
     const token = authorization.replace(/^Bearer\s+/i, '');
     if (token && !token.startsWith('hc_')) {
       const payload = await verifyTokenFull(token);
-      if (payload?.home_permissions && typeof payload.home_permissions === 'object' && Object.keys(payload.home_permissions).length > 0) {
-        allowedHomeIds = new Set(Object.keys(payload.home_permissions as Record<string, string>));
-      }
+      allowedHomeIds = homesAllowedBy(payload);
     }
   }
 
@@ -413,7 +476,8 @@ async function getState(params: URLSearchParams, authorization?: string): Promis
 
   for (const home of homes) {
     const homeKey = uniqueKey(home.name, home.id);
-    if (homeFilter && !homeKey.includes(homeFilter)) continue;
+    // A home answers to its key (my_home_0bf8) or the name a person calls it.
+    if (homeFilter && !nameMatches(homeFilter, homeKey, home.name)) continue;
 
     // Get accessories for this home
     const accResult = await executeHomeKitAction('accessories.list', { homeId: home.id, includeValues: true }) as any;
@@ -430,6 +494,8 @@ async function getState(params: URLSearchParams, authorization?: string): Promis
     const homeData: Record<string, any> = {};
     const accessoryById: Record<string, any> = {};
     for (const acc of accessories) accessoryById[acc.id] = acc;
+    const inRoom = roomMatcher(roomFilter, accessories.map((acc: any): [string, string] =>
+      [uniqueKey(acc.roomName || 'Unknown', acc.roomId || ''), acc.roomName || 'Unknown']));
 
     for (const acc of accessories) {
       const roomName = acc.roomName || 'Unknown';
@@ -438,9 +504,10 @@ async function getState(params: URLSearchParams, authorization?: string): Promis
       const accKey = uniqueKey(acc.name || 'Unknown', acc.id || '');
       const simplified = simplifyAccessory(acc);
 
-      if (roomFilter && !nameMatches(roomFilter, roomKey, roomName)) continue;
+      if (!inRoom(roomKey, roomName)) continue;
       if (typeFilter && simplified.type !== typeFilter) continue;
       if (nameFilter && !nameMatches(nameFilter, accKey, acc.name)) continue;
+      if (onFilter !== null && switchedOn(simplified) !== onFilter) continue;
 
       if (!homeData[roomKey]) homeData[roomKey] = {};
       simplified.name = `${homeKey}.${roomKey}.${accKey}`;
@@ -450,16 +517,24 @@ async function getState(params: URLSearchParams, authorization?: string): Promis
     // Add service groups
     for (const group of groups) {
       const groupKey = uniqueKey(group.name || 'Unknown', group.id || '');
-      const memberIds: string[] = group.accessoryIds || [];
+      const allMemberIds: string[] = group.accessoryIds || [];
+      if (allMemberIds.length === 0) continue;
+      // A group is on if any of its members is; only the members that match
+      // are listed under it. Its room is still its first member's.
+      const memberIds = onFilter === null
+        ? allMemberIds
+        : allMemberIds.filter(id => accessoryById[id] && switchedOn(simplifyAccessory(accessoryById[id])) === onFilter);
       if (memberIds.length === 0) continue;
 
-      const firstMember = accessoryById[memberIds[0]];
+      const firstMember = accessoryById[allMemberIds[0]];
       if (!firstMember) continue;
 
       const roomKey = uniqueKey(firstMember.roomName || 'Unknown', firstMember.roomId || '');
-      if (roomFilter && !nameMatches(roomFilter, roomKey, firstMember.roomName)) continue;
+      if (!inRoom(roomKey, firstMember.roomName || 'Unknown')) continue;
 
-      const groupState = simplifyAccessory(firstMember);
+      // A group's own state is its first member's — under the on/off filter,
+      // the first that matches: a group listed as on must not say it is off.
+      const groupState = simplifyAccessory(accessoryById[memberIds[0]] ?? firstMember);
       groupState.group = true;
       if (typeFilter && groupState.type !== typeFilter) continue;
       if (nameFilter && !nameMatches(nameFilter, groupKey, group.name)) continue;
@@ -500,10 +575,16 @@ async function getState(params: URLSearchParams, authorization?: string): Promis
       }
     }
   }
-  const hasFilters = !!(homeFilter || roomFilter || typeFilter || nameFilter);
+  const hasFilters = !!(homeFilter || roomFilter || typeFilter || nameFilter) || onFilter !== null;
   let message: string;
   if (homeKeys.length === 0 && homes.length === 0) {
     message = 'No homes available. Connect a device to get started.';
+  } else if (homeFilter && homeKeys.length === 0) {
+    // Not "no accessories": the home itself was not found.
+    message = `No home matches "${params.get('home')}". Homes: ${homes.map((h: any) => uniqueKey(h.name, h.id)).join(', ')}`;
+  } else if (totalAccessories === 0 && onFilter !== null && !(roomFilter || typeFilter || nameFilter)) {
+    // A complete answer, not a failed search.
+    message = `Nothing is switched ${onFilter ? 'on' : 'off'} in ${homeKeys.join(', ')}`;
   } else if (totalAccessories === 0 && hasFilters) {
     message = 'No accessories match filters';
   } else if (totalAccessories === 0) {
@@ -529,8 +610,10 @@ export async function handleGetState(filters: {
   room?: string;
   type?: string;
   name?: string;
+  on?: boolean;
 }): Promise<Record<string, any>> {
   const params = new URLSearchParams();
+  if (typeof filters.on === 'boolean') params.set('on', String(filters.on));
   if (filters.home) params.set('home', filters.home);
   if (filters.room) params.set('room', filters.room);
   if (filters.type) params.set('type', filters.type);

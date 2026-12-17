@@ -24,10 +24,10 @@ export function checkLabel(status: string): string {
   return ({ verified: 'Live read verified', failed: 'Last live check failed', unavailable: 'Live check unavailable', pending: 'Awaiting first check', stale: 'No recent live check' } as Record<string, string>)[status] ?? 'Check unavailable';
 }
 export function checkExplanation(reason: string | null): string {
-  if (reason?.includes('all_reported_unreachable')) return 'The relay reports all accessories as unreachable.';
-  if (reason?.includes('no_accessories')) return 'The relay has no accessories to check in this home.';
+  if (reason?.includes('all_reported_unreachable')) return 'Every accessory reports as unreachable.';
+  if (reason?.includes('no_accessories')) return 'This home has no accessories to check.';
   if (reason?.includes('no_readable_characteristics')) return 'No accessory offers a supported live reading.';
-  if (reason?.startsWith('no_probe_target')) return 'The relay could not find an accessory for a live check.';
+  if (reason?.startsWith('no_probe_target')) return 'No accessory could be found for a live check.';
   if (reason?.startsWith('cached_read')) return 'This check returned cached information, so a live read was not verified.';
   if (reason?.startsWith('probe_timeout')) return 'The live check did not answer in time.';
   if (reason?.startsWith('accessory_error')) return 'The accessory could not complete the live read.';

@@ -45,6 +45,9 @@ async function dragTile(page: Page, fromText: string, toText: string) {
   const from = await source.boundingBox();
   const to = await target.boundingBox();
   if (!from || !to) throw new Error(`missing tile: ${fromText} -> ${toText}`);
+  // See the window's height below: a target off screen is a broken test, not a drag.
+  const height = page.viewportSize()!.height;
+  if (to.y < 0 || to.y + to.height > height) throw new Error(`${toText} is off screen (${Math.round(to.y)} of ${height})`);
 
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();
@@ -56,6 +59,15 @@ async function dragTile(page: Page, fromText: string, toText: string) {
   await page.mouse.up();
   await page.waitForTimeout(400);
 }
+
+/**
+ * The message as a notification. The same words are also the hint shown over
+ * a tile in another room while the drag is in flight, and in a tall window
+ * that hint is still fading out when the drop's toast arrives (main, after
+ * #383): two matches, and a strict locator fails on them.
+ */
+const toast = (page: Page, text: string) =>
+  page.getByRole('region', { name: /^Notifications/ }).getByText(text, { exact: true });
 
 /**
  * Order matters: Playwright matches route handlers last-registered-first, so
@@ -73,6 +85,13 @@ async function openDashboard(page: Page) {
 }
 
 test.describe('cross-room drag', () => {
+  // Tall enough that every tile these drag between is on screen at once. In
+  // the 800px window "Blinds" sat at y=1091 (CI, 2026-12-06): a pointer carried
+  // past the bottom edge makes dnd-kit scroll the page under it, so where the
+  // drop landed depended on how far it had scrolled by then. Sometimes another
+  // room's tile, and the reorder was refused as a move between rooms.
+  test.use({ viewport: { width: 1280, height: 2000 } });
+
   test('a virtual accessory drop points to its editor without moving it', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'screenshots', 'Desktop only');
     const saves = await openDashboard(page);
@@ -80,7 +99,7 @@ test.describe('cross-room drag', () => {
     // Home Mode lives at the top of the home (no room). Drag it into Bedroom.
     await dragTile(page, 'Home Mode', 'Ceiling Fan');
 
-    await expect(page.getByText('Edit the virtual accessory to change its location', { exact: true })).toBeVisible();
+    await expect(toast(page, 'Edit the virtual accessory to change its location')).toBeVisible();
     expect(saves, 'the refused drop must not rewrite the accessory').toHaveLength(0);
   });
 
@@ -91,7 +110,7 @@ test.describe('cross-room drag', () => {
     // Ceiling Fan is a HomeKit device in Bedroom; drag it at the Garden tiles.
     await dragTile(page, 'Ceiling Fan', 'Irrigation');
 
-    await expect(page.getByText('Use the Apple Home app to move accessories between rooms', { exact: true })).toBeVisible();
+    await expect(toast(page, 'Use the Apple Home app to move accessories between rooms')).toBeVisible();
     expect(saves, 'a HomeKit accessory must never be written a new room').toHaveLength(0);
   });
 
@@ -100,14 +119,16 @@ test.describe('cross-room drag', () => {
     await openDashboard(page);
 
     // Same-room drag must not be mistaken for a cross-room move.
-    const before = await page.locator('[data-room-name="Bedroom"]').first().locator('h3').allTextContents();
+    const order = () => page.locator('[data-room-name="Bedroom"]').first().locator('h3').allTextContents();
+    const before = await order();
     await dragTile(page, 'Ceiling Fan', 'Blinds');
-    const after = await page.locator('[data-room-name="Bedroom"]').first().locator('h3').allTextContents();
 
-    // The order should change; the tiles should all still be present.
+    // The order should change; the tiles should all still be present. Polled,
+    // not read once after a fixed wait: a busy page draws the drop late.
+    await expect.poll(order, { message: 'dropping on a neighbour must change the displayed order' }).not.toEqual(before);
+    const after = await order();
     for (const name of ['Ceiling Fan', 'Blinds']) {
       expect(after, `${name} should survive a reorder`).toContain(name);
     }
-    expect(after, 'dropping on a neighbour must change the displayed order').not.toEqual(before);
   });
 });

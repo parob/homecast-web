@@ -1,15 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useApolloClient } from '@apollo/client/react';
-import { GET_HISTORY, GET_PUBLIC_ENTITY_HISTORY } from '@/lib/graphql/queries';
 import { useHistory } from '@/contexts/HistoryContext';
 import { mockHistoryData } from '@/history/mock';
-import {
-  getCachedSeries,
-  inflight,
-  seriesCacheGeneration,
-  seriesCacheKey,
-  setCachedSeries,
-} from '@/history/seriesCache';
+import { HISTORY_CHUNK, HISTORY_WORKERS, fetchHistoryChunk, historyNamespace } from '@/history/fetch';
+import { getCachedSeries, seriesCacheGeneration, seriesCacheKey } from '@/history/seriesCache';
 import type { HistorySeriesData, HistorySeriesRefInput } from '@/lib/graphql/types';
 
 export interface MultiSeriesEntry {
@@ -66,7 +60,7 @@ export function useMultiSeriesHistory(
    * every call.
    */
   const nsOf = (ref: ScopedSeriesRef): string =>
-    shared ? JSON.stringify(['share', shared.shareHash, shared.passcode ?? null]) : (ref.homeId ?? homeId ?? '');
+    historyNamespace(ref.homeId ?? homeId ?? '', shared);
 
   const cacheKeyOf = (ref: ScopedSeriesRef): string =>
     seriesCacheKey(nsOf(ref), ref.accessoryId, ref.characteristicType, fromTs, toTs, maxPoints);
@@ -134,8 +128,8 @@ export function useMultiSeriesHistory(
       }
       const chunks: Array<{ homeId: string; refs: HistorySeriesRefInput[] }> = [];
       for (const [home, homeRefs] of byHome) {
-        for (let i = 0; i < homeRefs.length; i += 60) {
-          chunks.push({ homeId: home, refs: homeRefs.slice(i, i + 60) });
+        for (let i = 0; i < homeRefs.length; i += HISTORY_CHUNK) {
+          chunks.push({ homeId: home, refs: homeRefs.slice(i, i + HISTORY_CHUNK) });
         }
       }
 
@@ -149,56 +143,9 @@ export function useMultiSeriesHistory(
           const index = next++;
           if (index >= chunks.length || cancelled) return;
           const chunk = chunks[index];
-          const dedupeKey = [
-            shared ? JSON.stringify([shared.shareHash, shared.passcode]) : chunk.homeId,
-            gen, from, to, maxPoints,
-            chunk.refs.map(r => `${r.accessoryId}|${r.characteristicType}`).join(','),
-          ].join('#');
-          const fetchChunk = (chunkRefs: HistorySeriesRefInput[]) => client.query<{
-            history?: HistorySeriesData[];
-            publicEntityHistory?: HistorySeriesData[];
-          }>({
-            query: shared ? GET_PUBLIC_ENTITY_HISTORY : GET_HISTORY,
-            variables: shared
-              ? {
-                  shareHash: shared.shareHash, passcode: shared.passcode ?? null,
-                  series: chunkRefs, fromTs: from, toTs: to, maxPoints,
-                }
-              : { homeId: chunk.homeId, series: chunkRefs, fromTs: from, toTs: to, maxPoints },
-            // The per-series cache owns reuse. Apollo normalising every point
-            // adds work and retains a second copy of these large payloads.
-            fetchPolicy: 'no-cache',
-          });
-          const series = await inflight(dedupeKey, async () => {
-            try {
-              const result = await fetchChunk(chunk.refs);
-              return result.data?.publicEntityHistory ?? result.data?.history ?? [];
-            } catch (error) {
-              // Old cloud servers and bundled Community relays still cap at
-              // six. A rolling deployment must keep their charts working.
-              if (chunk.refs.length <= 6 || !(error instanceof Error)
-                || !error.message.includes('history queries take 1-6 series')) throw error;
-              const fallback: HistorySeriesData[] = [];
-              for (let i = 0; i < chunk.refs.length; i += 6) {
-                const result = await fetchChunk(chunk.refs.slice(i, i + 6));
-                fallback.push(...(result.data?.publicEntityHistory ?? result.data?.history ?? []));
-              }
-              return fallback;
-            }
-          });
-          for (const s of series) {
-            // Keyed by what was ASKED for, so the next view asking the same
-            // question finds it — the answer carries its own ids, which a
-            // caller has no way to guess in advance.
-            setCachedSeries(
-              seriesCacheKey(
-                shared ? JSON.stringify(['share', shared.shareHash, shared.passcode ?? null]) : chunk.homeId,
-                s.accessoryId, s.characteristicType, from, to, maxPoints,
-              ),
-              s,
-              gen,
-            );
-          }
+          const series = await fetchHistoryChunk(
+            client, { homeId: chunk.homeId, share: shared }, chunk.refs, from, to, maxPoints, gen,
+          );
           out.push(...series);
           done += chunk.refs.length;
           if (!cancelled) {
@@ -209,7 +156,7 @@ export function useMultiSeriesHistory(
           }
         }
       };
-      await Promise.all(Array.from({ length: Math.min(3, chunks.length) }, worker));
+      await Promise.all(Array.from({ length: Math.min(HISTORY_WORKERS, chunks.length) }, worker));
       return out;
     };
 

@@ -25,6 +25,8 @@ export interface HomeKitHome {
   isAdmin?: boolean | null;
 }
 
+import type { AppleHomeAnnouncement, AppleHomeBridgeReport, AppleHomeReadiness, AppleHomeThing } from '@/lib/apple-home/types';
+
 export interface HomeKitRoom {
   id: string;
   name: string;
@@ -153,12 +155,28 @@ export interface AutomationEvent {
   durationSeconds?: number;
 }
 
+/**
+ * One condition on an event trigger, as the relay reads it from HomeKit's
+ * predicate. A trigger's list is all-of; a `group` combines its parts with
+ * `operator` "or" (any one holds), "not" (none holds) or "and". Groups nest.
+ * On a characteristic condition `operator` is the comparison ("equalTo",
+ * "greaterThan", ...).
+ */
 export interface AutomationCondition {
-  type: string;
+  type: 'characteristic' | 'time' | 'significantEvent' | 'presence' | 'group' | 'unknown' | string;
   accessoryId?: string;
+  accessoryName?: string;
   characteristicType?: string;
-  comparisonOperator?: string;
+  operator?: string;
   value?: unknown;
+  beforeTime?: { hour?: number; minute?: number };
+  afterTime?: { hour?: number; minute?: number };
+  beforeEvent?: string;
+  afterEvent?: string;
+  /** Minutes after the sun event; negative is before it. */
+  offsetMinutes?: number;
+  predicateFormat?: string;
+  conditions?: AutomationCondition[];
 }
 
 export interface AutomationTrigger {
@@ -168,9 +186,13 @@ export interface AutomationTrigger {
   timeZone?: string;
   events?: AutomationEvent[];
   endEvents?: AutomationEvent[];
+  conditions?: AutomationCondition[];
   recurrences?: Array<Record<string, number>>;
   executeOnce?: boolean;
   activationState?: string;
+  /** Set by relays that read conditions as the tree they are and write groups.
+   *  Older relays flattened any-of and not into the plain list. */
+  conditionGroups?: boolean;
 }
 
 export interface HomeKitAutomation {
@@ -189,7 +211,8 @@ export interface HomeKitError {
 }
 
 export interface HomeKitEvent {
-  type: 'characteristic.updated' | 'accessory.reachability' | 'homes.updated' | 'camera_frame' | 'camera_live_state';
+  type: 'characteristic.updated' | 'accessory.reachability' | 'homes.updated' | 'camera_frame' | 'camera_live_state'
+    | 'appleHome.changed' | 'appleHome.write';
   accessoryId: string;
   // Context fields provided by native bridge for event routing
   homeId?: string;
@@ -461,6 +484,18 @@ const BRIDGE_WRITE_METHODS = new Set([
   'automation.disable',
   'settings.setLaunchAtLogin',
   'file.save',
+  // Apple Home: each of these changes what a bridge hosts, holds or says.
+  'appleHome.serveAll',
+  'appleHome.serve',
+  'appleHome.stop',
+  'appleHome.forgetHome',
+  'appleHome.rooms',
+  'appleHome.setThings',
+  'appleHome.setValue',
+  'appleHome.setPicture',
+  'appleHome.setOwnSerials',
+  'appleHome.announce',
+  'appleHome.stopAnnouncing',
 ]);
 
 /**
@@ -468,7 +503,12 @@ const BRIDGE_WRITE_METHODS = new Set([
  * `notification.requestPermission` sits on the system permission prompt until
  * it is answered, and taking a while to click it is not a fault.
  */
-const UNBOUNDED_BRIDGE_METHODS = new Set(['notification.requestPermission']);
+const UNBOUNDED_BRIDGE_METHODS = new Set([
+  'notification.requestPermission',
+  // Apple's own Add Accessory sheet: it returns when the person has finished
+  // adding the home, or closed it, and that takes as long as it takes.
+  'appleHome.addAccessory',
+]);
 
 /** The ceiling that applies to `method`, in milliseconds. */
 function bridgeTimeoutFor(method: string): number {
@@ -795,10 +835,18 @@ export const HomeKit = {
    * List automations in a home
    */
   async listAutomations(homeId: string): Promise<HomeKitAutomation[]> {
+    return (await HomeKit.listAutomationsResult(homeId)).automations;
+  },
+
+  /**
+   * The whole automations.list answer. `conditionGroups` says this Mac's app
+   * reads and writes condition groups — said even for a home with no
+   * automations, where no trigger could say it.
+   */
+  async listAutomationsResult(homeId: string): Promise<{ automations: HomeKitAutomation[]; conditionGroups?: boolean }> {
     const bridge = getNativeBridge();
     if (!bridge) throw new Error('HomeKit bridge not available');
-    const result = await bridge.call<{ automations: HomeKitAutomation[] }>('automations.list', { homeId });
-    return result.automations;
+    return bridge.call<{ automations: HomeKitAutomation[]; conditionGroups?: boolean }>('automations.list', { homeId });
   },
 
   /**
@@ -899,6 +947,171 @@ export const HomeKit = {
       return () => {};
     }
     return bridge.onEvent(handler);
+  },
+
+  // MARK: Apple Home (see lib/apple-home/types.ts, and AppleHomeManager.swift)
+  //
+  // Two unrelated jobs live behind these. Hosting a home's bridge is the
+  // relay Mac's alone. Announcing where a bridge is, and opening Apple's Add
+  // Accessory sheet, are for whichever device is inside the house: an iPhone,
+  // an iPad or a Mac. Each resolves to "not supported" on an app too old to
+  // know the method, so callers never have to catch.
+
+  /** The bridges this Mac hosts, or one of them. Null on an app that hosts none. */
+  async appleHomeStatus(homeId?: string): Promise<AppleHomeBridgeReport | { supported: boolean; bridges?: AppleHomeBridgeReport[] } | null> {
+    const bridge = getNativeBridge();
+    if (!bridge) return null;
+    try {
+      return await bridge.call('appleHome.status', homeId ? { homeId } : {});
+    } catch {
+      return null;
+    }
+  },
+
+  /**
+   * Host exactly these bridges and no others. It replaces, for the reason
+   * `automation.sync_all` does: a Mac that is standing by must host none, or
+   * two Macs claim to be the same accessory.
+   */
+  async appleHomeServeAll(bridges: unknown[], ownSerials: string[], forget: string[] = []): Promise<{ hosting: string[] }> {
+    const bridge = getNativeBridge();
+    if (!bridge) throw new Error('HomeKit bridge not available');
+    // A bridge left out of the list is stopped and kept: only one named in
+    // `forget` (a home that has since been removed) has what it kept deleted.
+    return bridge.call('appleHome.serveAll', { bridges, ownSerials, forget });
+  },
+
+  /**
+   * The room Apple Home has each of a hosted bridge's things in, by thing id.
+   * Read from HomeKit on the Mac that hosts the bridge; nothing is written.
+   * Empty where this device hosts no bridge for the home, or is too old to know.
+   */
+  async appleHomeRooms(homeId: string): Promise<Array<{ id: string; room: string | null; roomId: string | null; default?: boolean; name?: string }>> {
+    const bridge = getNativeBridge();
+    if (!bridge) return [];
+    try {
+      const answer = await bridge.call<{ rooms?: Array<{ id: string; room: string | null; roomId: string | null; default?: boolean; name?: string }> }>(
+        'appleHome.rooms', { homeId },
+      );
+      return Array.isArray(answer?.rooms) ? answer.rooms : [];
+    } catch {
+      return [];
+    }
+  },
+
+  /** Host one home's bridge, or carry on hosting it with what is now given. */
+  async appleHomeServe(serving: Record<string, unknown>): Promise<AppleHomeBridgeReport> {
+    const bridge = getNativeBridge();
+    if (!bridge) throw new Error('HomeKit bridge not available');
+    return bridge.call('appleHome.serve', serving);
+  },
+
+  async appleHomeStop(homeId: string): Promise<{ stopped: boolean }> {
+    const bridge = getNativeBridge();
+    if (!bridge) throw new Error('HomeKit bridge not available');
+    return bridge.call('appleHome.stop', { homeId });
+  },
+
+  /** Everything a home's bridge should hold, replacing what it held. */
+  async appleHomeSetThings(homeId: string, things: AppleHomeThing[]): Promise<{ shown?: string[]; error?: string }> {
+    const bridge = getNativeBridge();
+    if (!bridge) throw new Error('HomeKit bridge not available');
+    return bridge.call('appleHome.setThings', { homeId, things });
+  },
+
+  async appleHomeSetValue(homeId: string, id: string, value: unknown): Promise<{ ok?: boolean }> {
+    const bridge = getNativeBridge();
+    if (!bridge) throw new Error('HomeKit bridge not available');
+    return bridge.call('appleHome.setValue', { homeId, id, value });
+  },
+
+  /** A tile drawn again: a JPEG as base64, and optionally a second one drawn for the cropped strip. */
+  async appleHomeSetPicture(homeId: string, id: string, picture: string, glance?: string): Promise<{ ok?: boolean; error?: string }> {
+    const bridge = getNativeBridge();
+    if (!bridge) throw new Error('HomeKit bridge not available');
+    return bridge.call('appleHome.setPicture', { homeId, id, picture, glance });
+  },
+
+  /**
+   * Which serial numbers are Homecast's own bridges, so their accessories are
+   * left out of everything this device reads from a home. For a phone in
+   * Local Mode as much as for a relay.
+   */
+  async appleHomeSetOwnSerials(serials: string[]): Promise<boolean> {
+    const bridge = getNativeBridge();
+    if (!bridge) return false;
+    try {
+      await bridge.call('appleHome.setOwnSerials', { serials });
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
+  /**
+   * Say, on the network this device is on, where a home's bridge is, for
+   * `seconds`. Resolves with why not when it cannot (an app too old, or local
+   * network access refused).
+   */
+  async appleHomeAnnounce(announcement: AppleHomeAnnouncement, seconds: number): Promise<{ announcing: boolean; error?: string }> {
+    const bridge = getNativeBridge();
+    if (!bridge) return { announcing: false, error: 'Not available on this device.' };
+    try {
+      return await bridge.call('appleHome.announce', {
+        name: announcement.name, host: announcement.host, port: announcement.port, txt: announcement.txt, seconds,
+      });
+    } catch (error) {
+      return { announcing: false, error: error instanceof Error ? error.message : 'Not available on this device.' };
+    }
+  },
+
+  async appleHomeStopAnnouncing(): Promise<void> {
+    const bridge = getNativeBridge();
+    if (!bridge) return;
+    try {
+      await bridge.call('appleHome.stopAnnouncing', {});
+    } catch {
+      // An app too old to announce has nothing to stop.
+    }
+  },
+
+  /**
+   * Open Apple's own Add Accessory sheet over Homecast (iPhone and iPad).
+   * Resolves when the person has finished or closed it. Apple does not let an
+   * app hand it the setup code, so the person types that themselves.
+   */
+  async appleHomeAddAccessory(homeId?: string): Promise<{ added: boolean; cancelled?: boolean; error?: string }> {
+    const bridge = getNativeBridge();
+    if (!bridge) return { added: false, error: 'Not available on this device.' };
+    try {
+      return await bridge.call('appleHome.addAccessory', homeId ? { homeId } : {});
+    } catch (error) {
+      return { added: false, error: error instanceof Error ? error.message : 'Not available on this device.' };
+    }
+  },
+
+  /**
+   * Whether this home can be added to Apple Home from where this device is:
+   * its hub, and whether this is the network that hub is on. Null where it
+   * cannot be asked (an older app, a Mac, a browser), which is not a refusal.
+   */
+  async appleHomeReadiness(homeId?: string): Promise<AppleHomeReadiness | null> {
+    const bridge = getNativeBridge();
+    if (!bridge) return null;
+    try {
+      const said = await bridge.call<Partial<AppleHomeReadiness> & { supported?: boolean }>(
+        'appleHome.readiness', homeId ? { homeId } : {},
+      );
+      if (!said || said.supported !== true) return null;
+      return {
+        hub: said.hub === 'connected' || said.hub === 'disconnected' || said.hub === 'none' ? said.hub : 'unknown',
+        wifi: typeof said.wifi === 'boolean' ? said.wifi : null,
+        here: Array.isArray(said.here) ? said.here.filter(d => d && typeof d.name === 'string') : [],
+        matched: Array.isArray(said.matched) ? said.matched.filter(n => typeof n === 'string') : [],
+      };
+    } catch {
+      return null;
+    }
   },
 
   // MARK: Cameras (cloud-managed relay only — see CameraCaptureService.swift)

@@ -128,7 +128,9 @@ describe('CameraWidget hero', () => {
       </div>;
     }
     render(<Tile />);
-    expect(screen.getByText('Doorbell camera')).toBeTruthy();
+    // The picture is the tile: its name at the foot, no "Doorbell camera" line
+    // under it (camera tile design 1, 2026-12-04).
+    expect(screen.queryByText('Doorbell camera')).toBeNull();
     expect(request).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText(name));
     expect(await screen.findByAltText(`${name} snapshot`)).toBeTruthy();
@@ -287,7 +289,8 @@ describe('camera controls', () => {
     render(<CameraWidget {...baseProps} accessory={withControl(type, 0)} />);
     expect(screen.queryByRole('switch')).toBeNull();
     expect(screen.queryByText('Off')).toBeNull();
-    expect(screen.getByText('Camera')).toBeTruthy();
+    // Nor the other half of a power state.
+    expect(screen.queryByText('On')).toBeNull();
   });
 
   it.each([undefined, null, ''])('does not turn an unknown active value (%s) into Off', (value) => {
