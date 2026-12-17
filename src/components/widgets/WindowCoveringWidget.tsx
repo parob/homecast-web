@@ -4,12 +4,11 @@ import { Blinds, ChevronUp, ChevronDown, Square, BatteryLow, BatteryMedium, Batt
 import { Button } from '@/components/ui/button';
 import { WidgetCard } from './WidgetCard';
 import { VerticalSlider, coveringReading, withLowBattery } from './shared';
+import { CoveringPanelButtons, CoveringToggleButton } from './shared/CoveringButtons';
 import {
   coveringState,
   coveringStatusText,
   coveringStopWrite,
-  coveringToggleLabel,
-  coveringToggleTarget,
   fromOpenness,
   usesStandardPositionLogic,
 } from './shared/coveringStatus';
@@ -291,15 +290,6 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
       : 'bg-primary/20 hover:bg-primary/30 border-transparent';
   };
 
-  // Compact button: Close is colored (matching theme), Open is grey.
-  // Keyed on where it is heading, not where it is — see coveringToggleLabel.
-  const compactToggleLabel = coveringToggleLabel(covering);
-  const compactToggleTarget = coveringToggleTarget(covering);
-  const isCompactCloseButton = compactToggleLabel === 'Close';
-  const compactButtonClasses = isCompactCloseButton
-    ? (iconStyle === 'colourful' && widgetColors ? `${widgetColors.accent} hover:${widgetColors.accent}/90 text-white` : '')
-    : 'bg-zinc-200 hover:bg-zinc-300 dark:bg-zinc-700 dark:hover:bg-zinc-600 text-foreground';
-
   const statusText = coveringStatusText(isMoving, isOpening, currentPosition, !awaitingStart);
 
   /**
@@ -491,67 +481,26 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
       locationSubtitle={locationSubtitle}
       headerAction={
         hasControls && (!showExpanded) ? (
-          <Button
-            variant="default"
-            size="sm"
-            className={`h-7 px-3 text-xs font-medium transition-transform active:scale-95 ${compactButtonClasses} ${isViewOnly ? 'cursor-not-allowed' : ''}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              writeTarget(compactToggleTarget);
-            }}
+          // Keyed on where it is heading, not where it is — see coveringToggleLabel.
+          <CoveringToggleButton
+            state={covering}
+            onPress={writeTarget}
             disabled={noResponse}
-          >
-            {compactToggleLabel}
-          </Button>
+            viewOnly={isViewOnly}
+            accentClass={iconStyle === 'colourful' && widgetColors ? widgetColors.accent : undefined}
+          />
         ) : undefined
       }
     >
       {showHero && (
-        // The bar handles fine positioning; these are the two places you
-        // actually want most of the time — until it is moving, at which point
-        // the only thing you want that the bar cannot already do is halt it.
-        <div className="flex gap-2.5">
-          {isMoving ? (
-            <Button
-              variant="outline"
-              className={`h-[46px] flex-1 rounded-2xl border-0 bg-black/[0.08] text-[15px] font-semibold hover:bg-black/[0.12] ${isViewOnly ? 'cursor-not-allowed' : ''}`}
-              disabled={noResponse}
-              onClick={(e) => {
-                e.stopPropagation();
-                stopCovering();
-              }}
-            >
-              <Square className="mr-1 h-3.5 w-3.5 fill-current" />
-              Stop
-            </Button>
-          ) : (
-            <>
-              {/* Two words, Close the filled one: closing is what a blind's
-                  panel is opened for most, as in the chosen design. */}
-              <Button
-                variant="outline"
-                className={`h-[46px] flex-1 rounded-2xl border-0 bg-black/[0.08] text-[15px] font-semibold hover:bg-black/[0.12] ${isViewOnly ? 'cursor-not-allowed' : ''}`}
-                disabled={noResponse || atFullyOpen}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  writeTarget(100);
-                }}
-              >
-                Open
-              </Button>
-              <Button
-                className={`h-[46px] flex-1 rounded-2xl bg-violet-500 text-[15px] font-semibold text-white hover:bg-violet-500/90 ${isViewOnly ? 'cursor-not-allowed' : ''}`}
-                disabled={noResponse || atFullyClosed}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  writeTarget(0);
-                }}
-              >
-                Close
-              </Button>
-            </>
-          )}
-        </div>
+        <CoveringPanelButtons
+          state={covering}
+          onOpen={() => writeTarget(100)}
+          onClose={() => writeTarget(0)}
+          onStop={stopCovering}
+          disabled={noResponse}
+          viewOnly={isViewOnly}
+        />
       )}
       {showExpanded && !showHero && (
         <div className={`flex gap-2 -mt-1 ${failed ? 'animate-nudge' : ''}`}>

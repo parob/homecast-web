@@ -10,12 +10,14 @@ import { VerticalSlider } from '@/components/widgets/shared/VerticalSlider';
 import { ColorSwatchRow } from '@/components/widgets/shared/ColorSwatchRow';
 import { ColorControl } from '@/components/widgets/shared/ColorControl';
 import { mirrorMired, formatMirroredAsKelvin } from '@/components/widgets/shared/colorTemp';
-import { combineCoveringStates, coveringStateOf, coveringStatusText, standardLogicOf, fromOpenness, type CoveringState } from '@/components/widgets/shared/coveringStatus';
+import { combineCoveringStates, coveringStateOf, coveringStatusText, coveringStopWrite, standardLogicOf, fromOpenness, type CoveringState } from '@/components/widgets/shared/coveringStatus';
+import { CoveringPanelButtons, CoveringToggleButton } from '@/components/widgets/shared/CoveringButtons';
+import { endTransit } from '@/lib/transit';
 import { useTransitsVersion } from '@/hooks/useTransit';
 import { ExpandedOverlay } from '@/components/shared/ExpandedOverlay';
 // Import directly from source files to avoid circular dependency with barrel export
 import { AccessoryWidget } from '@/components/widgets/AccessoryWidget';
-import { getPrimaryServiceType } from '@/components/widgets/types';
+import { getCharacteristic, getPrimaryServiceType } from '@/components/widgets/types';
 import { getIconColor, type IconStyle, DEFAULT_ICON_COLOR } from '@/components/widgets/iconColors';
 import { WidgetColorContext, WidgetInteractionContext } from '@/components/widgets/WidgetCard';
 import { PendingRing } from '@/components/widgets/shared/PendingRing';
@@ -466,6 +468,58 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
     }
   }, [accessories, blindsShareConvention, blindsConvention, onAccessorySlider, onSlider]);
 
+  // A group of blinds nobody can move — a shared view's sensor-only copy, a
+  // bridge that publishes position and takes no orders — gets no buttons.
+  const blindsWritable = isBlindsGroup && accessories.some(a =>
+    getCharacteristic(a, 'target_position')?.isWritable === true);
+
+  /**
+   * Stop the ones that are travelling, each where it stands.
+   *
+   * There is no group write for this: every blind is somewhere different, so
+   * each is told the position it is passing through — see coveringStopWrite.
+   * The move is called off first, as on a single blind, or one that reports no
+   * position_state would go on reading as travelling to where it was sent.
+   */
+  const stopBlinds = useCallback(() => {
+    if (!onAccessorySlider) return;
+    for (const acc of accessories) {
+      if (!coveringStateOf(acc)?.moving) continue;
+      const reading = getCharacteristic(acc, 'current_position')?.value;
+      const raw = typeof reading === 'number' || typeof reading === 'string' ? Number(reading) : NaN;
+      if (Number.isNaN(raw)) continue;
+      endTransit(acc.id, 'target_position', 'stopped');
+      onAccessorySlider(acc.id, 'target_position', coveringStopWrite(raw, false).value as number);
+    }
+  }, [accessories, onAccessorySlider]);
+
+  /**
+   * The tile's one press — Open or Close — standing where a group of lights
+   * has its Off | On. A group of blinds had nothing there at all, so a closed
+   * group could only be opened by dragging the bar in its panel.
+   */
+  const blindsToggle = (className = '') => blinds && blindsWritable && !editMode && (
+    <div
+      className={`relative shrink-0 ${className} ${effectiveDisabled ? 'pointer-events-none' : ''}`}
+      onClick={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      <CoveringToggleButton
+        state={blinds}
+        onPress={commitBlindsOpenness}
+        disabled={allNoResponse}
+        viewOnly={effectiveDisabled && !allNoResponse}
+        accentClass={iconStyle === 'colourful' ? getIconColor('window_covering')?.accent : undefined}
+      />
+      {effectiveDisabled && effectiveOnDisabledClick && (
+        <div
+          className="absolute inset-0 z-50 pointer-events-auto cursor-default"
+          onClick={(e) => { e.stopPropagation(); effectiveOnDisabledClick(); }}
+        />
+      )}
+    </div>
+  );
+
   /** The blind drawn as itself: colour is material, hanging from the top. */
   const blindsReadout = (coverageValue: number) => {
     const open = Math.round(100 - coverageValue);
@@ -695,6 +749,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                     }
                   </div>
                 </PendingRing>
+                {blindsToggle('scale-90 origin-top-right')}
                 {!isBlindsGroup && !editMode && (
                   <div
                     className={`relative shrink-0 scale-90 origin-top-right ${effectiveDisabled ? 'pointer-events-none' : ''}`}
@@ -782,6 +837,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                 </CardDescription>
               </div>
             </div>
+            {blindsToggle()}
             {!isBlindsGroup && !editMode && (
               <div
                 className={`relative shrink-0 ${effectiveDisabled ? 'pointer-events-none' : ''}`}
@@ -1128,6 +1184,20 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
               </div>
             )}
           </div>
+          {blinds && blindsWritable && (
+            // Under the bar, as on a single blind's panel.
+            <div className="mt-[14px]">
+              <CoveringPanelButtons
+                state={blinds}
+                onOpen={() => commitBlindsOpenness(100)}
+                onClose={() => commitBlindsOpenness(0)}
+                onStop={onAccessorySlider ? stopBlinds : undefined}
+                disabled={allNoResponse}
+                viewOnly={effectiveDisabled && !allNoResponse}
+                onDark={groupOnDark}
+              />
+            </div>
+          )}
           {isLightsGroup && groupOn && hasColorControl && (
             <div className="mt-[14px] space-y-[12px]">
               <ColorSwatchRow
