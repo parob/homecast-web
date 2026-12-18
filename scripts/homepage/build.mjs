@@ -149,9 +149,6 @@ const hooks={
  ],
  // Match the app's grouped selection in the pinned preview. StepRow is
  // shared by triggers, conditions, actions, run history and nested paths.
- 'components/automation-editor/panels/OutlineView.tsx':[
-  ["selected ? 'bg-primary/5 ring-2 ring-inset ring-primary'", "selected ? 'bg-primary/10'"]
- ],
  'components/scenes/ScenesSection.tsx':[
   ["{ kind: 'scene'; id: string } | { kind: 'action'; id: HomeActionId } | null\n  >(null);",`{ kind: 'scene'; id: string } | { kind: 'action'; id: HomeActionId } | null
   >(['scene','webScene'].includes(window.__EXAMPLE__.view)?{kind:'scene',id:'scene-night'}:null);`]
