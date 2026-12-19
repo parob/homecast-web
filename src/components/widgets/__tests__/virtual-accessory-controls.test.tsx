@@ -1280,6 +1280,37 @@ describe('compact tile actions', () => {
     expect(writes).toEqual([['c-virtual_mode', 'virtual_mode', 'Running']]);
   });
 
+  // The small tile showed a slider's value and made you open it to move it.
+  it('slides a slider without opening the tile', () => {
+    cleanup();
+    const writes: unknown[][] = [];
+    const props = compactProps('virtual_number', { virtualControl: 'slider', virtualUnit: '°C' }, (...a) => writes.push(a));
+    Object.assign((props.accessory as never as { services: { characteristics: Record<string, unknown>[] }[] }).services[0].characteristics[0],
+      { value: 20, minValue: 19, maxValue: 21, stepValue: 1 });
+    let opened = 0;
+    render(<div onClick={() => { opened++; }}><VirtualAccessoryWidget {...props} /></div>);
+
+    const thumb = screen.getByRole('slider', { name: 'Set Test Value' }) as HTMLInputElement;
+    expect([thumb.min, thumb.max, thumb.value]).toEqual(['19', '21', '20']);
+
+    // The reading follows the thumb while it is held; the write waits for release.
+    fireEvent.change(thumb, { target: { value: '21' } });
+    expect(screen.getAllByText('21°C').length).toBeGreaterThan(0);
+    expect(writes).toEqual([]);
+    fireEvent.mouseUp(thumb);
+    fireEvent.click(thumb);
+
+    expect(writes).toEqual([['c-virtual_number', 'virtual_number', 21]]);
+    // Dragging is not pressing the tile: the dashboard opens one from a click.
+    expect(opened).toBe(0);
+  });
+
+  it('gives a typed number no compact control', () => {
+    cleanup();
+    render(<VirtualAccessoryWidget {...compactProps('virtual_number', {}, () => {})} />);
+    expect(screen.queryByRole('slider')).toBeNull();
+  });
+
   it('gives text no compact control — it needs the room', () => {
     cleanup();
     render(<VirtualAccessoryWidget {...compactProps('virtual_text', {}, () => {})} />);

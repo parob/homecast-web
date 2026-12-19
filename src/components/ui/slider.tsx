@@ -32,6 +32,8 @@ interface SliderProps {
    * change sets something else off.
    */
   commitMode?: 'live' | 'release';
+  /** Names the control where no visible label does. */
+  'aria-label'?: string;
 }
 
 const Slider = React.forwardRef<HTMLInputElement, SliderProps>(

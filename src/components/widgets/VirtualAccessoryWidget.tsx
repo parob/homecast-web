@@ -11,6 +11,7 @@ import { WidgetCard, useWidgetColors } from './WidgetCard';
 import { cn } from '@/lib/utils';
 import type { TileReading } from './shared/TileReading';
 import { SliderControl } from './shared/SliderControl';
+import { Slider } from '@/components/ui/slider';
 import { VerticalSlider } from './shared/VerticalSlider';
 import { WidgetProps, parseCharacteristicValue } from './types';
 import { useBackgroundContext } from '@/contexts/BackgroundContext';
@@ -510,7 +511,9 @@ export const VirtualAccessoryWidget: React.FC<WidgetProps> = memo((props) => {
       // `2026-07-31T15:25` about a field that says `31/07/2026, 15:25`.
       ? formatStored(value, meta.virtualHasDate !== false, meta.virtualHasTime !== false)
       : charType === 'virtual_number'
-        ? formatNumber(value, unit)
+        // While a slider is held the reading is where the thumb is, on the
+        // small tile as in the open panel.
+        ? formatNumber(dragNumber !== null ? tidy(dragNumber, sliderStep) : value, unit)
         : formatValue(charType, value);
   const control = readOnly || showSliderHero ? undefined : renderControl();
 
@@ -660,6 +663,37 @@ export const VirtualAccessoryWidget: React.FC<WidgetProps> = memo((props) => {
             >
               <Plus className="h-3 w-3" />
             </button>
+          </span>
+        );
+
+      case 'virtual_number':
+        // A slider slides wherever it is drawn. Asked for directly (Rob,
+        // 2026-12-19): the small tile showed the value and made you open it
+        // to move it, which is not what the word promises.
+        if (!isSlider) return undefined;
+        return (
+          <span
+            className="flex h-7 w-[112px] items-center"
+            // Dragging is not pressing the tile, and not picking it up either.
+            onClick={e => e.stopPropagation()}
+            onTouchStart={e => e.stopPropagation()}
+          >
+            <Slider
+              aria-label={`Set ${accessory.name}`}
+              value={[Number.isFinite(numeric) ? numeric : sliderMin!]}
+              min={sliderMin}
+              max={sliderMax}
+              step={sliderStep}
+              // One write, on release, as the open panel's bar does.
+              commitMode="release"
+              onValueChange={v => setDragNumber(v[0])}
+              onValueCommit={v => {
+                setDragNumber(null);
+                set(clamp(tidy(v[0], sliderStep), { minValue: sliderMin, maxValue: sliderMax }));
+              }}
+              trackColorClass={iconStyle === 'colourful' ? virtualColors.sliderTrack : undefined}
+              trackBgClass={onDark ? 'bg-white/25' : 'bg-black/10'}
+            />
           </span>
         );
 
