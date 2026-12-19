@@ -25,10 +25,19 @@ interface SliderProps {
   trackFillStyle?: React.CSSProperties;
   /** Inline styles for the track background */
   trackBgStyle?: React.CSSProperties;
+  /**
+   * When to hand the value over. 'live' (the default) commits every 500ms
+   * while the thumb is held, which is what makes a bulb follow the drag;
+   * 'release' commits once, when it is let go — for a value whose every
+   * change sets something else off.
+   */
+  commitMode?: 'live' | 'release';
+  /** Names the control where no visible label does. */
+  'aria-label'?: string;
 }
 
 const Slider = React.forwardRef<HTMLInputElement, SliderProps>(
-  ({ className, value, defaultValue, min = 0, max = 100, step = 1, disabled, onValueChange, onValueCommit, trackColorClass, thumbColorClass, trackBgClass, fixedGradient, size = 'default', trackFillStyle, trackBgStyle, ...props }, ref) => {
+  ({ className, value, defaultValue, min = 0, max = 100, step = 1, disabled, onValueChange, onValueCommit, trackColorClass, thumbColorClass, trackBgClass, fixedGradient, size = 'default', trackFillStyle, trackBgStyle, commitMode = 'live', ...props }, ref) => {
     const externalValue = value?.[0] ?? defaultValue?.[0] ?? min;
     const [internalValue, setInternalValue] = React.useState(externalValue);
     const [isDragging, setIsDragging] = React.useState(false);
@@ -45,7 +54,7 @@ const Slider = React.forwardRef<HTMLInputElement, SliderProps>(
 
     // Set up interval to commit value every 500ms while dragging
     React.useEffect(() => {
-      if (isDragging) {
+      if (isDragging && commitMode === 'live') {
         intervalRef.current = setInterval(() => {
           if (lastCommittedRef.current !== internalValue) {
             lastCommittedRef.current = internalValue;
@@ -63,7 +72,7 @@ const Slider = React.forwardRef<HTMLInputElement, SliderProps>(
           clearInterval(intervalRef.current);
         }
       };
-    }, [isDragging, internalValue, onValueCommit]);
+    }, [isDragging, internalValue, onValueCommit, commitMode]);
 
     const displayValue = isDragging ? internalValue : externalValue;
     const percentage = ((displayValue - min) / (max - min)) * 100;
@@ -75,7 +84,7 @@ const Slider = React.forwardRef<HTMLInputElement, SliderProps>(
       onValueChange?.([newValue]);
     };
 
-    const handleCommit = (e: React.MouseEvent<HTMLInputElement> | React.TouchEvent<HTMLInputElement>) => {
+    const handleCommit = (e: React.MouseEvent<HTMLInputElement> | React.TouchEvent<HTMLInputElement> | React.KeyboardEvent<HTMLInputElement>) => {
       const newValue = parseFloat((e.target as HTMLInputElement).value);
       setIsDragging(false);
       // Always commit final value on release
@@ -99,6 +108,9 @@ const Slider = React.forwardRef<HTMLInputElement, SliderProps>(
           onChange={handleChange}
           onMouseUp={handleCommit}
           onTouchEnd={handleCommit}
+          // The arrow keys have no release of a pointer to commit on, and with
+          // no interval running nothing else would ever hand the value over.
+          onKeyUp={commitMode === 'release' ? (e) => { if (isDragging) handleCommit(e); } : undefined}
           className="absolute w-full h-full opacity-0 z-10"
           style={{ cursor: cursorStyle }}
           {...props}

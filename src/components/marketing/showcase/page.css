@@ -111,8 +111,8 @@ figcaption{justify-content:center;text-align:center;gap:8px;font-size:14px;color
 .inRoom{position:absolute;left:27.38%;top:17.81%;width:36.28%;height:19.04%;border-radius:6.3% / 12.5%;overflow:hidden;pointer-events:none}
 .screen .inRoom img{top:50%;left:50%;height:150%;width:auto;max-width:none;transform:translate(-50%,-50%);aspect-ratio:16/9}
 @media(hover:hover) and (prefers-reduced-motion:no-preference){
- .screen,#guestSwitch{transition:transform .24s}
- .screen:hover,#guestSwitch:hover{transform:translateY(-2px)}
+ .screen{transition:transform .24s}
+ .screen:hover{transform:translateY(-2px)}
 }
 
 .wrap{width:min(86%,var(--max));margin-inline:auto}
@@ -134,11 +134,16 @@ figcaption{justify-content:center;text-align:center;gap:8px;font-size:14px;color
 .section figcaption{margin:19px auto 0}
 .tile-links{gap:24px;flex-wrap:wrap}
 .tile-links .textlink{font-size:14px}
-.guest-demo{text-align:center;display:grid;grid-template-rows:222px}
-#guestSwitch{position:relative;display:block;margin:auto;overflow:hidden;width:min(55%,264px);aspect-ratio:204/118;border-radius:13.65% / 23.6%;box-shadow:0 2px 5px #18284408,0 14px 34px -13px #16253538}
-#guestSwitch img{position:absolute;top:0;left:0;width:549.02%;max-width:none;transform:translate(-2.67857%,-34%);transition:opacity .18s}
-#guestSwitch[data-kind=slider] img{transform:translate(-21.785714%,-42.125%)}
-#guestSwitch[data-active=false] img+img{opacity:0}
+/* The stage is the demo home's wallpaper: a glass tile has nothing to show
+   through on a white page. The frame inside is laid out at 360 by 468 and
+   scaled to this box, which is tall enough for the panel a tile opens. */
+.widget-demo{display:grid;place-items:center}
+#accessoryWidget{position:relative;overflow:hidden;width:min(100%,360px);aspect-ratio:360/468;border-radius:30px;isolation:isolate;
+ background:linear-gradient(168deg,#2a8f9c,#55b3b6 38%,#cfd6d2 62%,#e3c9b9);
+ box-shadow:0 0 0 1px #1721320b,0 6px 15px -9px #121d2b19,0 18px 44px -16px #141d322c}
+#accessoryWidget iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0}
+#accessoryWidget[aria-busy=true] iframe{visibility:hidden}
+.widgetLoading{position:absolute;inset:0;display:grid;place-content:center;font-size:14px;color:#fffffff0}
 #tilePicture{--height:315px}
 #tiles figcaption{gap:10px;margin-top:12px;container-type:inline-size}
 #styles button{display:grid;place-items:center;width:36px;height:44px}
@@ -283,7 +288,6 @@ footer.bar{flex-wrap:wrap;gap:25px;border-top:1px solid var(--line);padding:38px
  .switches button{min-height:44px}
  .textlink{min-height:44px}
  .tile-links,.story>.textlink{margin-top:10px}
- #guestSwitch{width:min(60%,224px)}
  #devices figure{--device-height:600px}
  #history figure{min-height:min(78vw,440px)}
  #recordPicture{--height:min(78vw,440px)}
@@ -513,6 +517,8 @@ footer.bar{flex-wrap:wrap;gap:25px;border-top:1px solid var(--line);padding:38px
  #agent .split,#devices .split,#history .split{padding-block:46px}
  #devices .split{gap:22px}
  #agentPicture{width:calc(100vw - 24px);margin-inline:calc(50% - 50vw + 12px)}
+ /* Full size on a phone: scaled into the column, its switches were a third smaller than the app's. */
+ #accessoryWidget{width:min(360px,100vw - 24px);margin-inline:calc(50% - min(180px,50vw - 12px))}
 }
 
 /* Tablet controls and switching */
@@ -1452,15 +1458,6 @@ span.levelGlyph{pointer-events:none}
  0%,38%{outline-color:#4696ff;box-shadow:0 0 0 6px #4592ff24}
  100%{outline-color:transparent;box-shadow:none}
 }
-#modeSample{
- --u:.47px;color:white;border-radius:22px;width:170px;padding:15px 12px;margin:auto auto 0;
- background:linear-gradient(154deg,#606061,#484847 60%,#41413f);
- font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;
- box-shadow:0 2px 5px #18284408,0 14px 34px -13px #16253538
-}
-#modeSample h3{font-size:16px;line-height:1.2;font-weight:600;letter-spacing:-.03em}
-#modeSample p{margin:3px 0 12px;font-size:12px;line-height:1.2;font-weight:600;color:#ffffffc2}
-#modeSample b{font-size:12px}
 @media(prefers-reduced-motion:reduce){
  .modeHandle{transition:none}
  #demo.switched .homeModes.featureFocus{animation:none}

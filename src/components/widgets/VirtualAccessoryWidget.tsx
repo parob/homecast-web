@@ -10,6 +10,9 @@ import {
 import { WidgetCard, useWidgetColors } from './WidgetCard';
 import { cn } from '@/lib/utils';
 import type { TileReading } from './shared/TileReading';
+import { SliderControl } from './shared/SliderControl';
+import { Slider } from '@/components/ui/slider';
+import { VerticalSlider } from './shared/VerticalSlider';
 import { WidgetProps, parseCharacteristicValue } from './types';
 import { useBackgroundContext } from '@/contexts/BackgroundContext';
 import { useTileTone } from './useTileTone';
@@ -302,6 +305,7 @@ interface VirtualAccessoryShape {
   virtualDurationMs?: number;
   virtualFinishedAt?: number;
   virtualControl?: string;
+  virtualUnit?: string;
   /**
    * Pre-rename spellings, read but never written — the same inbound-alias
    * pattern `power_state` uses. In cloud mode the relay's WebView keeps its
@@ -382,6 +386,25 @@ export const VirtualAccessoryWidget: React.FC<WidgetProps> = memo((props) => {
 
   const numeric = Number(value);
   const step = char?.stepValue ?? 1;
+  // A number its author asked to have drawn as a slider. From the definition
+  // the browser holds in preference to the relay's copy, for the reason a
+  // timer's duration is: the relay's bundle is as old as its last restart.
+  const numberDefinition = definition?.type === 'input_number' ? definition : undefined;
+  const unit = charType === 'virtual_number' ? (numberDefinition?.unit ?? meta.virtualUnit ?? '') : '';
+  const sliderMin = numberDefinition?.min ?? char?.minValue;
+  const sliderMax = numberDefinition?.max ?? char?.maxValue;
+  // A slider needs two ends. Without them — a source that carries no bounds —
+  // the field is the control that still works.
+  const isSlider = charType === 'virtual_number'
+    && (numberDefinition?.control ?? meta.virtualControl) === 'slider'
+    && typeof sliderMin === 'number' && typeof sliderMax === 'number' && sliderMax > sliderMin;
+  const sliderStep = numberDefinition?.step && numberDefinition.step > 0 ? numberDefinition.step : step;
+  // Where the finger is while it is down, so the panel's reading follows the
+  // drag rather than the last write.
+  const [dragNumber, setDragNumber] = React.useState<number | null>(null);
+  // The open panel's one tall control, as a light's brightness or a fan's
+  // speed has. Not offered read-only: a bar that will not move is not a slider.
+  const showSliderHero = isSlider && !!expanded && !compact && !readOnly;
   // From the live poll in preference to the characteristic. A virtual state
   // change announces onto the engine's own trigger bus, not outward to
   // clients, so `value` is only as fresh as the last accessories.list —
@@ -487,8 +510,12 @@ export const VirtualAccessoryWidget: React.FC<WidgetProps> = memo((props) => {
       // Read the same way the field writes it, or the collapsed tile says
       // `2026-07-31T15:25` about a field that says `31/07/2026, 15:25`.
       ? formatStored(value, meta.virtualHasDate !== false, meta.virtualHasTime !== false)
-      : formatValue(charType, value);
-  const control = readOnly ? undefined : renderControl();
+      : charType === 'virtual_number'
+        // While a slider is held the reading is where the thumb is, on the
+        // small tile as in the open panel.
+        ? formatNumber(dragNumber !== null ? tidy(dragNumber, sliderStep) : value, unit)
+        : formatValue(charType, value);
+  const control = readOnly || showSliderHero ? undefined : renderControl();
 
   // The tile's reading. A timer that has run out says so in two parts, so the
   // time it finished is not cut off at the size the reading is set in.
@@ -500,6 +527,31 @@ export const VirtualAccessoryWidget: React.FC<WidgetProps> = memo((props) => {
 
   return (
     <WidgetCard
+      hero={showSliderHero ? (
+        <div className="h-[260px] w-[128px]">
+          <VerticalSlider
+            bare
+            value={Number.isFinite(numeric) ? numeric : sliderMin!}
+            min={sliderMin}
+            max={sliderMax}
+            step={sliderStep}
+            // One write, on release. Automations read this value, and every
+            // one of the positions a drag passes through would have run them.
+            commitMode="release"
+            onCommit={v => set(clamp(tidy(v, sliderStep), { minValue: sliderMin, maxValue: sliderMax }))}
+            onDragChange={setDragNumber}
+            icon={SlidersHorizontal}
+            label={accessory.name}
+            fillClassName="bg-blue-400/80"
+            trackClassName="bg-black/10"
+            className="h-full text-slate-900"
+          />
+        </div>
+      ) : undefined}
+      panel={showSliderHero ? 'tall' : undefined}
+      panelReading={showSliderHero && dragNumber !== null
+        ? { value: formatNumber(tidy(dragNumber, sliderStep), unit) }
+        : undefined}
       title={accessory.name}
       subtitle={display}
       reading={reading}
@@ -614,6 +666,37 @@ export const VirtualAccessoryWidget: React.FC<WidgetProps> = memo((props) => {
           </span>
         );
 
+      case 'virtual_number':
+        // A slider slides wherever it is drawn. Asked for directly (Rob,
+        // 2026-12-19): the small tile showed the value and made you open it
+        // to move it, which is not what the word promises.
+        if (!isSlider) return undefined;
+        return (
+          <span
+            className="flex h-7 w-[112px] items-center"
+            // Dragging is not pressing the tile, and not picking it up either.
+            onClick={e => e.stopPropagation()}
+            onTouchStart={e => e.stopPropagation()}
+          >
+            <Slider
+              aria-label={`Set ${accessory.name}`}
+              value={[Number.isFinite(numeric) ? numeric : sliderMin!]}
+              min={sliderMin}
+              max={sliderMax}
+              step={sliderStep}
+              // One write, on release, as the open panel's bar does.
+              commitMode="release"
+              onValueChange={v => setDragNumber(v[0])}
+              onValueCommit={v => {
+                setDragNumber(null);
+                set(clamp(tidy(v[0], sliderStep), { minValue: sliderMin, maxValue: sliderMax }));
+              }}
+              trackColorClass={iconStyle === 'colourful' ? virtualColors.sliderTrack : undefined}
+              trackBgClass={onDark ? 'bg-white/25' : 'bg-black/10'}
+            />
+          </span>
+        );
+
       case 'virtual_mode': {
         // Three short words is the most a tile header holds. "Idle / Running /
         // Cancelled" is also three, and it ran off the edge — so the labels are
@@ -687,9 +770,29 @@ export const VirtualAccessoryWidget: React.FC<WidgetProps> = memo((props) => {
       }
 
       case 'virtual_number':
-        // Always a field. Nudging to a number you already know is a punishment
-        // — reaching 40 was forty presses — and a number helper exists to hold
-        // a value someone has in mind, not one they arrive at by degrees.
+        // A slider where its author chose one: a range you move through by
+        // feel. The open panel has the tall bar instead (the hero above); this
+        // is the same control for a tile drawn at full size in the grid.
+        if (isSlider) {
+          return (
+            <SliderControl
+              label={accessory.name}
+              value={Number.isFinite(numeric) ? numeric : sliderMin!}
+              min={sliderMin}
+              max={sliderMax}
+              step={sliderStep}
+              formatValue={v => formatNumber(tidy(v, sliderStep), unit)}
+              // One write, on release: automations read this value, and each
+              // position a drag passes through would have run them.
+              commitMode="release"
+              onCommit={v => set(clamp(tidy(v, sliderStep), { minValue: sliderMin, maxValue: sliderMax }))}
+            />
+          );
+        }
+        // Otherwise a field. Nudging to a number you already know is a
+        // punishment — reaching 40 was forty presses — and a number helper
+        // exists to hold a value someone has in mind, not one they arrive at
+        // by degrees.
         return (
           <VirtualNumberField
             label={accessory.name}
@@ -1202,6 +1305,36 @@ function clamp(v: number, char?: { minValue?: number; maxValue?: number }): numb
   if (typeof char?.minValue === 'number') out = Math.max(char.minValue, out);
   if (typeof char?.maxValue === 'number') out = Math.min(char.maxValue, out);
   return out;
+}
+
+/**
+ * A slider's value, free of the dust floating-point steps leave behind: a
+ * step of 0.1 walked up from 19 arrives at 20.900000000000002.
+ */
+function tidy(v: number, step: number): number {
+  return Number(v.toFixed(decimalsOf(step)));
+}
+
+function decimalsOf(step: number): number {
+  const text = String(step);
+  const dot = text.indexOf('.');
+  return dot < 0 ? 0 : Math.min(6, text.length - dot - 1);
+}
+
+/**
+ * A number with its unit, as the tile reads it: "21°C", "40%", "3 kWh".
+ *
+ * A sign that belongs to the number is set against it; a word gets a space.
+ * No unit, no change — the value alone, exactly as it was drawn before. The
+ * value is never rounded to the step here: a typed number is whatever was
+ * typed, and only a slider's own positions are snapped (by `tidy`, before).
+ */
+function formatNumber(value: unknown, unit: string): string {
+  if (value === undefined || value === null || value === '') return '—';
+  const n = Number(value);
+  const text = Number.isFinite(n) ? String(Number(n.toFixed(6))) : String(value);
+  if (!unit) return text;
+  return /^[°%′″]/.test(unit) ? `${text}${unit}` : `${text} ${unit}`;
 }
 
 function formatValue(charType: string, value: unknown): string {

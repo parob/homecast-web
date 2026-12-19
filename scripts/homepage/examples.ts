@@ -1,5 +1,5 @@
 import {demoCameraFrame} from '@/demo/cameras'
-import week from "./week.js?raw"
+import {exampleProgram} from './designs'
 import {defaultVirtualAccessory} from '@/automation/virtual-accessories/catalogue'
 import {HOME_ID} from '@/demo/fixtures'
 import {demoAddHcAutomation,demoGraphQL,demoSaveTile,demoTile,demoDeleteTile,DEMO_TILES_CHANGED,demoSandbox} from '@/demo/backend'
@@ -14,7 +14,7 @@ const requests={
 const helper={
  setup:{ ...defaultVirtualAccessory('input_boolean','',HOME_ID,'Guest Mode'),appleHome:true },
  modeSetup:{ ...defaultVirtualAccessory('input_select','',HOME_ID,'Home Mode'),appleHome:true },
- targetSetup:{ ...defaultVirtualAccessory('input_number','',HOME_ID,'Comfort target'),min:19,max:21,initialValue:20,unit:'°C',appleHome:true }
+ targetSetup:{ ...defaultVirtualAccessory('input_number','',HOME_ID,'Comfort target'),min:19,max:21,initialValue:20,unit:'°C',control:'slider',appleHome:true }
 }
 const checks={
  outline:['Bedtime check',{type:'time',at:'23:00'},'Bedtime check','The bedside lamp is still on.'],
@@ -55,9 +55,10 @@ export function prepare(){
  ]){
   const tile=readyMadeTile(key)!
   demoSaveTile({id,homeId:HOME_ID,roomId,name:tile.name,nameIsAutomatic:true,
-   kind:'program',appleHome:true,appearance:NEW_TILE_APPEARANCE,
+   // The graph is the page's opening example, in the style it opens on.
+   kind:'program',appleHome:true,appearance:key==='home-temperature'?{theme:'daybreak'}:NEW_TILE_APPEARANCE,
    ...(roomId&&key==='room-now'?{settings:{room:roomId}}:{}),
-   program:{source:tile.source,readyMade:tile.id}})
+   program:exampleProgram(key)})
  }
  state.helper=helper[view]
  state.requests=requests[view]||[]
@@ -94,10 +95,10 @@ export function prepare(){
   }
   demoAddHcAutomation(state.routine)
  }
- if(state.shared||state.thread||['desktop','mobile','hero','inline'].includes(view)){
+ if(state.shared||state.thread||state.widgets||['desktop','mobile','hero','inline'].includes(view)){
   const controls=[{...helper.setup,id:'guest-demo'},
    {...helper.modeSetup,id:'mode-demo'},
-   {...helper.targetSetup,id:'target-demo',control:'slider'}]
+   {...helper.targetSetup,id:'target-demo'}]
   for(const item of controls)demoGraphQL('SaveVirtualAccessory',{homeId:HOME_ID,accessoryId:item.id,data:JSON.stringify(item)})
  }
  if(view==='done'||view==='webDone'){
@@ -107,9 +108,8 @@ export function prepare(){
  if(view==='tile'){
   const id=program==='week'?'home-temperature':program
   const preset=readyMadeTile(id)!
-  const source=program==="week"?week:preset.source
   state.tile={id:'preview-tile',name:preset.name,homeId:HOME_ID,kind:'program',appleHome:true,
-    appearance:theme?{theme}:NEW_TILE_APPEARANCE,program:{source,...(program==='week'?{basedOn:id}:{readyMade:id})}}
+    appearance:theme?{theme}:NEW_TILE_APPEARANCE,program:exampleProgram(program)}
   demoSaveTile(state.tile)
  }
  if(state.shared){
@@ -186,7 +186,7 @@ function agentTile(change:string){
   program:change==='week'?{source,basedOn:key}:{source:preset.source,readyMade:key}})
 }
 
-function connectDashboards(){
+export function connectDashboards(){
  const sources=()=>demoSandbox.accessories().filter(a=>a.homeId===HOME_ID)
  const keys=['motion_detected','heating_cooling_target','virtual_number','virtual_mode','current_temperature','current_position','lock_current_state','mute','power_state','brightness','color_temperature','hue','saturation','target_temperature','target_position','lock_target_state','active','volume']
  const entries=({id,name,roomName})=>keys

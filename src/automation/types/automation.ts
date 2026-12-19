@@ -660,12 +660,13 @@ export interface NumberVirtualAccessory extends BaseVirtualAccessory {
   initialValue?: number;
   unit?: string;
   /**
-   * How the dashboard offers to change it. Steppers suit a small range you
-   * nudge; a field suits a wide one you know the value for — clicking + forty
-   * times to reach 40 is not a control, it's a punishment. Defaults to
-   * 'stepper', which is what it has always done.
+   * How the dashboard offers to change it. A slider suits a range you move
+   * through by feel (a comfort temperature, a volume); a field suits a value
+   * you already know. 'stepper' is what older definitions hold and is drawn as
+   * the field — nudging to 40 one press at a time was a punishment, not a
+   * control. Absent means the field.
    */
-  control?: 'stepper' | 'field';
+  control?: 'stepper' | 'field' | 'slider';
 }
 
 export interface ModeVirtualAccessory extends BaseVirtualAccessory {

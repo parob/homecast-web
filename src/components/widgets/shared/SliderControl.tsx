@@ -22,6 +22,8 @@ interface SliderControlProps {
   fixedGradient?: boolean;
   /** Override for the expanded (large) sizing; defaults to the WidgetCard context */
   expanded?: boolean;
+  /** 'release' commits once, on letting go, rather than as the thumb moves. */
+  commitMode?: 'live' | 'release';
 }
 
 export const SliderControl: React.FC<SliderControlProps> = ({
@@ -42,6 +44,7 @@ export const SliderControl: React.FC<SliderControlProps> = ({
   trackColorClass: trackColorClassProp,
   fixedGradient,
   expanded,
+  commitMode,
 }) => {
   const [dragging, setDragging] = useState<number | null>(null);
   const { colors, isOn, iconStyle, expanded: ctxExpanded } = useWidgetColors();
@@ -92,6 +95,7 @@ export const SliderControl: React.FC<SliderControlProps> = ({
           thumbColorClass={thumbColorClass}
           trackBgClass={trackBgClass}
           fixedGradient={fixedGradient}
+          commitMode={commitMode}
         />
         {IconRight && <IconRight className={`${iconSizeClass} shrink-0`} />}
       </div>

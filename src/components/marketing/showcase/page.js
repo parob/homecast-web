@@ -14,7 +14,7 @@ function observe(Observer,...args){
  signal.addEventListener('abort',()=>observer.disconnect());
  return observer;
 }
-let applyLocalControl,showAgentExample;
+let showAgentExample,showWidget;
 const $=selector=>page.querySelector(selector);
 const all=selector=>Array.from(page.querySelectorAll(selector));
 const icon=name=>'<svg aria-hidden="true"><use href="#glyph-'+name+'"/></svg>';
@@ -37,9 +37,9 @@ function displayLiveTile(theme,key,data){
   button.title=data.label;
  }
 }
-function updateDefaultPicture(data){
+function updateDefaultPicture(data,theme){
  const key={'tile-doors':'doors','tile-temperature':'roomNow','tile-home':'lights','demo-tile-temperature':'day'}[data.id];
- if(key)displayLiveTile('ember',key,data);
+ if(key)displayLiveTile(theme,key,data);
 }
 const ratios={home:792/768,native:792/768,history:1120/910,bed:403/705,night:403/705,checked:403/705,chart:403/905};
 for(const theme of Object.keys(looks)){
@@ -153,56 +153,30 @@ function bindModeSwitches(container,choose){
   ignoreClick=null;
  });
 }
+// Each example is the app's own widget for that accessory, shown one at a
+// time in a frame. It shares the sample home's readings with the windows above.
 const controls={
  switch:{
-  name:'Guest Mode',setup:'setup',images:['guestOff','guestOn'],
+  id:'guest-demo',name:'Guest Mode',
   example:'Let several routines check one on/off setting. With Guest Mode on, bedtime routines can skip the guest room lights.'
  },
  mode:{
-  name:'Home Mode',setup:'modeSetup',
-  example:'Choose from modes you define. Switching from Home to Away can lower the heating and turn off the lights.',
-  actions:['Switch to Away','Switch to Home']
+  id:'mode-demo',name:'Home Mode',
+  example:'Choose from modes you define. Switching from Home to Away can lower the heating and turn off the lights.'
  },
  slider:{
-  name:'Comfort target',setup:'targetSetup',images:['targetLow','targetHigh'],
-  example:'Set a value that several automations use. One temperature slider can set the heating target for two rooms.',
-  actions:['Raise target to 21 °C','Lower target to 20 °C']
+  id:'target-demo',name:'Comfort target',
+  example:'Set a value that several automations use. One temperature slider can set the heating target for two rooms.'
  }
 };
-const guestSwitch=$('#guestSwitch');
-const modeSample=$('#modeSample');
-modeSample.innerHTML='<h3>Home Mode</h3><p>1 On • 1 Off</p>'+modeSwitches(['Home','Away']);
-bindModeSwitches(modeSample,index=>{
- setControl(index===1);
- applyLocalControl?.(index===1);
-});
+const widgetBox=$('#accessoryWidget');
 function showAccessory(kind){
  const control=controls[kind];
- guestSwitch.dataset.kind=kind;
- if(kind==='switch')guestSwitch.setAttribute('role','switch');
- else guestSwitch.removeAttribute('role');
- modeSample.hidden=kind!=='mode';
- guestSwitch.hidden=kind==='mode';
- if(control.images)guestSwitch.querySelectorAll('img').forEach((img,i)=>img.src=src(control.images[i]));
+ widgetBox.dataset.kind=kind;
  $('#accessoryExample').textContent=control.example;
  action($('#setupLink'),'helper',control.name);
- setControl(false);
- if(applyLocalControl)applyLocalControl();
+ showWidget?.(control.id);
 }
-function setControl(active){
- const kind=guestSwitch.dataset.kind;
- const {name,actions}=controls[kind];
- const i=Number(active);
- guestSwitch.dataset.active=String(active);
- if(kind==='mode')markMode(modeSample.querySelector('.homeModes'),i);
- if(kind==='switch')guestSwitch.setAttribute('aria-checked',String(active));
- else guestSwitch.removeAttribute('aria-checked');
- guestSwitch.setAttribute('aria-label',kind==='switch'?name:actions[i]);
-}
-guestSwitch.onclick=()=>{
- setControl(guestSwitch.dataset.active!=='true');
- applyLocalControl?.(guestSwitch.dataset.active==='true');
-};
 
 // The tile and its colour choices come from the Homecast renderer.
 // The section illustrates the choice in place until the visitor opens the demo.
@@ -616,11 +590,6 @@ function createAppleDemo(root,bridge){
   refresh();
  }
  function refresh(){
-  if(guestSwitch.dataset.kind){
-   const id={switch:'guest-demo',mode:'mode-demo',slider:'target-demo'}[guestSwitch.dataset.kind];
-   const selected=id==='guest-demo'?active(id):id==='mode-demo'?read(id)==='Away':value(id)>=21;
-   if(String(selected)!==guestSwitch.dataset.active)setControl(selected);
-  }
   if(root.hidden)return;
   if(pendingPoint){const key=pendingPoint;pendingPoint='';point(key)}
   for(const button of root.querySelectorAll('[data-picture-key]')){
@@ -951,7 +920,7 @@ function createAppleDemo(root,bridge){
    if(data.id===example?.id&&example.key)displayLiveTile(example.theme,example.key,data);
    else {
     const tile=tiles.find(t=>t.id===data.id);
-    if(tile?.theme==='ember'&&!tile.week)updateDefaultPicture(data);
+    if(tile&&Object.hasOwn(looks,tile.theme)&&!tile.week)updateDefaultPicture(data,tile.theme);
    }
    refresh();
   }
@@ -1175,11 +1144,6 @@ function createStage(){
  const app=createAppleDemo(area,{open:go,edit,editor,screen:key=>report(area,key),cast:()=>tour?showTour('cast'):choose('cast')});
  const tabs=all('.appTabs button');
  const origin=()=>returnTo?.closest('.section,.finish');
- applyLocalControl=active=>{
-  const id={switch:'guest-demo',mode:'mode-demo',slider:'target-demo'}[guestSwitch.dataset.kind];
-  if(active===undefined)app.refresh();
-  else app.apply(id,active);
- };
  // Treat a visit from the feature list as one history step.
  let hasVisit=false;
  function visit(section){
@@ -2026,6 +1990,77 @@ const threadWatch=observe(IntersectionObserver,([entry])=>{
  if(!threadVersion)showAgentExample(threadBox.dataset.thread);
 },{rootMargin:'480px'});
 threadWatch.observe(threadBox);
+// The virtual accessory example: the app's own tile for the chosen one, and
+// the panel it opens. The frame is laid out at a phone's width and scaled to the box.
+const widget={app:null,ready:false,timer:0};
+const widgetLoading=widgetBox.querySelector('.widgetLoading');
+const WIDGET_SIZE=[360,468];
+function sizeWidget(){
+ if(!widget.app||!widgetBox.clientWidth)return;
+ widget.app.style.transform='scale('+widgetBox.clientWidth/WIDGET_SIZE[0]+')';
+}
+function widgetFailed(){
+ clearTimeout(widget.timer);
+ widget.app?.remove();
+ Object.assign(widget,{app:null,ready:false});
+ widgetBox.setAttribute('aria-busy','false');
+ const retry=document.createElement('button');
+ retry.className='textlink';
+ retry.textContent='Reload widget';
+ retry.onclick=()=>{widgetLoading.textContent='Opening widget…';mountWidget()};
+ widgetLoading.hidden=false;
+ widgetLoading.replaceChildren(retry);
+}
+async function mountWidget(){
+ if(widget.app)return;
+ widgetBox.setAttribute('aria-busy','true');
+ clearTimeout(widget.timer);
+ widget.timer=setTimeout(widgetFailed,24000);
+ try{
+  const html=await (loadingDemo??=demoHTML());
+  if(signal.aborted||widget.app)return;
+  const id=controls[widgetBox.dataset.kind].id;
+  widget.app=makeFrame(html,{view:'widget',widgets:true,widget:id},'Virtual accessory');
+  widget.app.dataset.shown=id;
+  widget.app.style.width=WIDGET_SIZE[0]+'px';
+  widget.app.style.height=WIDGET_SIZE[1]+'px';
+  widgetBox.append(widget.app);
+  sizeWidget();
+ }catch{
+  loadingDemo=null;
+  if(!signal.aborted)widgetFailed();
+ }
+}
+showWidget=id=>{
+ if(!widget.ready||widget.app.dataset.shown===id)return;
+ widget.app.dataset.shown=id;
+ send(widget.app,{event:'sample:widget',id});
+};
+addEventListener('message',e=>{
+ if(!widget.app||e.source!==widget.app.contentWindow)return;
+ if(e.data==='hc:error')return widgetFailed();
+ if(e.data?.event==='sample:start'){
+  // Open on what the other windows already show.
+  send(widget.app,{event:'sample:sync',updates:[...readings.values()]});
+ }else if(e.data?.event==='sample:changes'){
+  syncReadings(e.data.updates,widget.app);
+ }else if(e.data==='hc:ready'){
+  clearTimeout(widget.timer);
+  widget.ready=true;
+  widgetLoading.hidden=true;
+  widgetBox.setAttribute('aria-busy','false');
+  // A choice made while the frame was loading.
+  const id=controls[widgetBox.dataset.kind].id;
+  if(widget.app.dataset.shown!==id)showWidget(id);
+ }
+});
+observe(ResizeObserver,sizeWidget).observe(widgetBox);
+const widgetWatch=observe(IntersectionObserver,([entry])=>{
+ if(!entry.isIntersecting)return;
+ widgetWatch.disconnect();
+ mountWidget();
+},{rootMargin:'480px'});
+widgetWatch.observe(widgetBox);
 const devices=$('#deviceDashboard');
 const dashboards=new Map();
 const readings=new Map();
@@ -2047,6 +2082,7 @@ function syncReadings(rows,source){
  const message={event:'sample:sync',updates};
  for(const peer of dashboards.values())if(peer.ready&&peer.app!==source)send(peer.app,message);
  if(frame&&source!==frame)send(frame,message);
+ if(widget.ready&&source!==widget.app)send(widget.app,message);
 
  stage?.refresh();
 }

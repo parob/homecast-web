@@ -5,7 +5,7 @@ import {useHomeTiles} from '@/contexts/HomeTilesContext'
 import {TilePicture} from '@/components/apple-home/TilePicture'
 import {HOME_ID} from '@/demo/fixtures'
 import {readyMadeTile} from '@/tile-engine'
-import week from './week.js?raw'
+import {exampleProgram} from './designs'
 
 export function PublishedTiles({helpers}){
  const home=useHomeTiles()
@@ -31,7 +31,7 @@ export function PublishedTiles({helpers}){
    const preset=readyMadeTile(program==='week'?'home-temperature':program)
    if(!preset)return
    setExtra({id,name:preset.name,homeId:HOME_ID,kind:'program',appleHome:true,
-    settings:program==='room-now'?{room:'room-living-room'}:{},appearance:{theme},program:program==='week'?{source:week,basedOn:preset.id}:{source:preset.source,readyMade:preset.id}})
+    settings:program==='room-now'?{room:'room-living-room'}:{},appearance:{theme},program:exampleProgram(program)})
   }
   addEventListener('message',receive)
   return ()=>removeEventListener('message',receive)
