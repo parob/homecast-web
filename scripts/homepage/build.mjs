@@ -245,15 +245,22 @@ const hooks={
   ["new Worker(new URL('./engine.worker.ts', import.meta.url), { type: 'module' })","new InlineTileEngine()"]
  ]
 }
+// The sample home has one temperature source, so its tile names the room.
+// A ready-made tile keeps its themed graph only while its source is still the
+// preset's, and the engine compares the two where it runs: in a worker that
+// is bundled apart from the page, and in the renders below. All three have to
+// read the same text, or the graph is quietly drawn as a plain line.
+const roomPreset={name:'room-preset',enforce:'pre',transform(source,id){
+ if(id.endsWith('/tile-engine/presets/home-temperature.js?raw')){
+  return 'export default '+JSON.stringify(readFileSync(id.split('?')[0],'utf8').replace("'One room'",roomTitle))
+ }
+}}
 try {
 await build({
  configFile:false, envFile:false,publicDir:false,
  resolve:{alias:{'@':resolve('src'),'@homecast/cloud':resolve('src/cloud/index.ts')}},
  esbuild:{keepNames:true},
- plugins:[{name:'example-entries',enforce:'pre',transform(source,id){
-  if(id.endsWith('/tile-engine/presets/home-temperature.js?raw')){
-   return 'export default '+JSON.stringify(readFileSync(id.split('?')[0],'utf8').replace("'One room'",roomTitle))
-  }
+ plugins:[roomPreset,{name:'example-entries',enforce:'pre',transform(source,id){
   const changes=hooks[id.split('/src/').pop()]
   if(!changes)return
   for(const [from,to] of changes){
@@ -262,7 +269,7 @@ await build({
   }
   return source
  }},react()],
- worker:{format:'iife',rollupOptions:{output:{inlineDynamicImports:true}}},
+ worker:{format:'iife',plugins:()=>[roomPreset],rollupOptions:{output:{inlineDynamicImports:true}}},
  build:{outDir:out,emptyOutDir:true,target:'es2022',cssCodeSplit:false,assetsInlineLimit:10000000,modulePreload:false,
   rollupOptions:{input:resolve('scripts/homepage/entry.tsx'),output:{inlineDynamicImports:true,entryFileNames:'demo.js',assetFileNames:'[name][extname]'}}}
 })
@@ -293,8 +300,8 @@ writeFileSync(resolve(destination,'homecast-demo.bin'),gzipSync(html,{level:6}))
 
 // Render the page's tiles with the app's own engine and sample sensor readings.
 const {createServer}=await import('vite')
-const server=await createServer({configFile:false,envFile:false,publicDir:false,server:{middlewareMode:true,hmr:false,watch:null},optimizeDeps:{noDiscovery:true}})
+const server=await createServer({configFile:false,envFile:false,publicDir:false,plugins:[roomPreset],server:{middlewareMode:true,hmr:false,watch:null},optimizeDeps:{noDiscovery:true}})
 try{
  const {render}=await server.ssrLoadModule('/scripts/homepage/tiles.ts')
- await render(destination,roomTitle)
+ await render(destination)
 }finally{await server.close()}

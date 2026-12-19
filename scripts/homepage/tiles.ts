@@ -7,7 +7,7 @@ import { NEW_TILE_APPEARANCE, TILE_THEMES } from '../../src/tile-engine/appearan
 import { AT, BUSY_HOME, TEST_ASSETS, input, stretch } from '../../src/tile-engine/__tests__/assets'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-export async function render(directory:string,roomTitle:string){
+export async function render(directory:string){
  const engine=createCoreEngine(TEST_ASSETS)
  // This page lists a fixed set of swatches. Catch a default change before
  // shipping an editor and example thumbnails that use different styles.
@@ -50,7 +50,9 @@ export async function render(directory:string,roomTitle:string){
     reachable:true,readings:{temperature:values[values.length-1]}}
   ]}})
   const preset=readyMadeTile('home-temperature')!
-  const source=hours===24?preset.source.replace("'One room'",roomTitle):week
+  // The preset as the build hands it over, naming the room: changed here, it
+  // would no longer be the ready-made tile and would lose its themed graph.
+  const source=hours===24?preset.source:week
   for(const theme of themes){
    const r=await engine.draw({source,...(hours===24?{readyMade:preset.id}:{}),appearance:{theme}},data,{width:1280,height:720,view:'glance'},'jpeg')
    assert.deepEqual(r.problems,[])

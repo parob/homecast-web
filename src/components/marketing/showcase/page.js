@@ -37,9 +37,9 @@ function displayLiveTile(theme,key,data){
   button.title=data.label;
  }
 }
-function updateDefaultPicture(data){
+function updateDefaultPicture(data,theme){
  const key={'tile-doors':'doors','tile-temperature':'roomNow','tile-home':'lights','demo-tile-temperature':'day'}[data.id];
- if(key)displayLiveTile('ember',key,data);
+ if(key)displayLiveTile(theme,key,data);
 }
 const ratios={home:792/768,native:792/768,history:1120/910,bed:403/705,night:403/705,checked:403/705,chart:403/905};
 for(const theme of Object.keys(looks)){
@@ -920,7 +920,7 @@ function createAppleDemo(root,bridge){
    if(data.id===example?.id&&example.key)displayLiveTile(example.theme,example.key,data);
    else {
     const tile=tiles.find(t=>t.id===data.id);
-    if(tile?.theme==='ember'&&!tile.week)updateDefaultPicture(data);
+    if(tile&&Object.hasOwn(looks,tile.theme)&&!tile.week)updateDefaultPicture(data,tile.theme);
    }
    refresh();
   }

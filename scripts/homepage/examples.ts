@@ -55,7 +55,8 @@ export function prepare(){
  ]){
   const tile=readyMadeTile(key)!
   demoSaveTile({id,homeId:HOME_ID,roomId,name:tile.name,nameIsAutomatic:true,
-   kind:'program',appleHome:true,appearance:NEW_TILE_APPEARANCE,
+   // The graph is the page's opening example, in the style it opens on.
+   kind:'program',appleHome:true,appearance:key==='home-temperature'?{theme:'daybreak'}:NEW_TILE_APPEARANCE,
    ...(roomId&&key==='room-now'?{settings:{room:roomId}}:{}),
    program:exampleProgram(key)})
  }
