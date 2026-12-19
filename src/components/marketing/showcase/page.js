@@ -153,8 +153,8 @@ function bindModeSwitches(container,choose){
   ignoreClick=null;
  });
 }
-// Each example is the app's own widget for that accessory, in a frame of its
-// own. It shares the sample home's readings with the windows above.
+// Each example is the app's own widget for that accessory, shown one at a
+// time in a frame. It shares the sample home's readings with the windows above.
 const controls={
  switch:{
   id:'guest-demo',name:'Guest Mode',
@@ -1990,8 +1990,8 @@ const threadWatch=observe(IntersectionObserver,([entry])=>{
  if(!threadVersion)showAgentExample(threadBox.dataset.thread);
 },{rootMargin:'480px'});
 threadWatch.observe(threadBox);
-// The virtual accessory examples: the app's own tiles, and the panel each
-// opens. The frame is laid out at a phone's width and scaled to the box.
+// The virtual accessory example: the app's own tile for the chosen one, and
+// the panel it opens. The frame is laid out at a phone's width and scaled to the box.
 const widget={app:null,ready:false,timer:0};
 const widgetLoading=widgetBox.querySelector('.widgetLoading');
 const WIDGET_SIZE=[360,468];
@@ -2044,12 +2044,6 @@ addEventListener('message',e=>{
   send(widget.app,{event:'sample:sync',updates:[...readings.values()]});
  }else if(e.data?.event==='sample:changes'){
   syncReadings(e.data.updates,widget.app);
- }else if(e.data?.event==='hc:widget'){
-  // A tile that was used becomes the chosen example, as its tab would.
-  const kind=Object.keys(controls).find(key=>controls[key].id===e.data.id);
-  if(!kind)return;
-  widget.app.dataset.shown=e.data.id;
-  select('accessory',kind);
  }else if(e.data==='hc:ready'){
   clearTimeout(widget.timer);
   widget.ready=true;

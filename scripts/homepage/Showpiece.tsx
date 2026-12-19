@@ -1,5 +1,5 @@
-// The sample home's virtual accessories on its wallpaper: the dashboard's own
-// tiles, and the panel each one opens. Only the isolated homepage frame includes
+// One of the sample home's virtual accessories on its wallpaper: the
+// dashboard's own tile, and the panel it opens. Only the isolated homepage frame includes
 // this. Nothing here is drawn for the page; it is the app's widget, fed by
 // the same sandbox the demo dashboards read and write.
 import {useCallback, useEffect, useMemo, useReducer, useState} from 'react'
@@ -17,7 +17,7 @@ const WALLPAPER = {type: 'preset', presetId: 'nature-beach', blur: 20, brightnes
 
 export function Showpiece() {
  const [chosen, setChosen] = useState<string>(() => SHOWN.includes(window.__EXAMPLE__.widget) ? window.__EXAMPLE__.widget : SHOWN[0])
- const [open, setOpen] = useState<string | null>(null)
+ const [open, setOpen] = useState(false)
  const [, redraw] = useReducer((n: number) => n + 1, 0)
  const [luminance, setLuminance] = useState<number | null>(null)
  const [wallpaperImage, setWallpaperImage] = useState<HTMLImageElement | null>(null)
@@ -34,51 +34,40 @@ export function Showpiece() {
   function receive(e: MessageEvent) {
    if (e.source !== parent) return
    if (e.data?.event === 'sample:widget' && SHOWN.includes(e.data.id)) {
-    setOpen(null)
+    setOpen(false)
     setChosen(e.data.id)
    }
-   if (e.data === 'sample:leave') setOpen(null)
+   if (e.data === 'sample:leave') setOpen(false)
   }
   addEventListener('message', receive)
   return () => removeEventListener('message', receive)
  }, [])
- // Using a tile chooses its example on the page, as its tab does.
- const choose = useCallback((id: string) => {
-  setChosen(id)
-  parent.postMessage({event: 'hc:widget', id}, '*')
- }, [])
-
- const close = useCallback(() => setOpen(null), [])
+ const close = useCallback(() => setOpen(false), [])
  const write = useCallback((id: string, type: string, value: unknown) => { demoSetCharacteristic(id, type, value) }, [])
  const toggle = useCallback((id: string, type: string, current: boolean) => { demoSetCharacteristic(id, type, !current) }, [])
  const effective = useCallback((_id: string, _type: string, value: unknown) => value, [])
 
  const accessories = (demoRelay('accessories.list', {homeId: HOME_ID}).accessories ?? []) as Array<{id: string}>
- const shown = SHOWN.map(id => accessories.find(a => a.id === id)).filter(Boolean) as Array<{id: string}>
- const props = (accessory: {id: string}) => ({
+ const accessory = accessories.find(a => a.id === chosen)
+ const shared = {
   accessory, onToggle: toggle, onSlider: write, onSetValue: write, getEffectiveValue: effective,
   onFinishEditing: close, iconStyle: 'colourful', homeName: 'Demo Home',
- }) as never
+ } as never
 
  return <BackgroundContext.Provider value={background}>
   <style>{`
    html,body,#root{height:100%;overflow:hidden}
-   #stage{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
-   #stage [data-expandable-widget]{width:252px;transition:opacity .2s}
-   #stage [data-expandable-widget][data-chosen=false]{opacity:.62}
-   @media(prefers-reduced-motion:reduce){#stage [data-expandable-widget]{transition:none}}
+   #stage{position:fixed;inset:0;display:grid;place-items:center}
+   #stage [data-expandable-widget]{width:228px}
   `}</style>
   <BackgroundImage settings={WALLPAPER} onLuminanceChange={setLuminance} onVisibleImageChange={setWallpaperImage}/>
   <div id="stage">
-   {shown.map(accessory => <div key={accessory.id} data-expandable-widget data-chosen={accessory.id === chosen}
-     className="relative cursor-pointer"
-     onPointerDownCapture={() => { if (accessory.id !== chosen) choose(accessory.id) }}
-     onClick={() => setOpen(id => id === accessory.id ? null : accessory.id)}>
-    <AccessoryWidget {...props(accessory)} compact/>
-    <ExpandedOverlay isExpanded={open === accessory.id} onClose={close}>
-     <AccessoryWidget {...props(accessory)} compact={false} expanded/>
+   {accessory && <div data-expandable-widget className="relative cursor-pointer" onClick={() => setOpen(v => !v)}>
+    <AccessoryWidget key={chosen} {...shared} compact/>
+    <ExpandedOverlay isExpanded={open} onClose={close}>
+     <AccessoryWidget {...shared} compact={false} expanded/>
     </ExpandedOverlay>
-   </div>)}
+   </div>}
   </div>
  </BackgroundContext.Provider>
 }
