@@ -72,8 +72,10 @@ export interface VirtualAccessory extends HomeKitAccessory {
    * set by a cancel — cancelling is not finishing.
    */
   virtualFinishedAt?: number;
-  /** input_number only — 'stepper' (default) or 'field'. */
+  /** input_number only — 'slider', or 'field' / 'stepper' (both drawn as a field). */
   virtualControl?: string;
+  /** input_number only — the unit its value is in, as the author wrote it. */
+  virtualUnit?: string;
 }
 
 /** Build the accessory representation of one helper. */
@@ -140,9 +142,12 @@ export function toVirtualAccessory(
     ...(helper.type === 'input_datetime'
       ? { virtualHasDate: helper.hasDate, virtualHasTime: helper.hasTime }
       : {}),
-    // Steppers suit a small range you nudge; a field suits a wide one you know
-    // the value for. The choice is the author's, so it has to reach the client.
-    ...(helper.type === 'input_number' ? { virtualControl: helper.control ?? 'stepper' } : {}),
+    // A slider suits a range you move through by feel; a field suits a value
+    // you already know. The choice is the author's, so it has to reach the
+    // client — and so does the unit, or a slider reading "21" cannot say of what.
+    ...(helper.type === 'input_number'
+      ? { virtualControl: helper.control ?? 'stepper', ...(helper.unit ? { virtualUnit: helper.unit } : {}) }
+      : {}),
     // A countdown with nothing counting down is indistinguishable from one that
     // never started, which is exactly how it was reported.
     ...(countdown

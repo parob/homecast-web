@@ -10,7 +10,8 @@ import {apolloClient} from '@/lib/apollo'
 import {initCloud} from '@/lib/cloud'
 import {isDemo} from '@/demo/mode'
 import {installDemoFetch} from '@/demo/fetch'
-import {prepare, enter, selectConversation} from './examples'
+import {prepare, enter, selectConversation, connectDashboards} from './examples'
+import {Showpiece} from './Showpiece'
 import {AgentPanel,SayThis} from '@/cloud/components/agent/AgentPanel'
 import {useAgent} from '@/cloud/components/agent/useAgent'
 import {demoAgent} from '@/demo/agent'
@@ -60,7 +61,9 @@ async function boot(){
  const {default:Dashboard}=await import('@/pages/Dashboard')
  prepare()
  const thread=window.__EXAMPLE__.thread
- if(thread)window.__EXAMPLE__.entered=true
+ // One accessory's tile and panel, with no dashboard around it.
+ const widgets=window.__EXAMPLE__.widgets
+ if(thread||widgets)window.__EXAMPLE__.entered=true
  const root=createRoot(document.getElementById('root')!)
  const client=new QueryClient()
  let turn=0
@@ -71,7 +74,7 @@ async function boot(){
      <Toaster/><ActionFailureSheet/>
      <MemoryRouter initialEntries={['/demo']} future={{v7_startTransition:true,v7_relativeSplatPath:true}}>
       <WebSocketProvider><AuthProvider><DebugDock>
-       <React.Suspense fallback={<AppBootFallback/>}>{thread?<Conversation key={turn}/>:<Dashboard/>}</React.Suspense>
+       <React.Suspense fallback={<AppBootFallback/>}>{thread?<Conversation key={turn}/>:widgets?<Showpiece/>:<Dashboard/>}</React.Suspense>
       </DebugDock></AuthProvider></WebSocketProvider>
      </MemoryRouter>
     </TooltipProvider>
@@ -79,6 +82,12 @@ async function boot(){
   </ApolloProvider>
  )
  render()
+ if(widgets){
+  // Share the sample home's readings with the page's other windows.
+  connectDashboards()
+  parent.postMessage('hc:ready','*')
+  return
+ }
  if(thread){
   await enter()
   window.addEventListener('message',async event=>{

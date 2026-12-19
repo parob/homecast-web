@@ -110,15 +110,14 @@ const hooks={
    window.__EXAMPLE__.helper=undefined;`]
  ],
  'components/apple-home/TileDialog.tsx':[
-  ["import {", "import weekExample from '../../../scripts/homepage/week.js?raw';\nimport {"],
+  ["import {", "import { exampleProgram } from '../../../scripts/homepage/designs';\nimport {"],
   ['setShown(tile ? tile.appleHome === true : appleHomeOffered);', `setShown(tile ? tile.appleHome === true : appleHomeOffered);
     const sample=window.__EXAMPLE__.newPreset
     if(!tile&&sample){
      window.__EXAMPLE__.newPreset=null
-     const week=sample.program==='week'
-     const preset=readyMadeTile(week?'home-temperature':sample.program)
-     if(preset){
-      setProgram(week?{source:weekExample,basedOn:preset.id}:{source:preset.source,readyMade:preset.id})
+     const chosen=exampleProgram(sample.program)
+     if(chosen){
+      setProgram(chosen)
       setAppearance({theme:sample.theme})
      }
     }`]
@@ -292,7 +291,7 @@ ${storage}
 writeFileSync(resolve(destination,'homecast-demo.bin'),gzipSync(html,{level:6}))
 }finally{rmSync(out,{recursive:true,force:true})}
 
-// Render the same presets that ship in the app, with sample sensor readings.
+// Render the page's tiles with the app's own engine and sample sensor readings.
 const {createServer}=await import('vite')
 const server=await createServer({configFile:false,envFile:false,publicDir:false,server:{middlewareMode:true,hmr:false,watch:null},optimizeDeps:{noDiscovery:true}})
 try{

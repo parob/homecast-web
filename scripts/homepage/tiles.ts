@@ -1,4 +1,5 @@
 import week from "./week.js?raw"
+import { exampleProgram } from './designs'
 import assert from 'node:assert/strict'
 import { createCoreEngine } from '../../src/tile-engine/core'
 import { readyMadeTile } from '../../src/tile-engine/presets'
@@ -14,6 +15,7 @@ export async function render(directory:string,roomTitle:string){
  const save=(name:string,bytes:string|Uint8Array)=>writeFileSync(join(directory,'new-'+name+'.jpg'),bytes)
  const themes=[NEW_TILE_APPEARANCE.theme,'daybreak','blue','garden','iris','lagoon','classic'] as const
  assert.deepEqual(Object.keys(TILE_THEMES),themes)
+ const values=[20.1,20.4,20.9,21.2,21.35,21.9,22.4,22.1,21.8,21.3,21.4,21,20.4,19.7,19.2,19,18.6,18.55,18.2,18.45,18.6,18.8,19.6,20.2,20.8]
  for(const id of ['doors-and-locks','room-now','lights-on']){
   const data=id==='lights-on'?input({home:BUSY_HOME}):input()
   // Use the calm state to demonstrate the chosen style. An open door
@@ -22,13 +24,16 @@ export async function render(directory:string,roomTitle:string){
    const door=data.home.accessories.find(a=>a.name==='Back Door')!
    door.readings.open=false
   }
+  // A room's day, for the tile that draws one behind its figures.
+  // Lamps lit and unlit, where a home with every light on would draw one row.
+  if(id==='lights-on')data.home.accessories.filter(a=>a.kind==='light').slice(5).forEach(a=>{a.readings.on=false})
+  if(id==='room-now')data.history={day:stretch(24,{points:values.map((v,i)=>({t:AT.ms+(i-24)*3600000,v:v+1.6}))})}
   for (const theme of themes) {
-   const r=await engine.draw({source:readyMadeTile(id)!.source,readyMade:id,appearance:{theme}},data,{width:1280,height:720,view:'glance'},'jpeg')
+   const r=await engine.draw({...exampleProgram(id)!,appearance:{theme}},data,{width:1280,height:720,view:'glance'},'jpeg')
    assert.deepEqual(r.problems,[])
    save(theme+'-'+id,r.picture!.data)
   }
  }
- const values=[20.1,20.4,20.9,21.2,21.35,21.9,22.4,22.1,21.8,21.3,21.4,21,20.4,19.7,19.2,19,18.6,18.55,18.2,18.45,18.6,18.8,19.6,20.2,20.8]
  for (const hours of [24,168]){
   const points=values.map((v,i)=>({t:AT.ms+(i-24)*3600000,v}))
   if(hours===168){

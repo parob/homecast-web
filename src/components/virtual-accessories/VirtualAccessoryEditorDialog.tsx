@@ -367,15 +367,17 @@ function VirtualAccessoryTypeFields({
               id="helper-number-control"
               data-testid="helper-number-control"
               className="w-full h-9 rounded-md border bg-background px-3 text-sm"
-              value={draft.control ?? 'stepper'}
-              onChange={e => patch({ control: e.target.value as 'stepper' | 'field' })}
+              // 'stepper' is what older accessories hold; it has been drawn as
+              // the field since the buttons went, so it reads as the field here.
+              value={draft.control === 'slider' ? 'slider' : 'field'}
+              onChange={e => patch({ control: e.target.value as 'slider' | 'field' })}
             >
-              <option value="stepper">Plus and minus buttons</option>
               <option value="field">Type a number</option>
+              <option value="slider">Slider</option>
             </select>
             <p className="text-[11px] text-muted-foreground">
-              {(draft.control ?? 'stepper') === 'stepper'
-                ? `Nudges by ${draft.step || 1} at a time.`
+              {draft.control === 'slider'
+                ? `Drag between ${draft.min} and ${draft.max}, ${draft.step || 1} at a time.`
                 : `Any value between ${draft.min} and ${draft.max}.`}
             </p>
           </div>

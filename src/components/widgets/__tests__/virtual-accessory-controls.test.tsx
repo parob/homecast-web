@@ -628,6 +628,55 @@ describe('virtual accessory controls', () => {
     expect(writes).toEqual([['va-1', 'virtual_number', 40]]);
   });
 
+  // The accessory the homepage calls a slider had no slider anywhere: the
+  // dashboard drew every number as a box to type in, whatever its author chose.
+  it('gives a number a slider when its author chose one', () => {
+    cleanup();
+    const slider = (extra: Record<string, unknown> = {}) => {
+      const accessory = accessoryFor('virtual_number', { virtualControl: 'slider', virtualUnit: '°C', ...extra });
+      const characteristic = accessory.services[0].characteristics[0] as Record<string, unknown>;
+      Object.assign(characteristic, { value: 20, minValue: 19, maxValue: 21, stepValue: 1 });
+      return accessory;
+    };
+    const writes: unknown[][] = [];
+    const props = {
+      accessory: slider(),
+      getEffectiveValue: (_id: string, _c: string, v: unknown) => v,
+      onSetValue: (...args: unknown[]) => { writes.push(args); },
+      onSlider: () => {},
+      onToggle: () => {},
+    } as unknown as WidgetProps;
+    render(<VirtualAccessoryWidget {...props} />);
+
+    // A slider, and no box: two controls for one value is one too many.
+    const thumb = screen.getByRole('slider') as HTMLInputElement;
+    expect([thumb.min, thumb.max, thumb.value]).toEqual(['19', '21', '20']);
+    expect(screen.queryByLabelText('Set Test Value')).toBeNull();
+    // The reading says what the number is a number of.
+    expect(screen.getAllByText('20°C').length).toBeGreaterThan(0);
+
+    // One write for the whole drag: automations read this value, and every
+    // position passed through on the way would have run them.
+    vi.useFakeTimers();
+    try {
+      fireEvent.change(thumb, { target: { value: '21' } });
+      vi.advanceTimersByTime(2000);
+      expect(writes).toEqual([]);
+      fireEvent.mouseUp(thumb);
+      expect(writes).toEqual([['va-1', 'virtual_number', 21]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the box for a slider with no range to slide across', () => {
+    cleanup();
+    // A source that carries no bounds (an MQTT payload) cannot draw a bar.
+    renderWidget('virtual_number', { virtualControl: 'slider' });
+    expect(screen.queryByRole('slider')).toBeNull();
+    expect(screen.getByLabelText('Set Test Value')).toBeTruthy();
+  });
+
   it('never writes a number for a box left empty or half-typed', () => {
     cleanup();
     const writes = renderWidget('virtual_number');
