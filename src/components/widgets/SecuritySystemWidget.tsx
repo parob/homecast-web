@@ -6,7 +6,8 @@ import { useBackgroundContext } from '@/contexts/BackgroundContext';
 import { UNSELECTED_CHIP } from './VirtualAccessoryWidget';
 import { WidgetProps, getCharacteristic } from './types';
 import { getIconColor } from './iconColors';
-import { SECURITY_STATE_NAMES, normalizeSecurityState } from './shared/securityState';
+import { SECURITY_STATE_NAMES, securityStateOf, securityText } from './shared/securityState';
+import { useTransit } from '@/hooks/useTransit';
 
 // Names and the value normalisation are shared with the Actions catalog; only
 // the icon and colour for each state are this widget's business.
@@ -23,7 +24,6 @@ const SECURITY_STATES = SECURITY_STATE_NAMES.map((name, i) => ({ name, ...SECURI
 export const SecuritySystemWidget: React.FC<WidgetProps> = memo(({
   accessory,
   onSlider,
-  getEffectiveValue,
   compact,
   expanded,
   onExpandToggle,
@@ -46,19 +46,22 @@ export const SecuritySystemWidget: React.FC<WidgetProps> = memo(({
   onShare,
   locationSubtitle,
 }) => {
-  const currentStateChar = getCharacteristic(accessory, 'security_system_current_state');
   const targetStateChar = getCharacteristic(accessory, 'security_system_target_state');
 
-  const targetState = targetStateChar
-    ? normalizeSecurityState(getEffectiveValue(accessory.id, 'security_system_target_state', targetStateChar.value))
-    : 3;
-  const rawCurrentState = currentStateChar?.value;
-  const currentState = rawCurrentState != null ? normalizeSecurityState(rawCurrentState) : targetState;
+  // What the alarm is, and what it is on its way to being — one account
+  // shared by every surface that shows it (securityStateOf). Subscribed here
+  // so the tile and its open panel, which are two of this component, turn
+  // together.
+  useTransit(accessory.id, 'security_system_target_state');
+  const security = securityStateOf(accessory);
+  const currentState = security.state;
 
   const stateInfo = SECURITY_STATES[currentState] || SECURITY_STATES[3];
-  const StateIcon = stateInfo.icon;
   const isArmed = currentState < 3;
-  const isTriggered = currentState === 4;
+  const isTriggered = security.triggered;
+  // On its way is the news while it is: the alarm goes on saying what it was
+  // for the whole of an exit delay.
+  const changingText = !isTriggered && security.changing ? securityText(security) : null;
 
   // Get widget colors for theming
   const widgetColors = getIconColor('security_system');
@@ -85,10 +88,11 @@ export const SecuritySystemWidget: React.FC<WidgetProps> = memo(({
   return (
     <WidgetCard
       title={accessory.name}
-      subtitle={isTriggered ? 'Alarm Triggered!' : isArmed ? stateInfo.name : 'Disarmed'}
+      subtitle={isTriggered ? 'Alarm Triggered!' : changingText ?? (isArmed ? stateInfo.name : 'Disarmed')}
       // Armed or not is the news, so it is the big word; which mode is the
       // small one. "Away Arm" as one big phrase read as a typo.
       reading={isTriggered ? { value: 'Alarm', alert: 'danger' }
+        : changingText ? { value: changingText, detail: security.changing === 'arming' && security.mode !== null ? ['home', 'away', 'night'][security.mode] : undefined }
         : isArmed ? { value: 'Armed', detail: ['home', 'away', 'night'][currentState] }
         : { value: 'Disarmed' }}
       icon={<Shield className={`h-4 w-4 ${isTriggered ? 'text-destructive animate-pulse' : ''}`} />}
@@ -125,7 +129,10 @@ export const SecuritySystemWidget: React.FC<WidgetProps> = memo(({
           <div className={`grid grid-cols-2 ${expanded ? 'gap-[10px]' : 'gap-2'}`}>
             {SECURITY_STATES.slice(0, 4).map((state, index) => {
               const Icon = state.icon;
-              const isActive = targetState === index;
+              // The mode it is in, or is on its way to — never a target it was
+              // given and did not act on, which would leave the one button
+              // that could arm it looking chosen and unpressable.
+              const isActive = security.mode === index;
               return (
                 <Button
                   key={state.name}

@@ -73,6 +73,14 @@ export const TRANSIT_PAIRS: Record<string, TransitPair> = {
     tolerance: 0,
     maxMs: 30_000,
   },
+  // An alarm told to arm counts down an exit delay before it does, and one
+  // that will not arm (a door left open) never does. Its target goes on
+  // holding the order either way, so the target alone says nothing about now.
+  security_system_target_state: {
+    current: 'security_system_current_state',
+    tolerance: 0,
+    maxMs: 90_000,
+  },
 };
 
 /** Every characteristic the pairs above read: targets, readings and activity. */

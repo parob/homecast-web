@@ -11,7 +11,7 @@ import type { HomeKitAccessory } from '@/native/homekit-bridge';
 import { getCharacteristic, getPrimaryServiceType, hasServiceType, getAccessoryDisplayName } from '@/components/widgets/types';
 import { coveringStateOf, fromOpenness, standardLogicOf, type CoveringState } from '@/components/widgets/shared/coveringStatus';
 import { lockStateOf, lockText, type LockState } from '@/components/widgets/shared/lockState';
-import { SECURITY_STATE, normalizeSecurityState, isSecurityArmed } from '@/components/widgets/shared/securityState';
+import { SECURITY_STATE, securityStateOf, securityText, type SecurityReading } from '@/components/widgets/shared/securityState';
 import { canonicalCharacteristic } from '@/lib/characteristic-aliases';
 import { isOn, triState, type TriState } from '@/components/widgets/shared/powerState';
 import { isAccessoryExcluded, type HomeActionId, type HomeActionExclusions } from '@/lib/summary-sections';
@@ -557,31 +557,42 @@ function buildClimateOffAction(accessories: HomeKitAccessory[]): HomeAction | nu
 }
 
 function securityTargets(accessories: HomeKitAccessory[]) {
-  const targets: Array<{ accessory: HomeKitAccessory; state: number; raw: unknown }> = [];
+  const targets: Array<{ accessory: HomeKitAccessory; reading: SecurityReading; raw: unknown }> = [];
   for (const accessory of accessories) {
     if (getPrimaryServiceType(accessory) !== 'security_system') continue;
     const target = getCharacteristic(accessory, 'security_system_target_state');
     if (!isWritable(target)) continue;
-    const current = getCharacteristic(accessory, 'security_system_current_state');
-    targets.push({
-      accessory,
-      state: normalizeSecurityState(current?.value ?? target!.value),
-      raw: target!.value,
-    });
+    // The same reading its tile shows — see securityStateOf.
+    targets.push({ accessory, reading: securityStateOf(accessory), raw: target!.value });
   }
   return targets;
 }
+
+/**
+ * Whether an alarm will be armed once it has finished what it is doing: where
+ * it is heading while an order is in flight, what it is otherwise.
+ *
+ * Never its target alone. An alarm that was told to arm and did not goes on
+ * holding Away as its target, and a scene that believed that had nothing to
+ * write: "Already armed", over an alarm that was not, with no way to arm it.
+ */
+const restingArmed = (reading: SecurityReading) =>
+  reading.changing ? reading.changing === 'arming' : reading.armed;
 
 function buildSecurityAction(accessories: HomeKitAccessory[]): HomeAction | null {
   const targets = securityTargets(accessories);
   if (targets.length === 0) return null;
 
-  const armed = targets.filter(t => isSecurityArmed(t.state));
-  const turningOn = armed.length === 0;
+  const armed = targets.filter(t => t.reading.armed);
+  // The press is decided by where they are heading, as a blind's is: an alarm
+  // counting down to armed offers Disarm, which is how you call it off.
+  const turningOn = !targets.some(t => restingArmed(t.reading));
   const wanted = turningOn ? SECURITY_STATE.AWAY_ARM : SECURITY_STATE.DISARMED;
 
+  // Arming, every alarm is told: none is armed or on its way to being.
+  // Disarming, only the ones that are — the rest are already there.
   const writes: HomeActionWrite[] = targets
-    .filter(t => normalizeSecurityState(t.raw) !== wanted)
+    .filter(t => restingArmed(t.reading) !== turningOn)
     .map(t => ({
       accessoryId: t.accessory.id,
       characteristicType: 'security_system_target_state',
@@ -590,9 +601,16 @@ function buildSecurityAction(accessories: HomeKitAccessory[]): HomeAction | null
       previousValue: t.raw,
     }));
 
-  const triggered = targets.some(t => t.state === SECURITY_STATE.TRIGGERED);
+  const arming = targets.filter(t => t.reading.changing === 'arming').length;
+  const disarming = targets.filter(t => t.reading.changing === 'disarming').length;
+  const onItsWay = (count: number, word: string) => (targets.length === 1 ? word : `${count} ${word.toLowerCase()}`);
+  const triggered = targets.some(t => t.reading.triggered);
   const subtitle = triggered
     ? 'Triggered'
+    : arming > 0 && disarming === 0
+      ? onItsWay(arming, 'Arming')
+    : disarming > 0 && arming === 0
+      ? onItsWay(disarming, 'Disarming')
     : armed.length === 0
       ? 'Disarmed'
       : armed.length === targets.length
@@ -866,11 +884,7 @@ export function homeActionMembers(
     case 'climate-off':
       return climateTargets(list).map(t => member(t.accessory, t.active ? 'On' : 'Off', !t.active));
     case 'security':
-      return securityTargets(list).map(t => member(
-        t.accessory,
-        t.state === SECURITY_STATE.TRIGGERED ? 'Triggered' : isSecurityArmed(t.state) ? 'Armed' : 'Disarmed',
-        false,
-      ));
+      return securityTargets(list).map(t => member(t.accessory, securityText(t.reading), false));
     default:
       return [];
   }
