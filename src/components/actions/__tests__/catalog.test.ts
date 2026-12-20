@@ -261,11 +261,18 @@ describe('deriveHomeActions — climate', () => {
 });
 
 describe('deriveHomeActions — security', () => {
-  const system = (id: string, current: number) =>
+  beforeEach(() => { __resetTransits(); });
+
+  const system = (id: string, current: number, target: number = current) =>
     acc(id, [{ serviceType: 'security_system', characteristics: [
-      { characteristicType: 'security_system_current_state', value: current },
-      { characteristicType: 'security_system_target_state', value: current },
+      { characteristicType: 'security_system_current_state', value: current, isWritable: false },
+      { characteristicType: 'security_system_target_state', value: target },
     ] }]);
+  /** The alarm told to change, the way the cache hears it: before the value lands. */
+  const tell = (id: string, target: number, current: number) =>
+    noteCharacteristic(id, 'security_system_target_state', target, type => (
+      type === 'security_system_current_state' ? current : undefined
+    ));
 
   it('arms to Away when everything is disarmed, and confirms', () => {
     const actions = deriveHomeActions([system('a', 3)]);
@@ -293,6 +300,71 @@ describe('deriveHomeActions — security', () => {
     const security = find(actions, 'security')!;
     expect(security.label).toBe('Disarm security');
     expect(security.subtitle).toBe('Triggered');
+  });
+
+  it('arms an alarm that holds an order to arm it never acted on', () => {
+    // Seen 2026-12-20: target Away, state Disarmed, for days. The
+    // writes were chosen by target, so there were none: a disabled card, and a
+    // sheet reading "Already armed" over a row that said "Disarmed".
+    const stuck = [system('a', 3, 1)];
+    const actions = deriveHomeActions(stuck);
+    const security = find(actions, 'security')!;
+    expect(security.label).toBe('Arm security');
+    expect(security.subtitle).toBe('Disarmed');
+    expect(security.disabled).toBe(false);
+    expect(writesOf(actions, 'security')).toMatchObject([{ accessoryId: 'a', value: 1 }]);
+    expect(homeActionMembers('security', stuck)[0].state).toBe('Disarmed');
+  });
+
+  it('disarms an alarm that was armed somewhere its target never heard of', () => {
+    // The same fault the other way round: armed at its own keypad.
+    const actions = deriveHomeActions([system('a', 1, 3)]);
+    const security = find(actions, 'security')!;
+    expect(security.label).toBe('Disarm security');
+    expect(security.subtitle).toBe('Armed');
+    expect(writesOf(actions, 'security')).toMatchObject([{ accessoryId: 'a', value: 3 }]);
+  });
+
+  it('never has nothing to do', () => {
+    // Every combination of what an alarm is and what it was told: the press
+    // always writes to at least one, so the sheet never says "Already armed".
+    for (const current of [0, 1, 2, 3, 4]) {
+      for (const target of [0, 1, 2, 3]) {
+        const security = find(deriveHomeActions([system('a', current, target)]), 'security')!;
+        expect(security.disabled, `${current}/${target}`).toBe(false);
+        expect(security.turningOn, `${current}/${target}`).toBe(current === 3);
+      }
+    }
+  });
+
+  it('says an alarm is arming while it counts down, and offers to call it off', () => {
+    tell('a', 1, 3);
+    const arming = [system('a', 3, 1)];
+    const actions = deriveHomeActions(arming);
+    const security = find(actions, 'security')!;
+    expect(security.subtitle).toBe('Arming');
+    // Not told to arm a second time: the press on offer is the other one.
+    expect(security.label).toBe('Disarm security');
+    expect(writesOf(actions, 'security')).toMatchObject([{ accessoryId: 'a', value: 3 }]);
+    expect(homeActionMembers('security', arming)[0].state).toBe('Arming…');
+  });
+
+  it('counts the ones on their way when there are several', () => {
+    tell('a', 1, 3);
+    tell('b', 1, 3);
+    const security = find(deriveHomeActions([system('a', 3, 1), system('b', 3, 1), system('c', 3)]), 'security')!;
+    expect(security.subtitle).toBe('2 arming');
+    // The third is told nothing by Disarm: it is already there.
+    expect(security.steps.flatMap(s => s.writes).map(w => w.accessoryId)).toEqual(['a', 'b']);
+  });
+
+  it('says an alarm is disarming, and leaves it alone', () => {
+    tell('a', 3, 1);
+    const actions = deriveHomeActions([system('a', 1, 3), system('b', 1)]);
+    const security = find(actions, 'security')!;
+    expect(security.label).toBe('Disarm security');
+    expect(writesOf(actions, 'security').map(w => w.accessoryId)).toEqual(['b']);
+    expect(homeActionMembers('security', [system('a', 1, 3)])[0].state).toBe('Disarming…');
   });
 });
 

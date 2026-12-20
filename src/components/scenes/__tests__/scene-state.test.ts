@@ -286,6 +286,22 @@ describe('an accessory that takes time to get there', () => {
     expect(sceneMatch(lockUp, [bolt('DOOR', 1, 1)]).active).toBe(true);
   });
 
+  it('holds an alarm to what it is, not to what it was told', () => {
+    // An alarm told to arm that never did keeps Away as its target for good.
+    const siren = (current: number, target: number) => accessory('ALARM', 'security_system', [
+      char('security_system_current_state', current, { isWritable: false }),
+      char('security_system_target_state', target, { validValues: [0, 1, 2, 3], minValue: 0, maxValue: 3, stepValue: 1 }),
+    ]);
+    const away = scene([act('ALARM', 'security_system_target_state', 1)]);
+    expect(sceneMatch(away, [siren(3, 1)])).toMatchObject({ active: false, arriving: false });
+    expect(sceneMatch(away, [siren(1, 1)]).active).toBe(true);
+    // Armed somewhere the target never heard of.
+    expect(sceneMatch(away, [siren(1, 3)]).active).toBe(true);
+
+    noteCharacteristic('ALARM', 'security_system_target_state', 1, type => (type === 'security_system_current_state' ? 3 : 3));
+    expect(sceneMatch(away, [siren(3, 1)])).toMatchObject({ active: false, arriving: true });
+  });
+
   it('says what the scene sets a blind to in the blind\'s own direction', () => {
     // Most blinds count how far down they are, so 100 is closed; a Lutron
     // counts openness, so the same number is open. The tile already knows.
