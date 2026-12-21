@@ -90,6 +90,7 @@ import {
 } from '@/relay/local-handler';
 
 import { HomeKit } from '@/native/homekit-bridge';
+import { OPEN_CALLER } from '@/server/local-access';
 import { handleMCP } from '@/server/local-mcp';
 import { handleREST, simplifyAccessory, SET_STATE_PROPERTIES } from '@/server/local-rest';
 
@@ -207,7 +208,7 @@ describe('MCP endpoint (handleMCP)', () => {
       id: 1,
       method: 'initialize',
       params: {},
-    })));
+    }), OPEN_CALLER));
 
     expect(response.jsonrpc).toBe('2.0');
     expect(response.id).toBe(1);
@@ -222,7 +223,7 @@ describe('MCP endpoint (handleMCP)', () => {
       jsonrpc: '2.0',
       id: 2,
       method: 'tools/list',
-    })));
+    }), OPEN_CALLER));
 
     expect(response.jsonrpc).toBe('2.0');
     expect(response.id).toBe(2);
@@ -266,7 +267,7 @@ describe('MCP endpoint (handleMCP)', () => {
       jsonrpc: '2.0',
       id: 3,
       method: 'tools/list',
-    })));
+    }), OPEN_CALLER));
     const tools: any[] = response.result.tools;
     const byName = (n: string) => tools.find((t) => t.name === n).description;
 
@@ -287,7 +288,7 @@ describe('MCP endpoint (handleMCP)', () => {
 
   // Must match the cloud's READ_ONLY_TOOLS / DESTRUCTIVE_TOOLS (test_mcp_alignment.py).
   it('annotates the run, versions and restore tools as the cloud does', async () => {
-    const response = JSON.parse(await handleMCP(JSON.stringify({ jsonrpc: '2.0', id: 15, method: 'tools/list' })));
+    const response = JSON.parse(await handleMCP(JSON.stringify({ jsonrpc: '2.0', id: 15, method: 'tools/list' }), OPEN_CALLER));
     const tool = (n: string) => response.result.tools.find((t: any) => t.name === n);
     expect(tool('get_hc_automation_versions').annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
     expect(tool('run_hc_automation').annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
@@ -301,7 +302,7 @@ describe('MCP endpoint (handleMCP)', () => {
       jsonrpc: '2.0',
       id: 14,
       method: 'tools/list',
-    })));
+    }), OPEN_CALLER));
 
     const deleteScene = response.result.tools.find((t: any) => t.name === 'delete_scene');
     expect(deleteScene.inputSchema.required).toEqual(['home', 'name']);
@@ -314,7 +315,7 @@ describe('MCP endpoint (handleMCP)', () => {
       jsonrpc: '2.0',
       id: 15,
       method: 'tools/list',
-    })));
+    }), OPEN_CALLER));
 
     const createScene = response.result.tools.find((t: any) => t.name === 'create_scene');
     expect(createScene.inputSchema.required).toEqual(['home', 'name', 'actions']);
@@ -337,7 +338,7 @@ describe('MCP endpoint (handleMCP)', () => {
       jsonrpc: '2.0',
       id: 16,
       method: 'tools/list',
-    })));
+    }), OPEN_CALLER));
 
     const updateScene = response.result.tools.find((t: any) => t.name === 'update_scene');
     expect(updateScene.inputSchema.required).toEqual(['home', 'name']);
@@ -353,7 +354,7 @@ describe('MCP endpoint (handleMCP)', () => {
       jsonrpc: '2.0',
       id: 3,
       method: 'tools/list',
-    })));
+    }), OPEN_CALLER));
 
     const getState = response.result.tools.find((t: any) => t.name === 'get_state');
     const props = getState.inputSchema.properties;
@@ -372,7 +373,7 @@ describe('MCP endpoint (handleMCP)', () => {
       jsonrpc: '2.0',
       id: 4,
       method: 'tools/list',
-    })));
+    }), OPEN_CALLER));
 
     const setState = response.result.tools.find((t: any) => t.name === 'set_state');
     expect(setState.inputSchema.required).toEqual(['updates']);
@@ -404,7 +405,7 @@ describe('MCP endpoint (handleMCP)', () => {
       jsonrpc: '2.0',
       id: 5,
       method: 'tools/list',
-    })));
+    }), OPEN_CALLER));
 
     const runScene = response.result.tools.find((t: any) => t.name === 'run_scene');
     expect(runScene.inputSchema.required).toEqual(['home', 'name']);
@@ -418,7 +419,7 @@ describe('MCP endpoint (handleMCP)', () => {
       jsonrpc: '2.0',
       id: 10,
       method: 'tools/list',
-    })));
+    }), OPEN_CALLER));
 
     const getAutomations = response.result.tools.find((t: any) => t.name === 'get_automations');
     expect(getAutomations.inputSchema.properties).toHaveProperty('filter_by_home');
@@ -432,7 +433,7 @@ describe('MCP endpoint (handleMCP)', () => {
       jsonrpc: '2.0',
       id: 11,
       method: 'tools/list',
-    })));
+    }), OPEN_CALLER));
 
     const createAutomation = response.result.tools.find((t: any) => t.name === 'create_automation');
     expect(createAutomation.inputSchema.required).toEqual(['home', 'name', 'trigger', 'actions']);
@@ -456,7 +457,7 @@ describe('MCP endpoint (handleMCP)', () => {
       jsonrpc: '2.0',
       id: 12,
       method: 'tools/list',
-    })));
+    }), OPEN_CALLER));
 
     const updateAutomation = response.result.tools.find((t: any) => t.name === 'update_automation');
     expect(updateAutomation.inputSchema.required).toEqual(['home', 'id']);
@@ -474,7 +475,7 @@ describe('MCP endpoint (handleMCP)', () => {
       jsonrpc: '2.0',
       id: 13,
       method: 'tools/list',
-    })));
+    }), OPEN_CALLER));
 
     const deleteAutomation = response.result.tools.find((t: any) => t.name === 'delete_automation');
     expect(deleteAutomation.inputSchema.required).toEqual(['home', 'id']);
@@ -487,7 +488,7 @@ describe('MCP endpoint (handleMCP)', () => {
       jsonrpc: '2.0',
       id: 6,
       method: 'ping',
-    })));
+    }), OPEN_CALLER));
 
     expect(response.jsonrpc).toBe('2.0');
     expect(response.id).toBe(6);
@@ -499,14 +500,14 @@ describe('MCP endpoint (handleMCP)', () => {
       jsonrpc: '2.0',
       id: 7,
       method: 'unknown/method',
-    })));
+    }), OPEN_CALLER));
 
     expect(response.error).toBeDefined();
     expect(response.error.code).toBe(-32601);
   });
 
   it('returns parse error for invalid JSON', async () => {
-    const response = JSON.parse(await handleMCP('not valid json'));
+    const response = JSON.parse(await handleMCP('not valid json', OPEN_CALLER));
     expect(response.error).toBeDefined();
     expect(response.error.code).toBe(-32700);
   });
@@ -583,7 +584,7 @@ describe('executeHomeKitAction', () => {
 
 describe('REST endpoint routing (handleREST)', () => {
   it('returns not-found for unknown routes', async () => {
-    const result = await handleREST({ method: 'GET', path: '/rest/nonexistent' }) as any;
+    const result = await handleREST({ method: 'GET', path: '/rest/nonexistent' }, OPEN_CALLER) as any;
     expect(result.error).toBe('Not found');
   });
 
@@ -593,7 +594,7 @@ describe('REST endpoint routing (handleREST)', () => {
       { id: 'h1', name: 'My House' },
     ]);
 
-    const result = await handleREST({ method: 'GET', path: '/rest/homes' }) as any;
+    const result = await handleREST({ method: 'GET', path: '/rest/homes' }, OPEN_CALLER) as any;
     expect(Array.isArray(result)).toBe(true);
   });
 
@@ -601,7 +602,7 @@ describe('REST endpoint routing (handleREST)', () => {
     const { HomeKit } = await import('@/native/homekit-bridge');
     (HomeKit.listHomes as any).mockResolvedValueOnce([]);
 
-    const result = await handleREST({ method: 'GET', path: '/rest/state' }) as any;
+    const result = await handleREST({ method: 'GET', path: '/rest/state' }, OPEN_CALLER) as any;
     // Should return state object with _meta
     expect(result).toHaveProperty('_meta');
     expect(result._meta).toHaveProperty('message');
@@ -642,7 +643,7 @@ describe('REST endpoint routing (handleREST)', () => {
     it('returns only what is switched on, and only the matching members of a group', async () => {
       const restore = await home();
       try {
-        const on = await handleREST({ method: 'GET', path: '/rest/state?home=George%20Street&on=true' }) as any;
+        const on = await handleREST({ method: 'GET', path: '/rest/state?home=George%20Street&on=true' }, OPEN_CALLER) as any;
         expect(names(on)).toEqual(['lamp_0001', 'mixed_aaaa']);
         const group = Object.values(on.george_street_bcab).flatMap((room: any) => Object.entries(room))
           .find(([key]) => key === 'mixed_aaaa')![1] as any;
@@ -651,7 +652,7 @@ describe('REST endpoint routing (handleREST)', () => {
         expect(group.on).toBe(true);
 
         // Off leaves out what is on and what cannot be on or off at all (the lock).
-        const off = await handleREST({ method: 'GET', path: '/rest/state?on=false' }) as any;
+        const off = await handleREST({ method: 'GET', path: '/rest/state?on=false' }, OPEN_CALLER) as any;
         expect(names(off)).toEqual(['ceiling_0002', 'kettle_0003', 'mixed_aaaa']);
       } finally { restore(); }
     });
@@ -675,9 +676,9 @@ describe('REST endpoint routing (handleREST)', () => {
           unit('ACC-0103', 'Kitchen Heating', 2),     // no power flag: judged by what it is doing
         ]);
         (HomeKit.listServiceGroups as any).mockResolvedValue([]);
-        const on = await handleREST({ method: 'GET', path: '/rest/state?on=true' }) as any;
+        const on = await handleREST({ method: 'GET', path: '/rest/state?on=true' }, OPEN_CALLER) as any;
         expect(names(on)).toEqual(['kitchen_heating_0103', 'lounge_ac_0102']);
-        const off = await handleREST({ method: 'GET', path: '/rest/state?on=false' }) as any;
+        const off = await handleREST({ method: 'GET', path: '/rest/state?on=false' }, OPEN_CALLER) as any;
         expect(names(off)).toEqual(['bedroom_ac_0101']);
       } finally { restore(); }
     });
@@ -693,13 +694,13 @@ describe('REST endpoint routing (handleREST)', () => {
           { ...accessory('ACC-0003', 'Guest Mode', 'Bedroom 2', 'switch', 'power_state', true), isVirtual: true },
         ]);
         (HomeKit.listServiceGroups as any).mockResolvedValue([]);
-        const exact = await handleREST({ method: 'GET', path: '/rest/state?room=Bedroom%202' }) as any;
+        const exact = await handleREST({ method: 'GET', path: '/rest/state?room=Bedroom%202' }, OPEN_CALLER) as any;
         expect(names(exact)).toEqual(['guest_mode_0003', 'lamp_0001']);
-        const part = await handleREST({ method: 'GET', path: '/rest/state?room=bedroom' }) as any;
+        const part = await handleREST({ method: 'GET', path: '/rest/state?room=bedroom' }, OPEN_CALLER) as any;
         expect(names(part)).toEqual(['guest_mode_0003', 'lamp_0001', 'mirror_0002']);
-        const on = await handleREST({ method: 'GET', path: '/rest/state?on=true' }) as any;
+        const on = await handleREST({ method: 'GET', path: '/rest/state?on=true' }, OPEN_CALLER) as any;
         expect(names(on)).toEqual(['lamp_0001', 'mirror_0002']);
-        const off = await handleREST({ method: 'GET', path: '/rest/state?on=false' }) as any;
+        const off = await handleREST({ method: 'GET', path: '/rest/state?on=false' }, OPEN_CALLER) as any;
         expect(names(off)).toEqual([]);
       } finally { restore(); }
     });
@@ -707,14 +708,14 @@ describe('REST endpoint routing (handleREST)', () => {
     it('is offered by the MCP tool as a boolean', async () => {
       const restore = await home();
       try {
-        const listed = JSON.parse(await handleMCP(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })));
+        const listed = JSON.parse(await handleMCP(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }), OPEN_CALLER));
         const tool = listed.result.tools.find((t: any) => t.name === 'get_state');
         expect(tool.inputSchema.properties.filter_by_on.type).toBe('boolean');
 
         const called = JSON.parse(await handleMCP(JSON.stringify({
           jsonrpc: '2.0', id: 2, method: 'tools/call',
           params: { name: 'get_state', arguments: { filter_by_home: 'George Street', filter_by_on: true } },
-        })));
+        }), OPEN_CALLER));
         const state = JSON.parse(called.result.content[0].text);
         expect(names(state)).toEqual(['lamp_0001', 'mixed_aaaa']);
       } finally { restore(); }
@@ -724,10 +725,10 @@ describe('REST endpoint routing (handleREST)', () => {
       const restore = await home();
       try {
         for (const said of ['George Street', 'george street', 'george_street', 'george_street_bcab']) {
-          const found = await handleREST({ method: 'GET', path: `/rest/state?home=${encodeURIComponent(said)}` }) as any;
+          const found = await handleREST({ method: 'GET', path: `/rest/state?home=${encodeURIComponent(said)}` }, OPEN_CALLER) as any;
           expect(names(found), said).toHaveLength(5);
         }
-        const none = await handleREST({ method: 'GET', path: '/rest/state?home=Clitheroe' }) as any;
+        const none = await handleREST({ method: 'GET', path: '/rest/state?home=Clitheroe' }, OPEN_CALLER) as any;
         expect(none._meta.message).toBe('No home matches "Clitheroe". Homes: george_street_bcab');
       } finally { restore(); }
     });
@@ -737,7 +738,7 @@ describe('REST endpoint routing (handleREST)', () => {
     const { HomeKit } = await import('@/native/homekit-bridge');
     (HomeKit.listAccessories as any).mockResolvedValueOnce([]);
 
-    const result = await handleREST({ method: 'GET', path: '/rest/accessories' }) as any;
+    const result = await handleREST({ method: 'GET', path: '/rest/accessories' }, OPEN_CALLER) as any;
     expect(Array.isArray(result)).toBe(true);
   });
 
@@ -749,7 +750,7 @@ describe('REST endpoint routing (handleREST)', () => {
       method: 'POST',
       path: '/rest/state',
       body: JSON.stringify({ my_house_0bf8: { living_a1b2: { light_c3d4: { on: true } } } }),
-    }) as any;
+    }, OPEN_CALLER) as any;
 
     // Should return the set_state response structure
     expect(result).toHaveProperty('updated');
@@ -760,17 +761,17 @@ describe('REST endpoint routing (handleREST)', () => {
   });
 
   it('returns error for POST /rest/state with no body', async () => {
-    const result = await handleREST({ method: 'POST', path: '/rest/state' }) as any;
+    const result = await handleREST({ method: 'POST', path: '/rest/state' }, OPEN_CALLER) as any;
     expect(result.error).toBe('Missing body');
   });
 
   it('routes GET /rest/scenes requiring home param', async () => {
-    const result = await handleREST({ method: 'GET', path: '/rest/scenes' }) as any;
+    const result = await handleREST({ method: 'GET', path: '/rest/scenes' }, OPEN_CALLER) as any;
     expect(result.error).toBe('home parameter required');
   });
 
   it('routes GET /rest/rooms requiring home param', async () => {
-    const result = await handleREST({ method: 'GET', path: '/rest/rooms' }) as any;
+    const result = await handleREST({ method: 'GET', path: '/rest/rooms' }, OPEN_CALLER) as any;
     expect(result.error).toBe('home parameter required');
   });
 
@@ -781,7 +782,7 @@ describe('REST endpoint routing (handleREST)', () => {
     const result = await handleREST({
       method: 'GET',
       path: '/rest/state?home=test&room=living&type=light&name=ceiling',
-    }) as any;
+    }, OPEN_CALLER) as any;
 
     expect(result).toHaveProperty('_meta');
   });
@@ -806,7 +807,7 @@ describe('GET /rest/state response format', () => {
     const { HomeKit } = await import('@/native/homekit-bridge');
     (HomeKit.listHomes as any).mockResolvedValueOnce([]);
 
-    const result = await handleREST({ method: 'GET', path: '/rest/state' }) as any;
+    const result = await handleREST({ method: 'GET', path: '/rest/state' }, OPEN_CALLER) as any;
 
     expect(result._meta).toBeDefined();
     expect(result._meta.fetched_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$/);
@@ -822,7 +823,7 @@ describe('GET /rest/state response format', () => {
     (HomeKit.listScenes as any).mockResolvedValueOnce([]);
     (HomeKit.listServiceGroups as any).mockResolvedValueOnce([]);
 
-    const result = await handleREST({ method: 'GET', path: '/rest/state' }) as any;
+    const result = await handleREST({ method: 'GET', path: '/rest/state' }, OPEN_CALLER) as any;
 
     expect(result._homes).toBeDefined();
     // _homes maps slug key → UUID
@@ -844,7 +845,7 @@ describe('GET /rest/state response format', () => {
     ]);
     (HomeKit.listServiceGroups as any).mockResolvedValueOnce([]);
 
-    const result = await handleREST({ method: 'GET', path: '/rest/state' }) as any;
+    const result = await handleREST({ method: 'GET', path: '/rest/state' }, OPEN_CALLER) as any;
 
     const homeKey = Object.keys(result).find(k => !k.startsWith('_'))!;
     expect(homeKey).toBeDefined();
@@ -878,7 +879,7 @@ describe('GET /rest/state response format', () => {
     (HomeKit.listScenes as any).mockResolvedValueOnce([]);
     (HomeKit.listServiceGroups as any).mockResolvedValueOnce([]);
 
-    const result = await handleREST({ method: 'GET', path: '/rest/state' }) as any;
+    const result = await handleREST({ method: 'GET', path: '/rest/state' }, OPEN_CALLER) as any;
 
     const homeKey = Object.keys(result).find(k => !k.startsWith('_'))!;
     const roomKey = Object.keys(result[homeKey]).find(k => !k.startsWith('_'))!;
@@ -908,7 +909,7 @@ describe('POST /rest/state response format', () => {
       method: 'POST',
       path: '/rest/state',
       body: JSON.stringify({}),
-    }) as any;
+    }, OPEN_CALLER) as any;
 
     // Even with no matching homes, the structure should be correct
     expect(result).toHaveProperty('updated');
@@ -1043,7 +1044,7 @@ describe('get_state and set_state speak one vocabulary', () => {
   });
 
   it('the MCP set_state schema and the REST/MCP handler accept the same properties', async () => {
-    const response = JSON.parse(await handleMCP(JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/list' })));
+    const response = JSON.parse(await handleMCP(JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/list' }), OPEN_CALLER));
     const setState = response.result.tools.find((t: any) => t.name === 'set_state');
     const schemaProps = Object.keys(setState.inputSchema.properties.updates.items.properties)
       .filter((k) => !['home', 'room', 'accessory'].includes(k));

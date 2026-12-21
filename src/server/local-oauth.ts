@@ -152,7 +152,7 @@ function serverMetadata(): Record<string, unknown> {
     grant_types_supported: ['authorization_code', 'refresh_token'],
     token_endpoint_auth_methods_supported: ['none', 'client_secret_post'],
     code_challenge_methods_supported: ['S256'],
-    service_documentation: 'https://docs.homecast.cloud/developers/authentication',
+    service_documentation: 'https://docs.homecast.cloud/reference/authentication',
   };
 }
 

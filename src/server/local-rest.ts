@@ -6,7 +6,10 @@
 import { executeHomeKitAction } from '../relay/local-handler';
 import { executeHomeKitWrite } from './homekit-write';
 import { communityRequest } from './connection';
-import { verifyTokenFull } from './local-auth';
+import { limitedTo, type Caller } from './local-access';
+
+/** `executeHomeKitAction`, or that held to one caller's homes. */
+type Act = (action: string, payload?: Record<string, unknown>) => Promise<unknown>;
 
 interface HTTPRequest {
   method: string;
@@ -15,7 +18,10 @@ interface HTTPRequest {
   authorization?: string;
 }
 
-export async function handleREST(req: HTTPRequest): Promise<unknown> {
+export async function handleREST(req: HTTPRequest, caller: Caller): Promise<unknown> {
+  const act = limitedTo(caller, executeHomeKitAction);
+  const request = limitedTo(caller, communityRequest);
+  const write = limitedTo(caller, (action, payload) => executeHomeKitWrite(action, payload ?? {}));
   const { method, path } = req;
   // Parse query params from path
   const [cleanPath, queryString] = path.split('?');
@@ -28,13 +34,13 @@ export async function handleREST(req: HTTPRequest): Promise<unknown> {
     switch (true) {
       // GET /rest/homes
       case method === 'GET' && route === '/homes': {
-        const result = await executeHomeKitAction('homes.list') as any;
+        const result = await act('homes.list') as any;
         return result?.homes || [];
       }
 
       // GET /rest/state?home=X&room=X&type=X&name=X
       case method === 'GET' && (route === '/state' || route === ''): {
-        return getState(params, req.authorization);
+        return getState(params, act);
       }
 
       // GET /rest/accessories?home=X&room=X&type=X&name=X
@@ -42,7 +48,7 @@ export async function handleREST(req: HTTPRequest): Promise<unknown> {
         const payload: Record<string, unknown> = { includeValues: true, includeAll: true };
         if (params.get('home')) payload.homeId = params.get('home');
         if (params.get('room')) payload.roomId = params.get('room');
-        const result = await executeHomeKitAction('accessories.list', payload) as any;
+        const result = await act('accessories.list', payload) as any;
         let accessories = result?.accessories || [];
         // Filter by type/name if specified
         const typeFilter = params.get('type');
@@ -55,7 +61,7 @@ export async function handleREST(req: HTTPRequest): Promise<unknown> {
       // GET /rest/accessories/:id
       case method === 'GET' && route.startsWith('/accessories/'): {
         const accessoryId = route.replace('/accessories/', '');
-        const result = await executeHomeKitAction('accessory.get', { accessoryId }) as any;
+        const result = await act('accessory.get', { accessoryId }) as any;
         return result?.accessory || null;
       }
 
@@ -68,13 +74,13 @@ export async function handleREST(req: HTTPRequest): Promise<unknown> {
         if ('state' in body) {
           const state = body.state;
           const homeId = body.homeId || body.home_id;
-          await communityRequest('state.set', { state, homeId });
+          await request('state.set', { state, homeId });
           return { success: true };
         }
 
         // Cloud format: { home_key: { room_key: { acc_key: { on: true } } } }
         // Resolve home slug keys to HomeKit UUIDs, pass room dict to setState
-        const homesResult = await executeHomeKitAction('homes.list') as any;
+        const homesResult = await act('homes.list') as any;
         const homes = homesResult?.homes || [];
         const homeKeyToId: Record<string, string> = {};
         for (const home of homes) {
@@ -92,7 +98,7 @@ export async function handleREST(req: HTTPRequest): Promise<unknown> {
           if (!homeId) { errors.push(`${homeKey}: home not found`); failed++; continue; }
 
           try {
-            await communityRequest('state.set', { state: homeData, homeId });
+            await request('state.set', { state: homeData, homeId });
             for (const [roomKey, roomData] of Object.entries(homeData as Record<string, any>)) {
               if (typeof roomData !== 'object' || roomData === null) continue;
               for (const [accKey, props] of Object.entries(roomData as Record<string, any>)) {
@@ -119,14 +125,14 @@ export async function handleREST(req: HTTPRequest): Promise<unknown> {
           characteristic: params.get('characteristic') || undefined,
           hours: params.get('hours') ? Number(params.get('hours')) : undefined,
           max_points: params.get('max_points') ? Number(params.get('max_points')) : undefined,
-        });
+        }, act);
       }
 
       // GET /rest/scenes?home=X
       case method === 'GET' && route === '/scenes': {
         const homeId = params.get('home');
         if (!homeId) return { error: 'home parameter required' };
-        const result = await executeHomeKitAction('scenes.list', { homeId }) as any;
+        const result = await act('scenes.list', { homeId }) as any;
         return result?.scenes || [];
       }
 
@@ -134,7 +140,7 @@ export async function handleREST(req: HTTPRequest): Promise<unknown> {
       case method === 'POST' && route === '/scenes': {
         if (!req.body) return { error: 'Missing body' };
         const body = JSON.parse(req.body);
-        return await executeHomeKitWrite('scene.create', body);
+        return await write('scene.create', body);
       }
 
       // PATCH /rest/scenes/:id — update a scene {name?, actions?}
@@ -142,19 +148,19 @@ export async function handleREST(req: HTTPRequest): Promise<unknown> {
         const sceneId = route.replace('/scenes/', '');
         if (!req.body) return { error: 'Missing body' };
         const body = JSON.parse(req.body);
-        return await executeHomeKitWrite('scene.update', { sceneId, ...body });
+        return await write('scene.update', { sceneId, ...body });
       }
 
       // DELETE /rest/scenes/:id
       case method === 'DELETE' && route.startsWith('/scenes/'): {
         const sceneId = route.replace('/scenes/', '');
-        return await executeHomeKitWrite('scene.delete', { sceneId });
+        return await write('scene.delete', { sceneId });
       }
 
       // POST /rest/scenes/:id/execute
       case method === 'POST' && route.match(/^\/scenes\/[^/]+\/execute$/): {
         const sceneId = route.split('/')[2];
-        await executeHomeKitAction('scene.execute', { sceneId });
+        await act('scene.execute', { sceneId });
         return { success: true };
       }
 
@@ -169,7 +175,7 @@ export async function handleREST(req: HTTPRequest): Promise<unknown> {
         }
 
         // Resolve home slug key to UUID
-        const homesResult = await executeHomeKitAction('homes.list') as any;
+        const homesResult = await act('homes.list') as any;
         const homes = homesResult?.homes || [];
         const homeKeyToId: Record<string, string> = {};
         for (const home of homes) {
@@ -182,7 +188,7 @@ export async function handleREST(req: HTTPRequest): Promise<unknown> {
         }
 
         // Get scenes and find by name
-        const scenesResult = await executeHomeKitAction('scenes.list', { homeId }) as any;
+        const scenesResult = await act('scenes.list', { homeId }) as any;
         const scenes = scenesResult?.scenes || [];
         const scene = scenes.find((s: any) => (s.name || '').toLowerCase() === sceneName.toLowerCase());
         if (!scene) {
@@ -190,7 +196,7 @@ export async function handleREST(req: HTTPRequest): Promise<unknown> {
           return { error: `Scene '${sceneName}' not found. Available: ${JSON.stringify(available)}` };
         }
 
-        await executeHomeKitAction('scene.execute', { sceneId: scene.id });
+        await act('scene.execute', { sceneId: scene.id });
         return { success: true };
       }
 
@@ -198,7 +204,7 @@ export async function handleREST(req: HTTPRequest): Promise<unknown> {
       case method === 'GET' && route === '/rooms': {
         const homeId = params.get('home');
         if (!homeId) return { error: 'home parameter required' };
-        const result = await executeHomeKitAction('rooms.list', { homeId }) as any;
+        const result = await act('rooms.list', { homeId }) as any;
         return result?.rooms || [];
       }
 
@@ -429,21 +435,7 @@ function roomMatcher(roomFilter: string | null, rooms: Array<[string, string]>):
   return (key, name) => nameMatches(roomFilter, key, name);
 }
 
-/**
- * The homes an app's token may read, or null for a token that says nothing
- * about homes (one from before apps were given a list).
- *
- * An empty list is no homes, as on the cloud. It used to be read as no list
- * at all, so an app whose every home had been turned off could read all of
- * them — the opposite of what the page that turned them off said.
- */
-export function homesAllowedBy(payload: { home_permissions?: unknown } | null | undefined): Set<string> | null {
-  const permissions = payload?.home_permissions;
-  if (!permissions || typeof permissions !== 'object' || Array.isArray(permissions)) return null;
-  return new Set(Object.keys(permissions as Record<string, string>));
-}
-
-async function getState(params: URLSearchParams, authorization?: string): Promise<Record<string, any>> {
+async function getState(params: URLSearchParams, act: Act = executeHomeKitAction): Promise<Record<string, any>> {
   const homeFilter = params.get('home')?.toLowerCase() || null;
   // "What's on?" in one small read: only what is switched on (or off). A whole
   // home is hundreds of accessories, more than an assistant can be handed.
@@ -453,24 +445,9 @@ async function getState(params: URLSearchParams, authorization?: string): Promis
   const typeFilter = params.get('type')?.toLowerCase() || null;
   const nameFilter = params.get('name')?.toLowerCase() || null;
 
-  // Extract home_permissions from OAuth token (if present)
-  let allowedHomeIds: Set<string> | null = null;
-  if (authorization) {
-    const token = authorization.replace(/^Bearer\s+/i, '');
-    if (token && !token.startsWith('hc_')) {
-      const payload = await verifyTokenFull(token);
-      allowedHomeIds = homesAllowedBy(payload);
-    }
-  }
-
   // Get all homes
-  const homesResult = await executeHomeKitAction('homes.list') as any;
-  let homes = homesResult?.homes || [];
-
-  // Filter by OAuth home permissions
-  if (allowedHomeIds) {
-    homes = homes.filter((h: any) => allowedHomeIds!.has(h.id));
-  }
+  const homesResult = await act('homes.list') as any;
+  const homes = homesResult?.homes || [];
 
   const result: Record<string, any> = {};
 
@@ -480,15 +457,15 @@ async function getState(params: URLSearchParams, authorization?: string): Promis
     if (homeFilter && !nameMatches(homeFilter, homeKey, home.name)) continue;
 
     // Get accessories for this home
-    const accResult = await executeHomeKitAction('accessories.list', { homeId: home.id, includeValues: true }) as any;
+    const accResult = await act('accessories.list', { homeId: home.id, includeValues: true }) as any;
     const accessories = accResult?.accessories || [];
 
     // Get scenes
-    const scenesResult = await executeHomeKitAction('scenes.list', { homeId: home.id }) as any;
+    const scenesResult = await act('scenes.list', { homeId: home.id }) as any;
     const scenes = scenesResult?.scenes || [];
 
     // Get service groups
-    const groupsResult = await executeHomeKitAction('serviceGroups.list', { homeId: home.id }) as any;
+    const groupsResult = await act('serviceGroups.list', { homeId: home.id }) as any;
     const groups = groupsResult?.serviceGroups || [];
 
     const homeData: Record<string, any> = {};
@@ -603,7 +580,7 @@ async function getState(params: URLSearchParams, authorization?: string): Promis
 
 /**
  * Get state with simple filter object (used by MCP and REST).
- * No authorization — caller is responsible for auth checks.
+ * `act` holds an app or token to its own homes.
  */
 export async function handleGetState(filters: {
   home?: string;
@@ -611,14 +588,14 @@ export async function handleGetState(filters: {
   type?: string;
   name?: string;
   on?: boolean;
-}): Promise<Record<string, any>> {
+}, act: Act = executeHomeKitAction): Promise<Record<string, any>> {
   const params = new URLSearchParams();
   if (typeof filters.on === 'boolean') params.set('on', String(filters.on));
   if (filters.home) params.set('home', filters.home);
   if (filters.room) params.set('room', filters.room);
   if (filters.type) params.set('type', filters.type);
   if (filters.name) params.set('name', filters.name);
-  return getState(params);
+  return getState(params, act);
 }
 
 /**
@@ -730,14 +707,14 @@ export async function handleGetHistory(args: {
   characteristic?: string;
   hours?: number;
   max_points?: number;
-}): Promise<Record<string, any>> {
+}, act: Act = executeHomeKitAction): Promise<Record<string, any>> {
   const hours = Math.min(Math.max(Number(args.hours) || 24, 0.25), 24 * 366);
   const maxPoints = Math.min(Math.max(Number(args.max_points) || 200, 10), 1000);
   if (!args.accessory) {
     return { error: 'accessory is required (name substring, slug, or id)' };
   }
 
-  const homesResult = await executeHomeKitAction('homes.list') as any;
+  const homesResult = await act('homes.list') as any;
   let homes: any[] = homesResult?.homes || [];
   if (args.home) {
     const homeFilter = args.home.toLowerCase();
@@ -754,7 +731,7 @@ export async function handleGetHistory(args: {
   let matchedHome: any = null;
   let matchedAccessory: any = null;
   for (const home of homes) {
-    const result = await executeHomeKitAction('accessories.list', { homeId: home.id, includeAll: true }) as any;
+    const result = await act('accessories.list', { homeId: home.id, includeAll: true }) as any;
     for (const acc of result?.accessories || []) {
       if (
         acc.id?.toLowerCase() === wanted ||
@@ -906,7 +883,7 @@ export async function handleQueryHistory(args: {
   end?: string;
   resolution?: 'auto' | 'raw' | 'hourly' | 'daily';
   max_points_per_series?: number;
-}): Promise<Record<string, any>> {
+}, act: Act = executeHomeKitAction): Promise<Record<string, any>> {
   const perSeriesCap = Math.min(Math.max(Number(args.max_points_per_series) || 500, 10), 2000);
   const TOTAL_BUDGET = 50_000;
   const SERIES_CAP = 100;
@@ -918,7 +895,7 @@ export async function handleQueryHistory(args: {
   }
   const resolution = args.resolution ?? 'auto';
 
-  const homesResult = await executeHomeKitAction('homes.list') as any;
+  const homesResult = await act('homes.list') as any;
   let homes: any[] = homesResult?.homes || [];
   if (args.home) {
     const homeFilter = args.home.toLowerCase();
@@ -936,7 +913,7 @@ export async function handleQueryHistory(args: {
     import('./local-db'),
   ]);
 
-  const accessoriesResult = await executeHomeKitAction('accessories.list', { homeId: home.id, includeAll: true }) as any;
+  const accessoriesResult = await act('accessories.list', { homeId: home.id, includeAll: true }) as any;
   const accessoryInfo = new Map<string, { name: string; room: string | null; key: string }>();
   for (const acc of accessoriesResult?.accessories || []) {
     accessoryInfo.set((acc.id || '').toUpperCase(), {

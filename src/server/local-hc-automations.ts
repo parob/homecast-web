@@ -1489,8 +1489,8 @@ async function findAutomation(homeId: string, ref: string, byName: boolean): Pro
   return found;
 }
 
-export async function handleGetHcAutomations(filterByHome?: string, filterByName?: string): Promise<Record<string, any>> {
-  const homesResult = await executeHomeKitAction('homes.list') as any;
+export async function handleGetHcAutomations(filterByHome?: string, filterByName?: string, listHomes: () => Promise<unknown> = () => executeHomeKitAction('homes.list')): Promise<Record<string, any>> {
+  const homesResult = await listHomes() as any;
   const homes = homesResult?.homes || [];
   const filter = filterByHome?.toLowerCase();
   const nameFilter = filterByName?.toLowerCase();

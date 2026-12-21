@@ -1,7 +1,8 @@
 // Fetch and cache node help markdown from docs.homecast.cloud
-// Single source of truth — docs are authored in homecast-cloud/docs/generated/node-help/
+// Single source of truth — made from the guide pages when the docs are built (homecast-cloud/docs)
 
 import { useState, useEffect } from 'react';
+import { HELP_FILES } from './node-guide';
 
 const DOCS_BASE = 'https://docs.homecast.cloud/generated/node-help';
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
@@ -9,18 +10,6 @@ const STORAGE_PREFIX = 'node-help:';
 
 // In-memory cache for the current session
 const memoryCache = new Map<string, string>();
-
-/** Map nodeType (underscore) to filename (hyphen) */
-function nodeTypeToFilename(nodeType: string): string {
-  const mapping: Record<string, string> = {
-    device_changed: 'device-changed',
-    set_device: 'set-device',
-    run_scene: 'run-scene',
-    http_request: 'http-request',
-    sub_workflow: 'sub-workflow',
-  };
-  return mapping[nodeType] ?? nodeType;
-}
 
 interface NodeHelpResult {
   content: string | null;
@@ -34,6 +23,13 @@ export function useNodeHelp(nodeType: string | null): NodeHelpResult {
   useEffect(() => {
     if (!nodeType) {
       setContent(null);
+      return;
+    }
+
+    const filename = HELP_FILES[nodeType];
+    if (!filename) {
+      setContent(null);
+      setLoading(false);
       return;
     }
 
@@ -61,7 +57,6 @@ export function useNodeHelp(nodeType: string | null): NodeHelpResult {
     let cancelled = false;
     setLoading(true);
 
-    const filename = nodeTypeToFilename(nodeType);
     fetch(`${DOCS_BASE}/${filename}.md`, { signal: AbortSignal.timeout(10_000) })
       .then((res) => {
         if (!res.ok) throw new Error(`${res.status}`);

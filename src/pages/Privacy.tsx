@@ -40,17 +40,38 @@ const Privacy = () => {
 
                 <h3 className="text-base font-medium mt-4 mb-2">HomeKit Data</h3>
                 <p className="text-muted-foreground leading-relaxed mb-2">
-                  <strong className="text-foreground">Important:</strong> Homecast routes commands to your HomeKit accessories but does not
-                  store your accessory states, sensor readings, or activity history on our servers unless
-                  you explicitly turn on the optional History feature (below). Your HomeKit data flows
-                  through our relay but is not otherwise persisted.
+                  We store the names of your homes, rooms, accessories and scenes, so that your dashboard,
+                  sharing and automations work. Commands and accessory readings pass through our servers.
+                  We do not keep a history of them unless you turn on Analytics (below), except for:
                 </p>
-                <p className="text-muted-foreground leading-relaxed mb-2">We may temporarily process:</p>
                 <ul className="list-disc list-inside text-muted-foreground space-y-1 ml-4">
-                  <li>Accessory names and types (for display in the dashboard)</li>
-                  <li>Room and home structure</li>
-                  <li>Commands you send to accessories</li>
+                  <li>
+                    <strong className="text-foreground">Connection checks:</strong> to check that a home is
+                    still answering, we read an accessory from time to time. We keep its name, the value it
+                    gave and whether it answered, normally for about 7 days.
+                  </li>
+                  <li>
+                    <strong className="text-foreground">Webhooks:</strong> if you set one up, we keep a copy
+                    of each delivery, including the accessory change it reports, for about 7 days.
+                  </li>
+                  <li>
+                    <strong className="text-foreground">Agent and server logs:</strong> described below.
+                  </li>
                 </ul>
+
+                <h3 className="text-base font-medium mt-4 mb-2">Agent</h3>
+                <p className="text-muted-foreground leading-relaxed mb-2">
+                  When you use Agent, or an automation that has an Agent step, we send OpenAI what you
+                  wrote and what is needed to answer it. That can include the names of your homes, rooms,
+                  accessories and scenes, and their current state. OpenAI's models write the answers, and
+                  OpenAI stores the conversation so that it can be continued.
+                </p>
+                <p className="text-muted-foreground leading-relaxed mb-2">
+                  We keep a conversation until you delete it or it has not been used for 30 days, and
+                  anything you ask Agent to remember until you remove it. If you set a home's location for
+                  weather, we store it to within about a kilometre and send that to MET Norway to get the
+                  forecast. The Community Edition does not include Agent.
+                </p>
 
                 <h3 className="text-base font-medium mt-4 mb-2">Analytics (opt-in)</h3>
                 <p className="text-muted-foreground leading-relaxed mb-2">
@@ -73,18 +94,26 @@ const Privacy = () => {
                 </p>
 
                 <h3 className="text-base font-medium mt-4 mb-2">Usage Data</h3>
-                <p className="text-muted-foreground leading-relaxed mb-2">We collect anonymous usage data to improve the Service:</p>
+                <p className="text-muted-foreground leading-relaxed mb-2">We collect usage data to improve the Service. In the cloud service, some of it is linked to your account:</p>
                 <ul className="list-disc list-inside text-muted-foreground space-y-1 ml-4">
                   <li>Feature usage patterns</li>
                   <li>Error reports and crash logs</li>
                   <li>Performance metrics</li>
                 </ul>
 
+                <h3 className="text-base font-medium mt-4 mb-2">Google Services</h3>
+                <p className="text-muted-foreground leading-relaxed mb-2">
+                  Our website, apps and the Community Edition load Google Analytics, Google Fonts and
+                  Google's advertising script from Google, which receives your IP address and browser
+                  details when they load. On the website, analytics and advertising cookies are used only if
+                  you accept them. Our apps and the Community Edition do not ask, and have them turned on.
+                </p>
+
                 <h3 className="text-base font-medium mt-4 mb-2">Community Edition Usage Statistics</h3>
                 <p className="text-muted-foreground leading-relaxed mb-2">
                   The Community Edition runs entirely on your own Mac and has no account. So that we know
                   how it is being used and which app versions are still in the field, a Community relay
-                  sends us one anonymous report every 24 hours. It contains <strong className="text-foreground">counts only</strong>:
+                  sends us, separately from the Google services above, one anonymous report every 24 hours. It contains <strong className="text-foreground">counts only</strong>:
                 </p>
                 <ul className="list-disc list-inside text-muted-foreground space-y-1 ml-4">
                   <li>A random identifier generated on your Mac, not linked to you or any account</li>
@@ -111,7 +140,10 @@ const Privacy = () => {
                   <li>Browser type and version</li>
                   <li>Access times</li>
                   <li>Referring pages</li>
+                  <li>Your account identifier, and your email address for events such as signing in</li>
+                  <li>The requests your apps make, which can identify the accessory they are about</li>
                 </ul>
+                <p className="text-muted-foreground leading-relaxed mt-2">Server logs are kept for 30 days.</p>
               </div>
 
               <div>
@@ -132,7 +164,7 @@ const Privacy = () => {
                 <h2 className="text-xl font-semibold mb-3">4. Sharing Your Information</h2>
                 <p className="text-muted-foreground leading-relaxed mb-2">We do not sell your personal information. We may share information with:</p>
                 <ul className="list-disc list-inside text-muted-foreground space-y-1 ml-4">
-                  <li><strong className="text-foreground">Service providers:</strong> Payment processors, hosting providers, analytics services, and advertising measurement (OpenAI is told that an advert led to an account, only if you accept cookies on the website, and never who you are)</li>
+                  <li><strong className="text-foreground">Service providers:</strong> Payment processors, hosting providers, analytics services, OpenAI (for Agent), MET Norway (for weather), and advertising measurement (OpenAI is told that an advert led to an account, only if you accept cookies on the website, and never who you are)</li>
                   <li><strong className="text-foreground">Deal partners:</strong> When you click a deal link, you are directed to the retailer's website (e.g., Amazon). The retailer may receive standard browser information (IP address, cookies) as part of the page visit. We do not send your personal information to deal partners. As an Amazon Associate, Homecast earns from qualifying purchases.</li>
                   <li><strong className="text-foreground">Legal requirements:</strong> When required by law or to protect our rights</li>
                   <li><strong className="text-foreground">Business transfers:</strong> In connection with a merger or acquisition</li>
