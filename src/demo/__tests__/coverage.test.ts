@@ -23,7 +23,7 @@ type Json = Record<string, unknown>;
  * operation's name, which is an identifier in the app's own code.
  */
 const UNREACHABLE: [RegExp, string][] = [
-  [/^(Login|Signup|VerifyEmail|ResendVerificationEmail|RequestPasswordReset|ResetPassword)$/, 'signing in: the demo is never signed out'],
+  [/^(Login|Signup|SignupExtended|GetSignupSupport|VerifyEmail|ResendVerificationEmail|ResendVerificationEmailExtended|RequestPasswordReset|ResetPassword)$/, 'signing in and up: the demo is never signed out'],
   [/^(GetPublicEntity|PublicEntity)/, 'a share link page, which is not the dashboard'],
   [/^(RegisterPushToken|UnregisterPushToken|ValidateApplePurchase)$/, 'the phone and Mac apps only'],
   [/^(Relay[A-Z]|RescanRelayHomes|ReloadRelay|ResendRelayInviteEmail|MyRelayInviteBoard|GetMyManagedRelayInfo|ConfirmInviteSent|ResetInviteStatus)/, 'a relay Mac only'],

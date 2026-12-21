@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { ADS_CONSENT_KEY, forgetAdClick, keepAdClick } from '@/lib/ad-click';
 
 declare global {
   interface Window {
@@ -92,6 +93,31 @@ function CookiePolicyContent() {
             </tr>
           </tbody>
         </table>
+
+        <h4 className="text-xs font-medium mb-2 mt-4">Advertising Measurement</h4>
+        <p className="text-muted-foreground leading-relaxed mb-2">
+          If you arrive from one of our adverts on ChatGPT, the link carries a reference to that
+          advert. If you accept, we keep it in this browser, and when you create an account and
+          verify your email we send it back to OpenAI, so we can see which adverts work. We do not
+          send your name, email address or anything about you or your home, and no OpenAI code
+          runs on this site.
+        </p>
+        <table className="w-full text-xs border border-border rounded-lg overflow-hidden">
+          <thead>
+            <tr className="bg-muted/50">
+              <th className="text-left p-2 font-medium">Stored item</th>
+              <th className="text-left p-2 font-medium">Purpose</th>
+              <th className="text-left p-2 font-medium">Duration</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            <tr>
+              <td className="p-2"><code className="text-xs bg-muted px-1 py-0.5 rounded">homecast-ad-click</code></td>
+              <td className="p-2 text-muted-foreground">Which advert you arrived from</td>
+              <td className="p-2 text-muted-foreground">30 days, or until you sign up</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
 
       <div>
@@ -142,6 +168,9 @@ export function CookieConsent() {
     if (!localStorage.getItem(STORAGE_KEY)) {
       setVisible(true);
     }
+    // Arrived from an advert, having accepted advertising measurement on an
+    // earlier visit. It decides for itself whether it may keep it (lib/ad-click).
+    keepAdClick();
   }, []);
 
   if (!visible) return null;
@@ -151,7 +180,7 @@ export function CookieConsent() {
       <div className="fixed bottom-0 left-0 right-0 z-[10002] p-4 pointer-events-none" style={{ paddingBottom: 'calc(var(--safe-area-bottom, 0px) + 16px)' }}>
         <div className="pointer-events-auto mx-auto max-w-lg rounded-2xl border border-border bg-card p-4 shadow-lg">
           <p className="text-sm text-muted-foreground mb-3">
-            We use cookies and analytics to improve your experience.{' '}
+            We use cookies for analytics and to measure our advertising.{' '}
             <button onClick={() => setPolicyOpen(true)} className="text-primary hover:underline">
               Cookie Policy
             </button>
@@ -162,6 +191,7 @@ export function CookieConsent() {
               size="sm"
               onClick={() => {
                 localStorage.setItem(STORAGE_KEY, 'denied');
+                forgetAdClick();
                 setVisible(false);
               }}
             >
@@ -171,7 +201,11 @@ export function CookieConsent() {
               size="sm"
               onClick={() => {
                 localStorage.setItem(STORAGE_KEY, 'granted');
+                // The one place this is written: the words above are what
+                // was agreed to. The apps never show them and never set it.
+                localStorage.setItem(ADS_CONSENT_KEY, 'granted');
                 grantConsent();
+                keepAdClick();
                 setVisible(false);
               }}
             >

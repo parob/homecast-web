@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { clearStorageKeeping } from '@/lib/relay-preference';
 import { useMutation, useLazyQuery } from '@apollo/client/react';
-import { LOGIN, SIGNUP } from '@/lib/graphql/mutations';
+import { LOGIN, SIGNUP, SIGNUP_EXTENDED } from '@/lib/graphql/mutations';
 import { GET_ME } from '@/lib/graphql/queries';
 import { apolloClient } from '@/lib/apollo';
 import type { User, GetMeResponse, LoginResponse, SignupResponse } from '@/lib/graphql/types';
@@ -154,6 +154,14 @@ async function waitForNativeBridge(maxWaitMs = 500): Promise<boolean> {
   });
 }
 
+/** What signup sends besides the account, to a server that takes it. */
+export interface SignupExtra {
+  /** This browser's marker for the verification link (lib/signup-verification). */
+  verifyMarker?: string;
+  /** The reference from an advert's link (lib/ad-click). */
+  adClickRef?: string;
+}
+
 interface AuthContextType {
   user: User | null;
   token: string | null;
@@ -162,7 +170,8 @@ interface AuthContextType {
   isAdmin: boolean;
   hasStagingAccess: boolean;
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
-  signup: (email: string, password: string, name?: string) => Promise<{ success: boolean; error?: string; message?: string }>;
+  /** `extra`: what a newer server takes besides the account. Passed only once the server has said it does. */
+  signup: (email: string, password: string, name?: string, extra?: SignupExtra) => Promise<{ success: boolean; error?: string; message?: string }>;
   logout: () => void | Promise<void>;
   resetAndUninstall?: () => Promise<void>;
   switchAccount: (token: string) => Promise<void>;
@@ -504,6 +513,7 @@ const CloudAuthProvider = ({ children }: { children: ReactNode }) => {
 
   const [loginMutation] = useMutation<LoginResponse>(LOGIN);
   const [signupMutation] = useMutation<SignupResponse>(SIGNUP);
+  const [signupExtendedMutation] = useMutation<SignupResponse>(SIGNUP_EXTENDED);
   const [getMe] = useLazyQuery<GetMeResponse>(GET_ME, { fetchPolicy: 'network-only' });
 
   const checkAuth = async () => {
@@ -706,9 +716,11 @@ const CloudAuthProvider = ({ children }: { children: ReactNode }) => {
     }
   };
 
-  const signup = async (email: string, password: string, name?: string) => {
+  const signup = async (email: string, password: string, name?: string, extra?: SignupExtra) => {
     try {
-      const { data } = await signupMutation({ variables: { email, password, name } });
+      const { data } = extra
+        ? await signupExtendedMutation({ variables: { email, password, name, adClickRef: extra.adClickRef, verifyMarker: extra.verifyMarker } })
+        : await signupMutation({ variables: { email, password, name } });
       if (data?.signup?.success) {
         if (data.signup.token) {
           setAuthToken(data.signup.token);

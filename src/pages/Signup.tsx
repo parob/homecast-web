@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery } from '@apollo/client/react';
 import { useAuth } from '@/contexts/AuthContext';
-import { RESEND_VERIFICATION_EMAIL } from '@/lib/graphql/mutations';
-import { GET_IS_WAITLIST_MODE } from '@/lib/graphql/queries';
+import { RESEND_VERIFICATION_EMAIL, RESEND_VERIFICATION_EMAIL_EXTENDED } from '@/lib/graphql/mutations';
+import { GET_IS_WAITLIST_MODE, GET_SIGNUP_SUPPORT } from '@/lib/graphql/queries';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { CardContent, CardFooter, CardHeader } from '@/components/ui/card';
@@ -14,6 +14,8 @@ import { PasswordRequirements, validatePassword } from '@/components/ui/password
 import { isCommunity } from '@/lib/config';
 import { getPricing, usePricing } from '@/lib/pricing';
 import { parsePlan, rememberSignupPlan, subscribePath } from '@/lib/signup-plan';
+import { adClickRef, forgetAdClick } from '@/lib/ad-click';
+import { dropSignupMarker, newSignupMarker } from '@/lib/signup-verification';
 import { PAID_PLAN_NAME } from '@/lib/plan';
 import { AuthShell, AuthCard, AuthTitle, AuthDescription, AuthLoading, isWebsite } from '@/components/auth/AuthShell';
 
@@ -44,6 +46,14 @@ const Signup = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [verificationSent, setVerificationSent] = useState(false);
   const [resendMutation] = useMutation(RESEND_VERIFICATION_EMAIL);
+  const [resendExtendedMutation] = useMutation(RESEND_VERIFICATION_EMAIL_EXTENDED);
+  // What the server takes besides the account. A server without the fields
+  // fails this query alone, which reads as nothing.
+  const { data: support } = useQuery<{ signupMarker: boolean; adConversions: boolean }>(GET_SIGNUP_SUPPORT, { skip: isCommunity });
+  const takesMarker = support?.signupMarker === true;
+  const takesAdClick = takesMarker && support?.adConversions === true;
+  // The reference this account was made with, for a second verification link.
+  const [sentAdClick, setSentAdClick] = useState<string | null>(null);
   const [resending, setResending] = useState(false);
   const [resendMessage, setResendMessage] = useState('');
   const { data: waitlistData } = useQuery(GET_IS_WAITLIST_MODE);
@@ -76,9 +86,26 @@ const Signup = () => {
     }
 
     setIsLoading(true);
-    const result = await signup(email, password, name || undefined);
+    // Arrived from an advert, with advertising measurement accepted: the
+    // advert's reference goes with the account, and the server reports the
+    // registration once the email is verified. Nothing else is added.
+    const adClick = takesAdClick ? adClickRef() : null;
+    // This browser's marker for the link about to be emailed: the link then
+    // verifies by being opened here, and asks for a press anywhere else.
+    const marker = takesMarker ? newSignupMarker() : null;
+    const result = await signup(
+      email, password, name || undefined,
+      takesMarker ? { verifyMarker: marker ?? undefined, adClickRef: adClick ?? undefined } : undefined,
+    );
+    // No account, no link: the marker made for it vouches for nothing.
+    if (!result.success) dropSignupMarker(marker);
     if (result.success) {
       if (plan) rememberSignupPlan(plan);
+      if (adClick) {
+        // Handed over: this browser has no further use for it.
+        setSentAdClick(adClick);
+        forgetAdClick();
+      }
       setVerificationSent(true);
     } else {
       setError(result.error || 'Signup failed');
@@ -90,7 +117,13 @@ const Signup = () => {
     setResending(true);
     setResendMessage('');
     try {
-      await resendMutation({ variables: { email } });
+      if (takesMarker) {
+        // A new link, so a marker of its own; the first link keeps its own.
+        const marker = newSignupMarker();
+        await resendExtendedMutation({ variables: { email, verifyMarker: marker ?? undefined, adClickRef: sentAdClick ?? undefined } });
+      } else {
+        await resendMutation({ variables: { email } });
+      }
       setResendMessage('Verification email sent! Check your inbox.');
     } catch {
       setResendMessage('Failed to resend. Please try again.');

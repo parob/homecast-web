@@ -33,6 +33,19 @@ export const GET_IS_WAITLIST_MODE = gql`
   }
 `;
 
+/**
+ * What signup takes besides the account: a marker for the verification link
+ * (lib/signup-verification), and an advert's click reference (lib/ad-click).
+ * Asked on its own so that a server without the fields fails this and
+ * nothing else.
+ */
+export const GET_SIGNUP_SUPPORT = gql`
+  query GetSignupSupport {
+    signupMarker
+    adConversions
+  }
+`;
+
 export const GET_BACKGROUND_PRESETS = gql`
   query GetBackgroundPresets {
     backgroundPresets {
