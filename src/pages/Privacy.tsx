@@ -55,6 +55,10 @@ const Privacy = () => {
                     of each delivery, including the accessory change it reports, for about 7 days.
                   </li>
                   <li>
+                    <strong className="text-foreground">Cameras:</strong> a relay we run for you keeps the
+                    last picture from each camera. We do not make recordings.
+                  </li>
+                  <li>
                     <strong className="text-foreground">Agent and server logs:</strong> described below.
                   </li>
                 </ul>
