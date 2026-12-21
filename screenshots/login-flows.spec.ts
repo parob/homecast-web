@@ -188,7 +188,7 @@ test.describe('Cookie consent', () => {
     // Don't set cookie-consent in localStorage
     await page.goto('/login');
 
-    await expect(page.getByText('We use cookies and analytics')).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText('We use cookies for analytics and to measure our advertising')).toBeVisible({ timeout: 5000 });
     await expect(page.getByRole('button', { name: 'Accept' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Reject' })).toBeVisible();
   });
@@ -200,7 +200,7 @@ test.describe('Cookie consent', () => {
     await page.goto('/login');
 
     // Should not show cookie banner
-    await expect(page.getByText('We use cookies and analytics')).not.toBeVisible({ timeout: 3000 });
+    await expect(page.getByText('We use cookies for analytics and to measure our advertising')).not.toBeVisible({ timeout: 3000 });
   });
 
   test('hides cookie banner in community mode', async ({ page }) => {
@@ -209,7 +209,7 @@ test.describe('Cookie consent', () => {
     });
     await page.goto('/login');
 
-    await expect(page.getByText('We use cookies and analytics')).not.toBeVisible({ timeout: 3000 });
+    await expect(page.getByText('We use cookies for analytics and to measure our advertising')).not.toBeVisible({ timeout: 3000 });
   });
 });
 

@@ -10,7 +10,7 @@ const Privacy = () => {
         <section className="w-full py-16 px-6">
           <div className="mx-auto max-w-3xl">
             <h1 className="text-4xl font-bold mb-2">Privacy Policy</h1>
-            <p className="text-muted-foreground mb-12">Last updated: August 2026</p>
+            <p className="text-muted-foreground mb-12">Last updated: December 2026</p>
 
             <div className="space-y-8">
               <div>
@@ -132,7 +132,7 @@ const Privacy = () => {
                 <h2 className="text-xl font-semibold mb-3">4. Sharing Your Information</h2>
                 <p className="text-muted-foreground leading-relaxed mb-2">We do not sell your personal information. We may share information with:</p>
                 <ul className="list-disc list-inside text-muted-foreground space-y-1 ml-4">
-                  <li><strong className="text-foreground">Service providers:</strong> Payment processors, hosting providers, analytics services</li>
+                  <li><strong className="text-foreground">Service providers:</strong> Payment processors, hosting providers, analytics services, and advertising measurement (OpenAI is told that an advert led to an account, only if you accept cookies on the website, and never who you are)</li>
                   <li><strong className="text-foreground">Deal partners:</strong> When you click a deal link, you are directed to the retailer's website (e.g., Amazon). The retailer may receive standard browser information (IP address, cookies) as part of the page visit. We do not send your personal information to deal partners. As an Amazon Associate, Homecast earns from qualifying purchases.</li>
                   <li><strong className="text-foreground">Legal requirements:</strong> When required by law or to protect our rights</li>
                   <li><strong className="text-foreground">Business transfers:</strong> In connection with a merger or acquisition</li>

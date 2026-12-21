@@ -25,6 +25,26 @@ export const SIGNUP = gql`
   }
 `;
 
+/**
+ * Signup with what newer servers take besides the account itself: this
+ * browser's marker for the verification link (lib/signup-verification) and
+ * the reference from an advert's link (lib/ad-click). A document of its own,
+ * used only once the server has said it takes them: an argument a server does
+ * not know fails the whole mutation, and that would be signup.
+ */
+export const SIGNUP_EXTENDED = gql`
+  mutation SignupExtended($email: String!, $password: String!, $name: String, $adClickRef: String, $verifyMarker: String) {
+    signup(email: $email, password: $password, name: $name, adClickRef: $adClickRef, verifyMarker: $verifyMarker) {
+      success
+      token
+      error
+      userId
+      email
+      message
+    }
+  }
+`;
+
 export const VERIFY_EMAIL = gql`
   mutation VerifyEmail($token: String!) {
     verifyEmail(token: $token) {
@@ -41,6 +61,17 @@ export const VERIFY_EMAIL = gql`
 export const RESEND_VERIFICATION_EMAIL = gql`
   mutation ResendVerificationEmail($email: String!) {
     resendVerificationEmail(email: $email) {
+      success
+      error
+      message
+    }
+  }
+`;
+
+/** As SIGNUP_EXTENDED: a second link gets a marker of its own, and carries the advert the first did. */
+export const RESEND_VERIFICATION_EMAIL_EXTENDED = gql`
+  mutation ResendVerificationEmailExtended($email: String!, $adClickRef: String, $verifyMarker: String) {
+    resendVerificationEmail(email: $email, adClickRef: $adClickRef, verifyMarker: $verifyMarker) {
       success
       error
       message
