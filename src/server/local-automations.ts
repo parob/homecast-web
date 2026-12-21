@@ -542,8 +542,8 @@ function fetchedAt(): string {
   return new Date().toISOString().replace(/\.\d{3}Z$/, '+00:00');
 }
 
-export async function handleGetAutomations(filterByHome?: string): Promise<Record<string, any>> {
-  const homesResult = await executeHomeKitAction('homes.list') as any;
+export async function handleGetAutomations(filterByHome?: string, listHomes: () => Promise<unknown> = () => executeHomeKitAction('homes.list')): Promise<Record<string, any>> {
+  const homesResult = await listHomes() as any;
   const homes = homesResult?.homes || [];
   const homeFilter = filterByHome?.toLowerCase() || null;
 

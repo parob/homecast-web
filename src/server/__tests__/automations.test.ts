@@ -57,6 +57,7 @@ vi.mock('@/server/local-db', () => ({
 }));
 
 import { HomeKit } from '@/native/homekit-bridge';
+import { OPEN_CALLER } from '@/server/local-access';
 import { handleMCP, resetHomeContextCache } from '@/server/local-mcp';
 import {
   convertSimpleValue,
@@ -591,7 +592,7 @@ describe('personalized tool descriptions (tools/list)', () => {
 
     const response = JSON.parse(await handleMCP(JSON.stringify({
       jsonrpc: '2.0', id: 1, method: 'tools/list',
-    })));
+    }), OPEN_CALLER));
 
     const byName: Record<string, any> = {};
     for (const tool of response.result.tools) byName[tool.name] = tool;
@@ -610,7 +611,7 @@ describe('personalized tool descriptions (tools/list)', () => {
 
     const response = JSON.parse(await handleMCP(JSON.stringify({
       jsonrpc: '2.0', id: 1, method: 'tools/list',
-    })));
+    }), OPEN_CALLER));
     const getState = response.result.tools.find((t: any) => t.name === 'get_state');
     expect(getState.description).toContain(
       `This account's homes: ${HOME_SLUG} (rooms: Porch; HomeKit automations read-only)`
@@ -620,7 +621,7 @@ describe('personalized tool descriptions (tools/list)', () => {
   it('omits the block when no homes exist and caches the lookup', async () => {
     vi.mocked(HomeKit.listHomes).mockResolvedValue([] as any);
 
-    const call = () => handleMCP(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }));
+    const call = () => handleMCP(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }), OPEN_CALLER);
     const first = JSON.parse(await call());
     expect(first.result.tools.find((t: any) => t.name === 'get_state').description)
       .not.toContain("This account's homes");
@@ -716,7 +717,7 @@ describe('delete_scene tool', () => {
     const response = JSON.parse(await handleMCP(JSON.stringify({
       jsonrpc: '2.0', id: 1, method: 'tools/call',
       params: { name: 'delete_scene', arguments: { home: HOME_SLUG, name: 'movie night' } },
-    })));
+    }), OPEN_CALLER));
     const result = JSON.parse(response.result.content[0].text);
     expect(result.success).toBe(true);
     expect(HomeKit.deleteScene).toHaveBeenCalledWith('S1');
@@ -731,7 +732,7 @@ describe('delete_scene tool', () => {
     const response = JSON.parse(await handleMCP(JSON.stringify({
       jsonrpc: '2.0', id: 1, method: 'tools/call',
       params: { name: 'delete_scene', arguments: { home: HOME_SLUG, name: 'Aircon Off Daily' } },
-    })));
+    }), OPEN_CALLER));
     expect(response.result.isError).toBe(true);
     expect(response.result.content[0].text).toContain('delete the automation instead');
     expect(HomeKit.deleteScene).not.toHaveBeenCalled();
@@ -751,7 +752,7 @@ describe('create_scene tool', () => {
         name: 'create_scene',
         arguments: { home: HOME_SLUG, name: 'Evening lights', actions: [{ accessory: LIGHT_SLUG, on: true }] },
       },
-    })));
+    }), OPEN_CALLER));
     const result = JSON.parse(response.result.content[0].text);
     expect(result.success).toBe(true);
     expect(result.scene).toBe('Evening lights');
@@ -771,7 +772,7 @@ describe('create_scene tool', () => {
         name: 'create_scene',
         arguments: { home: HOME_SLUG, name: '(evening)', actions: [{ accessory: LIGHT_SLUG, on: true }] },
       },
-    })));
+    }), OPEN_CALLER));
     expect(response.result.isError).toBe(true);
     expect(response.result.content[0].text).toContain('end with a letter or number');
     expect(HomeKit.createScene).not.toHaveBeenCalled();
@@ -788,7 +789,7 @@ describe('update_scene tool', () => {
     const response = JSON.parse(await handleMCP(JSON.stringify({
       jsonrpc: '2.0', id: 1, method: 'tools/call',
       params: { name: 'update_scene', arguments: { home: HOME_SLUG, name: 'Aircon Off Daily', new_name: 'Aircon Off' } },
-    })));
+    }), OPEN_CALLER));
     expect(response.result.isError).toBe(true);
     expect(response.result.content[0].text).toContain('delete or edit the automation instead');
     expect(HomeKit.updateScene).not.toHaveBeenCalled();
@@ -809,7 +810,7 @@ describe('update_scene tool', () => {
         name: 'update_scene',
         arguments: { home: HOME_SLUG, name: 'movie night', new_name: 'Cinema Night', actions: [{ accessory: LIGHT_SLUG, on: false }] },
       },
-    })));
+    }), OPEN_CALLER));
     const result = JSON.parse(response.result.content[0].text);
     expect(result.success).toBe(true);
     expect(HomeKit.updateScene).toHaveBeenCalledWith('S1', {

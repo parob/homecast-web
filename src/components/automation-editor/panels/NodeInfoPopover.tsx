@@ -3,10 +3,9 @@
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Button } from '@/components/ui/button';
 import { Info, ExternalLink, Loader2 } from 'lucide-react';
+import { nodeGuideUrl } from '../help/node-guide';
 import { useNodeHelp } from '../help/useNodeHelp';
 import { ALL_NODE_DEFINITIONS } from '../constants';
-
-const DOCS_GUIDE_BASE = 'https://docs.homecast.cloud/guides/automations';
 
 /** Lightweight markdown → HTML for trusted content */
 function renderMarkdown(md: string): string {
@@ -59,7 +58,6 @@ interface NodeInfoPopoverProps {
 export function NodeInfoPopover({ nodeType }: NodeInfoPopoverProps) {
   const { content, loading } = useNodeHelp(nodeType);
   const def = ALL_NODE_DEFINITIONS.find((d) => d.type === nodeType);
-  const filename = nodeType.replace(/_/g, '-');
 
   return (
     // modal: registers the popover with the scroll-lock of the parent editor
@@ -116,7 +114,7 @@ export function NodeInfoPopover({ nodeType }: NodeInfoPopoverProps) {
         {/* Footer — fixed */}
         <div className="px-4 py-2 border-t bg-muted/30 shrink-0">
           <a
-            href={`${DOCS_GUIDE_BASE}/${filename}`}
+            href={nodeGuideUrl(nodeType)}
             target="_blank"
             rel="noopener noreferrer"
             className="text-[11px] text-primary hover:underline flex items-center gap-1"

@@ -24,6 +24,7 @@
 // uniqueKey MUST be the shared one: a private copy here sanitized punctuation
 // differently ("rob's house" -> rob_s_house vs local-rest's rob's_house), so
 // the slugs get_state emitted didn't resolve in run_scene/delete_scene.
+import { hasRole, limitedTo, requireHomes, type Caller } from './local-access';
 import { handleGetState, handleSetState, uniqueKey } from './local-rest';
 import {
   handleGetAutomations,
@@ -889,13 +890,16 @@ export function resetHomeContextCache(): void {
   homeContextCache = null;
 }
 
-async function getHomeContextBlock(): Promise<string> {
-  if (homeContextCache && homeContextCache.expires > Date.now()) {
+async function getHomeContextBlock(caller: Caller): Promise<string> {
+  // The cached line names every home, so it is only for a caller who has them all.
+  const everyHome = caller.homes === null;
+  const act = limitedTo(caller, executeHomeKitAction);
+  if (everyHome && homeContextCache && homeContextCache.expires > Date.now()) {
     return homeContextCache.block;
   }
   let block = '';
   try {
-    const homesResult = await executeHomeKitAction('homes.list') as any;
+    const homesResult = await act('homes.list') as any;
     const allHomes = homesResult?.homes || [];
     const homes = allHomes.slice(0, HOME_CONTEXT_MAX_HOMES);
     if (homes.length > 0) {
@@ -904,7 +908,7 @@ async function getHomeContextBlock(): Promise<string> {
         const slug = uniqueKey(home.name, home.id);
         let rooms: string[] = [];
         try {
-          const roomsResult = await executeHomeKitAction('rooms.list', { homeId: home.id }) as any;
+          const roomsResult = await act('rooms.list', { homeId: home.id }) as any;
           // Display names, as the cloud lists them: filter_by_room matches
           // "Bathroom 1" as well as bathroom_1_92f6.
           const seen = new Map<string, string>();
@@ -937,19 +941,40 @@ async function getHomeContextBlock(): Promise<string> {
   } catch {
     block = '';
   }
-  homeContextCache = { expires: Date.now() + HOME_CONTEXT_TTL_MS, block };
+  if (everyHome) homeContextCache = { expires: Date.now() + HOME_CONTEXT_TTL_MS, block };
   return block;
 }
 
-async function listToolsPersonalized(): Promise<typeof TOOLS> {
-  const block = await getHomeContextBlock();
-  if (!block) return TOOLS;
-  return TOOLS.map((tool) =>
+/** Tools that find their own homes, and so are held to the caller's by what they are given to look with. */
+const FINDS_ITS_HOMES = new Set(['get_state', 'get_history', 'query_history', 'get_automations', 'get_hc_automations']);
+
+function changesSomething(tool: (typeof TOOLS)[number]): boolean {
+  return !tool.annotations.readOnlyHint;
+}
+
+function mayControlSomewhere(caller: Caller): boolean {
+  return hasRole(caller, 'control') && (!caller.homes || [...caller.homes.values()].includes('control'));
+}
+
+async function listToolsPersonalized(caller: Caller): Promise<typeof TOOLS> {
+  const tools = mayControlSomewhere(caller) ? TOOLS : TOOLS.filter(tool => !changesSomething(tool));
+  const block = await getHomeContextBlock(caller);
+  if (!block) return tools;
+  return tools.map((tool) =>
     PERSONALIZED_TOOLS.has(tool.name) ? { ...tool, description: tool.description + block } : tool
   );
 }
 
-async function callTool(name: string, args: Record<string, unknown>): Promise<unknown> {
+async function callTool(name: string, args: Record<string, unknown>, caller: Caller): Promise<unknown> {
+  const act = limitedTo(caller, executeHomeKitAction);
+  const listHomes = () => act('homes.list');
+  const tool = TOOLS.find(t => t.name === name);
+  if (tool && !FINDS_ITS_HOMES.has(name)) {
+    const named = Array.isArray(args.updates)
+      ? args.updates.map(update => (update as Record<string, unknown> | null)?.home)
+      : [args.home];
+    await requireHomes(caller, named, changesSomething(tool), executeHomeKitAction);
+  }
   switch (name) {
     case 'get_state': {
       return await handleGetState({
@@ -958,7 +983,7 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<un
         type: args.filter_by_type as string | undefined,
         name: args.filter_by_name as string | undefined,
         on: typeof args.filter_by_on === 'boolean' ? args.filter_by_on : undefined,
-      });
+      }, act);
     }
 
     case 'get_history': {
@@ -969,7 +994,7 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<un
         characteristic: args.characteristic as string | undefined,
         hours: args.hours as number | undefined,
         max_points: args.max_points as number | undefined,
-      });
+      }, act);
     }
 
     case 'query_history': {
@@ -982,7 +1007,7 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<un
         end: args.end as string | undefined,
         resolution: args.resolution as 'auto' | 'raw' | 'hourly' | 'daily' | undefined,
         max_points_per_series: args.max_points_per_series as number | undefined,
-      });
+      }, act);
     }
 
     case 'set_state': {
@@ -1114,7 +1139,7 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<un
     }
 
     case 'get_automations': {
-      return await handleGetAutomations(args.filter_by_home as string | undefined);
+      return await handleGetAutomations(args.filter_by_home as string | undefined, listHomes);
     }
 
     case 'create_automation': {
@@ -1156,6 +1181,7 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<un
       return await handleGetHcAutomations(
         args.filter_by_home as string | undefined,
         args.filter_by_name as string | undefined,
+        listHomes,
       );
     }
 
@@ -1290,7 +1316,7 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<un
   }
 }
 
-function handleJsonRpc(request: JsonRpcRequest): Promise<JsonRpcResponse> {
+function handleJsonRpc(request: JsonRpcRequest, caller: Caller): Promise<JsonRpcResponse> {
   return (async () => {
     switch (request.method) {
       case 'initialize':
@@ -1311,14 +1337,14 @@ function handleJsonRpc(request: JsonRpcRequest): Promise<JsonRpcResponse> {
         return {
           jsonrpc: '2.0' as const,
           id: request.id ?? null,
-          result: { tools: await listToolsPersonalized() },
+          result: { tools: await listToolsPersonalized(caller) },
         };
 
       case 'tools/call': {
         const toolName = (request.params as any)?.name as string;
         const toolArgs = (request.params as any)?.arguments || {};
         try {
-          const result = await callTool(toolName, toolArgs);
+          const result = await callTool(toolName, toolArgs, caller);
           return {
             jsonrpc: '2.0' as const,
             id: request.id ?? null,
@@ -1351,10 +1377,10 @@ function handleJsonRpc(request: JsonRpcRequest): Promise<JsonRpcResponse> {
   })();
 }
 
-export async function handleMCP(body: string): Promise<string> {
+export async function handleMCP(body: string, caller: Caller): Promise<string> {
   try {
     const request = JSON.parse(body) as JsonRpcRequest;
-    const response = await handleJsonRpc(request);
+    const response = await handleJsonRpc(request, caller);
     return JSON.stringify(response);
   } catch (e: any) {
     return JSON.stringify({

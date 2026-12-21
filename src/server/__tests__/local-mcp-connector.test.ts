@@ -52,6 +52,7 @@ vi.mock('@/relay/local-handler', () => ({
 }));
 
 import { handleGetState } from '../local-rest';
+import { OPEN_CALLER } from '@/server/local-access';
 import { handleMCP, resetHomeContextCache } from '../local-mcp';
 
 const HOME_KEY = 'clitheroe_road_0001';
@@ -92,7 +93,7 @@ describe('tools/list', () => {
   beforeEach(() => resetHomeContextCache());
 
   async function listTools() {
-    const response = JSON.parse(await handleMCP(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })));
+    const response = JSON.parse(await handleMCP(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }), OPEN_CALLER));
     return response.result.tools as Array<{ name: string; description: string; annotations?: Record<string, boolean> }>;
   }
 

@@ -9,6 +9,7 @@
  * This runs inside the Mac app's WKWebView — NOT in external browsers.
  */
 
+import { limitedTo, OPEN_CALLER, resolveCaller, type Caller } from './local-access';
 import { communityRequest, recordCommunityActivity, setCommunityClientCount } from './connection';
 import { isCommunity } from '../lib/config';
 import { handleGraphQL } from './local-graphql';
@@ -26,7 +27,7 @@ interface ProtocolMessage {
 // Track connected external clients
 const connectedClients = new Set<string>();
 // Track authenticated WS clients (when auth is enabled)
-const authenticatedClients = new Set<string>();
+const authenticatedClients = new Map<string, Caller>();
 
 // Cached auth-enabled flag (async IndexedDB read, refreshed on change)
 let authEnabledCache = false;
@@ -91,15 +92,6 @@ export function isAuthRequired(): boolean {
  */
 function isRelaySetUp(): boolean {
   return !!localStorage.getItem('homecast-relay-setup');
-}
-
-/** Verify a JWT token. Returns user info or null. */
-async function verifyClientToken(token: string | undefined): Promise<{ sub: string; name: string; role: string } | null> {
-  if (!token) return null;
-  const jwt = token.replace(/^Bearer\s+/i, '');
-  if (!jwt || jwt === 'community') return null;
-  const { verifyToken } = await import('./local-auth');
-  return verifyToken(jwt);
 }
 
 // GraphQL operations that never require auth
@@ -277,30 +269,25 @@ export function initLocalServer(): void {
       return;
     }
 
-    // Gate: if auth is enabled, validate client token for REST/MCP
-    if (authEnabledCache) {
-      const authHeader = request.authorization || '';
-      const token = authHeader.replace(/^Bearer\s+/i, '');
-      // Allow API tokens (hc_ prefix) — they have their own validation
-      if (!token.startsWith('hc_')) {
-        const user = await verifyClientToken(authHeader);
-        if (!user) {
-          win.webkit?.messageHandlers?.localServer?.postMessage({
-            action: 'httpResponse', clientId,
-            response: JSON.stringify({ error: 'Authentication required' }),
-          });
-          return;
-        }
-      }
-    }
-
     try {
       let result: unknown;
+
+      // Gate: who this is, and so which homes and changes they are allowed.
+      const caller = await resolveCaller(request.authorization, authEnabledCache);
+      if (!caller) {
+        win.webkit?.messageHandlers?.localServer?.postMessage({
+          action: 'httpResponse', clientId,
+          response: JSON.stringify({
+            error: /^Bearer\s+hc_/i.test(request.authorization ?? '') ? 'Invalid or expired token' : 'Authentication required',
+          }),
+        });
+        return;
+      }
       const path = request.path.split('?')[0];
 
       if (path === '/mcp' && request.method === 'POST') {
         const { handleMCP } = await import('./local-mcp');
-        const mcpResult = await handleMCP(request.body || '{}');
+        const mcpResult = await handleMCP(request.body || '{}', caller);
         win.webkit?.messageHandlers?.localServer?.postMessage({
           action: 'httpResponse', clientId,
           response: mcpResult,
@@ -309,21 +296,7 @@ export function initLocalServer(): void {
       }
 
       if (path.startsWith('/rest/')) {
-        // Validate API token auth (hc_ tokens)
-        const authHeader = request.authorization || '';
-        const token = authHeader.replace(/^Bearer\s+/i, '');
-        if (token && token.startsWith('hc_')) {
-          const { validateToken } = await import('./local-tokens');
-          const valid = await validateToken(token);
-          if (!valid) {
-            win.webkit?.messageHandlers?.localServer?.postMessage({
-              action: 'httpResponse', clientId,
-              response: JSON.stringify({ error: 'Invalid or expired token' }),
-            });
-            return;
-          }
-        }
-        result = await handleREST(request);
+        result = await handleREST(request, caller);
       } else {
         result = { error: 'Not found' };
       }
@@ -379,10 +352,10 @@ async function handleRequest(clientId: string, msg: ProtocolMessage): Promise<vo
   // Handle authenticate action — client sends token to register as authenticated
   if (msg.action === 'authenticate') {
     const token = msg.payload?.token as string | undefined;
-    const user = await verifyClientToken(token);
-    if (user) {
-      authenticatedClients.add(clientId);
-      respond(clientId, { id: msg.id, type: 'response', action: 'authenticate', payload: { success: true, name: user.name } });
+    const caller = await resolveCaller(token, authEnabledCache);
+    if (caller) {
+      authenticatedClients.set(clientId, caller);
+      respond(clientId, { id: msg.id, type: 'response', action: 'authenticate', payload: { success: true } });
     } else {
       respond(clientId, { id: msg.id, type: 'response', action: 'authenticate', error: { code: 'AUTH_FAILED', message: 'Invalid token' } });
     }
@@ -429,7 +402,8 @@ async function handleRequest(clientId: string, msg: ProtocolMessage): Promise<vo
         break;
 
       default:
-        result = await communityRequest(msg.action, msg.payload ?? {});
+        // An app that signed in is held to its homes even while sign-in is off.
+        result = await limitedTo(authenticatedClients.get(clientId) ?? OPEN_CALLER, communityRequest)(msg.action, msg.payload ?? {});
         break;
     }
 
@@ -465,4 +439,14 @@ export function getConnectedClientCount(): number {
  */
 export function clearAuthenticatedClients(): void {
   authenticatedClients.clear();
+}
+
+/** An account's role changed: hold its open connections to the new one. */
+export function updateClientRoles(userId: string, role: Caller['role']): void {
+  if (!authEnabledCache) return;
+  for (const [clientId, caller] of authenticatedClients) {
+    if (caller.id !== userId) continue;
+    if (caller.kind === 'user') authenticatedClients.set(clientId, { ...caller, role });
+    if (caller.kind === 'app') authenticatedClients.set(clientId, { ...caller, role: role === 'view' ? 'view' : 'control' });
+  }
 }

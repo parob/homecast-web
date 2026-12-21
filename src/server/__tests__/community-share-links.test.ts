@@ -31,7 +31,13 @@ vi.mock('@/server/local-db', () => ({
   getCollections: vi.fn(async () => []),
 }));
 
-vi.mock('@/relay/local-handler', () => ({ executeHomeKitAction: vi.fn(async () => null) }));
+vi.mock('@/relay/local-handler', () => ({
+  executeHomeKitAction: vi.fn(async (action: string) => {
+    if (action === 'accessories.list') return { accessories: [{ id: 'a1', name: 'Lamp' }] };
+    if (action === 'serviceGroups.list') return { serviceGroups: [{ id: 'g1', accessoryIds: ['a1'] }, { id: 'group-1', accessoryIds: ['a1'] }] };
+    return null;
+  }),
+}));
 vi.mock('@/server/connection', () => ({ communityRequest: vi.fn(async () => null) }));
 vi.mock('@/server/local-server', () => ({
   refreshAuthEnabled: vi.fn(async () => {}),
@@ -231,5 +237,74 @@ describe('controlling things through a share link', () => {
       groupId: 'g1', characteristicType: 'power_state', value: 'false',
     });
     expect(res.data.publicEntitySetServiceGroup.success).toBe(false);
+  });
+});
+
+describe('what a link gives, and what it does not', () => {
+  const share = async (variables: Record<string, unknown>) =>
+    (await call('CreateEntityAccess', { entityType: 'home', entityId: HOME, ...variables })).data.createEntityAccess.shareHash as string;
+  const set = async (shareHash: string, extra: Record<string, unknown> = {}) =>
+    (await call('PublicEntitySetCharacteristic', {
+      shareHash, accessoryId: 'a1', characteristicType: 'power_state', value: 'false', ...extra,
+    })).data.publicEntitySetCharacteristic.success as boolean;
+  const accessories = async (shareHash: string, passcode?: string) =>
+    (await call('GetPublicEntityAccessories', { shareHash, passcode })).data.publicEntityAccessories as string;
+
+  it('gives nothing to someone without the passcode: not the name, the accessories or control', async () => {
+    const hash = await share({ accessType: 'passcode', role: 'control', passcode: '1234', entityName: 'Our house' });
+    for (const passcode of [undefined, '', '9999']) {
+      const entity = (await call('GetPublicEntity', { shareHash: hash, passcode })).data.publicEntity;
+      expect(entity).toMatchObject({ requiresPasscode: true, role: null, data: null });
+      expect(JSON.stringify(entity)).not.toContain('Our house');
+      expect(await accessories(hash, passcode)).toBe('[]');
+      expect(await set(hash, { passcode })).toBe(false);
+    }
+    expect((await call('GetPublicEntity', { shareHash: hash, passcode: '1234' })).data.publicEntity)
+      .toMatchObject({ requiresPasscode: false, role: 'control', entityName: 'Our house' });
+    expect(await accessories(hash, '1234')).toContain('Lamp');
+    expect(await set(hash, { passcode: '1234' })).toBe(true);
+  });
+
+  it('takes any of the passcodes set for the same thing, on its public link too', async () => {
+    const open = await share({ accessType: 'public', role: 'view' });
+    await share({ accessType: 'passcode', role: 'view', passcode: '1111' });
+    await share({ accessType: 'passcode', role: 'control', passcode: '2222' });
+    expect(await set(open)).toBe(false);
+    expect(await set(open, { passcode: '1111' })).toBe(false);
+    expect(await set(open, { passcode: '2222' })).toBe(true);
+    expect((await call('GetPublicEntity', { shareHash: open })).data.publicEntity)
+      .toMatchObject({ role: 'view', canUpgradeWithPasscode: true });
+  });
+
+  it('keeps a passcode link locked after a public one is made', async () => {
+    const locked = await share({ accessType: 'passcode', role: 'view', passcode: '1234' });
+    await share({ accessType: 'public', role: 'control' });
+    expect(await accessories(locked)).toBe('[]');
+    expect(await set(locked)).toBe(false);
+  });
+
+  it('does not take a passcode from something else that is shared', async () => {
+    const hash = await share({ accessType: 'passcode', role: 'control', passcode: '1234' });
+    await call('CreateEntityAccess', { entityType: 'room', entityId: 'other', accessType: 'passcode', role: 'control', passcode: '5678' });
+    expect(await set(hash, { passcode: '5678' })).toBe(false);
+  });
+
+  it('changes only what is in the share', async () => {
+    const hash = await share({ accessType: 'public', role: 'control' });
+    expect(await set(hash)).toBe(true);
+    expect(await set(hash, { accessoryId: 'front-door' })).toBe(false);
+    const group = await call('PublicEntitySetServiceGroup', {
+      shareHash: hash, groupId: 'other', characteristicType: 'power_state', value: 'false',
+    });
+    expect(group.data.publicEntitySetServiceGroup.success).toBe(false);
+  });
+
+  it('stops at the end of its schedule', async () => {
+    const over = JSON.stringify({ expires_at: '2020-01-01T00:00:00Z' });
+    const hash = await share({ accessType: 'passcode', role: 'control', passcode: '1234', accessSchedule: over });
+    expect(await set(hash, { passcode: '1234' })).toBe(false);
+    expect(await accessories(hash, '1234')).toBe('[]');
+    const open = await share({ accessType: 'public', role: 'control', accessSchedule: over });
+    expect(await set(open)).toBe(false);
   });
 });

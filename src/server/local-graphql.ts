@@ -14,6 +14,8 @@ import { randomUUID } from '../lib/uuid';
 import { parseCollectionPayload } from '../lib/graphql/types';
 import { isRoomItem, roomIdsOf, sameId } from '../lib/collection-items';
 import { relayPublicOrigin } from '../lib/automation-webhook';
+import { scheduleAllows } from '../lib/access-schedule';
+import { hasRole, OPEN_CALLER, requireOperation, resolveCaller, type Caller } from './local-access';
 
 interface GraphQLRequest {
   operationName?: string;
@@ -197,28 +199,66 @@ async function collectionRoomLayouts(collectionId: string): Promise<Record<strin
 }
 
 /**
- * Resolve a share hash to the access row it grants, honouring the passcode.
+ * What a share link gives whoever is holding it, asked afresh every time.
  *
- * Mirrors the check GetPublicEntity already performs, rather than the looser
- * hash-only lookup GetPublicEntityAccessories does: a passcode-gated share
- * must not hand its analytics to someone holding only the hash. Returns null
- * when the hash matches nothing, or when a passcode is required and the one
- * supplied is absent or wrong.
+ * `access` is the row it grants, or null: the hash matches nothing, its days or
+ * hours are not now, or a passcode is needed and was not given. `locked` says
+ * which of those a passcode would answer.
+ *
+ * A link is opened by its own row alone. The entity's passcodes work on any of
+ * its links, since the owner sets them for the thing they shared and is shown
+ * one link for it.
  */
-async function verifyShareAccess(shareHash: unknown, passcode: unknown): Promise<any | null> {
-  const allAccess = await db.getEntityAccess();
-  const matching = allAccess.filter(a => a.shareHash === shareHash);
-  if (matching.length === 0) return null;
+async function resolveShare(shareHash: unknown, passcode: unknown): Promise<{
+  link: any | null;
+  access: any | null;
+  locked: boolean;
+  hasPasscode: boolean;
+}> {
+  const all = await db.getEntityAccess();
+  const rows = shareHash ? all.filter(a => a.shareHash === shareHash) : [];
+  const link = rows[0] ?? null;
+  if (!link) return { link: null, access: null, locked: false, hasPasscode: false };
 
-  const baseAccess = matching.find(a => a.accessType !== 'passcode') || matching[0];
-  const passcodeAccess = matching.find(a => a.accessType === 'passcode');
+  const passcodes = all.filter(a =>
+    a.accessType === 'passcode' && a.passcode &&
+    a.entityType === link.entityType && sameId(a.entityId) === sameId(link.entityId));
+  const granted = [
+    ...rows.filter(a => a.accessType === 'public'),
+    ...(passcode ? passcodes.filter(a => a.passcode === passcode) : []),
+  ].filter(a => scheduleAllows(a.accessSchedule));
+  const access = granted.find(a => a.role === 'control') ?? granted[0] ?? null;
+  return { link, access, locked: !access && passcodes.length > 0, hasPasscode: passcodes.length > 0 };
+}
 
-  if (passcodeAccess) {
-    if (passcode && passcodeAccess.passcode === passcode) return passcodeAccess;
-    // No open access alongside it — the passcode is the only way in.
-    if (!baseAccess || baseAccess.accessType === 'passcode') return null;
+/** What each share holds, kept briefly: a dragged slider is many writes. Never who may use it. */
+const shareMembersCache = new Map<string, { expires: number; members: Set<string> }>();
+const SHARE_MEMBERS_TTL_MS = 60_000;
+
+/** Whether an accessory or group belongs to a share. Not being able to tell is a no. */
+async function shareHolds(access: any, id: unknown): Promise<boolean> {
+  const key = `${access.entityType}:${access.entityId}`;
+  let cached = shareMembersCache.get(key);
+  if (!cached || cached.expires < Date.now() || !cached.members.has(sameId(id))) {
+    try {
+      const { accessories, serviceGroups } = await resolveShareAccessories(access);
+      cached = {
+        expires: Date.now() + SHARE_MEMBERS_TTL_MS,
+        members: new Set([...accessories, ...serviceGroups].map((item: any) => sameId(item?.id)).filter(Boolean)),
+      };
+    } catch {
+      return false;
+    }
+    shareMembersCache.set(key, cached);
   }
-  return baseAccess;
+  return cached.members.has(sameId(id));
+}
+
+/** The row that lets a link change something in the share, or null. */
+async function shareControl(variables: Record<string, unknown>, id: unknown): Promise<any | null> {
+  const { access } = await resolveShare(variables.shareHash, variables.passcode);
+  if (access?.role !== 'control') return null;
+  return (await shareHolds(access, id)) ? access : null;
 }
 
 /**
@@ -471,9 +511,14 @@ export async function handleGraphQL(request: GraphQLRequest): Promise<unknown> {
   const { operationName, variables = {}, authorization } = request;
 
   try {
+    let caller: Caller = OPEN_CALLER;
     if (operationName && !GRAPHQL_PUBLIC_OPS.has(operationName) && !request.local) {
       const authEnabled = (await db.getSetting('auth-enabled')) === 'true';
-      if (authEnabled) {
+      const resolved = await resolveCaller(authorization, authEnabled);
+      if (resolved) {
+        requireOperation(resolved, operationName, variables);
+        caller = resolved;
+      } else if (!authEnabled || !GRAPHQL_BOOTSTRAP_OPS.has(operationName) || await auth.isOnboarded()) {
         // Auth can be on with nobody to authenticate as — switching it on
         // invalidates every token, including the caller's, and the ops that
         // would create the first account are not public. That left the relay
@@ -481,20 +526,11 @@ export async function handleGraphQL(request: GraphQLRequest): Promise<unknown> {
         // be switched back off, because both need a token that can no longer
         // exist. While there is no owner, the bootstrap ops stay open; there
         // is nothing yet for them to protect.
-        const onboarded = await auth.isOnboarded();
-        if (!onboarded && GRAPHQL_BOOTSTRAP_OPS.has(operationName)) {
-          // fall through — creating the owner or turning auth back off
-        } else {
-          const token = extractToken(authorization);
-          const payload = token ? await auth.verifyToken(token) : null;
-          if (!payload) {
-            return { data: null, errors: [{ message: 'Authentication required' }] };
-          }
-        }
+        return { data: null, errors: [{ message: 'Authentication required' }] };
       }
     }
 
-    const data = await resolveOperation(operationName, variables, request.query);
+    const data = await resolveOperation(operationName, variables, request.query, caller);
     return { data };
   } catch (error: any) {
     return {
@@ -502,15 +538,6 @@ export async function handleGraphQL(request: GraphQLRequest): Promise<unknown> {
       errors: [{ message: error.message || 'Unknown error' }],
     };
   }
-}
-
-function extractToken(authorization: string | undefined): string | null {
-  if (!authorization) return null;
-  const trimmed = authorization.trim();
-  if (!trimmed) return null;
-  const m = trimmed.match(/^Bearer\s+(.+)$/i);
-  const jwt = (m ? m[1] : trimmed).trim();
-  return jwt && jwt !== 'community' ? jwt : null;
 }
 
 /** The history query layer over IndexedDB. */
@@ -541,26 +568,32 @@ async function requestsHistoryStats(query?: string): Promise<boolean> {
   return requested;
 }
 
+/** An account's role as the app knows it: an admin has everything the owner does. */
+function homeRole(caller: Caller): string {
+  return hasRole(caller, 'admin') ? 'owner' : caller.role;
+}
+
 async function resolveOperation(
   operationName: string | undefined,
   variables: Record<string, unknown>,
   query?: string,
+  caller: Caller = OPEN_CALLER,
 ): Promise<unknown> {
   switch (operationName) {
     // --- Auth ---
     case 'GetMe': {
-      // Return the current user based on token (or the owner if no auth yet)
+      // Whoever is signed in, or the owner: at the relay itself, and while sign-in is off.
       const users = await auth.getUsers();
-      const owner = users[0]; // First user is owner
+      const me = users.find(user => user.id === caller.id) ?? users[0]; // First user is owner
       return {
         me: {
-          id: owner?.id ?? 'community-local',
-          email: owner?.name ?? 'local@homecast', // name serves as the identifier
-          name: owner?.name ?? null,
-          isAdmin: owner?.role === 'owner' || owner?.role === 'admin',
+          id: me?.id ?? 'community-local',
+          email: me?.name ?? 'local@homecast', // name serves as the identifier
+          name: me?.name ?? null,
+          isAdmin: me?.role === 'owner' || me?.role === 'admin',
           accountType: 'standard',
           stagingAccess: false,
-          createdAt: owner?.createdAt ?? new Date().toISOString(),
+          createdAt: me?.createdAt ?? new Date().toISOString(),
           lastLoginAt: new Date().toISOString(),
           __typename: 'User',
         },
@@ -714,8 +747,15 @@ async function resolveOperation(
       return { changeCommunityUserPassword: { success } };
     }
 
-    case 'UpdateCommunityUserRole':
-      return { updateCommunityUserRole: { success: await auth.updateUserRole(variables.userId as string, variables.role as 'admin' | 'control' | 'view') } };
+    case 'UpdateCommunityUserRole': {
+      const role = variables.role as 'admin' | 'control' | 'view';
+      const success = await auth.updateUserRole(variables.userId as string, role);
+      if (success) {
+        const { updateClientRoles } = await import('./local-server');
+        updateClientRoles(variables.userId as string, role);
+      }
+      return { updateCommunityUserRole: { success } };
+    }
 
     // --- Settings ---
     case 'GetSettings':
@@ -1083,8 +1123,8 @@ async function resolveOperation(
             roomCount: h.roomCount ?? 0,
             accessoryCount: h.accessoryCount ?? 0,
             // `role` is Homecast's sharing role, not a HomeKit one — the relay
-            // never sends it, and in Community mode you are always the owner.
-            role: 'owner',
+            // never sends it, so it is the caller's own account's.
+            role: homeRole(caller),
             // Passed through as-is: undefined on relays older than 1.1.2, which
             // callers must be able to tell apart from an explicit false.
             isAdmin: h.isAdmin ?? null,
@@ -1098,10 +1138,10 @@ async function resolveOperation(
 
     case 'GetMqttHomes': {
       const [user, homes] = await Promise.all([
-        resolveOperation('GetMe', variables), resolveOperation('GetCachedHomes', variables),
+        resolveOperation('GetMe', variables, undefined, caller), resolveOperation('GetCachedHomes', variables),
       ]) as [{ me: unknown }, { cachedHomes: Array<{ id: string; name: string }> }];
       return { ...user, cachedHomes: homes.cachedHomes.map(home => ({
-        ...home, hcId: home.id, role: 'owner', ownerEmail: null, mqttEnabled: null, serving: null,
+        ...home, hcId: home.id, role: homeRole(caller), ownerEmail: null, mqttEnabled: null, serving: null,
       })) };
     }
 
@@ -1462,40 +1502,19 @@ async function resolveOperation(
 
     // --- Public Entity (shared links) ---
     case 'GetPublicEntity': {
-      const allAccess = await db.getEntityAccess();
-      const matching = allAccess.filter(a => a.shareHash === variables.shareHash);
-      if (matching.length === 0) return { publicEntity: null };
-
-      // Base access record (non-passcode, or first if all are passcode-gated)
-      const baseAccess = matching.find(a => a.accessType !== 'passcode') || matching[0];
-      // Passcode-gated access record (grants higher role, e.g. control)
-      const passcodeAccess = matching.find(a => a.accessType === 'passcode');
-      const canUpgradeWithPasscode = !!passcodeAccess;
-
-      // Determine effective role: if passcode provided and matches, use the passcode record's role
-      let effectiveRole = baseAccess.role;
-      let requiresPasscode = false;
-
-      if (passcodeAccess) {
-        if (variables.passcode && passcodeAccess.passcode === variables.passcode) {
-          // Correct passcode — grant the passcode record's role
-          effectiveRole = passcodeAccess.role;
-        } else if (!baseAccess || baseAccess.accessType === 'passcode') {
-          // No base (view) access — passcode is required to access at all
-          requiresPasscode = true;
-          if (variables.passcode) {
-            // Wrong passcode provided
-            return { publicEntity: { requiresPasscode: true, entityType: baseAccess.entityType, entityId: baseAccess.entityId, entityName: baseAccess.entityName, role: null, data: null, canUpgradeWithPasscode: false, analyticsEnabled: false, __typename: 'PublicEntity' } };
-          }
-        }
+      const { link, access, locked, hasPasscode } = await resolveShare(variables.shareHash, variables.passcode);
+      if (locked) {
+        // Its name is part of what the passcode opens.
+        return { publicEntity: { requiresPasscode: true, entityType: link.entityType, entityId: link.entityId, entityName: '', role: null, data: null, canUpgradeWithPasscode: false, analyticsEnabled: false, __typename: 'PublicEntity' } };
       }
+      if (!access) return { publicEntity: null };
 
       // A collection's page is laid out from its items — which are its single
       // accessories and which whole rooms — so they go with it, in the shape
       // the cloud sends.
       let data: string | null = null;
-      if (baseAccess.entityType === 'collection' && !requiresPasscode) {
-        const collection = (await db.getCollections()).find(c => c.id === baseAccess.entityId);
+      if (access.entityType === 'collection') {
+        const collection = (await db.getCollections()).find(c => c.id === access.entityId);
         if (collection) {
           data = JSON.stringify({
             payload: JSON.stringify(parseCollectionPayload(collection.payload ?? '')),
@@ -1506,24 +1525,21 @@ async function resolveOperation(
 
       return {
         publicEntity: {
-          entityType: baseAccess.entityType,
-          entityId: baseAccess.entityId,
-          entityName: baseAccess.entityName || baseAccess.name,
-          role: effectiveRole,
-          requiresPasscode,
-          canUpgradeWithPasscode,
+          entityType: access.entityType,
+          entityId: access.entityId,
+          entityName: access.entityName || link.entityName || link.name,
+          role: access.role,
+          requiresPasscode: false,
+          canUpgradeWithPasscode: hasPasscode,
           data,
-          // Off unless a passcode-gated share was actually unlocked — a page
-          // still asking for a passcode must not advertise Analytics.
-          analyticsEnabled: requiresPasscode ? false : await shareAnalyticsEnabled(baseAccess),
+          analyticsEnabled: await shareAnalyticsEnabled(access),
           __typename: 'PublicEntity',
         },
       };
     }
 
     case 'GetPublicEntityAccessories': {
-      const allAccess = await db.getEntityAccess();
-      const access = allAccess.find(a => a.shareHash === variables.shareHash);
+      const { access } = await resolveShare(variables.shareHash, variables.passcode);
       if (!access) return { publicEntityAccessories: '[]' };
 
       try {
@@ -1538,17 +1554,7 @@ async function resolveOperation(
 
 
     case 'PublicEntitySetCharacteristic': {
-      // Validate the share hash and role — check passcode-gated access too
-      const allAccess = await db.getEntityAccess();
-      const matching = allAccess.filter(a => a.shareHash === variables.shareHash);
-      const baseAccess = matching.find(a => a.accessType !== 'passcode') || matching[0];
-      const passcodeAccess = matching.find(a => a.accessType === 'passcode');
-      // Determine effective role
-      let effectiveRole = baseAccess?.role;
-      if (passcodeAccess && variables.passcode && passcodeAccess.passcode === variables.passcode) {
-        effectiveRole = passcodeAccess.role;
-      }
-      if (!baseAccess || effectiveRole === 'view') {
+      if (!(await shareControl(variables, variables.accessoryId))) {
         return { publicEntitySetCharacteristic: { success: false, error: 'Access denied' } };
       }
       // Actually execute the HomeKit command
@@ -1577,18 +1583,9 @@ async function resolveOperation(
       // "Failed to control group" — an operation with no case here falls
       // through and answers nothing at all.
       //
-      // Authorisation is identical to PublicEntitySetCharacteristic: the hash
-      // has to match a stored row, a passcode upgrades the role when one is
-      // set, and view-only never writes.
-      const allAccess = await db.getEntityAccess();
-      const matching = allAccess.filter(a => a.shareHash === variables.shareHash);
-      const baseAccess = matching.find(a => a.accessType !== 'passcode') || matching[0];
-      const passcodeAccess = matching.find(a => a.accessType === 'passcode');
-      let effectiveRole = baseAccess?.role;
-      if (passcodeAccess && variables.passcode && passcodeAccess.passcode === variables.passcode) {
-        effectiveRole = passcodeAccess.role;
-      }
-      if (!baseAccess || effectiveRole === 'view') {
+      // Authorisation is identical to PublicEntitySetCharacteristic.
+      const access = await shareControl(variables, variables.groupId);
+      if (!access) {
         return { publicEntitySetServiceGroup: { success: false, error: 'Access denied' } };
       }
       try {
@@ -1598,7 +1595,7 @@ async function resolveOperation(
           value: parseShareValue(variables.value),
           // A group write needs the home it belongs to. For a home share that
           // is the shared entity itself; otherwise the row records it.
-          homeId: baseAccess.homeId || (baseAccess.entityType === 'home' ? baseAccess.entityId : undefined),
+          homeId: access.homeId || (access.entityType === 'home' ? access.entityId : undefined),
         });
         return {
           publicEntitySetServiceGroup: {
@@ -1716,7 +1713,7 @@ async function resolveOperation(
      * and the other two are administration.
      */
     case 'GetPublicEntityHistorySeries': {
-      const access = await verifyShareAccess(variables.shareHash, variables.passcode);
+      const { access } = await resolveShare(variables.shareHash, variables.passcode);
       if (!access) throw new Error('Access denied');
       if (!(await shareAnalyticsEnabled(access))) {
         throw new Error('Analytics is not available for this share.');
@@ -1757,7 +1754,7 @@ async function resolveOperation(
     }
 
     case 'GetPublicEntityHistory': {
-      const access = await verifyShareAccess(variables.shareHash, variables.passcode);
+      const { access } = await resolveShare(variables.shareHash, variables.passcode);
       if (!access) throw new Error('Access denied');
       if (!(await shareAnalyticsEnabled(access))) {
         throw new Error('Analytics is not available for this share.');

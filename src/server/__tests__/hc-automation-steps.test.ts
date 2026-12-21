@@ -112,6 +112,7 @@ import {
   handleRestoreHcAutomationVersion,
   handleWebhookRequest,
 } from '@/server/local-hc-automations';
+import { OPEN_CALLER } from '@/server/local-access';
 import { handleMCP } from '@/server/local-mcp';
 
 /** Every trigger, condition and action type, with every optional field set. */
@@ -644,7 +645,7 @@ describe('parity details', () => {
 describe('what agents are told', () => {
   /** tools/list, exactly as an MCP client receives it. */
   async function describedTools(): Promise<Record<string, string>> {
-    const response = JSON.parse(await handleMCP(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })));
+    const response = JSON.parse(await handleMCP(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }), OPEN_CALLER));
     return Object.fromEntries(response.result.tools.map((t: any) => [t.name, t.description]));
   }
 

@@ -41,6 +41,7 @@ vi.mock('@/relay/local-handler', () => ({
 }));
 
 import * as db from '../local-db';
+import { OPEN_CALLER } from '@/server/local-access';
 import { handleGetHistory, handleQueryHistory, handleREST } from '../local-rest';
 import { handleGraphQL } from '../local-graphql';
 import {
@@ -89,7 +90,7 @@ describe('get_history (MCP/REST helper)', () => {
     const result = await handleREST({
       method: 'GET',
       path: '/rest/history?accessory=living&hours=6',
-    } as any) as any;
+    } as any, OPEN_CALLER) as any;
     expect(result.accessory.id).toBe(ACC);
   });
 });
