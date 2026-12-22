@@ -2410,7 +2410,8 @@ const Dashboard = () => {
   // Active relay does NOT subscribe - it's the source of events
   // Standby relay-capable devices DO subscribe (they're consumers like browsers)
   useEffect(() => {
-    if (isActiveRelay || !selectedHomeId || !isWebSocketConnected) {
+    // The built-in demo home is only on this screen: the server has nothing to say about it.
+    if (isActiveRelay || !selectedHomeId || selectedHomeId === DEMO_HOME_ID || !isWebSocketConnected) {
       return;
     }
 
