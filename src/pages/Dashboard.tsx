@@ -167,6 +167,17 @@ import { DealsProvider, useDeals } from '@/contexts/DealsContext';
 import { HistoryProvider, SharedHistoryProvider, useHistory, type AnalyticsScope } from '@/contexts/HistoryContext';
 import { HistoryDialog, type HistoryTarget } from '@/components/widgets/HistoryDialog';
 const AnalyticsContent = React.lazy(() => import('@/components/home-analytics/AnalyticsContent'));
+const OnboardingOverlay = React.lazy(() => import('@/components/OnboardingOverlay').then(m => ({ default: m.OnboardingOverlay })));
+// Settings brings webhooks and every settings page with it.
+const SettingsDialog = lazyDialog(() => import('@/components/settings/SettingsDialog').then(m => m.SettingsDialog));
+/** The dialog and the cloud package's own settings pages, before they are asked for. */
+const preloadSettings = () => {
+  void SettingsDialog.preload();
+  // Absent from the Community build, and from a cloud package older than it.
+  const cloud = getCloud() as { preloadSettings?: () => Promise<unknown> } | null;
+  if (cloud?.preloadSettings) void fetchQuietly(cloud.preloadSettings).catch(() => {});
+};
+const TutorialDialog = lazyDialog(() => import('@/components/TutorialDialog').then(m => m.TutorialDialog));
 import { useAnalyticsScope } from '@/components/home-analytics/scope';
 import { MEASURES } from '@/history/categories';
 import { canonicalHistoryType } from '@/history/keys';
@@ -185,11 +196,12 @@ import { PriceHistoryDialog, type PriceHistoryTarget } from '@/components/widget
 import { findDealForAccessory } from '@/lib/deals';
 import { ErrorWithTrace } from '@/components/shared/ErrorWithTrace';
 import { getCloud } from '@/lib/cloud';
+import { lazyDialog } from '@/lib/lazy-dialog';
+import { fetchQuietly } from '@/lib/stale-bundle';
 import { AccessorySearch } from '@/components/AccessorySearch';
 import { AccessoryWidget, ServiceGroupWidget, getCharacteristic, getAllCharacteristics, formatCharacteristicType, formatCharacteristicValue, hasServiceType, getPrimaryServiceType, normalizeServiceType, getRoomIcon } from '@/components/widgets';
 import { SliderControl } from '@/components/widgets/shared';
 import { WidgetColorContext } from '@/components/widgets/WidgetCard';
-import { WebhookListView } from '@/components/webhooks';
 import { MobileTabBar, type PinnedTabStatus } from '@/components/layout/MobileTabBar';
 import { PinnedControl } from '@/components/layout/PinnedControl';
 import { PinnedActionCard, PinnedSceneCard } from '@/components/layout/PinnedRunCard';
@@ -330,7 +342,7 @@ import { ADD_TO_COLLECTION_LABEL } from '@/components/collections/CollectionDeta
 import { roomIdsOf, sameId } from '@/lib/collection-items';
 import { CreateCollectionDialog } from '@/components/collections/CreateCollectionDialog';
 import { ShareDialog } from '@/components/shared/ShareDialog';
-import { SettingsDialog, type SettingsTab } from '@/components/settings/SettingsDialog';
+import type { SettingsTab } from '@/components/settings/SettingsDialog';
 import { DeleteAccountSection } from '@/components/settings/DeleteAccountSection';
 import { AppHeader, MAC_TITLE_BAR_INSET } from '@/components/layout/AppHeader';
 import { StagingSyncLabel, CommunityBadge } from '@/components/layout/StagingBanner';
@@ -349,10 +361,8 @@ import { BackgroundContext } from '@/contexts/BackgroundContext';
 import { getAutoPresetId } from '@/lib/colorUtils';
 // Cloud admin components — resolved at render time (not module-load time)
 // because initCloud() is async and hasn't completed when static imports run.
-import { OnboardingOverlay } from '@/components/OnboardingOverlay';
 import { DeveloperModeProvider } from '@/contexts/DeveloperModeContext';
 import { leftMenuIsHidden, readLeftMenuHidden, writeLeftMenuHidden } from '@/lib/left-menu-preference';
-import { TutorialDialog } from '@/components/TutorialDialog';
 import type { SetupPath } from '@/components/OnboardingOverlay';
 import { SetupState, EnrollmentTrackerCard } from '@/components/SetupState';
 import { usePricing, getPricing } from '@/lib/pricing';
@@ -2236,6 +2246,17 @@ const Dashboard = () => {
       })
       .catch(() => setLaunchAtLoginSupported(false));
   }, [settingsOpen, isInMacApp]);
+  // Settings is the one most people open, so its code is fetched once the page
+  // has settled. Not on the demo or a share link, where hardly anyone does.
+  useEffect(() => {
+    if (isDemo || isShare) return;
+    const timer = setTimeout(() => {
+      // Safari has no requestIdleCallback.
+      if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(preloadSettings, { timeout: 10_000 });
+      else preloadSettings();
+    }, 3_000);
+    return () => clearTimeout(timer);
+  }, []);
   // State for Cloud Relay prefilled home name
   const [cloudRelayPrefilledHome, setCloudRelayPrefilledHome] = useState<string | undefined>();
   // Track when user just completed cloud checkout so we can auto-open the enroll dialog
@@ -10179,6 +10200,7 @@ const Dashboard = () => {
 
       {/* Onboarding Overlay */}
       {showOnboarding && (
+        <React.Suspense fallback={null}>
         <OnboardingOverlay
           isInMacApp={isInMacApp}
           isInMobileApp={isInMobileApp}
@@ -10192,11 +10214,15 @@ const Dashboard = () => {
           hasHomes={homes.length > 0}
           onAddHomeInSettings={handleAddHomeInSettings}
         />
+        </React.Suspense>
       )}
 
       {/* Tutorial Walkthrough */}
       <TutorialDialog
         open={showTutorial}
+        // Not for the rest of this visit: closing it would record it as seen,
+        // and only putting it away would have it asked for again at once.
+        onUnavailable={() => { tutorialDismissedRef.current = true; setShowTutorial(false); }}
         onOpenChange={(open) => { if (!open) handleTutorialComplete(); }}
         onComplete={handleTutorialComplete}
         onDemoActiveChange={setTutorialDemoActive}

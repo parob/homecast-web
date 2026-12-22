@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { QRCodeSVG } from 'qrcode.react';
+import type { QRCodeSVG } from 'qrcode.react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -19,6 +19,20 @@ interface ShareQRCodeProps {
 
 export function ShareQRCode({ shareUrl, entityName, className }: ShareQRCodeProps) {
   const [open, setOpen] = useState(false);
+  // The library that draws it, fetched on the first press.
+  const [drawing, setDrawing] = useState<{ Code: typeof QRCodeSVG } | null>(null);
+
+  const show = () => {
+    setOpen(true);
+    if (drawing) return;
+    import('qrcode.react').then(
+      (module) => setDrawing({ Code: module.QRCodeSVG }),
+      () => {
+        setOpen(false);
+        toast.error('Could not load the QR code. Try again.');
+      },
+    );
+  };
 
   const handleSaveImage = async () => {
     const canvas = document.createElement('canvas');
@@ -104,7 +118,7 @@ export function ShareQRCode({ shareUrl, entityName, className }: ShareQRCodeProp
         variant="outline"
         size="icon"
         className={className}
-        onClick={() => setOpen(true)}
+        onClick={show}
         title="QR Code"
         aria-label="Show QR code"
       >
@@ -121,18 +135,16 @@ export function ShareQRCode({ shareUrl, entityName, className }: ShareQRCodeProp
               id="share-qr-code-full"
               className="p-4 rounded-lg bg-white"
             >
-              <QRCodeSVG
-                value={shareUrl}
-                size={200}
-                level="M"
-                includeMargin={false}
-              />
+              {drawing
+                ? <drawing.Code value={shareUrl} size={200} level="M" includeMargin={false} />
+                : <div className="h-[200px] w-[200px]" />}
             </div>
             <p className="text-sm text-muted-foreground">Scan to access</p>
             <Button
               variant="outline"
               size="sm"
               onClick={handleSaveImage}
+              disabled={!drawing}
               className="w-full"
             >
               <Download className="h-4 w-4 mr-2" />

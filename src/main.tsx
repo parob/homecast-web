@@ -6,7 +6,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import App from "./App.tsx";
 import "./index.css";
 import { markBoot } from "./lib/boot-timing";
-import { reloadForNewBundle } from "./lib/stale-bundle";
+import { isFetchingQuietly, isLikelyOffline, reloadForNewBundle } from "./lib/stale-bundle";
 
 markBoot("module");
 
@@ -159,6 +159,11 @@ if (w.isHomecastIOSApp) {
 }
 
 window.addEventListener('vite:preloadError', (e) => {
+  // Code fetched ahead of need: nobody is waiting, so nothing is interrupted.
+  if (isFetchingQuietly()) return;
+  // No network, so not a deploy. Reloading would drop the shell cache, which is
+  // the only thing the app can open from until the network is back.
+  if (isLikelyOffline()) return;
   // A deploy replaced the hashed chunks under a running session — reload to
   // pick up the new bundle. Only once per guard window to avoid loops; the
   // guard clears after the reloaded app has run stably (below), so each
