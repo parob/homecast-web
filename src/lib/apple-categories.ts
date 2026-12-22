@@ -1,4 +1,5 @@
 import type { HomeKitAccessory } from '@/lib/graphql/types';
+import { lightsOnCount } from '@/components/actions/catalog';
 import { resolveWidgetType, type WidgetType } from '@/components/widgets/resolve-widget-type';
 
 /**
@@ -66,7 +67,6 @@ function values(accessory: Accessory, type: string): unknown[] {
       try { return JSON.parse(c.value); } catch { return c.value; }
     });
 }
-const isOn = (v: unknown) => v === true || v === 1 || v === 'true';
 
 const ALARM = ['Home', 'Away', 'Night', 'Off', 'Triggered'];
 
@@ -87,7 +87,9 @@ export function appleChips(accessories: readonly Accessory[], temperature: (cels
   return APPLE_CATEGORIES.filter(c => by.has(c)).map(category => ({
     category,
     label: APPLE_CATEGORY_LABELS[category],
-    value: chipValue(category, (by.get(category) ?? []).filter(a => a.isReachable !== false), temperature),
+    // The scene beside the chip says how many lights are on too, so both count
+    // the whole home by one rule rather than only what is filed under Lights.
+    value: chipValue(category, (category === 'lights' ? accessories : by.get(category) ?? []).filter(a => a.isReachable !== false), temperature),
   }));
 }
 
@@ -101,7 +103,7 @@ function chipValue(category: AppleCategory, accessories: Accessory[], temperatur
       return low === high ? `${low}°` : `${low}–${high}°`;
     }
     case 'lights': {
-      const on = accessories.filter(a => [...values(a, 'on'), ...values(a, 'power_state')].some(isOn)).length;
+      const on = lightsOnCount(accessories as Parameters<typeof lightsOnCount>[0]);
       return on ? `${on} On` : 'All Off';
     }
     case 'security': {

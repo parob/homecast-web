@@ -1800,6 +1800,25 @@ html[data-app-theme="apple-home"] .scene-grid { grid-template-columns: repeat(2,
 }
 html[data-app-theme="apple-home"] [data-room-container] ~ [data-room-container] { margin-top: 30px; }
 html[data-app-theme="apple-home"] .tile-grid :is([data-camera-tile-layout], [data-tile-header]) { border-radius: 18px; }
+/* A camera's name stands where any other tall tile's does. */
+html[data-app-theme="apple-home"] .tile-grid [data-camera-tile-layout][data-camera-tile-layout] { height: 86px; }
+html[data-app-theme="apple-home"] .tile-grid [data-camera-tile-layout] > :last-child { margin: 0 -5px -5px; }
+html[data-app-theme="apple-home"] .tile-grid [data-camera-tile-layout] > :last-child > :first-child { font-size: 11.5px; line-height: 15px; letter-spacing: 0; }
+html[data-app-theme="apple-home"] .tile-grid [data-camera-tile-layout] [data-blank] { display: none; }
+html[data-app-theme="apple-home"] [data-search-box] { width: calc(100% - 24px); }
+
+/* Arranging: Done takes the place of + and ⋯, and nothing lies over the page's name. */
+html[data-ah-editing] [data-apple-bar] [data-menu-source]:has([data-native-header="overflow"], [aria-label="Add"]) { visibility: hidden; }
+html[data-app-theme="apple-home"] [data-edit-bar], html[data-app-theme="apple-home"] [data-edit-bar] > div { background: none; border: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+html[data-app-theme="apple-home"] [data-edit-bar] { left: auto; right: 0; transform: none; pointer-events: none; }
+html[data-app-theme="apple-home"] [data-edit-bar] :is([data-edit-note], [aria-hidden]) { display: none; }
+html[data-app-theme="apple-home"] [data-edit-bar] button { height: 44px; padding: 0 18px; border-radius: 22px; background: rgb(0 0 0 / 0.1); box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 0.35); backdrop-filter: blur(20px); color: #fff; font-size: 17px; line-height: 22px; font-weight: 600; }
+html[data-app-theme="apple-home"] [data-edit-bar][aria-hidden="false"] button { pointer-events: auto; }
+html[data-app-theme="apple-home"] [data-edit-bar="touch"] > div, html[data-app-theme="apple-home"] [data-edit-bar="touch"] > div > div { height: 44px; padding: 0 var(--ah-m, 16px) 0 0; }
+html[data-app-theme="apple-home"] [data-edit-bar="touch"] > div > div { padding: 0; }
+html[data-app-theme="apple-home"] [data-edit-bar="pointer"] { top: 7px !important; height: 37px; padding: 0; }
+html[data-app-theme="apple-home"] [data-edit-bar="pointer"] > div { padding: 0 8px 0 0; }
+html[data-app-theme="apple-home"] [data-edit-bar="pointer"] button { height: 37px; padding: 0 15px; border-radius: 18.5px; font-size: 13px; line-height: 16px; }
 html[data-app-theme="apple-home"] .tile-grid :has(> [data-camera-tile-layout]), html[data-app-theme="apple-home"] .tile-grid [data-tile-on] > div, html[data-app-theme="apple-home"] .tile-grid .rounded-2xl { border-radius: 18px; }
 html[data-app-theme="apple-home"] .room-heading { margin: 0 0 8px; }
 html[data-app-theme="apple-home"] .room-heading > button,
@@ -1873,6 +1892,9 @@ html[data-app-theme="apple-home"] .camera-page :is([data-camera-tile-layout], :h
 html[data-app-theme="apple-home"] [data-left-menu] { width: 220px !important; padding: 0 !important; }
 html[data-app-theme="apple-home"] [data-left-menu] > div { flex: 1; border-radius: 0; box-shadow: none; }
 html[data-app-theme="apple-home"] [data-left-menu] > div > div { flex: 1; border-radius: 0; padding: 57.5px 10px 16px; background: rgb(24 46 41 / 0.6); backdrop-filter: blur(40px); }
+/* The app shells widen a scroller by 20px to push its indicator out of sight
+   (.scroll-clip-inner), and pad it back by as much. */
+html:is(.mac-app, .ios-app)[data-app-theme="apple-home"] [data-left-menu] > div > div { padding-right: 30px; }
 .ah-menu, .ah-menu button { color: rgb(255 255 255 / 0.95); }
 html[data-app-theme="apple-home"] .ah-menu :is(.ah-row, button.w-full) {
   display: flex; align-items: center; gap: 0; width: 100%; height: 32px; margin: 0; padding: 0 8px; border-radius: 8px;
@@ -2297,6 +2319,8 @@ html[data-ah-nav] .ah-tabs { view-transition-name: ah-tabs; }
   html[data-app-theme="apple-home"] .tile-grid { grid-auto-rows: 70px; gap: 9.7px; }
   .ah-tile { height: 70px; padding: 0 10px; gap: 10px; }
   .ah-tall { height: 149.7px; padding: 14px 10.5px 12px; }
+  html[data-app-theme="apple-home"] .tile-grid [data-camera-tile-layout][data-camera-tile-layout] { height: 119.7px; }
+  html[data-app-theme="apple-home"] .tile-grid [data-camera-tile-layout] > :last-child > :first-child { font-size: 13px; line-height: 16px; }
   .ah-corner { border-radius: 24px; }
   .ah-disc { width: 42px; height: 42px; }
   .ah-glyph svg { width: 24px; height: 24px; }
@@ -2341,6 +2365,7 @@ html[data-ah-nav] .ah-tabs { view-transition-name: ah-tabs; }
   html[data-app-theme="apple-home"] .menu-native [role^="menuitem"] > svg:first-child { width: 14px; height: 14px; margin: 0 6px 0 -1px; stroke-width: 1.9; }
   html[data-app-theme="apple-home"] .menu-native [role^="menuitem"] > .lucide-check:last-child { left: 8px; width: 10px; height: 10px; margin: -5px 0 0; }
   html[data-app-theme="apple-home"] .menu-native [role="separator"] { height: 1px; margin: 5px 11px 5px var(--mn-lead); background: var(--mn-separator); }
+  html[data-app-theme="apple-home"] .menu-native [data-menu-note] { padding: 1px 12px 5px var(--mn-lead); color: var(--mn-secondary); }
   html[data-app-theme="apple-home"] .menu-native.ah-mode-list { min-width: 180px; }
   /* It is simply there, and fades as it goes. */
   html[data-app-theme="apple-home"] .menu-native[role="menu"][data-state="open"], html[data-app-theme="apple-home"] .menu-native[role="menu"][data-state="open"] > * { animation: none; }
@@ -2358,6 +2383,7 @@ html[data-ah-nav] .ah-tabs { view-transition-name: ah-tabs; }
   html[data-ah-plain] .ah-menu-heading { color: rgb(255 255 255 / 0.5); }
   html[data-ah-plain="light"] .ah-menu-heading svg { color: rgb(0 0 0 / 0.45); }
   html[data-ah-plain="light"] .ah-bar-title { color: rgb(0 0 0 / 0.85); }
+  html[data-ah-plain="light"] h2[data-apple-title] { color: rgb(0 0 0 / 0.85); }
   html[data-ah-plain="light"] .ah-bar[data-scrolled] { background: rgb(255 255 255 / 0.7); border-bottom-color: rgb(0 0 0 / 0.1); }
   html[data-ah-plain="light"][data-app-theme="apple-home"] [data-menu-source]:has(> [aria-label="Add"]) { background: #fff; box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 2px 8px rgb(0 0 0 / 0.08); }
   html[data-ah-plain="light"][data-app-theme="apple-home"] [data-menu-source] button { color: #000; }
@@ -2379,15 +2405,18 @@ html[data-ah-nav] .ah-tabs { view-transition-name: ah-tabs; }
   html[data-ah-plain] .automation-row__text { display: flex; grid-column: 1 / 3; grid-row: 2; gap: 1.5px; }
   html[data-ah-plain] .automation-row__name > :first-child { font-size: 13px; line-height: 16px; }
   html[data-ah-plain] .automation-row__engine { display: none; }
-  html[data-ah-plain] .automation-row__engine-inline { display: inline; margin: 0; padding: 0; background: none; color: inherit; font: inherit; }
+  html[data-ah-plain] .automation-row__engine-inline { display: inline; margin: 0; padding: 0; background: none; color: inherit; font: inherit; vertical-align: baseline; }
   html[data-ah-plain] .automation-row__engine-inline::after { content: " · "; }
   html[data-ah-plain] :is(.automation-row__when, .automation-row__meta) { font-size: 11px; line-height: 14px; }
   html[data-ah-plain="light"] .automation-row__when, html[data-ah-plain="light"] .automation-row__meta:not(.text-red-600) { color: rgb(0 0 0 / 0.5); }
   .ah-auto-chevron { grid-column: 3; grid-row: 1 / 3; align-self: center; justify-self: end; width: 6px; height: 10px; color: rgb(128 128 128 / 0.8); }
   /* Apple keeps the switch inside; here it is also on the row, for a pointer that comes to it. */
-  html[data-ah-plain] .automation-row__switch { grid-column: 3; grid-row: 1 / 3; align-self: center; justify-self: end; opacity: 0; transition: opacity 0.15s; zoom: 0.77; }
+  html[data-ah-plain] .automation-row__switch { grid-column: 3; grid-row: 1 / 3; align-self: center; justify-self: end; opacity: 0; transition: opacity 0.15s; transform: scale(0.77); transform-origin: right; }
   html[data-ah-plain] .automation-row:is(:hover, :focus-within) .automation-row__switch { opacity: 1; }
   html[data-ah-plain] .automation-row:is(:hover, :focus-within) .ah-auto-chevron { opacity: 0; }
+
+  /* The chip is in rem, 30px across; Apple's name starts 47.5 in. */
+  html[data-app-theme="apple-home"] [data-scene-pill] > div { padding-left: 9px; gap: 8.5px; }
 
   /* An opened card. */
   .ah-panel { padding-top: 55px; }

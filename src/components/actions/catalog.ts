@@ -228,6 +228,17 @@ function powerTargets(accessories: HomeKitAccessory[], types: string[]) {
 }
 
 /**
+ * How many lights are on, counted as the Lights scene counts them. A camera
+ * with a light of its own is one of them, though its tile is a camera's.
+ */
+export function lightsOnCount(accessories: HomeKitAccessory[]): number {
+  return accessories.filter(a => {
+    const primary = getPrimaryServiceType(a);
+    return !!primary && POWER_ACTION_TYPES.lights!.includes(primary) && isOn(powerChar(a)?.value);
+  }).length;
+}
+
+/**
  * The share of a set that must be on before the ones that cannot answer are
  * allowed to stop counting.
  *

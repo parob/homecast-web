@@ -385,6 +385,7 @@ export function AccessorySearch({
         className="flex flex-col gap-0 p-0 overflow-hidden transition-all duration-200 !rounded-3xl"
         style={{ maxWidth: totalResults > 0 ? '75vw' : '40rem' }}
         hideCloseButton
+        data-search-box=""
       >
         <DialogTitle className="sr-only">Search Accessories</DialogTitle>
 

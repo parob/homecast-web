@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HomeKitAccessory } from '@/lib/graphql/types';
+import { deriveHomeActions } from '@/components/actions/catalog';
 import { appleCategoryOf, appleChips, isAppleView } from '../apple-categories';
 
 const make = (serviceType: string, characteristics: Record<string, unknown> = {}, extra: Partial<HomeKitAccessory> = {}) => ({
@@ -38,6 +39,13 @@ describe('appleChips', () => {
   });
   it('counts what is on, reading JSON-encoded values too', () => {
     expect(chips(make('lightbulb', { on: 'true' }), make('lightbulb', { on: true }), make('lightbulb', { on: false }))).toEqual({ Lights: '2 On' });
+  });
+  it('counts the light on a camera, as the Lights scene does', () => {
+    const home = [make('lightbulb', { on: true }), make('lightbulb', { on: true }, { id: 'floodlight', camera: { snapshot: true, stream: true } as HomeKitAccessory['camera'] })];
+    expect(appleCategoryOf(home[1])).toBe('security');
+    expect(chips(...home).Lights).toBe('2 On');
+    for (const c of home.flatMap(a => a.services ?? []).flatMap(x => x.characteristics ?? [])) c.isWritable = true;
+    expect(deriveHomeActions(home as never).find(a => a.id === 'lights')?.toggle?.onCount).toBe(2);
   });
   it('does not count an accessory that is not answering', () => {
     expect(chips(make('lightbulb', { on: true }, { isReachable: false }))).toEqual({ Lights: 'All Off' });
