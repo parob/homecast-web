@@ -540,7 +540,7 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
         <CardTitle className={`truncate font-semibold ${sized ? 'text-base leading-tight' : 'text-xs'}`}>
           {displayTitle}
         </CardTitle>
-        <CardDescription className={`mt-0.5 truncate ${sized ? 'text-xs' : 'text-[10px]'}`}>
+        <CardDescription data-blank={effectiveSubtitle ? undefined : ''} className={`mt-0.5 truncate ${sized ? 'text-xs' : 'text-[10px]'}`}>
           {effectiveSubtitle || '\u00A0'}
         </CardDescription>
       </div>

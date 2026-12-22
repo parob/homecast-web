@@ -6029,6 +6029,14 @@ const Dashboard = () => {
     dataset.ahPlain = systemDark ? 'dark' : 'light';
     return () => { delete dataset.ahPlain; };
   }, [applePlain, systemDark]);
+  // Arranging, Done stands where + and ⋯ were, as it does in the Home app.
+  const appleEditing = appleTheme && editMode;
+  useLayoutEffect(() => {
+    if (!appleEditing) return;
+    const { dataset } = document.documentElement;
+    dataset.ahEditing = '';
+    return () => { delete dataset.ahEditing; };
+  }, [appleEditing]);
   // Agent sits beside the page on a window with room for it, and over it otherwise.
   const agentDocked = agentFits && !isMobile;
   const agentColumnOpen = agentDocked && agentOpen && agentAvailable;
@@ -7491,7 +7499,7 @@ const Dashboard = () => {
       </DropdownMenuTrigger>
       {/* In the capsule's place, as the system menu opens: the capsule is
           the menu's first frame and is hidden while it is up. */}
-      <DropdownMenuContent native cover={!appleMac} align={appleMac ? 'start' : 'end'} alignOffset={appleMac ? -4 : undefined} sideOffset={appleMac ? 0 : undefined}>
+      <DropdownMenuContent native cover={!appleMac} align="end" sideOffset={appleMac ? 0 : undefined}>
         {/* One card with hairline dividers between logical groups — what a
             native UIMenu looks like — rather than the titled section sitting
             in its own boxed, separately-tinted panel (parob/homecast-cloud#199).
@@ -7533,7 +7541,7 @@ const Dashboard = () => {
           return (
             <>
               <DropdownMenuSeparator />
-              <div className="px-2 py-1.5 text-[11px] text-muted-foreground/50 select-text selectable space-y-0.5">
+              <div data-menu-note="" className="px-2 py-1.5 text-[11px] text-muted-foreground/50 select-text selectable space-y-0.5">
                 {lines.map((line, i) => <div key={i}>{line}</div>)}
               </div>
             </>
@@ -8213,6 +8221,7 @@ const Dashboard = () => {
           aria-hidden={!editMode}
           {...(editMode ? {} : INERT)}
           data-testid="edit-layout-bar"
+          data-edit-bar="touch"
           // Under the iOS native bar this toolbar is drawn beneath it, so the
           // native ⋯ menu and title selector would sit over Done and stay
           // live. Declaring the toolbar a cover hides the bar for the duration,
@@ -8237,7 +8246,7 @@ const Dashboard = () => {
                   Keep both instructions short enough for the column between
                   Done and its invisible twin. The browser test checks that
                   each stays on one line at narrow phone widths. */}
-              <div className="flex min-w-0 flex-1 flex-col items-center">
+              <div data-edit-note="" className="flex min-w-0 flex-1 flex-col items-center">
                 <span className="text-sm font-semibold leading-tight">Editing</span>
                 <span className={`text-[11px] leading-tight text-center ${isDarkBackground ? 'text-white/60' : 'text-muted-foreground'}`}>
                   {/* A mouse drags straight away; a finger holds first, so a
@@ -8283,10 +8292,11 @@ const Dashboard = () => {
           aria-hidden={!editMode}
           {...(editMode ? {} : INERT)}
           data-testid="edit-layout-bar"
+          data-edit-bar="pointer"
         >
           <div className={`flex items-center gap-3 rounded-full py-1.5 pl-4 pr-1.5 text-sm shadow-lg ${isDarkBackground ? 'material-regular-dark text-white' : 'material-regular'}`}>
-            <span className="font-semibold">Editing</span>
-            <span className={isDarkBackground ? 'text-white/60' : 'text-muted-foreground'}>Drag to rearrange</span>
+            <span data-edit-note="" className="font-semibold">Editing</span>
+            <span data-edit-note="" className={isDarkBackground ? 'text-white/60' : 'text-muted-foreground'}>Drag to rearrange</span>
             <button
               onClick={() => setEditModeAndTidy(false)}
               className="rounded-full bg-primary px-3.5 py-1 text-sm font-semibold text-primary-foreground active:bg-primary/80"
