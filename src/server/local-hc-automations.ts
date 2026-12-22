@@ -726,6 +726,12 @@ export function compileConditionList(raw: unknown, ctx: CompileContext, field = 
   return { operator: 'and', conditions: raw.map((c: Raw) => compileCondition(c, ctx)) };
 }
 
+/** A step that branches or loops on a condition needs one: the engine will not run it without. */
+function requireConditions(block: ConditionBlock, what: string): ConditionBlock {
+  if (block.conditions.length === 0) throw new Error(`${what} requires at least one condition`);
+  return block;
+}
+
 /** Kept for callers that compile an automation's top-level conditions. */
 export function compileConditionBlock(raw: unknown, ctx: CompileContext): ConditionBlock {
   return compileConditionList(raw, ctx);
@@ -901,7 +907,7 @@ export function compileAction(raw: Raw, ctx: CompileContext): Action[] {
   } else if (type === 'if') {
     if (!present(raw.conditions)) throw new Error('if action requires "conditions"');
     out.type = 'if_then_else';
-    out.condition = compileConditionList(raw.conditions, ctx);
+    out.condition = requireConditions(compileConditionList(raw.conditions, ctx), 'if action');
     out.then = compileStepList(raw.then, ctx, 'then');
     if (present(raw.else)) out.else = compileStepList(raw.else, ctx, 'else');
   } else if (type === 'choose') {
@@ -936,8 +942,8 @@ export function compileAction(raw: Raw, ctx: CompileContext): Action[] {
     if (present(raw.count)) out.count = raw.count;
     if (raw.mode === 'while' && !present(raw.while)) throw new Error('repeat "while" needs "while": conditions');
     if (raw.mode === 'until' && !present(raw.until)) throw new Error('repeat "until" needs "until": conditions');
-    if (present(raw.while)) out.whileCondition = compileConditionList(raw.while, ctx, 'while');
-    if (present(raw.until)) out.untilCondition = compileConditionList(raw.until, ctx, 'until');
+    if (present(raw.while)) out.whileCondition = requireConditions(compileConditionList(raw.while, ctx, 'while'), 'repeat "while"');
+    if (present(raw.until)) out.untilCondition = requireConditions(compileConditionList(raw.until, ctx, 'until'), 'repeat "until"');
     if (raw.mode === 'for_each' && !Array.isArray(raw.items)) throw new Error('repeat "for_each" needs "items": a list');
     if (present(raw.items)) {
       if (!Array.isArray(raw.items)) throw new Error('repeat "items" must be a list');

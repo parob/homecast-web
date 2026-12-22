@@ -63,8 +63,29 @@ export function isCompleteRow(row: IfConditionRow): boolean {
   return row.value !== undefined && row.value !== null && row.value !== '';
 }
 
+/** A condition that says something, with nothing left half chosen in the form it is written in. */
+export function isIfConfigComplete(config: IfConditionConfig | undefined): boolean {
+  if (!config) return false;
+  switch (modeOf(config)) {
+    case 'custom': return !!config.conditionJson;
+    case 'expression': return !!config.expression?.trim();
+    default: return !!config.conditions?.length && config.conditions.every(isCompleteRow);
+  }
+}
+
+/** Legacy configs predate conditionMode and only ever held an expression. */
+function modeOf(config: IfConditionConfig): 'simple' | 'expression' | 'custom' {
+  return config.conditionMode ?? (config.expression ? 'expression' : 'simple');
+}
+
+/**
+ * Every row, finished or not. An unfinished one is saved as it stands and the
+ * engine says it cannot decide it. Leaving it out changed what the automation
+ * did without a word: "A and an unfinished B" ran on A alone, and an If with
+ * only an unfinished row had no condition left and always ran.
+ */
 export function rowsToConditionBlock(rows: IfConditionRow[], logic: 'and' | 'or', idBase: string): ConditionBlock {
-  const conditions: (Condition | ConditionBlock)[] = rows.filter(isCompleteRow).map((row, i) => {
+  const conditions: (Condition | ConditionBlock)[] = rows.map((row, i) => {
     const id = `${idBase}-c${i}`;
     if (row.kind === 'time') {
       return { type: 'time', id, ...(row.after ? { after: row.after } : {}), ...(row.before ? { before: row.before } : {}) } satisfies TimeCondition;
@@ -93,12 +114,10 @@ export function rowsToConditionBlock(rows: IfConditionRow[], logic: 'and' | 'or'
 
 /**
  * Build the engine condition for an IF node from its editor config.
- * Empty/unconfigured yields an empty block (passes — same as before).
+ * No rows at all yields an empty block, which the engine refuses to branch on.
  */
 export function ifConfigToConditionBlock(config: IfConditionConfig, idBase: string): ConditionBlock {
-  const mode = config.conditionMode
-    // Legacy configs predate conditionMode and only ever held an expression.
-    ?? (config.expression ? 'expression' : 'simple');
+  const mode = modeOf(config);
 
   if (mode === 'custom' && config.conditionJson) {
     try {
@@ -114,7 +133,7 @@ export function ifConfigToConditionBlock(config: IfConditionConfig, idBase: stri
   }
 
   const rows = config.conditions ?? [];
-  if (rows.filter(isCompleteRow).length === 0) return createEmptyConditionBlock();
+  if (rows.length === 0) return createEmptyConditionBlock();
   return rowsToConditionBlock(rows, config.conditionLogic === 'or' ? 'or' : 'and', idBase);
 }
 
@@ -144,6 +163,8 @@ function leafToRow(node: Condition | ConditionBlock): IfConditionRow | null {
     const hasBelow = node.below !== undefined;
     if (hasAbove && !hasBelow) return { accessoryId: node.accessoryId, characteristicType: node.characteristicType, operator: 'above', threshold: node.above };
     if (hasBelow && !hasAbove) return { accessoryId: node.accessoryId, characteristicType: node.characteristicType, operator: 'below', threshold: node.below };
+    // Neither: the row was saved before its number was filled in.
+    if (!hasAbove) return { accessoryId: node.accessoryId, characteristicType: node.characteristicType, operator: 'above' };
     return null; // both bounds — representable as two rows only under AND; keep custom
   }
   return null;
@@ -198,7 +219,7 @@ export function describeIfRow(row: IfConditionRow, names?: EntityNameSource): st
 
 /** Node-subtitle summary for an IF's condition config. */
 export function summarizeIfConfig(config: IfConditionConfig, names?: EntityNameSource): string {
-  const mode = config.conditionMode ?? (config.expression ? 'expression' : 'simple');
+  const mode = modeOf(config);
   if (mode === 'custom') return 'a condition set up elsewhere';
   if (mode === 'expression') return (config.expression ?? '').slice(0, 30);
   const rows = (config.conditions ?? []).filter(isCompleteRow);

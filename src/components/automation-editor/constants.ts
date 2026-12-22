@@ -3,6 +3,7 @@
 // the engine's types in serialization/step-convert.ts.
 
 import { newWebhookId } from '../../lib/automation-webhook';
+import { isIfConfigComplete, type IfConditionConfig } from './serialization/if-condition';
 
 // ============================================================
 // Node Categories
@@ -313,13 +314,14 @@ export function createDefaultNodeData(def: NodeDefinition): FlowNodeData {
     webhook: { webhookId: newWebhookId() },
   };
 
+  const config = defaultConfigs[def.type] ?? {};
   return {
     category: def.category,
     nodeType: def.type,
     label: def.label,
     icon: def.icon,
-    config: defaultConfigs[def.type] ?? {},
-    isConfigured: false,
+    config,
+    isConfigured: isNodeConfigured(def.type, def.category, config),
     enabled: true,
   };
 }
@@ -431,6 +433,22 @@ export const NODE_OUTPUT_SCHEMAS: Record<string, NodeOutputField[]> = {
   ],
 };
 
+/** A value somebody chose. `0` and `false` are real ones, so presence is the test, not truthiness. */
+function isSet(value: unknown): boolean {
+  return value !== undefined && value !== null && value !== '';
+}
+
+/** "Changes to", "goes above" and the rest: has the part after the words been filled in? */
+function isFilterComplete(config: Record<string, unknown>): boolean {
+  switch (config.filterMode) {
+    case 'value': return isSet(config.to);
+    case 'above': return isSet(config.above);
+    case 'below': return isSet(config.below);
+    case 'range': return isSet(config.above) && isSet(config.below);
+    default: return true;
+  }
+}
+
 /**
  * Has this node been given everything it needs to run?
  *
@@ -442,26 +460,33 @@ export const NODE_OUTPUT_SCHEMAS: Record<string, NodeOutputField[]> = {
 export function isNodeConfigured(nodeType: string, category: string, config: Record<string, unknown>): boolean {
   if (category === 'trigger') {
     switch (nodeType) {
-      case 'device_changed': return !!((config.accessoryId || config.serviceGroupId) && config.characteristicType);
+      case 'device_changed': return !!((config.accessoryId || config.serviceGroupId) && config.characteristicType)
+        && isFilterComplete(config);
       case 'schedule': {
         const mode = (config.scheduleMode as string) ?? 'time';
         if (mode === 'time') return !!config.at;
         if (mode === 'interval') return !!(config.hours || config.minutes);
-        if (mode === 'sun') return !!config.event;
+        if (mode === 'sun') return true; // the form shows, and saves, sunset until told otherwise
         return false;
       }
       case 'webhook': return !!config.webhookId;
       case 'device_offline': return !!config.accessoryId;
+      case 'event': return !!config.eventType;
+      case 'template': return !!(config.expression as string | undefined)?.trim();
+      case 'error':
+      case 'system': return true;
     }
   }
   if (category === 'action') {
     switch (nodeType) {
       // The value counts. Without it this node saved as "configured", drew
       // solid on the canvas and raised no save warning, yet stored no value at
-      // all and failed the moment it ran. `0` is a real value, so test for
-      // presence rather than truthiness.
+      // all and failed the moment it ran.
       case 'set_device': return !!((config.accessoryId || config.serviceGroupId) && config.characteristicType)
-        && config.value !== undefined && config.value !== null && config.value !== '';
+        && isSet(config.value);
+      case 'virtual': return !!(config.accessoryId && config.operation)
+        && (config.operation !== 'set' || isSet(config.value));
+      case 'fire_event': return !!config.eventType;
       case 'run_scene': return !!config.sceneId;
       case 'delay': return !!((config.hours as number) || (config.minutes as number) || (config.seconds as number));
       case 'notify': return !!config.message;
@@ -472,33 +497,30 @@ export function isNodeConfigured(nodeType: string, category: string, config: Rec
   }
   if (category === 'condition') {
     switch (nodeType) {
-      case 'state':
-      case 'numeric_state': return !!(config.accessoryId && config.characteristicType);
-      case 'time': return !!(config.after || config.before);
+      case 'state': return !!(config.accessoryId && config.characteristicType) && isSet(config.value);
+      case 'numeric_state': return !!(config.accessoryId && config.characteristicType)
+        && (isSet(config.above) || isSet(config.below));
+      case 'time': return !!(config.after || config.before || (config.weekdays as number[] | undefined)?.length);
       case 'sun': return !!(config.after || config.before);
       case 'template': return !!config.expression;
       case 'trigger': return !!config.triggerId;
-      case 'condition_group': return true;
+      case 'condition_group': return isIfConfigComplete(config as IfConditionConfig);
     }
   }
   if (category === 'logic') {
-    if (nodeType === 'if') {
-      // An IF needs a condition: rows, an expression, or a carried-through
-      // custom block. Empty passes at run time, but it's never what the user
-      // meant — leave it dashed until it says something.
-      const rows = config.conditions as { accessoryId?: string; characteristicType?: string }[] | undefined;
-      return !!(
-        (rows?.some((r) => r.accessoryId && r.characteristicType))
-        || (config.expression as string)?.trim()
-        || config.conditionJson
-      );
-    }
+    if (nodeType === 'if') return isIfConfigComplete(config as IfConditionConfig);
     if (nodeType === 'sub_workflow') return !!config.automationId;
     // A wait that waits for nothing never ends before its time limit.
-    if (nodeType === 'wait') return !!(config.accessoryId || config.serviceGroupId || config.waitTriggersCustom);
+    if (nodeType === 'wait') {
+      return !!config.waitTriggersCustom
+        || (!!((config.accessoryId || config.serviceGroupId) && config.characteristicType) && isFilterComplete(config));
+    }
     if (nodeType === 'wait_for_template') return !!(config.expression as string)?.trim();
     if (nodeType === 'repeat') {
-      return ((config.mode as string) ?? 'count') !== 'count' || !!(config.count as number);
+      const mode = (config.mode as string) ?? 'count';
+      if (mode === 'count') return !!(config.count as number);
+      if (mode === 'for_each') return true;
+      return isIfConfigComplete(config.repeatCondition as IfConditionConfig | undefined);
     }
     if (nodeType === 'variables') {
       const vars = config.variables;
