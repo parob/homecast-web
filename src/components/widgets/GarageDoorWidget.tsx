@@ -3,9 +3,9 @@ import { Warehouse, ChevronUp, ChevronDown } from 'lucide-react';
 import { CircleControl } from './shared';
 import { Button } from '@/components/ui/button';
 import { WidgetCard } from './WidgetCard';
-import { WidgetProps, getCharacteristic } from './types';
-import { coveringState } from './shared/coveringStatus';
-import { openingReading } from './shared/TileReading';
+import { WidgetProps } from './types';
+import { GARAGE_WORDS, garageStateOf } from './shared/garageState';
+import type { TileReading } from './shared/TileReading';
 import { useTransit } from '@/hooks/useTransit';
 
 
@@ -13,7 +13,6 @@ export const GarageDoorWidget: React.FC<WidgetProps> = memo(({
   accessory,
   onSlider,
   expanded,
-  getEffectiveValue,
   compact,
   onExpandToggle,
   onDebug,
@@ -35,27 +34,30 @@ export const GarageDoorWidget: React.FC<WidgetProps> = memo(({
   onShare,
   locationSubtitle,
 }) => {
-  const currentPositionChar = getCharacteristic(accessory, 'current_position');
-  const targetPositionChar = getCharacteristic(accessory, 'target_position');
+  // Subscribed for the re-render; garageStateOf reads the move itself.
+  useTransit(accessory.id, 'target_door_state');
+  useTransit(accessory.id, 'target_position');
+  const { state, openness, control } = garageStateOf(accessory);
 
-  const currentPosition = currentPositionChar?.value ?? 0;
-  const targetPosition = targetPositionChar ? getEffectiveValue(accessory.id, 'target_position', targetPositionChar.value) : currentPosition;
-  // Where it is, where it has been told to go and whether it is on its way —
-  // worked out as a blind's is, from the one shared account of the move in
-  // flight (lib/transit), so the tile and its open panel answer a press at
-  // once and say the same thing.
-  const transit = useTransit(accessory.id, 'target_position');
-  const motion = coveringState({
-    openness: Number(currentPosition) || 0,
-    target: Number(targetPosition) || 0,
-    usesStandardLogic: true,
-    transit,
-  });
-  const isMoving = motion.moving;
-  const movingWord = motion.opening ? 'Opening' : 'Closing';
-  const isOpen = currentPosition > 0;
-  const isFullyOpen = currentPosition >= 100;
-  const isFullyClosed = currentPosition <= 0;
+  const word = GARAGE_WORDS[state];
+  const isMoving = state === 'opening' || state === 'closing';
+  const isClosed = state === 'closed';
+  const isUnknown = state === 'unknown';
+  const partOpen = openness !== null && openness > 0 && openness < 100 ? `${Math.round(openness)}% open` : null;
+  // Open, moving or stopped part-way: not shut, which is what this tile is for.
+  const isOpen = !isClosed && !isUnknown;
+  /** How much of the opening the door covers. Half, for one between the two that does not say. */
+  const doorDown = openness !== null ? 100 - openness : isClosed ? 100 : state === 'open' ? 0 : 50;
+  const canControl = !!control && accessory.isReachable;
+  // Where it is going or has got to. Pressing that button again asks for nothing.
+  const isOpenDone = state === 'opening' || (state === 'open' && !partOpen);
+  const isCloseDone = state === 'closing' || isClosed;
+
+  const move = (to: 'open' | 'close') => { if (control) onSlider(accessory.id, control.type, control[to]); };
+
+  const reading: TileReading = isMoving ? { value: `${word}…`, detail: partOpen ?? undefined }
+    : isUnknown || isClosed ? { value: word }
+    : { value: partOpen ? `${Math.round(openness!)}%` : word, detail: partOpen ? 'open' : undefined, alert: 'warn' };
 
   const showHero = !!expanded && !compact;
 
@@ -67,11 +69,12 @@ export const GarageDoorWidget: React.FC<WidgetProps> = memo(({
         <CircleControl
           icon={Warehouse}
           isActive={isOpen}
-          label={isMoving ? movingWord : isFullyOpen ? 'Open' : isFullyClosed ? 'Closed' : `${Math.round(currentPosition)}% open`}
-          // One press does the opposite of where the door is, the way a remote
-          // does — a door part-way open closes.
-          onPress={() => onSlider(accessory.id, 'target_position', isOpen ? 0 : 100)}
-          disabled={!accessory.isReachable}
+          label={!isMoving && partOpen ? partOpen : word}
+          // One press does the opposite of where the door is or is going, the
+          // way a remote does: a door part-way open closes. Nothing is the
+          // opposite of unknown; the two buttons below still say what they do.
+          onPress={() => move(isClosed || state === 'closing' ? 'open' : 'close')}
+          disabled={!canControl || isUnknown}
           activeClassName="bg-amber-500 text-white"
         />
       ) : undefined}
@@ -79,19 +82,12 @@ export const GarageDoorWidget: React.FC<WidgetProps> = memo(({
       // The ring turns for as long as it is on its way, as a blind's does.
       busy={isMoving}
       // Open is amber: a garage left open is the thing you check this tile for.
-      reading={isMoving ? openingReading(motion)
-        : isFullyClosed ? { value: 'Closed' }
-        : isFullyOpen ? { value: 'Open', alert: 'warn' }
-        : { value: `${Math.round(currentPosition)}%`, detail: 'open', alert: 'warn' }}
+      reading={reading}
       subtitle={
         <span className="flex items-center gap-1">
-          <span>{isFullyOpen ? 'Open' : isFullyClosed ? 'Closed' : `${currentPosition}% open`}</span>
-          {isMoving && (
-            <>
-              <span className="mx-0.5">·</span>
-              <span className="text-primary animate-pulse">{movingWord}</span>
-            </>
-          )}
+          {(!isMoving || partOpen) && <span>{partOpen ?? word}</span>}
+          {isMoving && partOpen && <span className="mx-0.5">·</span>}
+          {isMoving && <span className="text-primary animate-pulse">{word}</span>}
         </span>
       }
       icon={<Warehouse className="h-4 w-4" />}
@@ -120,7 +116,12 @@ export const GarageDoorWidget: React.FC<WidgetProps> = memo(({
       onShare={onShare}
       locationSubtitle={locationSubtitle}
     >
-      {targetPositionChar?.isWritable && (
+      {!control && (
+        <p className="text-xs text-muted-foreground" data-testid="garage-read-only">
+          This door can be seen here but not controlled.
+        </p>
+      )}
+      {control && (
         <div className="space-y-4">
           {/* Visual garage door indicator */}
           <div className="relative h-24 bg-muted rounded-lg overflow-hidden border-4 border-muted-foreground/20">
@@ -130,7 +131,7 @@ export const GarageDoorWidget: React.FC<WidgetProps> = memo(({
                 <div
                   key={i}
                   className={`flex-1 rounded-sm transition-all duration-500 ${
-                    (100 - currentPosition) > (i * 25) ? 'bg-muted-foreground/30' : 'bg-transparent'
+                    !isUnknown && doorDown > i * 25 ? 'bg-muted-foreground/30' : 'bg-transparent'
                   }`}
                 />
               ))}
@@ -138,7 +139,7 @@ export const GarageDoorWidget: React.FC<WidgetProps> = memo(({
             {/* Status overlay */}
             <div className="absolute inset-0 flex items-center justify-center">
               <span className="text-lg font-bold bg-background/80 px-2 py-1 rounded">
-                {isFullyOpen ? 'OPEN' : isFullyClosed ? 'CLOSED' : `${currentPosition}%`}
+                {(partOpen ?? word).toUpperCase()}
               </span>
             </div>
           </div>
@@ -146,23 +147,23 @@ export const GarageDoorWidget: React.FC<WidgetProps> = memo(({
           {/* Action buttons */}
           <div className="flex gap-2">
             <Button
-              variant={isFullyClosed ? 'default' : 'outline'}
+              variant={isClosed ? 'default' : 'outline'}
               size="sm"
-              className="flex-1"
-              onClick={() => onSlider(accessory.id, 'target_position', 0)}
-              disabled={!accessory.isReachable || isFullyClosed}
+              className="min-w-0 flex-1 gap-1 px-2"
+              onClick={() => move('close')}
+              disabled={!canControl || isCloseDone}
             >
-              <ChevronDown className="h-4 w-4 mr-1" />
+              <ChevronDown className="h-4 w-4 shrink-0" />
               Close
             </Button>
             <Button
-              variant={isFullyOpen ? 'default' : 'outline'}
+              variant={state === 'open' && !partOpen ? 'default' : 'outline'}
               size="sm"
-              className="flex-1"
-              onClick={() => onSlider(accessory.id, 'target_position', 100)}
-              disabled={!accessory.isReachable || isFullyOpen}
+              className="min-w-0 flex-1 gap-1 px-2"
+              onClick={() => move('open')}
+              disabled={!canControl || isOpenDone}
             >
-              <ChevronUp className="h-4 w-4 mr-1" />
+              <ChevronUp className="h-4 w-4 shrink-0" />
               Open
             </Button>
           </div>

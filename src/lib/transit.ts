@@ -73,6 +73,13 @@ export const TRANSIT_PAIRS: Record<string, TransitPair> = {
     tolerance: 0,
     maxMs: 30_000,
   },
+  // A garage door says itself whether it is opening or closing; what this adds
+  // is the moment between being told and starting to.
+  target_door_state: {
+    current: 'current_door_state',
+    tolerance: 0,
+    maxMs: 90_000,
+  },
   // An alarm told to arm counts down an exit delay before it does, and one
   // that will not arm (a door left open) never does. Its target goes on
   // holding the order either way, so the target alone says nothing about now.
