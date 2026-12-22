@@ -16,7 +16,7 @@ import type {
 } from '../types/automation';
 import { isConditionBlock, durationToMs } from '../types/automation';
 import type { ConditionEvalDetail } from '../types/execution';
-import { calculateSunTimes } from '../state/SunCalculator';
+import { isBetweenSunEvents, sunTimesOnDay } from '../state/SunCalculator';
 import { ExpressionEngine, type ExpressionContext } from '../expression/ExpressionEngine';
 import { fmtWeekdays } from './trace-summaries';
 
@@ -32,20 +32,31 @@ const BLOCK_DESCRIPTIONS: Record<ConditionBlock['operator'], (n: number) => stri
   not: (n) => `None of ${n} condition${n === 1 ? '' : 's'}`,
 };
 
+export const LOCATION_UNKNOWN = "The home's location is not known, so sunrise and sunset cannot be worked out";
+const NO_SUN_EVENT = 'The sun does not rise or set here today';
+const UNFINISHED = 'This condition is not finished';
+
+const isUnset = (value: unknown): boolean => value === undefined || value === null;
+
+/** Why a condition could not be decided: the first undecided leaf's own words. */
+export function undecidedReason(detail: ConditionEvalDetail): string {
+  const child = detail.children?.find((c) => c.undecided);
+  return child ? undecidedReason(child) : detail.error ?? UNFINISHED;
+}
+
 /**
  * Evaluates condition trees against current device/helper state.
  * Supports recursive AND/OR/NOT grouping.
  */
 export class ConditionEvaluator {
   private expressionEngine = new ExpressionEngine();
-  private latitude = 0;
-  private longitude = 0;
+  /** Undefined until known. Never a default: 0,0 is a real place. */
+  private location?: { latitude: number; longitude: number };
 
   constructor(private stateStore: StateStore) {}
 
   setLocation(latitude: number, longitude: number): void {
-    this.latitude = latitude;
-    this.longitude = longitude;
+    this.location = { latitude, longitude };
   }
 
   /**
@@ -99,12 +110,20 @@ export class ConditionEvaluator {
         };
     }
 
+    // An undecided child only matters where the others have not settled it: one
+    // that fails settles "all of", one that passes settles "any of" and "none of".
+    const settled = block.operator === 'and'
+      ? children.some((c) => !c.passed && !c.undecided)
+      : children.some((c) => c.passed);
+    const undecided = !settled && children.some((c) => c.undecided);
+
     return {
-      passed,
+      passed: passed && !undecided,
       kind: 'block',
       operator: block.operator,
       description: BLOCK_DESCRIPTIONS[block.operator](count),
       children,
+      ...(undecided ? { undecided } : {}),
     };
   }
 
@@ -129,7 +148,35 @@ export class ConditionEvaluator {
       return this.evaluateDetailed(node, triggerData, variables, nodes);
     }
 
-    return this.evaluateLeafDetailed(node, triggerData, variables, nodes);
+    const detail = this.evaluateLeafDetailed(node, triggerData, variables, nodes);
+    return this.isUnfinished(node) ? { ...detail, passed: false, undecided: true, error: UNFINISHED } : detail;
+  }
+
+  /**
+   * A condition saved without the part that says what it checks. The editor
+   * lets an automation be saved half done, and evaluated as it stands such a
+   * condition could pass: an accessory nobody chose "equals" the value nobody
+   * chose, and a range with no bounds holds for any number.
+   */
+  private isUnfinished(condition: Condition): boolean {
+    switch (condition.type) {
+      case 'state':
+        if (!condition.accessoryId || !condition.characteristicType || isUnset(condition.value)) return true;
+        // Empty text is a value for something that holds text, and nothing else.
+        return condition.value === ''
+          && typeof this.stateStore.getState(condition.accessoryId, condition.characteristicType) !== 'string';
+      case 'numeric_state':
+        return !condition.accessoryId || !condition.characteristicType
+          || (isUnset(condition.above) && isUnset(condition.below));
+      case 'time':
+        return !condition.after && !condition.before && !condition.weekdays?.length;
+      case 'sun':
+        return !condition.after && !condition.before;
+      case 'template':
+        return !condition.expression?.trim();
+      default:
+        return false;
+    }
   }
 
   private evaluateLeafDetailed(
@@ -277,40 +324,46 @@ export class ConditionEvaluator {
 
   private evaluateSun(condition: SunCondition): ConditionEvalDetail {
     const now = new Date();
-    const times = calculateSunTimes(now, this.latitude, this.longitude);
-    const sunrise = times.sunrise.getTime();
-    const sunset = times.sunset.getTime();
-    const nowMs = now.getTime();
-
-    let passed = true;
-
-    if (condition.after) {
-      const eventTime = condition.after === 'sunrise' ? sunrise : sunset;
-      const offset = condition.afterOffset ? durationToMs(condition.afterOffset) : 0;
-      if (nowMs < eventTime + offset) passed = false;
-    }
-
-    if (passed && condition.before) {
-      const eventTime = condition.before === 'sunrise' ? sunrise : sunset;
-      const offset = condition.beforeOffset ? durationToMs(condition.beforeOffset) : 0;
-      if (nowMs >= eventTime + offset) passed = false;
-    }
+    const after = condition.after
+      ? { event: condition.after, offsetMs: condition.afterOffset ? durationToMs(condition.afterOffset) : 0 }
+      : undefined;
+    const before = condition.before
+      ? { event: condition.before, offsetMs: condition.beforeOffset ? durationToMs(condition.beforeOffset) : 0 }
+      : undefined;
 
     const parts = [
-      condition.after ? `after ${condition.after}` : null,
-      condition.before ? `before ${condition.before}` : null,
+      after ? `after ${after.event}` : null,
+      before ? `before ${before.event}` : null,
     ].filter(Boolean).join(', ');
-
-    return {
-      passed,
-      kind: 'leaf',
+    const base = {
+      kind: 'leaf' as const,
       type: 'sun',
       description: `Sun ${parts || 'any'}`,
-      actual: { now: now.toISOString(), sunrise: times.sunrise.toISOString(), sunset: times.sunset.toISOString() },
       expected: {
         after: condition.after, afterOffset: condition.afterOffset,
         before: condition.before, beforeOffset: condition.beforeOffset,
       },
+    };
+
+    if (!this.location) return { ...base, passed: false, undecided: true, error: LOCATION_UNKNOWN };
+    const { latitude, longitude } = this.location;
+    const today = sunTimesOnDay(now, 0, latitude, longitude);
+    if (Number.isNaN(today.sunrise.getTime()) || Number.isNaN(today.sunset.getTime())) {
+      return { ...base, passed: false, undecided: true, error: NO_SUN_EVENT };
+    }
+
+    // With both edges it is a stretch, which may run past midnight. With one it
+    // is the rest of today: after sunset ends at midnight, before sunrise
+    // starts there.
+    const passed = after && before
+      ? isBetweenSunEvents(now, after, before, latitude, longitude)
+      : (!after || now.getTime() >= today[after.event].getTime() + after.offsetMs)
+        && (!before || now.getTime() < today[before.event].getTime() + before.offsetMs);
+
+    return {
+      ...base,
+      passed,
+      actual: { now: now.toISOString(), sunrise: today.sunrise.toISOString(), sunset: today.sunset.toISOString() },
     };
   }
 

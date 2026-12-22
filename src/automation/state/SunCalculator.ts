@@ -28,30 +28,73 @@ export function calculateSunTimes(date: Date, latitude: number, longitude: numbe
 }
 
 /**
- * Get the next occurrence of sunrise or sunset from now.
- * If today's event has passed, returns tomorrow's.
+ * Sunrise and sunset of a calendar day, counted from today.
+ *
+ * `calculateSunTimes` works from the UTC date it is handed, and "now" is on a
+ * different UTC date from the wall clock for part of every day away from
+ * Greenwich: an evening in California is already tomorrow in UTC, so asking
+ * about now gave tomorrow's sunset and "after sunset" was false all evening.
+ * This hands it the wall clock's own date.
+ *
+ * Both are Invalid Dates where the sun does not rise or set that day.
+ */
+export function sunTimesOnDay(now: Date, dayOffset: number, latitude: number, longitude: number): SunTimes {
+  const noon = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate() + dayOffset, 12));
+  return calculateSunTimes(noon, latitude, longitude);
+}
+
+/** One edge of a stretch of the day: an event, moved by an offset. */
+export interface SunEdge {
+  event: 'sunrise' | 'sunset';
+  offsetMs: number;
+}
+
+/**
+ * Is `now` between two sun events? From `after` up to, not including, `before`.
+ *
+ * The stretch belongs to the day it starts on, so one that runs past midnight
+ * ("after sunset and before sunrise") is a single stretch, tried for yesterday
+ * and today alike. Comparing both edges with today's events instead asked for a
+ * moment that is after this evening's sunset and before this morning's sunrise,
+ * and there is none.
+ *
+ * The two events are paired before the offsets move them. An offset that puts
+ * the end before the start leaves nothing in between.
+ */
+export function isBetweenSunEvents(
+  now: Date, after: SunEdge, before: SunEdge, latitude: number, longitude: number,
+): boolean {
+  // Which day the end falls on, against the day of the start.
+  const endsNextDay = after.event === before.event
+    ? before.offsetMs <= after.offsetMs
+    : after.event === 'sunset';
+  // Two days either side: an offset can move an edge by most of a day.
+  for (let day = -2; day <= 2; day++) {
+    const start = sunTimesOnDay(now, day, latitude, longitude)[after.event].getTime() + after.offsetMs;
+    const end = sunTimesOnDay(now, day + (endsNextDay ? 1 : 0), latitude, longitude)[before.event].getTime() + before.offsetMs;
+    if (now.getTime() >= start && now.getTime() < end) return true;
+  }
+  return false;
+}
+
+/**
+ * The next occurrence of sunrise or sunset, moved by the offset. Undefined
+ * where there is none in the next two days (a polar summer or winter).
  */
 export function getNextSunEvent(
   event: 'sunrise' | 'sunset',
   latitude: number,
   longitude: number,
   offsetMs: number = 0,
-): Date {
+): Date | undefined {
   const now = new Date();
-  const today = calculateSunTimes(now, latitude, longitude);
-  const target = new Date((event === 'sunrise' ? today.sunrise : today.sunset).getTime() + offsetMs);
-
-  if (target.getTime() > now.getTime()) {
-    return target;
+  // From yesterday's: moved hours later, it can still be to come.
+  for (let day = -1; day <= 2; day++) {
+    const at = sunTimesOnDay(now, day, latitude, longitude)[event].getTime() + offsetMs;
+    // False for an event that does not happen, which has no time.
+    if (at > now.getTime()) return new Date(at);
   }
-
-  // Already passed today, get tomorrow's
-  const tomorrow = new Date(now);
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const tomorrowTimes = calculateSunTimes(tomorrow, latitude, longitude);
-  return new Date(
-    (event === 'sunrise' ? tomorrowTimes.sunrise : tomorrowTimes.sunset).getTime() + offsetMs,
-  );
+  return undefined;
 }
 
 /**

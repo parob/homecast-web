@@ -145,9 +145,10 @@ export class TriggerManager {
   private templateTriggers: TemplateTriggerEntry[] = [];
   private expressionEngine = new ExpressionEngine();
 
-  // Location for sun calculations (user-configured)
-  private latitude = 0;
-  private longitude = 0;
+  // Where the home is, for sunrise and sunset. Undefined until it is known,
+  // and nothing is scheduled until then: 0,0 is a real place, in the sea off
+  // Ghana, and scheduling against it ran automations at that place's sunset.
+  private location?: { latitude: number; longitude: number };
 
   // Event triggers (for inter-automation events)
   private eventTriggers = new Map<string, TriggerRegistration[]>(); // eventType -> registrations
@@ -361,6 +362,11 @@ export class TriggerManager {
   }
 
   private scheduleSunTrigger(schedule: SunSchedule): void {
+    if (!this.location) {
+      console.warn(`[TriggerManager] ${schedule.trigger.event} trigger not scheduled: the home's location is not known`);
+      return; // setLocation schedules it
+    }
+
     const offsetMs = schedule.trigger.offset ? durationToMs(schedule.trigger.offset) : 0;
     // Handle negative offset (before event)
     const adjustedOffset = schedule.trigger.offset?.hours !== undefined && schedule.trigger.offset.hours < 0
@@ -369,10 +375,15 @@ export class TriggerManager {
 
     const nextEvent = getNextSunEvent(
       schedule.trigger.event,
-      this.latitude,
-      this.longitude,
+      this.location.latitude,
+      this.location.longitude,
       adjustedOffset,
     );
+    if (!nextEvent) {
+      // The sun does not rise or set here for now. Look again tomorrow.
+      schedule.timer = setTimeout(() => this.scheduleSunTrigger(schedule), 24 * 60 * 60_000);
+      return;
+    }
 
     const ms = nextEvent.getTime() - Date.now();
     if (ms <= 0) return; // shouldn't happen, but guard
@@ -417,9 +428,8 @@ export class TriggerManager {
    * the previous coordinates would otherwise keep its stale fire time.
    */
   setLocation(latitude: number, longitude: number): void {
-    if (this.latitude === latitude && this.longitude === longitude) return;
-    this.latitude = latitude;
-    this.longitude = longitude;
+    if (this.location?.latitude === latitude && this.location.longitude === longitude) return;
+    this.location = { latitude, longitude };
     this.rescheduleSunTriggers();
   }
 
@@ -835,6 +845,8 @@ export class TriggerManager {
 
   private evaluateStateTrigger(entry: StateTriggerEntry, event: StateChangeEvent, serviceGroupId?: string): void {
     const { trigger } = entry;
+    // "Changes to", saved before a value was chosen.
+    if (trigger.to === null) return;
 
     // Check from filter
     if (trigger.from !== undefined && !this.valueMatches(event.oldValue, trigger.from)) return;
