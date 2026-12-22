@@ -3,6 +3,7 @@ import type { IconStyle } from './iconColors';
 import { useBackgroundContext } from '@/contexts/BackgroundContext';
 import { resolveWidgetTint, STANDARD_TINT } from '@/lib/widget-tint';
 import { useWallpaperRegion } from '@/hooks/useWallpaperRegion';
+import { useWallpaperImage } from '@/lib/wallpaper-image';
 import { useLayoutEdit } from '@/contexts/LayoutEditContext';
 
 // A wallpaper's darkness isn't known until its image decodes, so a widget first
@@ -91,7 +92,9 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
   hiddenItem = false,
   fill = false,
 }) => {
-  const { panelRgb, isDarkBackground, effectiveLuminance, wallpaperImage, wallpaperBrightness } = useBackgroundContext();
+  const { panelRgb, isDarkBackground, effectiveLuminance, wallpaperImage: givenImage, wallpaperHolder, wallpaperBrightness } = useBackgroundContext();
+  const heldImage = useWallpaperImage(wallpaperHolder);
+  const wallpaperImage = givenImage ?? heldImage;
   // A hidden thing is only on screen while editing, and there it is drawn as
   // the mockups draw it: an empty slot. See `hiddenEdge` below.
   const { editMode } = useLayoutEdit();

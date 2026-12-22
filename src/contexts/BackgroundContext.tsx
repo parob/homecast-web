@@ -1,10 +1,13 @@
 import { createContext, useContext } from 'react';
+import type { WallpaperImageHolder } from '@/lib/wallpaper-image';
 
 interface BackgroundContextType {
   /** Known solid surface under controls inside a dark panel. */
   panelRgb?: readonly [number, number, number];
   /** Decoded wallpaper for sampling the area behind an individual tile. */
   wallpaperImage?: HTMLImageElement | null;
+  /** The same, for a page that lives through many wallpapers. See lib/wallpaper-image. */
+  wallpaperHolder?: WallpaperImageHolder;
   wallpaperBrightness?: number;
   /** Whether there's an active background image/gradient */
   hasBackground: boolean;
