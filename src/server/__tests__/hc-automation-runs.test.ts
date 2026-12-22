@@ -151,6 +151,27 @@ describe('get_hc_automation_runs', () => {
     expect((await handleGetHcAutomationRuns({ home: HOME_KEY, id: AUTOMATION_ID, limit: 0 })).runs).toHaveLength(1);
   });
 
+  it('answers for last night, past the runs that stopped at their conditions since', async () => {
+    const armed = [{ type: 'trigger' }, { type: 'action', nodeId: 'arm', result: 'executed' }];
+    const night = (minute: number) => `2026-11-02T02:${String(minute).padStart(2, '0')}:00Z`;
+    for (let i = 0; i < 6; i++) save(trace(`n${i}`, night(i * 5), { steps: armed, ...(i === 0 && { status: 'error' }) }));
+    for (let i = 0; i < 30; i++) save(trace(`d${i}`, `2026-11-02T10:${String(i).padStart(2, '0')}:00Z`, { status: 'stopped' }));
+
+    const ask = (extra: object) => handleGetHcAutomationRuns({ home: HOME_KEY, id: AUTOMATION_ID, ...extra });
+    const lastNight = await ask({ start: '2026-11-02T00:00:00Z', end: '2026-11-02T03:00:00+01:00', limit: 2 });
+    expect(lastNight.runs).toHaveLength(0);
+    const asked = await ask({ start: '2026-11-02T02:00:00Z', end: '2026-11-02T06:00:00Z', limit: 2 });
+    expect(asked.runs.map((run) => run.started_at)).toEqual([night(25), night(20)]);
+    expect(asked.summary).toEqual({
+      runs: 6, acted: 6, did_nothing: 0, failed: 1, first: night(0), last: night(25), oldest_kept: night(0),
+    });
+
+    expect((await ask({})).summary).toMatchObject({ runs: 36, acted: 6, did_nothing: 30 });
+    expect((await ask({ acted_only: true, limit: 1 })).runs[0].started_at).toBe(night(25));
+    await expect(ask({ start: 'last night' })).rejects.toThrow(/start is not an ISO 8601 time/);
+    await expect(ask({ start: night(5), end: night(0) })).rejects.toThrow(/start must be before end/);
+  });
+
   it('says what to do when the automation is unknown', async () => {
     await expect(handleGetHcAutomationRuns({ home: HOME_KEY, id: 'nope' })).rejects.toThrow(/get_hc_automations/);
   });

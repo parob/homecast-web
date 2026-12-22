@@ -13,6 +13,8 @@
  * and older builds, so any missing/misshapen branch is skipped, not thrown on.
  */
 import type { Action, ActionType, Automation } from '../types/automation';
+import { CHECKED_TARGETS } from '../arrival-types';
+import { canonicalCharacteristic } from '../../lib/characteristic-aliases';
 
 export function* walkActions(actions: readonly Action[] | undefined | null): Generator<Action> {
   if (!Array.isArray(actions)) return;
@@ -49,6 +51,21 @@ export function automationContainsActionType(
 ): boolean {
   for (const action of walkActions(automation?.actions)) {
     if (action.type === type) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether the automation can send a notification: it has a Notify step, or it
+ * commands something Homecast checks up on and will say so if it did not
+ * happen (`arrival-types.ts`). A scene may hold such a command too, but only
+ * the relay can see into one.
+ */
+export function automationCanNotify(automation: Pick<Automation, 'actions'> | undefined | null): boolean {
+  for (const action of walkActions(automation?.actions)) {
+    if (action.type === 'notify') return true;
+    if ((action.type === 'set_characteristic' || action.type === 'set_service_group')
+      && canonicalCharacteristic(action.characteristicType ?? '') in CHECKED_TARGETS) return true;
   }
   return false;
 }

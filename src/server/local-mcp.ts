@@ -522,10 +522,18 @@ const TOOLS = [
       'guess.\n\n' +
       'home is the home key and id is the automation\'s id (or its exact name), both from ' +
       'get_hc_automations. limit is 1 to 20, default 5.\n\n' +
+      'To ask about a particular time ("last night"), give start and end as ISO 8601 times with their ' +
+      'offset. An automation that checks every few minutes mostly stops at its conditions; acted_only leaves ' +
+      'those runs out. summary counts every run in the window, however few are returned: acted, did_nothing ' +
+      '(stopped at its conditions, or never started) and failed.\n\n' +
       'A run with blocked_reason never started: "disabled", "rate_limit", or "mode_single"/"mode_queued" ' +
       '(it was already running). A step whose result is "error" or "timeout" is where a run stopped, and ' +
-      'its error says why. An empty list means it has not run since history began for it; the most recent ' +
-      '100 runs are kept.\n\n' +
+      'its error says why. An empty list means it has not run in that time. The latest 100 runs that ' +
+      'acted and the latest 100 that did nothing are kept; summary.oldest_kept is as far back as they go.\n\n' +
+      '"executed" means the command was accepted, not that the accessory did it. For an alarm, a lock or a ' +
+      'garage door the step\'s output says which: arrival is "arrived", "waiting", "not_arrived" (stillReads is ' +
+      'what it says instead), "superseded" or "unknown". Where there is no arrival, compare with the ' +
+      'accessory\'s history before saying that it worked.\n\n' +
       'Only Homecast-engine automations keep a run record. HomeKit-native automations (get_automations) and ' +
       'changes made by hand or in Apple Home leave none, so their cause cannot be looked up here.',
     inputSchema: {
@@ -534,6 +542,9 @@ const TOOLS = [
         home: { type: 'string', description: 'Home key (e.g., "my_home_0bf8")' },
         id: { type: 'string', description: 'Automation id (or exact name) from get_hc_automations' },
         limit: { type: 'number', description: 'How many runs to return, 1 to 20 (default 5)' },
+        start: { type: 'string', description: 'ISO 8601 time: only runs from then on' },
+        end: { type: 'string', description: 'ISO 8601 time: only runs before then' },
+        acted_only: { type: 'boolean', description: 'Leave out runs that did nothing (default false)' },
       },
       required: ['home', 'id'],
     },
@@ -1190,9 +1201,11 @@ async function callTool(name: string, args: Record<string, unknown>, caller: Cal
     }
 
     case 'get_hc_automation_runs': {
-      const { home, id, limit } = args as { home?: string; id?: string; limit?: number };
+      const { home, id, limit, start, end, acted_only } = args as {
+        home?: string; id?: string; limit?: number; start?: string; end?: string; acted_only?: boolean;
+      };
       if (!home || !id) throw new Error("'home' and 'id' are required");
-      return await handleGetHcAutomationRuns({ home, id, limit });
+      return await handleGetHcAutomationRuns({ home, id, limit, start, end, acted_only });
     }
 
     case 'create_hc_automation': {

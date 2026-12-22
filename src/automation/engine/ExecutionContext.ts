@@ -1,6 +1,8 @@
 // Homecast Automation Engine - Execution Context
 // Per-run state: variables, trigger data, abort controller, trace recording
 
+import type { ArrivalCheck, ArrivalResult } from './ArrivalWatch';
+import { unconfirmedReason } from '../arrival-types';
 import type { TriggerData } from '../types/automation';
 import { describeError } from '../../lib/describe-error';
 import type {
@@ -45,6 +47,8 @@ export class ExecutionContext {
   // Trace recording
   private steps: TraceStep[] = [];
   private pendingStepDetails: Promise<void>[] = [];
+  /** Commands whose accessories have not yet said they acted on them. */
+  private pendingArrivals: { stepIndex: number; done: Promise<(ArrivalResult | undefined)[]> }[] = [];
   /**
    * When the actions finished, as opposed to when the trace got built.
    *
@@ -251,6 +255,65 @@ export class ExecutionContext {
    * never arrives must not hold up the trace, and its step already says
    * "unknown" rather than claiming success.
    */
+  /**
+   * Record on a step what became of the commands it gave.
+   *
+   * Unlike a step detail, nothing waits for these: an alarm may take five
+   * minutes to arm. The run is recorded with the command given and its outcome
+   * open, and recorded again once it is known (`settleArrivals`). A scene's
+   * commands have to be looked up, so they may come as a promise.
+   */
+  awaitArrivals(stepIndex: number, checks: ArrivalCheck[] | Promise<ArrivalCheck[]>): void {
+    const follow = (found: ArrivalCheck[]) => {
+      if (found.length > 0) {
+        this.annotateStep(stepIndex, { arrival: found.every((check) => check.now) ? 'arrived' : 'waiting' });
+      }
+      return Promise.all(found.map((check) => check.done));
+    };
+    if (!Array.isArray(checks)) {
+      this.pendingArrivals.push({ stepIndex, done: checks.then(follow, () => []) });
+    } else if (checks.length > 0) {
+      const done = follow(checks);
+      if (!checks.every((check) => check.now)) this.pendingArrivals.push({ stepIndex, done });
+    }
+  }
+
+  /**
+   * Wait for every command's outcome and put it on its step. Resolves with
+   * the ones that did not happen, or with undefined when there is nothing to
+   * add to the record: nothing was being checked, or the engine stopped first.
+   */
+  async settleArrivals(): Promise<ArrivalResult[] | undefined> {
+    const pending = this.pendingArrivals.splice(0);
+    const byStep = await Promise.all(pending.map((one) => one.done));
+    const all = byStep.flat();
+    if (all.length === 0 || all.includes(undefined)) return undefined;
+
+    const failed: ArrivalResult[] = [];
+    // One step may have commanded several accessories. It says the worst of them.
+    const worst = ['not_arrived', 'unknown', 'superseded', 'arrived'] as const;
+    pending.forEach(({ stepIndex }, i) => {
+      const mine = byStep[i] as ArrivalResult[];
+      const step = this.steps[stepIndex];
+      if (mine.length === 0 || !step) return;
+      const missed = mine.filter((one) => one.arrival === 'not_arrived');
+      failed.push(...missed);
+      if (missed.length > 0) {
+        step.result = 'error';
+        step.error = unconfirmedReason(missed[0].targetType, missed[0].value, missed[0].still!);
+      }
+      this.annotateStep(stepIndex, {
+        arrival: worst.find((kind) => mine.some((one) => one.arrival === kind)),
+        ...(missed.length > 0 && {
+          success: false,
+          stillReads: missed[0].still,
+          notArrived: missed.map((one) => one.accessoryId).join(', '),
+        }),
+      });
+    });
+    return failed;
+  }
+
   /** Stamp the moment the actions completed. Call before settling. */
   markFinished(): void {
     this.finishedAt ??= new Date().toISOString();

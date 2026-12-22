@@ -5,7 +5,7 @@ import { HC_AUTOMATIONS } from '@/lib/graphql/queries';
 import { isCommunity } from '@/lib/config';
 import { thisDeviceNoun } from '@/lib/platform';
 import { useNotificationMutes } from '@/hooks/useNotificationMutes';
-import { automationContainsActionType } from '@/automation/utils/actionWalker';
+import { automationCanNotify } from '@/automation/utils/actionWalker';
 import type { Automation } from '@/automation/types/automation';
 import { SettingsRow, useSettingsLayout } from '../kit';
 
@@ -34,14 +34,14 @@ export function HomeNotificationsSection({ home }: { home: { id: string; name: s
   });
 
   // Automations that can actually notify — detected by walking each
-  // automation's action tree for a Notify action.
+  // automation's action tree.
   const notifyAutomations = useMemo(() => {
     const entities = (hcData as { hcAutomations?: { entityId: string; dataJson: string }[] } | undefined)?.hcAutomations ?? [];
     const automations: Automation[] = [];
     for (const e of entities) {
       try {
         const automation = JSON.parse(e.dataJson) as Automation;
-        if (automationContainsActionType(automation, 'notify')) automations.push(automation);
+        if (automationCanNotify(automation)) automations.push(automation);
       } catch {
         // Unparseable definitions can't be shown; they also can't notify meaningfully.
       }

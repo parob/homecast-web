@@ -191,6 +191,16 @@ function undeliveredLabel(step: any): string | null {
   return UNDELIVERED_LABELS[out.reason as string] ?? 'Not delivered';
 }
 
+/**
+ * What became of a command to an alarm, a lock or a garage door. One that did
+ * not happen is an error, and its reason belongs on the row, not under it.
+ */
+function arrivalBadge(step: any): { text: string; tone: 'red' | 'gray' } | null {
+  if (step.output?.arrival === 'waiting') return { text: 'Not confirmed yet', tone: 'gray' };
+  if (step.output?.arrival === 'not_arrived') return { text: "Didn't happen", tone: 'red' };
+  return null;
+}
+
 const AGENT_SKIP_LABELS: Record<string, string> = {
   allowance: 'Out of allowance',
   rate_limit: 'Ran too often this hour',
@@ -302,6 +312,7 @@ export function StepRow({ step, entitySource, childNodes }: { step: any; entityS
   const status = STEP_RESULT_STYLES[step.result] ?? STEP_RESULT_STYLES.skipped;
   const undelivered = undeliveredLabel(step);
   const agentSkip = agentSkipLabel(step);
+  const arrival = arrivalBadge(step);
   const StatusIcon = undelivered ? BellOff : (status?.icon ?? Clock);
   const duration = fmtMs(stepDurationMs(step));
   const conditionDetail = step.output?.detail ?? (step.nodeType === 'if_then_else' ? step.input?.condition : undefined);
@@ -335,7 +346,8 @@ export function StepRow({ step, entitySource, childNodes }: { step: any; entityS
         <StatusIcon className={cn('w-3 h-3 shrink-0', undelivered ? 'text-amber-500' : status?.color ?? 'text-gray-400', status?.spin && 'animate-spin')} />
         <span className="text-[10px] font-medium flex-1 truncate">{humanizeStepSummary(step, entitySource)}</span>
         {undelivered && <span className="text-[9px] text-amber-500 shrink-0">{undelivered}</span>}
-        {status?.label && !undelivered && badge(status.label, step.result === 'error' ? 'red' : step.result === 'failed' || step.result === 'timeout' ? 'amber' : 'gray')}
+        {arrival && badge(arrival.text, arrival.tone)}
+        {status?.label && !undelivered && !arrival && badge(status.label, step.result === 'error' ? 'red' : step.result === 'failed' || step.result === 'timeout' ? 'amber' : 'gray')}
         {step.attempt != null && badge(`try ${step.attempt}`, 'amber')}
         {agentSkip && badge(agentSkip, 'amber')}
         {step.output?.retriesExhausted && badge('retries exhausted', 'red')}

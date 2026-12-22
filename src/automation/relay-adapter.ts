@@ -32,6 +32,18 @@ export function createHomeKitBridgeAdapter(): HomeKitBridge {
       // A scene changes an unknown set of accessories, so there is nothing
       // specific to announce; clients pick it up from HomeKit's own events.
     },
+
+    async readCharacteristic(accessoryId: string, characteristicType: string) {
+      return (await HomeKit.getCharacteristic(accessoryId, characteristicType)).value;
+    },
+
+    async sceneWrites(sceneId: string, homeId: string) {
+      const wanted = sceneId.toUpperCase();
+      const scene = (await HomeKit.listScenes(homeId)).find((one) => one.id.toUpperCase() === wanted);
+      return (scene?.actions ?? []).map(({ accessoryId, characteristicType, targetValue }) => (
+        { accessoryId, characteristicType, value: targetValue }
+      ));
+    },
   };
 }
 

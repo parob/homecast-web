@@ -9,6 +9,7 @@
 // Safe to import statically: local-telemetry is a leaf module with no static
 // imports of its own, so this cannot close a cycle back into here.
 import { bumpTelemetry } from './local-telemetry';
+import { runActed } from '../automation/run-acted';
 import { randomUUID } from '../lib/uuid';
 
 const DB_NAME = 'homecast-local';
@@ -640,14 +641,24 @@ interface StoredTrace {
   traceJson: string; // Full ExecutionTrace serialized
 }
 
-export async function saveExecutionTrace(trace: StoredTrace): Promise<void> {
-  // Every automation run lands here exactly once, which makes this the cheap
-  // place to count them — the alternative is scanning this store by timestamp,
-  // and it has no index for that. Counts only; the trace itself never leaves.
-  bumpTelemetry('automationRuns');
-  if (trace.status === 'error' || trace.status === 'failed') {
-    bumpTelemetry('automationErrors');
+function storedRunActed(traceJson: string): boolean {
+  try {
+    return runActed(JSON.parse(traceJson));
+  } catch {
+    return false;
   }
+}
+
+export async function saveExecutionTrace(trace: StoredTrace): Promise<void> {
+  // Every automation run lands here, which makes this the cheap place to count
+  // them — the alternative is scanning this store by timestamp, and it has no
+  // index for that. Counts only; the trace itself never leaves. A run lands
+  // twice when it is recorded again with whether an alarm armed or a lock
+  // locked, and is counted once.
+  const before = await getExecutionTrace(trace.id);
+  const failed = (status?: string) => status === 'error' || status === 'failed';
+  if (!before) bumpTelemetry('automationRuns');
+  if (failed(trace.status) && !failed(before?.status)) bumpTelemetry('automationErrors');
 
   await put('execution_traces', trace);
 
@@ -661,10 +672,15 @@ export async function saveExecutionTrace(trace: StoredTrace): Promise<void> {
     req.onsuccess = () => {
       const traces = req.result as StoredTrace[];
       if (traces.length > MAX_TRACES_PER_AUTOMATION) {
-        // Sort by startedAt descending, delete oldest
+        // Sort by startedAt descending, delete oldest. Runs that did something
+        // are kept apart from those that stopped at their conditions: one that
+        // checks every five minutes would otherwise lose last night's runs by
+        // lunchtime.
         traces.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-        for (let i = MAX_TRACES_PER_AUTOMATION; i < traces.length; i++) {
-          store.delete(traces[i].id);
+        const seen = { acted: 0, idle: 0 };
+        for (const one of traces) {
+          const kind = storedRunActed(one.traceJson) ? 'acted' : 'idle';
+          if (++seen[kind] > MAX_TRACES_PER_AUTOMATION) store.delete(one.id);
         }
       }
     };
