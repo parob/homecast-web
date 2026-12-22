@@ -20,6 +20,7 @@ import { eventChoices } from '@/components/automations/summary';
 import { resolveEntityName, characteristicLabel, characteristicValueLabel } from '../entity-labels';
 import { cn } from '@/lib/utils';
 import { getNodeIcon } from '../icons';
+import { getAutomationEngine } from '@/automation';
 import { CATEGORY_STYLES, NODE_OUTPUT_SCHEMAS, isNodeConfigured, type FlowNodeData } from '../constants';
 import { isTemplate } from '@/automation/expression/template';
 import { NodeInfoPopover } from './NodeInfoPopover';
@@ -537,6 +538,7 @@ function renderConfigForm(
                     className="h-8 text-xs"
                   />
                 </ConfigField>
+                <SunLocationNote />
               </>
             )}
           </>
@@ -1374,6 +1376,7 @@ function IfConditionRowEditor({ row, accessories, homes, onChange, onRemove }: {
           {sunSelect(row.sunAfter, (v) => onChange({ sunAfter: v }), "It's after")}
           {sunSelect(row.sunBefore, (v) => onChange({ sunBefore: v }), 'And before')}
         </div>
+        <SunLocationNote />
       </div>
     );
   }
@@ -2178,6 +2181,24 @@ function ParallelPaths({ block }: { block: BlockPathControls }) {
 // Daylight: after sunset, before sunrise
 // ============================================================
 
+/**
+ * What sunrise and sunset need, said where they are chosen.
+ *
+ * The engine runs on the relay. Where this is the relay it can say for certain;
+ * anywhere else nothing reports whether the relay knows, so it says what is
+ * needed and does not claim that it is missing.
+ */
+function SunLocationNote() {
+  const engine = getAutomationEngine();
+  if (engine?.hasLocation) return null;
+  return (
+    <p className="rounded-md bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-200" data-testid="sun-location-note">
+      Sunrise and sunset need the home&apos;s location.{' '}
+      {engine ? 'This relay does not know it, so this will not run.' : 'If the relay does not know it, this will not run.'}
+    </p>
+  );
+}
+
 function SunConditionFields({ config, updateConfigBatch }: { config: Record<string, unknown>; updateConfigBatch: (updates: Record<string, unknown>) => void }) {
   const row = (side: 'after' | 'before', label: string) => (
     <ConfigField label={label}>
@@ -2208,6 +2229,7 @@ function SunConditionFields({ config, updateConfigBatch }: { config: Record<stri
       {row('after', "It's after")}
       {row('before', "And before")}
       <p className="text-xs text-muted-foreground">Minutes move it: −30 is half an hour earlier.</p>
+      <SunLocationNote />
     </>
   );
 }

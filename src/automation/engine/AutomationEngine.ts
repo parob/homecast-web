@@ -6,9 +6,8 @@ import { VirtualAccessoryManager } from '../state/VirtualAccessoryManager';
 import { TriggerManager, type ServiceGroupResolver } from './TriggerManager';
 import { ConditionEvaluator } from './ConditionEvaluator';
 import { ActionExecutor, StopExecutionError } from './ActionExecutor';
-import type { HomeKitBridge, EngineCallbacks } from './ActionExecutor';
+import type { AutomationCall, HomeKitBridge, EngineCallbacks } from './ActionExecutor';
 import type { CodeSandbox } from './CodeSandbox';
-import { ScriptRunner } from './ScriptRunner';
 import { ExecutionContext } from './ExecutionContext';
 import type {
   Automation, Trigger, TriggerData, AutomationMode, VirtualAccessoryDefinition,
@@ -79,13 +78,13 @@ export class AutomationEngine {
   private triggerManager: TriggerManager;
   private conditionEvaluator: ConditionEvaluator;
   private actionExecutor: ActionExecutor;
-  readonly scriptRunner: ScriptRunner;
 
   private automations = new Map<string, Automation>();
   private runningExecutions = new Map<string, ExecutionContext[]>();
   private executionRates = new Map<string, number[]>(); // automationId -> timestamps
   private lastBlockedTraceAt = new Map<string, number>(); // automationId -> timestamp
   private temporaryTriggerCounter = 0;
+  private locationKnown = false;
 
   private config: AutomationEngineConfig;
   private homeKitUnsubscribe?: () => void;
@@ -104,7 +103,7 @@ export class AutomationEngine {
       ...(this.config.onAgent ? { runAgent: (request: AgentStepRequest) => this.config.onAgent!(request) } : {}),
       setAutomationEnabled: (id, enabled) => this.setEnabled(id, enabled),
       triggerAutomation: (id, ancestorIds) => this.manualTrigger(id, { ancestorIds }).then(() => {}),
-      executeScript: (id, vars) => this.scriptRunner.execute(id, vars),
+      callAutomation: (id, call) => this.callAutomation(id, call),
       registerTemporaryTrigger: (triggers, callback) => this.registerTemporaryTrigger(triggers, callback),
     };
 
@@ -122,10 +121,6 @@ export class AutomationEngine {
       config.codeSandbox,
       this.virtualManager,
     );
-
-    this.scriptRunner = new ScriptRunner(this.actionExecutor, (trace) => {
-      this.config.onTraceComplete(trace);
-    });
   }
 
   /**
@@ -167,12 +162,18 @@ export class AutomationEngine {
   /**
    * Set the home's coordinates for sun trigger/condition maths.
    *
-   * Without this, sunrise/sunset resolve against lat 0 / lon 0, so every
-   * sun-based automation fires at the wrong time.
+   * Until this is called, sun triggers are not scheduled and sun conditions
+   * say they cannot tell.
    */
   setLocation(latitude: number, longitude: number): void {
+    this.locationKnown = true;
     this.triggerManager.setLocation(latitude, longitude);
     this.conditionEvaluator.setLocation(latitude, longitude);
+  }
+
+  /** Whether sunrise and sunset can be worked out here. */
+  get hasLocation(): boolean {
+    return this.locationKnown;
   }
 
   /**
@@ -307,9 +308,8 @@ export class AutomationEngine {
     }
     this.runningExecutions.clear();
 
-    // Teardown trigger manager, script runner and helper timers
+    // Teardown trigger manager and helper timers
     this.triggerManager.teardown();
-    this.scriptRunner.teardown();
     this.virtualManager.teardown();
 
     // Unsubscribe from HomeKit
@@ -370,37 +370,52 @@ export class AutomationEngine {
       return;
     }
 
-    // Mode handling
-    const running = this.runningExecutions.get(automationId) ?? [];
-
-    switch (automation.mode) {
-      case 'single':
-        if (running.length > 0) {
-          this.emitBlockedTrace(automation, triggerData, 'mode_single');
-          return;
-        }
-        break;
-      case 'restart':
-        // Cancel all running instances
-        for (const ctx of running) ctx.cancel();
-        this.runningExecutions.set(automationId, []);
-        break;
-      case 'queued':
-        // Wait for all running to finish (simplified: just check max)
-        if (running.length >= (automation.maxRunning ?? 10)) {
-          this.emitBlockedTrace(automation, triggerData, 'mode_queued');
-          return;
-        }
-        break;
-      case 'parallel':
-        if (running.length >= (automation.maxRunning ?? 10)) {
-          this.emitBlockedTrace(automation, triggerData, 'mode_queued');
-          return;
-        }
-        break;
+    const blocked = this.admitRun(automation);
+    if (blocked) {
+      this.emitBlockedTrace(automation, triggerData, blocked);
+      return;
     }
 
     await this.executeAutomation(automation, triggerData);
+  }
+
+  /**
+   * Apply the automation's mode to a run about to start: why it may not, or
+   * undefined when it may (having stopped the running ones, for `restart`).
+   */
+  private admitRun(automation: Automation): 'mode_single' | 'mode_queued' | undefined {
+    const running = this.runningExecutions.get(automation.id) ?? [];
+    switch (automation.mode) {
+      case 'single':
+        return running.length > 0 ? 'mode_single' : undefined;
+      case 'restart':
+        for (const ctx of running) ctx.cancel();
+        this.runningExecutions.set(automation.id, []);
+        return undefined;
+      case 'queued':
+        // Wait for all running to finish (simplified: just check max)
+      case 'parallel':
+        return running.length >= (automation.maxRunning ?? 10) ? 'mode_queued' : undefined;
+    }
+  }
+
+  /** Count a run as in progress. Returns what to call when it ends. */
+  private trackRun(automationId: string, ctx: ExecutionContext): () => void {
+    let running = this.runningExecutions.get(automationId);
+    if (!running) {
+      running = [];
+      this.runningExecutions.set(automationId, running);
+    }
+    running.push(ctx);
+    const list = running;
+    return () => {
+      const idx = list.indexOf(ctx);
+      if (idx >= 0) list.splice(idx, 1);
+      // Only its own list: a restart or a save may have put another in its place.
+      if (list.length === 0 && this.runningExecutions.get(automationId) === list) {
+        this.runningExecutions.delete(automationId);
+      }
+    };
   }
 
   /**
@@ -474,13 +489,7 @@ export class AutomationEngine {
       });
     }
 
-    // Track running execution
-    let running = this.runningExecutions.get(automation.id);
-    if (!running) {
-      running = [];
-      this.runningExecutions.set(automation.id, running);
-    }
-    running.push(ctx);
+    const untrack = this.trackRun(automation.id, ctx);
 
     let status: ExecutionStatus = 'success';
     let error: string | undefined;
@@ -511,10 +520,7 @@ export class AutomationEngine {
         console.error(`[AutomationEngine] Error in ${automation.name}:`, e);
       }
     } finally {
-      // Remove from running
-      const idx = running.indexOf(ctx);
-      if (idx >= 0) running.splice(idx, 1);
-      if (running.length === 0) this.runningExecutions.delete(automation.id);
+      untrack();
 
       // Update metadata
       automation.metadata.lastTriggeredAt = new Date().toISOString();
@@ -677,6 +683,79 @@ export class AutomationEngine {
     const trace = ctx.buildTrace(status, error);
     this.config.onTraceComplete(trace);
     return trace;
+  }
+
+  /**
+   * Run an automation as a step of another ("Run another automation"), and
+   * wait for its actions to end.
+   *
+   * Its own conditions are not checked, as with any run asked for directly.
+   * Its mode is: what is already running, or what a restart stops, is the same
+   * whoever started it.
+   */
+  private async callAutomation(automationId: string, call: AutomationCall): Promise<Record<string, unknown> | undefined> {
+    const automation = this.automations.get(automationId);
+    if (!automation) throw new Error('The automation this step runs no longer exists');
+    // One relay can serve many households, all in this one engine. An id is
+    // not permission: only the caller's own home counts, and a home that is
+    // not known does not match.
+    if (!call.homeId || automation.homeId?.toLowerCase() !== call.homeId.toLowerCase()) {
+      throw new Error('The automation this step runs is not in this home');
+    }
+    if (!automation.enabled) throw new Error(`"${automation.name}" is switched off, so it was not run`);
+    if (this.admitRun(automation)) throw new Error(`"${automation.name}" is already running`);
+
+    const triggerData: TriggerData = {
+      triggerId: '__call__',
+      triggerType: 'event',
+      eventType: 'automation_call',
+      timestamp: Date.now(),
+    };
+    const ctx = new ExecutionContext(
+      automation.id,
+      automation.name,
+      triggerData,
+      { ...automation.variables, ...call.variables },
+      call.ancestorIds,
+      automation.homeId,
+    );
+    const stop = () => ctx.cancel();
+    if (call.signal.aborted) stop();
+    call.signal.addEventListener('abort', stop, { once: true });
+    const untrack = this.trackRun(automation.id, ctx);
+    this.beginLiveStream(ctx, triggerData);
+
+    let status: ExecutionStatus = 'success';
+    let error: string | undefined;
+    let response: Record<string, unknown> | undefined;
+    try {
+      this.recordTriggerStep(ctx, automation, triggerData);
+      await this.actionExecutor.executeSequence(automation.actions, ctx);
+      if (ctx.isAborted) status = 'cancelled';
+    } catch (e) {
+      if (e instanceof StopExecutionError) {
+        status = e.isError ? 'error' : 'stopped';
+        error = e.reason;
+        if (e.responseVariable) response = { ...ctx.variables };
+      } else {
+        status = 'error';
+        error = describeError(e);
+      }
+    } finally {
+      untrack();
+      call.signal.removeEventListener('abort', stop);
+    }
+
+    // Not awaited: the trace waits for late notification reports, and the
+    // caller waits only for the actions.
+    void ctx.settleStepDetails().then(() => {
+      this.endLiveStream(ctx, status, error);
+      this.config.onTraceComplete(ctx.buildTrace(status, error));
+    });
+
+    if (status === 'error') throw new Error(`"${automation.name}" failed: ${error ?? 'unknown error'}`);
+    if (status === 'cancelled' && !call.signal.aborted) throw new Error(`"${automation.name}" was stopped before it finished`);
+    return response;
   }
 
   // ============================================================

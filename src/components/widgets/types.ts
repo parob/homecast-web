@@ -529,6 +529,9 @@ export const formatCharacteristicValue = (type: string, value: any): string => {
     case 'lock_current_state':
       const lockStates = ['Unlocked', 'Locked', 'Jammed', 'Unknown'];
       return lockStates[value] || 'Unknown';
+    case 'current_door_state':
+    case 'target_door_state':
+      return ['Open', 'Closed', 'Opening', 'Closing', 'Stopped'][Number(value)] ?? 'Unknown';
     case 'heating_cooling_current':
       const hvacModes = ['Off', 'Heating', 'Cooling'];
       return hvacModes[value] || 'Unknown';

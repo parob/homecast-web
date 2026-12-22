@@ -9,8 +9,16 @@ import { invalidateHomeKitCache } from '@/hooks/useHomeKitData';
 import { isCreatableVirtualType } from '@/automation/virtual-accessories/catalogue';
 import type { VirtualAccessoryDefinition, VirtualOperation } from '@/automation/types/automation';
 
-/** How often to re-read live values while helper accessories are on screen. */
-const STATE_POLL_MS = 10_000;
+/**
+ * How often to re-read live values while they are on screen.
+ *
+ * A change somebody makes arrives as a broadcast, so for most homes the poll
+ * only catches one that was missed. A timer is different: an automation can
+ * start it and it runs out by itself, and neither is broadcast, so a home with
+ * a timer still asks as often as it did.
+ */
+const TIMER_POLL_MS = 10_000;
+const FALLBACK_POLL_MS = 60_000;
 
 interface StoredHelperEntity {
   entityId: string;
@@ -160,18 +168,49 @@ export function useVirtualAccessories(homeId: string | null, options: { active?:
     }
   }, [homeId]);
 
-  // Values change whenever an automation touches one, so they have to be
-  // polled — but only while something is actually showing them.
+  const pollMs = helpers.some((h) => h.type === 'timer') ? TIMER_POLL_MS : FALLBACK_POLL_MS;
+
+  // Only while something is actually showing them: not on another page, and not
+  // in a tab or window nobody can see. Coming back asks at once.
   useEffect(() => {
     if (!active || !homeId || helpers.length === 0) return;
-    void refreshStates();
-    const t = setInterval(() => { void refreshStates(); }, STATE_POLL_MS);
-    return () => clearInterval(t);
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const stop = () => { clearInterval(timer); timer = undefined; };
+    const update = () => {
+      stop();
+      if (document.hidden) return;
+      void refreshStates();
+      timer = setInterval(() => { void refreshStates(); }, pollMs);
+    };
+    update();
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', update);
+    };
     // `isConnected` is a trigger, not a gate: it re-polls the moment the socket
     // becomes usable, instead of leaving the values blank for the rest of the
     // interval. Deliberately not a precondition — community mode and Local Mode
     // serve this request without a cloud socket at all.
-  }, [active, homeId, helpers.length, refreshStates, isConnected]);
+  }, [active, homeId, helpers.length, pollMs, refreshStates, isConnected]);
+
+  // Somebody changed one: the broadcast every other accessory's changes come by.
+  useEffect(() => {
+    if (!active || !homeId || helpers.length === 0) return;
+    // Ids are UUIDs, and the relay and the cloud do not agree on their case.
+    const byId = new Map(helpers.map((h) => [h.id.toLowerCase(), h]));
+    return serverConnection.subscribeToBroadcasts((message) => {
+      if (message.type !== 'characteristic_update') return;
+      const helper = byId.get(String(message.accessoryId).toLowerCase());
+      if (!helper) return;
+      // A timer's value is only its state. When it ends has to be asked for.
+      if (helper.type === 'timer') {
+        if (!document.hidden) void refreshStates();
+        return;
+      }
+      setStates((s) => ({ ...s, [helper.id]: message.value }));
+    });
+  }, [active, homeId, helpers, refreshStates]);
 
   const operate = useCallback(async (
     accessoryId: string,

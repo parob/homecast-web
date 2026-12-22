@@ -60,13 +60,16 @@ import { requestTestRun } from './test-run';
 import { toolbarAtTier } from './toolbar-layout';
 import { useToolbarFit } from './useToolbarFit';
 import { automationToOutline, outlineToAutomation } from './outline/convert';
-import type { Outline, Place } from './outline/model';
+import type { Outline, OutlineStep, Place } from './outline/model';
 import {
   addCondition, addPath, addTrigger, allSteps, duplicateStep, emptyOutline, findStep, insertStep, movePath, moveStep,
   newStep, removePath, removeStep, setConditionLogic, stepsInside, updatePath, updateStepData,
 } from './outline/ops';
 import { earlierValues } from './outline/earlier-values';
 import type { LabelContext } from './outline/labels';
+import { isNodeConfigured } from './constants';
+import { isIfConfigComplete } from './serialization/if-condition';
+import { STEP_TITLES } from './step-titles';
 
 interface AutomationEditorDialogProps {
   open: boolean;
@@ -351,13 +354,13 @@ function AutomationEditorInner({
   }, [automationName, homeId, buildAutomation, saveHcAutomation]);
 
   const handleSave = useCallback(async () => {
-    const warnings = validateOutline(outline);
+    const warnings = validateOutline(outline, stepNames);
     if (warnings.length > 0) toast.warning(warnings.join('. '));
     if (await persist()) {
       toast.success('Automation saved');
       onSaved?.();
     }
-  }, [outline, persist, onSaved]);
+  }, [outline, stepNames, persist, onSaved]);
   const handleSaveRef = useRef(handleSave);
   handleSaveRef.current = handleSave;
 
@@ -895,13 +898,28 @@ function useIsPhoneWidth(): boolean {
 }
 
 /** What to say on save about an automation that will not do what it looks like. */
-export function validateOutline(outline: Outline): string[] {
+export function validateOutline(outline: Outline, names: StepNames = {}): string[] {
   const warnings: string[] = [];
   if (outline.triggers.length === 0) warnings.push('No trigger, so it won’t start by itself');
   if (outline.steps.length === 0) warnings.push('No steps, so it won’t do anything');
-  const unfinished = allSteps(outline).filter((s) => !s.data.isConfigured).length;
-  if (unfinished > 0) warnings.push(`${unfinished} step${unfinished === 1 ? ' is' : 's are'} not finished`);
+  const unfinished = allSteps(outline).filter(isUnfinishedStep).map((step) => `“${unfinishedName(step, names)}”`);
+  if (unfinished.length === 1) warnings.push(`${unfinished[0]} is not finished`);
+  if (unfinished.length > 1) warnings.push(`Not finished: ${unfinished.join(', ')}`);
   return warnings;
+}
+
+function isUnfinishedStep(step: OutlineStep): boolean {
+  const { nodeType, category, config } = step.data;
+  // A kind the editor has no form for is kept as written, not judged.
+  if (!STEP_TITLES[nodeType]) return false;
+  return !isNodeConfigured(nodeType, category, config ?? {})
+    || !!step.paths?.some((path) => path.kind === 'choice' && !isIfConfigComplete(path.condition));
+}
+
+/** What the outline calls it, or what kind of step it is when nothing has been chosen yet. */
+function unfinishedName(step: OutlineStep, names: StepNames): string {
+  const text = stepText(step.data, names);
+  return text.empty ? STEP_TITLES[step.data.nodeType] : text.title;
 }
 
 export function AutomationEditorDialog({

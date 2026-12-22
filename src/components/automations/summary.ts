@@ -215,6 +215,8 @@ export function actionPhrase(characteristicType: string, value: unknown): string
     if (position === 0) return 'Close';
     if (Number.isFinite(position)) return `Open to ${position}%`;
   }
+  // A garage door is 0 open, 1 closed.
+  if (characteristicType === 'target_door_state' && on !== null) return on ? 'Close' : 'Open';
   const shown = value == null || value === '' ? '' : formatValue(value, characteristicType || undefined);
   return shown ? `${charLabel(characteristicType)} ${shown}` : charLabel(characteristicType);
 }

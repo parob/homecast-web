@@ -421,6 +421,9 @@ const CHARACTERISTIC_META: Record<string, CharacteristicMeta> = {
   'is_configured': { controlType: 'readonly', label: 'Configured' },
   'program_mode': { controlType: 'readonly', label: 'Program Mode' },
 
+  // Garage door
+  'current_door_state': { controlType: 'readonly', label: 'Door State' },
+
   // Lock
   'lock_current_state': { controlType: 'readonly', label: 'Lock State' },
   'lock_target_state': { controlType: 'toggle', label: 'Lock' },

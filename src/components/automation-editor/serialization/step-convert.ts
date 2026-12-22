@@ -213,7 +213,8 @@ export function triggerConfig(trigger: Trigger): { nodeType: string; config: Rec
         characteristicType: trigger.characteristicType,
         to: trigger.to,
         from: trigger.from,
-        filterMode: trigger.to != null ? 'value' : 'any',
+        // `null` is "changes to" saved before a value was chosen; see triggerFromConfig.
+        filterMode: trigger.to !== undefined ? 'value' : 'any',
         ...forFields(trigger.for),
       },
     };
@@ -226,7 +227,9 @@ export function triggerConfig(trigger: Trigger): { nodeType: string; config: Rec
         characteristicType: trigger.characteristicType,
         above: trigger.above,
         below: trigger.below,
-        filterMode: trigger.above != null && trigger.below != null ? 'range' : trigger.above != null ? 'above' : trigger.below != null ? 'below' : 'any',
+        filterMode: trigger.above != null && trigger.below != null ? 'range' : trigger.above != null ? 'above' : trigger.below != null ? 'below'
+          // No number yet. "Any change" would save it back as a trigger that fires on everything.
+          : 'above',
         ...forFields(trigger.for),
       },
     };
@@ -279,7 +282,9 @@ export function triggerFromConfig(id: string, nodeType: string, config: Record<s
       return {
         type: 'state', id, ...target,
         characteristicType: (config.characteristicType as string) ?? '',
-        to: mode === 'any' ? undefined : (config.to ?? undefined),
+        // "Changes to", with nothing chosen, is kept as null, which no reading
+        // matches. Left out, it would mean any change at all.
+        to: mode === 'value' ? (config.to ?? null) : mode === 'any' ? undefined : (config.to ?? undefined),
         from: config.from ?? undefined,
         for: hold,
       };

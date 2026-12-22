@@ -25,7 +25,6 @@ export { AutomationSyncManager } from './sync/AutomationSyncManager';
 export { HomeKitServiceGroupResolver } from './service-group-resolver';
 
 export { ExpressionEngine } from './expression/ExpressionEngine';
-export { ScriptRunner } from './engine/ScriptRunner';
 
 // Re-export types
 export type { Automation, Trigger, Condition, Action, Script, VirtualAccessoryDefinition, Blueprint } from './types/automation';

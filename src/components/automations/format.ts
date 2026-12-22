@@ -129,6 +129,10 @@ export function formatValue(val: unknown, charType?: string): string {
     if (charType === 'lock_target_state' || charType === 'lock_current_state') {
       return parsed === 1 ? 'Locked' : 'Unlocked';
     }
+    // Garage door
+    if (charType === 'target_door_state' || charType === 'current_door_state') {
+      return ['Open', 'Closed', 'Opening', 'Closing', 'Stopped'][parsed] ?? String(parsed);
+    }
 
     return String(parsed);
   }

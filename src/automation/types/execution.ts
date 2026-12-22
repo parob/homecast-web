@@ -99,6 +99,12 @@ export interface ConditionEvalDetail {
   disabled?: boolean;
   /** Evaluation failed — no longer silently indistinguishable from false. */
   error?: string;
+  /**
+   * There is no telling whether this holds: the home's location is not known,
+   * or the condition was never finished. Always with `passed: false`, and
+   * carried up through blocks, so "none of" an unknown is not a pass.
+   */
+  undecided?: boolean;
   children?: ConditionEvalDetail[];
 }
 
