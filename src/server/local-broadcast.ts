@@ -10,6 +10,36 @@
 
 import { withCallReason, HomeKit } from '../native/homekit-bridge';
 import { isCommunity, isClientMode } from '../lib/config';
+import { clientsAllowed, shareViewers } from './local-clients';
+
+type NativeBroadcast = (message: unknown, clientIds?: string[]) => void;
+
+/**
+ * Send an update to the LAN clients that may see this home.
+ *
+ * The native side hands a broadcast to every open connection unless it is told
+ * which ones, and a connection is open before anyone has signed in on it.
+ */
+function broadcastFor(homeId: string | null | undefined, id: string, message: unknown): void {
+  const w = window as Window & {
+    __localserver_broadcast?: NativeBroadcast;
+    __localserver_respond?: (clientId: string, message: unknown) => void;
+  };
+  if (!w.__localserver_broadcast) return;
+  const clientIds = clientsAllowed(homeId);
+  if (!clientIds) {
+    w.__localserver_broadcast(message);
+    return;
+  }
+  w.__localserver_broadcast(message, clientIds);
+  if (!shareViewers.size) return;
+  // Loaded when needed: only a relay with a share page open has a use for it.
+  void import('./local-graphql').then(async ({ shareShows }) => {
+    for (const [clientId, { shareHash, passcode }] of shareViewers) {
+      if (await shareShows(shareHash, passcode, id)) w.__localserver_respond?.(clientId, message);
+    }
+  }).catch(err => console.warn('[LocalBroadcast] Could not update share pages:', err));
+}
 
 let unsubscribe: (() => void) | null = null;
 let observationKeepAlive: ReturnType<typeof setInterval> | null = null;
@@ -47,7 +77,7 @@ export function initLocalBroadcast(): void {
 
   const w = window as Window & {
     isHomeKitRelayCapable?: boolean;
-    __localserver_broadcast?: (message: unknown) => void;
+    __localserver_broadcast?: NativeBroadcast;
   };
 
   if (!w.isHomeKitRelayCapable) return;
@@ -71,15 +101,14 @@ export function initLocalBroadcast(): void {
   }, 30_000);
 
   unsubscribe = HomeKit.onEvent((event) => {
-    const broadcast = w.__localserver_broadcast;
-    if (!broadcast) return;
+    if (!w.__localserver_broadcast) return;
 
     if (event.type === 'characteristic.updated' && event.characteristicType) {
       // Deduplicate: skip if this was recently broadcast by communityRequest (B3 fix)
       if (isDuplicate(event.accessoryId, event.characteristicType)) {
         return;
       }
-      broadcast({
+      broadcastFor(event.homeId, event.accessoryId, {
         type: 'characteristic_update',
         accessoryId: event.accessoryId,
         homeId: event.homeId ?? null,
@@ -87,7 +116,7 @@ export function initLocalBroadcast(): void {
         value: event.value,
       });
     } else if (event.type === 'accessory.reachability') {
-      broadcast({
+      broadcastFor(event.homeId, event.accessoryId, {
         type: 'reachability_update',
         accessoryId: event.accessoryId,
         isReachable: event.isReachable ?? true,
@@ -114,10 +143,8 @@ export function broadcastRelayWrite(
   value: unknown,
   homeId?: string,
 ): void {
-  const broadcast = (window as Window & { __localserver_broadcast?: (m: unknown) => void }).__localserver_broadcast;
-  if (!broadcast) return;
   markRecentBroadcast(accessoryId, characteristicType);
-  broadcast({
+  broadcastFor(homeId, accessoryId, {
     type: 'characteristic_update',
     accessoryId,
     homeId: homeId ?? null,
@@ -134,9 +161,7 @@ export function broadcastRelayGroupWrite(
   homeId?: string,
   affectedCount = 0,
 ): void {
-  const broadcast = (window as Window & { __localserver_broadcast?: (m: unknown) => void }).__localserver_broadcast;
-  if (!broadcast) return;
-  broadcast({
+  broadcastFor(homeId, groupId, {
     type: 'service_group_update',
     groupId,
     homeId: homeId ?? null,

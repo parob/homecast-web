@@ -236,10 +236,10 @@ const shareMembersCache = new Map<string, { expires: number; members: Set<string
 const SHARE_MEMBERS_TTL_MS = 60_000;
 
 /** Whether an accessory or group belongs to a share. Not being able to tell is a no. */
-async function shareHolds(access: any, id: unknown): Promise<boolean> {
+async function shareHolds(access: any, id: unknown, { askAgainOnMiss = true } = {}): Promise<boolean> {
   const key = `${access.entityType}:${access.entityId}`;
   let cached = shareMembersCache.get(key);
-  if (!cached || cached.expires < Date.now() || !cached.members.has(sameId(id))) {
+  if (!cached || cached.expires < Date.now() || (askAgainOnMiss && !cached.members.has(sameId(id)))) {
     try {
       const { accessories, serviceGroups } = await resolveShareAccessories(access);
       cached = {
@@ -252,6 +252,17 @@ async function shareHolds(access: any, id: unknown): Promise<boolean> {
     shareMembersCache.set(key, cached);
   }
   return cached.members.has(sameId(id));
+}
+
+/**
+ * Whether a link shows this accessory or group just now, for sending it updates.
+ *
+ * Most updates are about something the link does not hold, so not finding one is
+ * no reason to list the home again.
+ */
+export async function shareShows(shareHash: string, passcode: string | undefined, id: string): Promise<boolean> {
+  const { access } = await resolveShare(shareHash, passcode);
+  return !!access && shareHolds(access, id, { askAgainOnMiss: false });
 }
 
 /** The row that lets a link change something in the share, or null. */
