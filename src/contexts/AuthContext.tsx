@@ -57,7 +57,7 @@ function isValidMqttReturnUrl(raw: string): boolean {
 }
 
 // Wrapper that keeps localStorage and cookie in sync
-function setAuthToken(token: string) {
+export function setAuthToken(token: string) {
   localStorage.setItem('homecast-token', token);
   syncTokenCookie(token);
 }

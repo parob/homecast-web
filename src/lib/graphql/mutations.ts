@@ -132,6 +132,16 @@ export const CHANGE_MY_PASSWORD = gql`
   }
 `;
 
+export const SIGN_OUT_OTHER_DEVICES = gql`
+  mutation SignOutOtherDevices($password: String!) {
+    signOutOtherDevices(password: $password) {
+      success
+      error
+      token
+    }
+  }
+`;
+
 export const DELETE_MY_ACCOUNT = gql`
   mutation DeleteMyAccount($password: String!) {
     deleteMyAccount(password: $password) {

@@ -82,7 +82,7 @@ export interface EngineCallbacks {
    * switched off, another home's, already running) or when it fails.
    */
   callAutomation(automationId: string, call: AutomationCall): Promise<Record<string, unknown> | undefined>;
-  registerTemporaryTrigger(triggers: import('../types/automation').Trigger[], callback: (data: TriggerData) => void): () => void;
+  registerTemporaryTrigger(triggers: import('../types/automation').Trigger[], callback: (data: TriggerData) => void, homeId?: string): () => void;
 }
 
 /** Who is running another automation, and with what. */
@@ -515,7 +515,7 @@ export class ActionExecutor {
   }
 
   private evaluate(block: ConditionBlock, ctx: ExecutionContext): ConditionEvalDetail {
-    return this.conditionEvaluator.evaluateDetailed(block, ctx.triggerData, ctx.variables, ctx.getNodeOutputsForExpressions());
+    return this.conditionEvaluator.evaluateDetailed(block, ctx.triggerData, ctx.variables, ctx.getNodeOutputsForExpressions(), ctx.homeId);
   }
 
   private async executeIfThenElse(action: IfThenElseAction, ctx: ExecutionContext, tags?: StepTags): Promise<void> {
@@ -870,6 +870,7 @@ export class ActionExecutor {
           unregister();
           resolve({ completed: true, triggerData });
         },
+        ctx.homeId,
       );
 
       // Set up timeout

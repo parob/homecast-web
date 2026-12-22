@@ -1157,6 +1157,8 @@ function demoChange(opName: string, v: Json): Json | undefined {
       return { removeSession: remove(sessions, (session) => session.deviceId === v.deviceId) };
     case 'ChangeMyPassword':
       return { changeMyPassword: refused };
+    case 'SignOutOtherDevices':
+      return { signOutOtherDevices: { ...refused, token: null } };
     case 'DeleteMyAccount':
       return { deleteMyAccount: refused };
     case 'CreateCheckoutSession':

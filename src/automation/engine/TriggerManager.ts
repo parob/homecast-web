@@ -1,6 +1,7 @@
 // Homecast Automation Engine - Trigger Manager
 // Registers and evaluates triggers, calling back when they fire
 
+import { HomeLocations } from '../state/HomeLocations';
 import type { StateStore } from '../state/StateStore';
 import type {
   Trigger,
@@ -61,6 +62,8 @@ interface SunSchedule {
   automationId: string;
   trigger: SunTrigger;
   callback: TriggerCallback;
+  /** The home whose sunset it is. */
+  homeId?: string;
   timer?: ReturnType<typeof setTimeout>;
 }
 
@@ -145,11 +148,6 @@ export class TriggerManager {
   private templateTriggers: TemplateTriggerEntry[] = [];
   private expressionEngine = new ExpressionEngine();
 
-  // Where the home is, for sunrise and sunset. Undefined until it is known,
-  // and nothing is scheduled until then: 0,0 is a real place, in the sea off
-  // Ghana, and scheduling against it ran automations at that place's sunset.
-  private location?: { latitude: number; longitude: number };
-
   // Event triggers (for inter-automation events)
   private eventTriggers = new Map<string, TriggerRegistration[]>(); // eventType -> registrations
 
@@ -159,7 +157,13 @@ export class TriggerManager {
   constructor(
     private stateStore: StateStore,
     private serviceGroupResolver?: ServiceGroupResolver,
-  ) {}
+    /** Nothing is scheduled for a home until it is known where that is: 0,0 is
+     *  a real place, and scheduling against it ran automations at its sunset. */
+    private locations: HomeLocations = new HomeLocations(),
+  ) {
+    // Where a home is often comes after the engine has started, and can change.
+    this.locations.onChange(() => this.rescheduleSunTriggers());
+  }
 
   // ============================================================
   // Registration
@@ -168,10 +172,10 @@ export class TriggerManager {
   /**
    * Register all triggers for an automation.
    */
-  registerTriggers(automationId: string, triggers: Trigger[], callback: TriggerCallback): void {
+  registerTriggers(automationId: string, triggers: Trigger[], callback: TriggerCallback, homeId?: string): void {
     for (const trigger of triggers) {
       if (trigger.enabled === false) continue;
-      this.registerSingleTrigger(automationId, trigger, callback);
+      this.registerSingleTrigger(automationId, trigger, callback, homeId);
     }
   }
 
@@ -179,6 +183,7 @@ export class TriggerManager {
     automationId: string,
     trigger: Trigger,
     callback: TriggerCallback,
+    homeId?: string,
   ): void {
     switch (trigger.type) {
       case 'state':
@@ -197,7 +202,7 @@ export class TriggerManager {
         this.registerEventTrigger(automationId, trigger, callback);
         break;
       case 'sun':
-        this.registerSunTrigger(automationId, trigger, callback);
+        this.registerSunTrigger(automationId, trigger, callback, homeId);
         break;
       case 'system':
         // System triggers fire via handleEvent('system.relay_connected') etc.
@@ -349,8 +354,9 @@ export class TriggerManager {
     automationId: string,
     trigger: SunTrigger,
     callback: TriggerCallback,
+    homeId?: string,
   ): void {
-    const schedule: SunSchedule = { automationId, trigger, callback };
+    const schedule: SunSchedule = { automationId, trigger, callback, homeId };
     this.scheduleSunTrigger(schedule);
 
     let schedules = this.sunSchedules.get(automationId);
@@ -362,9 +368,11 @@ export class TriggerManager {
   }
 
   private scheduleSunTrigger(schedule: SunSchedule): void {
-    if (!this.location) {
+    schedule.timer = undefined;
+    const location = this.locations.get(schedule.homeId);
+    if (!location) {
       console.warn(`[TriggerManager] ${schedule.trigger.event} trigger not scheduled: the home's location is not known`);
-      return; // setLocation schedules it
+      return; // learning it schedules this
     }
 
     const offsetMs = schedule.trigger.offset ? durationToMs(schedule.trigger.offset) : 0;
@@ -375,8 +383,8 @@ export class TriggerManager {
 
     const nextEvent = getNextSunEvent(
       schedule.trigger.event,
-      this.location.latitude,
-      this.location.longitude,
+      location.latitude,
+      location.longitude,
       adjustedOffset,
     );
     if (!nextEvent) {
@@ -420,17 +428,9 @@ export class TriggerManager {
     });
   }
 
-  /**
-   * Set location for sun calculations.
-   *
-   * Reschedules any already-registered sun triggers — the location often
-   * resolves after the engine has started, and a sun trigger scheduled against
-   * the previous coordinates would otherwise keep its stale fire time.
-   */
+  /** Where this relay is, which stands in for a home nobody has placed. */
   setLocation(latitude: number, longitude: number): void {
-    if (this.location?.latitude === latitude && this.location.longitude === longitude) return;
-    this.location = { latitude, longitude };
-    this.rescheduleSunTriggers();
+    this.locations.setHere(latitude, longitude);
   }
 
   private rescheduleSunTriggers(): void {

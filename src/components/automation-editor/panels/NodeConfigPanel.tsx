@@ -1,7 +1,7 @@
 // Automation Editor - Node Config Panel (right tray)
 // Opens on double-click, has Done/Cancel/Delete buttons
 
-import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useState, useRef } from 'react';
 import { VIRTUAL_OPERATIONS } from '@/automation/virtual-accessories/catalogue';
 import type { VirtualAccessoryDefinition } from '@/automation/types/automation';
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,7 @@ import { eventChoices } from '@/components/automations/summary';
 import { resolveEntityName, characteristicLabel, characteristicValueLabel } from '../entity-labels';
 import { cn } from '@/lib/utils';
 import { getNodeIcon } from '../icons';
+import { EditorHomeContext } from '../editor-home';
 import { getAutomationEngine } from '@/automation';
 import { CATEGORY_STYLES, NODE_OUTPUT_SCHEMAS, isNodeConfigured, type FlowNodeData } from '../constants';
 import { isTemplate } from '@/automation/expression/template';
@@ -2190,7 +2191,8 @@ function ParallelPaths({ block }: { block: BlockPathControls }) {
  */
 function SunLocationNote() {
   const engine = getAutomationEngine();
-  if (engine?.hasLocation) return null;
+  const homeId = useContext(EditorHomeContext);
+  if (engine?.hasLocation(homeId)) return null;
   return (
     <p className="rounded-md bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-200" data-testid="sun-location-note">
       Sunrise and sunset need the home&apos;s location.{' '}
