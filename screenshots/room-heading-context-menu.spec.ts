@@ -25,9 +25,10 @@ function seedLayout(visibility: Record<string, unknown>) {
  */
 async function gotoMyHome(page: Page) {
   await page.goto(`/portal?home=${HOME_ID}`);
-  await page.waitForTimeout(3500);
   await expect(page.locator('aside').getByRole('button', { name: 'My Home', exact: true }).first())
-    .toBeVisible();
+    .toBeVisible({ timeout: 20_000 });
+  // A room nothing here hides, so a room found missing is not one still to come.
+  await expect(homeSection(page, 'Garden')).toHaveCount(1);
 }
 
 /**

@@ -62,12 +62,7 @@ test('memberships stay in People and cross-home links have their own navigation'
 
 async function gotoMyHome(page: Page) {
   await page.goto(`/portal?home=${HOME_ID}`);
-  await page.waitForTimeout(3000);
-  const myHome = page.getByRole('button', { name: 'My Home', exact: true }).first();
-  if (await myHome.isVisible()) {
-    await myHome.click({ force: true });
-    await page.waitForTimeout(1500);
-  }
+  await waitForDashboard(page);
 }
 
 async function openSettings(page: Page, railLabel: string) {
