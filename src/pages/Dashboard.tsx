@@ -357,7 +357,7 @@ import type { SetupPath } from '@/components/OnboardingOverlay';
 import { SetupState, EnrollmentTrackerCard } from '@/components/SetupState';
 import { usePricing, getPricing } from '@/lib/pricing';
 import { purchasePlan, openManageSubscriptions } from '@/lib/purchase';
-import { isNativePurchaseAvailable } from '@/lib/platform';
+import { isInAnyApp, isNativePurchaseAvailable } from '@/lib/platform';
 import { isPaidPlan } from '@/lib/plan';
 import { isDemo } from '@/demo/mode';
 import { DemoHomeBar } from '@/components/layout/DemoHomeBar';
@@ -2532,7 +2532,8 @@ const Dashboard = () => {
     };
   }, [isAuthenticated, refetchAccount]);
   const accessoryLimit = accountData?.account?.accessoryLimit ?? (accountType === 'free' ? 10 : null);
-  const showAdsenseBanner = !!(accountData?.account?.adsenseAdsEnabled) && !(window as any).isHomecastApp;
+  // On the website only. The banner loads Google's script, which no app and no relay's page does.
+  const showAdsenseBanner = !!(accountData?.account?.adsenseAdsEnabled) && !isInAnyApp() && !config.isCommunityHost;
   const showSmartDeals = !!(accountData?.account?.smartDealsEnabled);
   const hasSubscription = !!(accountData?.account?.hasSubscription);
   const cloudSignupsAvailable = accountData?.account?.cloudSignupsAvailable ?? true;

@@ -76,6 +76,17 @@ export function isMacDevice(): boolean {
   return /Macintosh/i.test(ua) && (navigator.maxTouchPoints ?? 0) <= 1;
 }
 
+/**
+ * Any of the apps: Apple's, Android, Windows or Linux. Wider than the question
+ * below, which is about Apple's alone. index.html answers it first, before any
+ * page code; Tauri's own flags arrive a moment later, so both are asked.
+ */
+export function isInAnyApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  const w = window as unknown as Record<string, unknown>;
+  return !!w.__HOMECAST_IN_APP__ || !!w.isHomecastApp || !!w.isHomecastTauriApp || !!w.isHomecastAndroidApp;
+}
+
 export const isInNativeAppShell = (): boolean =>
   typeof window !== 'undefined' && !!window.isHomecastApp;
 
