@@ -17,6 +17,7 @@ import { describeError } from '../lib/describe-error';
 import { canonicalCharacteristic, nativeStateTree } from '../lib/characteristic-aliases';
 import { isWebhookId, webhookEventType } from '../lib/automation-webhook';
 import { bumpTelemetry } from '../server/local-telemetry';
+import { assertInItsHome } from './home-guard';
 
 /** Distinguishes requests started within the same millisecond. */
 let activitySeq = 0;
@@ -315,9 +316,11 @@ export async function executeHomeKitAction(
   // Every relay action funnels through here, so this is the one place the
   // socket lane needs tapping. Wrapped rather than sprinkled through the switch:
   // a new action gets its timing for free, and cannot be added without it.
-  if (!hasLocalActivityListeners()) {
+  const run = async () => {
+    if (origin === 'cloud') await assertInItsHome(action, payload);
     return executeHomeKitActionInner(action, payload);
-  }
+  };
+  if (!hasLocalActivityListeners()) return run();
 
   const startedAt = activityNow();
   // One request is one row: the outcome carries the same id and replaces the
@@ -329,7 +332,7 @@ export async function executeHomeKitAction(
     request: payload,
   });
   try {
-    const result = await executeHomeKitActionInner(action, payload);
+    const result = await run();
     emitLocalRelayActivity({
       lane: 'socket', phase: 'ok', action, id, at: startedAt, origin,
       ms: Math.round((activityNow() - startedAt) * 1000),
