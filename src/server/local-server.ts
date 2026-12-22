@@ -9,6 +9,7 @@
  * This runs inside the Mac app's WKWebView — NOT in external browsers.
  */
 
+import { authenticatedClients, setSignInRequired, shareViewers } from './local-clients';
 import { limitedTo, OPEN_CALLER, resolveCaller, type Caller } from './local-access';
 import { communityRequest, recordCommunityActivity, setCommunityClientCount } from './connection';
 import { isCommunity } from '../lib/config';
@@ -26,8 +27,6 @@ interface ProtocolMessage {
 
 // Track connected external clients
 const connectedClients = new Set<string>();
-// Track authenticated WS clients (when auth is enabled)
-const authenticatedClients = new Map<string, Caller>();
 
 // Cached auth-enabled flag (async IndexedDB read, refreshed on change)
 let authEnabledCache = false;
@@ -40,8 +39,10 @@ export async function refreshAuthEnabled(): Promise<void> {
   try {
     const { getSetting } = await import('./local-db');
     authEnabledCache = (await getSetting('auth-enabled')) === 'true';
+    setSignInRequired(authEnabledCache);
   } catch {
     authEnabledCache = false;
+    setSignInRequired(false);
   }
   publishAuthState();
 }
@@ -170,6 +171,7 @@ export function initLocalServer(): void {
   w.__localserver_disconnect_handler = (clientId: string) => {
     connectedClients.delete(clientId);
     authenticatedClients.delete(clientId);
+    shareViewers.delete(clientId);
     setCommunityClientCount(connectedClients.size);
   };
 
@@ -334,7 +336,9 @@ async function handleRequest(clientId: string, msg: ProtocolMessage): Promise<vo
 
   // Handle shared WebSocket protocol (different format — no auth required)
   if ((msg as any).type === 'subscribe' && (msg as any).shareHash) {
-    respond?.(clientId, { type: 'subscribed', shareHash: (msg as any).shareHash });
+    const { shareHash, passcode } = msg as any;
+    shareViewers.set(clientId, { shareHash: String(shareHash), passcode: passcode ? String(passcode) : undefined });
+    respond?.(clientId, { type: 'subscribed', shareHash });
     return;
   }
   if ((msg as any).type === 'ping') {
