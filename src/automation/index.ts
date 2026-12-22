@@ -9,7 +9,8 @@ import type { ServiceGroupResolver } from './engine/TriggerManager';
 import type { ExecutionTrace } from './types/execution';
 import type { NotifyDelivery } from './types/notify';
 import type { AgentStepRequest, AgentStepResult } from './types/agent';
-import type { HomeKitEvent } from '../native/homekit-bridge';
+import HomeKit, { type HomeKitEvent } from '../native/homekit-bridge';
+import { unconfirmedNotice, type Unconfirmed } from './arrival-types';
 import { valuesMatch } from './state/valueMatch';
 import { canonicalCharacteristic } from '../lib/characteristic-aliases';
 import {
@@ -103,6 +104,7 @@ export async function initAutomationEngine(options: InitOptions): Promise<Automa
       syncInstance?.pushVirtualState(accessoryId, state);
     },
     onNotify: options.onNotify,
+    onUnconfirmed: (what) => { void tellUnconfirmed(what, options.onNotify); },
     onAgent: options.onAgent,
     // Live run view in the local editor. Same-context only — remote fanout
     // (community local-broadcast / cloud sync push) is documented in
@@ -137,6 +139,21 @@ export async function initAutomationEngine(options: InitOptions): Promise<Automa
 
   console.log('[Automation] Engine started');
   return engineInstance;
+}
+
+/** Tell the household that an accessory did not do what it was told. */
+async function tellUnconfirmed(what: Unconfirmed, notify: InitOptions['onNotify']): Promise<void> {
+  const [accessory, homes] = await Promise.all([
+    HomeKit.getAccessory(what.accessoryId).catch(() => undefined),
+    HomeKit.listHomes().catch(() => []),
+  ]);
+  const home = homes.find((one) => one.id.toUpperCase() === what.homeId?.toUpperCase());
+  const { title, message } = unconfirmedNotice(what, accessory?.name ?? 'An accessory', home?.name);
+  try {
+    await notify(message, title, undefined, what.automationId);
+  } catch (e) {
+    console.warn('[Automation] Could not say that a command was not carried out', e);
+  }
 }
 
 /**
@@ -191,6 +208,7 @@ export function notifyRelayWrite(
   // renamed to match or it lands in a slot nothing is watching. That is why
   // automations fired from Apple Home and did nothing from Homecast.
   const canonical = canonicalCharacteristic(characteristicType);
+  engine.noteOrder(accessoryId, canonical, value);
 
   // Skip when the store already holds this value: the write was a no-op, or
   // HomeKit did fire its observer for this accessory and got here first.

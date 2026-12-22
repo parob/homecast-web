@@ -15,6 +15,8 @@ import type {
   VirtualOperation, Duration,
 } from '../types/automation';
 import type { ExecutionTrace, ExecutionEvent, ExecutionStatus, BlockedReason } from '../types/execution';
+import { ArrivalWatch, type ArrivalResult } from './ArrivalWatch';
+import { CHECKED_TARGETS, unconfirmedReason, type Unconfirmed } from '../arrival-types';
 import { describeTriggerData, capLarge } from './trace-summaries';
 import type { NotifyDelivery } from '../types/notify';
 import type { AgentStepRequest, AgentStepResult } from '../types/agent';
@@ -25,6 +27,9 @@ import { randomUUID } from '../../lib/uuid';
 // Rate limiting
 const MAX_EXECUTIONS_PER_MINUTE = 10;
 const RATE_WINDOW_MS = 60_000;
+
+/** How long before saying again that an accessory is not acting on commands. */
+const TELL_AGAIN_MS = 24 * 60 * 60_000;
 
 /**
  * Minimum gap between blocked-run stub traces per automation. A trigger storm
@@ -65,6 +70,12 @@ export interface AutomationEngineConfig {
    * of which is wired yet.
    */
   onExecutionEvent?: (e: ExecutionEvent) => void;
+  /**
+   * An alarm, a lock or a garage door took a command and did not act on it.
+   * Called once for each accessory until it moves again (or a day passes), so
+   * an automation that runs every five minutes does not say it all night.
+   */
+  onUnconfirmed?: (what: Unconfirmed) => void;
 }
 
 /**
@@ -86,6 +97,9 @@ export class AutomationEngine {
   private lastBlockedTraceAt = new Map<string, number>(); // automationId -> timestamp
   private temporaryTriggerCounter = 0;
   private locations = new HomeLocations();
+  private arrivals: ArrivalWatch;
+  /** When someone was last told that an accessory is not acting on commands. */
+  private toldAt = new Map<string, number>();
 
   private config: AutomationEngineConfig;
   private homeKitUnsubscribe?: () => void;
@@ -114,6 +128,12 @@ export class AutomationEngine {
       (accessoryId, state) => this.config.onVirtualStateChange?.(accessoryId, state),
     );
 
+    this.arrivals = new ArrivalWatch(
+      this.stateStore,
+      config.bridge.readCharacteristic
+        && ((accessoryId, type) => config.bridge.readCharacteristic!(accessoryId, type)),
+    );
+
     this.actionExecutor = new ActionExecutor(
       this.stateStore,
       this.conditionEvaluator,
@@ -121,6 +141,8 @@ export class AutomationEngine {
       callbacks,
       config.codeSandbox,
       this.virtualManager,
+      this.arrivals,
+      (groupId) => this.serviceGroupResolver?.getMembers?.(groupId) ?? [],
     );
   }
 
@@ -311,6 +333,9 @@ export class AutomationEngine {
       }
     }
     this.runningExecutions.clear();
+
+    this.arrivals.clear();
+    this.toldAt.clear();
 
     // Teardown trigger manager and helper timers
     this.triggerManager.teardown();
@@ -543,9 +568,52 @@ export class AutomationEngine {
       // Build and emit trace
       await ctx.settleStepDetails();
       this.endLiveStream(ctx, status, error);
-      const trace = ctx.buildTrace(status, error);
-      this.config.onTraceComplete(trace);
+      this.config.onTraceComplete(ctx.buildTrace(status, error));
+      void this.followUp(ctx, status, error);
     }
+  }
+
+  /**
+   * Record the run again once it is known whether the alarm armed, the lock
+   * locked or the door moved. By then the run is long over and the next may
+   * have started; this only corrects what was said about it.
+   */
+  private async followUp(ctx: ExecutionContext, status: ExecutionStatus, error?: string): Promise<void> {
+    const missed = await ctx.settleArrivals();
+    if (!missed) return;
+    const failed = missed.length > 0 && status === 'success';
+    this.config.onTraceComplete(failed
+      ? ctx.buildTrace('error', unconfirmedReason(missed[0].targetType, missed[0].value, missed[0].still!))
+      : ctx.buildTrace(status, error));
+    for (const one of missed) this.tellUnconfirmed(ctx, one);
+  }
+
+  private tellUnconfirmed(ctx: ExecutionContext, one: ArrivalResult): void {
+    const key = `${one.accessoryId.toUpperCase()}:${one.targetType}`;
+    const told = this.toldAt.get(key);
+    const moved = this.stateStore.getLastChanged(one.accessoryId, CHECKED_TARGETS[one.targetType].current) ?? 0;
+    if (told !== undefined && moved <= told && Date.now() - told < TELL_AGAIN_MS) return;
+    this.toldAt.set(key, Date.now());
+
+    this.config.onUnconfirmed?.({
+      automationId: ctx.automationId,
+      automationName: ctx.automationName,
+      homeId: ctx.homeId,
+      accessoryId: one.accessoryId,
+      targetType: one.targetType,
+      value: one.value,
+      still: one.still!,
+    });
+    this.fireEvent('automation.error', {
+      automationId: ctx.automationId,
+      automationName: ctx.automationName,
+      error: unconfirmedReason(one.targetType, one.value, one.still!),
+    });
+  }
+
+  /** A command given by a person, which may countermand an automation's. */
+  noteOrder(accessoryId: string, characteristicType: string, value: unknown): void {
+    this.arrivals.noteOrder(accessoryId, characteristicType, value);
   }
 
   /**
@@ -689,6 +757,7 @@ export class AutomationEngine {
     this.endLiveStream(ctx, status, error);
     const trace = ctx.buildTrace(status, error);
     this.config.onTraceComplete(trace);
+    void this.followUp(ctx, status, error);
     return trace;
   }
 
@@ -758,6 +827,7 @@ export class AutomationEngine {
     void ctx.settleStepDetails().then(() => {
       this.endLiveStream(ctx, status, error);
       this.config.onTraceComplete(ctx.buildTrace(status, error));
+      return this.followUp(ctx, status, error);
     });
 
     if (status === 'error') throw new Error(`"${automation.name}" failed: ${error ?? 'unknown error'}`);

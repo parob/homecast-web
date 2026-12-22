@@ -5,7 +5,7 @@
  * delivery reads as, and how a time is written — pure, so each is tested
  * without Apollo, a device fingerprint or a clock.
  */
-import { automationContainsActionType } from '@/automation/utils/actionWalker';
+import { automationCanNotify } from '@/automation/utils/actionWalker';
 import type { Automation } from '@/automation/types/automation';
 
 export interface NotifyAutomation {
@@ -16,8 +16,8 @@ export interface NotifyAutomation {
 /**
  * The automations in a home that can notify, by name.
  *
- * Found by walking each automation's action tree for a Notify action — a
- * top-level look misses one nested in a branch. A definition that does not
+ * Found by walking each automation's action tree — a top-level look misses a
+ * step nested in a branch. A definition that does not
  * parse is skipped: it cannot be shown, and it cannot notify either.
  */
 export function notifyAutomations(
@@ -27,7 +27,7 @@ export function notifyAutomations(
   for (const entity of entities ?? []) {
     try {
       const automation = JSON.parse(entity.dataJson) as Automation;
-      if (!automationContainsActionType(automation, 'notify')) continue;
+      if (!automationCanNotify(automation)) continue;
       const id = automation.id || entity.entityId;
       if (!id) continue;
       found.push({ id, name: automation.name || 'Unnamed automation' });

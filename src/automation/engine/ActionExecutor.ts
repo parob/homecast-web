@@ -4,6 +4,7 @@
 import type { StateStore } from '../state/StateStore';
 import { undecidedReason, type ConditionEvaluator } from './ConditionEvaluator';
 import type { ExecutionContext } from './ExecutionContext';
+import type { ArrivalCheck, ArrivalWatch } from './ArrivalWatch';
 import type {
   Action,
   SetCharacteristicAction,
@@ -52,6 +53,16 @@ export interface HomeKitBridge {
   setCharacteristic(accessoryId: string, characteristicType: string, value: unknown, homeId?: string): Promise<void>;
   setServiceGroup(groupId: string, characteristicType: string, value: unknown, homeId?: string): Promise<void>;
   executeScene(sceneId: string, homeId?: string): Promise<void>;
+  /** Ask an accessory what a characteristic says now. */
+  readCharacteristic?(accessoryId: string, characteristicType: string): Promise<unknown>;
+  /** What a scene sets, so that what it told a lock or an alarm can be checked. */
+  sceneWrites?(sceneId: string, homeId: string): Promise<AccessoryWrite[]>;
+}
+
+export interface AccessoryWrite {
+  accessoryId: string;
+  characteristicType: string;
+  value: unknown;
 }
 
 /** Interface for the engine to fire events, notifications, and automation control */
@@ -158,7 +169,15 @@ export class ActionExecutor {
     private codeSandbox: CodeSandbox = new WorkerCodeSandbox(),
     /** Absent in tests that don't exercise helper actions. */
     private virtualManager?: VirtualAccessoryManager,
+    /** Absent in tests that don't exercise what became of a command. */
+    private arrivals?: ArrivalWatch,
+    private groupMembers?: (groupId: string) => string[],
   ) {}
+
+  private watchAll(writes: AccessoryWrite[]): ArrivalCheck[] {
+    return writes.flatMap((write) =>
+      this.arrivals?.watch(write.accessoryId, write.characteristicType, write.value) ?? []);
+  }
 
   /**
    * Execute a sequence of actions in order.
@@ -319,6 +338,9 @@ export class ActionExecutor {
       const output = { accessoryId: resolvedAccessoryId, characteristicType: action.characteristicType, value: resolvedValue, success: true };
       ctx.setNodeOutput(action.id, output);
       ctx.endStep(stepIdx, 'executed', output);
+      ctx.awaitArrivals(stepIdx, this.watchAll([
+        { accessoryId: resolvedAccessoryId, characteristicType: action.characteristicType, value: resolvedValue },
+      ]));
     } catch (e) {
       ctx.setNodeOutput(action.id, { accessoryId: action.accessoryId, characteristicType: action.characteristicType, success: false, error: describeError(e) });
       ctx.endStep(stepIdx, 'error', undefined, describeError(e));
@@ -350,6 +372,9 @@ export class ActionExecutor {
       const output = { groupId: action.groupId, characteristicType: action.characteristicType, value: resolvedValue, success: true };
       ctx.setNodeOutput(action.id, output);
       ctx.endStep(stepIdx, 'executed', output);
+      ctx.awaitArrivals(stepIdx, this.watchAll((this.groupMembers?.(action.groupId) ?? []).map((accessoryId) => (
+        { accessoryId, characteristicType: action.characteristicType, value: resolvedValue }
+      ))));
     } catch (e) {
       ctx.setNodeOutput(action.id, { groupId: action.groupId, success: false, error: describeError(e) });
       ctx.endStep(stepIdx, 'error', undefined, describeError(e));
@@ -362,10 +387,13 @@ export class ActionExecutor {
       `Execute scene ${action.sceneId}`, { sceneId: action.sceneId }, tags);
 
     try {
+      const homeId = action.homeId ?? ctx.homeId;
+      const writes = this.arrivals && homeId ? this.bridge.sceneWrites?.(action.sceneId, homeId) : undefined;
       await this.bridge.executeScene(action.sceneId, action.homeId);
       const output = { sceneId: action.sceneId, success: true };
       ctx.setNodeOutput(action.id, output);
       ctx.endStep(stepIdx, 'executed', output);
+      if (writes) ctx.awaitArrivals(stepIdx, writes.then((found) => this.watchAll(found)));
     } catch (e) {
       ctx.setNodeOutput(action.id, { sceneId: action.sceneId, success: false, error: describeError(e) });
       ctx.endStep(stepIdx, 'error', undefined, describeError(e));

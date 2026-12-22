@@ -253,6 +253,24 @@ describe('Community mode — HomeKit-native automations', () => {
 });
 
 describe('Community mode — execution history', () => {
+  it('keeps the runs that acted when far more have stopped at their conditions', async () => {
+    const save = (id: string, minute: number, type: string, status = 'success') => db.saveExecutionTrace({
+      id, automationId: 'every-five', automationName: 'Every five', status,
+      startedAt: new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString(), triggerSummary: '',
+      traceJson: JSON.stringify({ id, status, steps: [{ type }] }),
+    });
+    for (let i = 0; i < 3; i++) await save(`acted-${i}`, i, 'action');
+    for (let i = 0; i < 103; i++) await save(`idle-${i}`, 10 + i, 'condition', 'stopped');
+    // Recorded again, once it was known that the alarm did not arm.
+    await save('acted-0', 0, 'action', 'error');
+
+    const kept = await db.getExecutionTraces('every-five', Infinity);
+    expect(kept.filter((t) => t.id.startsWith('idle'))).toHaveLength(100);
+    expect(kept.filter((t) => t.id.startsWith('acted')).map((t) => [t.id, t.status])).toEqual([
+      ['acted-2', 'success'], ['acted-1', 'success'], ['acted-0', 'error'],
+    ]);
+  });
+
   it('returns traces under the field name the history panel selects', async () => {
     await db.saveExecutionTrace({
       id: 'trace-1',

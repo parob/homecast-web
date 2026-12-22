@@ -36,6 +36,7 @@
  * grammar, the error text and the read-back shape identical.
  */
 
+import { runActed } from '@/automation/run-acted';
 import { SIMPLE_TO_CHAR, canonicalCharacteristic, snakeCaseProp } from '@/lib/characteristic-aliases';
 import { VIRTUAL_CHARACTERISTIC } from '@/automation/types/automation';
 import { uniqueKey } from '@/lib/slug';
@@ -1605,12 +1606,38 @@ export function describeRun(trace: Record<string, unknown>): Record<string, unkn
   return run;
 }
 
+/** Every run in the time asked about, however few of them are returned. */
+interface RunSummary {
+  runs: number;
+  acted: number;
+  did_nothing: number;
+  failed: number;
+  first: string | null;
+  last: string | null;
+  oldest_kept: string | null;
+}
+
+function runWindow(start?: string, end?: string): [number | undefined, number | undefined] {
+  const [from, to] = ([['start', start], ['end', end]] as const).map(([name, value]) => {
+    if (!value) return undefined;
+    const at = Date.parse(value);
+    if (Number.isNaN(at)) throw new Error(`${name} is not an ISO 8601 time: ${value}`);
+    return at;
+  });
+  if (from !== undefined && to !== undefined && from >= to) throw new Error('start must be before end');
+  return [from, to];
+}
+
 export async function handleGetHcAutomationRuns(args: {
   home: string;
   id: string;
   limit?: number;
+  start?: string;
+  end?: string;
+  acted_only?: boolean;
 }): Promise<{
   automation: { id: string; name: string | null; enabled: boolean };
+  summary: RunSummary;
   runs: Record<string, unknown>[];
   _meta: { message: string; engine: 'homecast' };
 }> {
@@ -1618,16 +1645,34 @@ export async function handleGetHcAutomationRuns(args: {
   const { automation: found } = await findAutomation(homeId, args.id, true);
 
   const limit = Math.max(1, Math.min(Math.trunc(args.limit ?? 5) || 1, MAX_RUNS));
-  const runs: Record<string, unknown>[] = [];
-  for (const stored of await db.getExecutionTraces(found.id, limit)) {
+  const [start, end] = runWindow(args.start, args.end);
+
+  const kept: Record<string, unknown>[] = [];
+  for (const stored of await db.getExecutionTraces(found.id, Infinity)) {
     try {
-      runs.push(describeRun(JSON.parse(stored.traceJson)));
+      kept.push(JSON.parse(stored.traceJson));
     } catch {
       // A corrupt trace shouldn't hide the rest.
     }
   }
+  const startedAt = (trace: Record<string, unknown> | undefined) => (trace?.startedAt as string | undefined) ?? null;
+  const inside = kept.filter((trace) => {
+    const at = Date.parse(startedAt(trace) ?? '');
+    return (start === undefined || at >= start) && (end === undefined || at < end);
+  });
+  const acted = inside.filter(runActed);
+  const runs = (args.acted_only ? acted : inside).slice(0, limit).map(describeRun);
   return {
     automation: { id: found.id, name: found.name ?? null, enabled: found.enabled ?? true },
+    summary: {
+      runs: inside.length,
+      acted: acted.length,
+      did_nothing: inside.length - acted.length,
+      failed: inside.filter((trace) => trace.status === 'error' || trace.status === 'timeout').length,
+      first: startedAt(inside[inside.length - 1]),
+      last: startedAt(inside[0]),
+      oldest_kept: startedAt(kept[kept.length - 1]),
+    },
     runs,
     _meta: { message: `${runs.length} recent run${runs.length === 1 ? '' : 's'}`, engine: 'homecast' },
   };
