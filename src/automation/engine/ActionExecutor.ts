@@ -2,7 +2,7 @@
 // Executes action chains: set characteristic, scene, delay, choose, repeat, parallel
 
 import type { StateStore } from '../state/StateStore';
-import type { ConditionEvaluator } from './ConditionEvaluator';
+import { undecidedReason, type ConditionEvaluator } from './ConditionEvaluator';
 import type { ExecutionContext } from './ExecutionContext';
 import type {
   Action,
@@ -28,9 +28,10 @@ import type {
   MergeAction,
   VirtualAccessoryAction,
   TriggerData,
+  ConditionBlock,
 } from '../types/automation';
 import { durationToMs } from '../types/automation';
-import type { StepTags } from '../types/execution';
+import type { ConditionEvalDetail, StepTags } from '../types/execution';
 import { capLarge } from './trace-summaries';
 import type { NotifyDelivery } from '../types/notify';
 import { NOTIFY_DELIVERY_UNKNOWN, NOTIFY_DELIVERY_PENDING } from '../types/notify';
@@ -75,11 +76,27 @@ export interface EngineCallbacks {
    * already in this trigger chain — used by the engine to detect cycles.
    */
   triggerAutomation(automationId: string, ancestorIds?: readonly string[]): Promise<void>;
-  executeScript(scriptId: string, variables?: Record<string, unknown>): Promise<Record<string, unknown> | undefined>;
+  /**
+   * Run another automation and wait for its actions to end. Resolves with what
+   * it returned, if it returned anything; rejects when it cannot run (gone,
+   * switched off, another home's, already running) or when it fails.
+   */
+  callAutomation(automationId: string, call: AutomationCall): Promise<Record<string, unknown> | undefined>;
   registerTemporaryTrigger(triggers: import('../types/automation').Trigger[], callback: (data: TriggerData) => void): () => void;
 }
 
-/** Longest chain of `toggle_automation → trigger` allowed before the engine bails. */
+/** Who is running another automation, and with what. */
+export interface AutomationCall {
+  /** The automations already in this chain, the caller last. */
+  ancestorIds: readonly string[];
+  /** The caller's home. An automation runs only others of its own home. */
+  homeId?: string;
+  variables?: Record<string, unknown>;
+  /** Aborts when the caller is stopped, which stops what it was waiting for. */
+  signal: AbortSignal;
+}
+
+/** Longest chain of automations running each other allowed before the engine bails. */
 export const MAX_SUB_AUTOMATION_DEPTH = 5;
 /** Maximum duration a `delay` action may wait, to avoid piling up long-lived timers. */
 export const MAX_DELAY_MS = 24 * 60 * 60 * 1000;
@@ -446,7 +463,14 @@ export class ActionExecutor {
     let matched = false;
     for (let i = 0; i < action.choices.length; i++) {
       const choice = action.choices[i];
-      const detail = this.conditionEvaluator.evaluateDetailed(choice.conditions, ctx.triggerData, ctx.variables, ctx.getNodeOutputsForExpressions());
+      const detail = this.evaluate(choice.conditions, ctx);
+      if (detail.undecided) {
+        // Going on to the next path would be choosing without knowing.
+        const reason = undecidedReason(detail);
+        ctx.setNodeOutput(action.id, { branch: 'none', index: -1, tested, error: reason });
+        ctx.endStep(stepIdx, 'error', { tested, condition: capLarge(detail) }, reason);
+        throw new Error(reason);
+      }
       tested.push({ index: i, alias: choice.alias, passed: detail.passed });
       if (detail.passed) {
         matched = true;
@@ -472,8 +496,38 @@ export class ActionExecutor {
     }
   }
 
+  /**
+   * Evaluate a condition that decides which steps run.
+   *
+   * Throws when there is no telling: neither path is right then, and running
+   * "otherwise" is as much a decision as running "then". An If with no
+   * condition at all is the same case. As a block on its own it passes, which
+   * is right for an automation with no conditions and wrong here, where it
+   * would run "then" every time for a condition nobody finished.
+   */
+  private decide(block: ConditionBlock | undefined, ctx: ExecutionContext): ConditionEvalDetail {
+    if (!block?.conditions?.length) {
+      throw new Error('This step has no condition. Open it and choose one.');
+    }
+    const detail = this.evaluate(block, ctx);
+    if (detail.undecided) throw new Error(undecidedReason(detail));
+    return detail;
+  }
+
+  private evaluate(block: ConditionBlock, ctx: ExecutionContext): ConditionEvalDetail {
+    return this.conditionEvaluator.evaluateDetailed(block, ctx.triggerData, ctx.variables, ctx.getNodeOutputsForExpressions());
+  }
+
   private async executeIfThenElse(action: IfThenElseAction, ctx: ExecutionContext, tags?: StepTags): Promise<void> {
-    const detail = this.conditionEvaluator.evaluateDetailed(action.condition, ctx.triggerData, ctx.variables, ctx.getNodeOutputsForExpressions());
+    let detail: ConditionEvalDetail;
+    try {
+      detail = this.decide(action.condition, ctx);
+    } catch (e) {
+      const stepIdx = ctx.beginStep('action', action.id, 'if_then_else', 'If', {}, tags);
+      ctx.setNodeOutput(action.id, { branch: 'none', result: null, error: describeError(e) });
+      ctx.endStep(stepIdx, 'error', undefined, describeError(e));
+      throw e;
+    }
     const result = detail.passed;
     const stepIdx = ctx.beginStep('action', action.id, 'if_then_else',
       result ? 'If → Then' : 'If → Else', { conditionResult: result, condition: capLarge(detail) }, tags);
@@ -502,6 +556,16 @@ export class ActionExecutor {
     // stop (or never start)" that the bare iteration count can't give.
     let lastCondition: ReturnType<ConditionEvaluator['evaluateDetailed']> | undefined;
     const iterTags = (i: number): StepTags => ({ parentNodeId: action.id, iteration: i });
+    /** An undecided "until" would never come true, and an empty "while" never false. */
+    const check = (block: ConditionBlock): ConditionEvalDetail => {
+      try {
+        return this.decide(block, ctx);
+      } catch (e) {
+        ctx.setNodeOutput(action.id, { iterations, error: describeError(e) });
+        ctx.endStep(stepIdx, 'error', { iterations }, describeError(e));
+        throw e;
+      }
+    };
 
     switch (action.mode) {
       case 'count': {
@@ -516,7 +580,7 @@ export class ActionExecutor {
 
       case 'while': {
         while (!ctx.isAborted && action.whileCondition) {
-          lastCondition = this.conditionEvaluator.evaluateDetailed(action.whileCondition, ctx.triggerData, ctx.variables, ctx.getNodeOutputsForExpressions());
+          lastCondition = check(action.whileCondition);
           if (!lastCondition.passed) break;
           if (++iterations > MAX_LOOP_ITERATIONS) break;
           ctx.repeat = { index: iterations - 1, first: iterations === 1, last: false };
@@ -531,7 +595,7 @@ export class ActionExecutor {
           ctx.repeat = { index: iterations - 1, first: iterations === 1, last: false };
           await this.executeSequence(action.sequence, ctx, iterTags(iterations - 1));
           if (ctx.isAborted || !action.untilCondition) break;
-          lastCondition = this.conditionEvaluator.evaluateDetailed(action.untilCondition, ctx.triggerData, ctx.variables, ctx.getNodeOutputsForExpressions());
+          lastCondition = check(action.untilCondition);
         } while (lastCondition && !lastCondition.passed);
         break;
       }
@@ -1010,13 +1074,7 @@ export class ActionExecutor {
           this.callbacks.setAutomationEnabled(action.automationId, true); // simplified
           break;
         case 'trigger': {
-          const chain = [...ctx.ancestorIds, ctx.automationId];
-          if (chain.includes(action.automationId)) {
-            throw new Error(`[Automation] Cycle detected — ${action.automationId} is already in the trigger chain: ${chain.join(' → ')}`);
-          }
-          if (chain.length > MAX_SUB_AUTOMATION_DEPTH) {
-            throw new Error(`[Automation] Sub-automation depth exceeded (max ${MAX_SUB_AUTOMATION_DEPTH})`);
-          }
+          const chain = this.chainTo(action.automationId, ctx);
           await this.callbacks.triggerAutomation(action.automationId, chain);
           break;
         }
@@ -1031,22 +1089,38 @@ export class ActionExecutor {
     }
   }
 
+  /** The chain a further automation would run under. Throws when it would loop or go too deep. */
+  private chainTo(automationId: string, ctx: ExecutionContext): string[] {
+    const chain = [...ctx.ancestorIds, ctx.automationId];
+    if (chain.includes(automationId)) {
+      throw new Error(`[Automation] Cycle detected — ${automationId} is already in the trigger chain: ${chain.join(' → ')}`);
+    }
+    if (chain.length > MAX_SUB_AUTOMATION_DEPTH) {
+      throw new Error(`[Automation] Sub-automation depth exceeded (max ${MAX_SUB_AUTOMATION_DEPTH})`);
+    }
+    return chain;
+  }
+
   // ============================================================
-  // Call Script
+  // Run another automation. `call_script` and `scriptId` are its saved names.
   // ============================================================
 
   private async executeCallScript(action: CallScriptAction, ctx: ExecutionContext, tags?: StepTags): Promise<void> {
     const stepIdx = ctx.beginStep('action', action.id, 'call_script',
-      `Run script ${action.scriptId.slice(0, 8)}`, { scriptId: action.scriptId }, tags);
+      `Run automation ${String(action.scriptId ?? '').slice(0, 8)}`, { scriptId: action.scriptId }, tags);
 
     try {
+      if (!action.scriptId) throw new Error('No automation chosen to run. Open the step and choose one.');
+      const ancestorIds = this.chainTo(action.scriptId, ctx);
       const vars = action.variables
         ? Object.fromEntries(
             Object.entries(action.variables).map(([k, v]) => [k, this.resolveTemplateValue(v, ctx)]),
           )
         : undefined;
 
-      const response = await this.callbacks.executeScript(action.scriptId, vars);
+      const response = await this.callbacks.callAutomation(action.scriptId, {
+        ancestorIds, homeId: ctx.homeId, variables: vars, signal: ctx.signal,
+      });
 
       // Capture response variable if specified
       if (action.responseVariable && response) {

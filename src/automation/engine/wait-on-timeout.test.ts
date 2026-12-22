@@ -35,7 +35,7 @@ describe('wait onTimeout', () => {
       sendNotification: vi.fn().mockResolvedValue(undefined),
       setAutomationEnabled: vi.fn(),
       triggerAutomation: vi.fn().mockResolvedValue(undefined),
-      executeScript: vi.fn().mockResolvedValue({}),
+      callAutomation: vi.fn().mockResolvedValue({}),
       registerTemporaryTrigger: vi.fn().mockImplementation((_triggers, cb) => {
         fireWait = () => cb({ triggerId: 'w', triggerType: 'state', timestamp: Date.now() });
         return () => {};

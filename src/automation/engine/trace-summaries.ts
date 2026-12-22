@@ -61,6 +61,7 @@ export function fmtWeekdays(weekdays?: number[]): string {
  */
 export function describeTriggerData(data: TriggerData, trigger?: Trigger): string {
   if (data.eventType === 'manual_trigger') return 'Manual test';
+  if (data.eventType === 'automation_call') return 'Run by another automation';
 
   switch (data.triggerType) {
     case 'state':

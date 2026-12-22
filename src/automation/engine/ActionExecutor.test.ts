@@ -67,7 +67,7 @@ describe('ActionExecutor', () => {
       sendNotification: vi.fn().mockResolvedValue(undefined),
       setAutomationEnabled: vi.fn(),
       triggerAutomation: vi.fn().mockResolvedValue(undefined),
-      executeScript: vi.fn().mockResolvedValue({ result: 'ok' }),
+      callAutomation: vi.fn().mockResolvedValue({ result: 'ok' }),
       registerTemporaryTrigger: vi.fn().mockReturnValue(() => {}),
     };
     executor = new ActionExecutor(stateStore, conditionEvaluator, bridge, callbacks, makeInlineCodeSandbox());
@@ -528,7 +528,7 @@ describe('ActionExecutor', () => {
 
   describe('call_script output', () => {
     it('captures script response', async () => {
-      (callbacks.executeScript as any).mockResolvedValue({ status: 'completed', data: [1, 2, 3] });
+      (callbacks.callAutomation as any).mockResolvedValue({ status: 'completed', data: [1, 2, 3] });
       const ctx = makeCtx();
       const action: Action = {
         type: 'call_script',
