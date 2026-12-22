@@ -19,6 +19,7 @@ import { isMacDevice } from '@/lib/platform';
 import { setupOptions, type SetupOptionId } from '@/lib/setup-options';
 import { canOfferDemoHome, openDemoHome } from '@/demo/entry';
 import { InfoButton } from '@/components/settings/kit';
+import { HomeHubCheck } from '@/components/HomeHubCheck';
 
 export type SetupPath = 'mac-relay' | 'cloud-relay' | 'shared-home' | 'skipped';
 
@@ -359,7 +360,7 @@ function CloudSetupStep({ onComplete, onBack, pricing, cloudSignupsAvailable = t
         <p className="text-xs text-muted-foreground flex-1">Unlimited accessories · cloud relay included</p>
         <p className="text-xs text-muted-foreground">{CLOUD_PLAN_HOMES} Email us if you need more.</p>
         <p className="text-sm font-medium">{pricing.standard.formatted}/mo</p>
-        <p className="text-xs text-amber-600">Requires an Apple Home Hub (Apple TV or HomePod)</p>
+        <HomeHubCheck />
         <Button size="sm" className="w-full text-xs" onClick={handleCheckout} disabled={loading}>
           {loading ? 'Loading...' : 'Subscribe'}
         </Button>

@@ -86,6 +86,35 @@ test.describe('The welcome screen', () => {
     await page.screenshot({ path: path.join(OUT, 'desktop-2-welcome-on-a-mac.png') });
   });
 
+  // The app on a phone knows each home's hub. A browser does not, and says
+  // what is needed instead (the test below).
+  test('the cloud step says which homes have a hub, before anything is paid', async ({ page }, testInfo) => {
+    const label = testInfo.project.name === 'iphone-screenshots' ? 'phone' : 'desktop';
+    fs.mkdirSync(OUT, { recursive: true });
+    await page.addInitScript(() => {
+      const home = (id: string, name: string, homeHub: string) =>
+        ({ id, name, isPrimary: false, roomCount: 3, accessoryCount: 12, isAdmin: true, homeHub });
+      const w = window as unknown as Record<string, unknown>;
+      w.isHomeKitLocalCapable = true;
+      w.homekit = {
+        call: (method: string) => method === 'homes.list'
+          ? Promise.resolve([home('1', 'Harbour View', 'connected'), home('2', 'The Cabin', 'none'), home('3', 'Mill Lane', 'disconnected')])
+          : Promise.reject(new Error('not in this test')),
+        onEvent: () => () => {},
+      };
+    });
+    await openFirstRun(page, ANDROID_UA);
+    const dialog = page.getByRole('dialog');
+    await dialog.getByTestId('setup-option-hub').click();
+    const hubs = dialog.getByRole('list', { name: 'Home hubs' });
+    await expect(hubs.getByRole('listitem')).toHaveCount(3);
+    await expect(hubs.getByText('Home hub connected')).toBeVisible();
+    await expect(hubs.getByText('No home hub. It needs an Apple TV or HomePod')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Subscribe' })).toBeEnabled();
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: path.join(OUT, `${label}-5-hub-step-checked.png`) });
+  });
+
   test('each answer leads to a step that states its price and what it needs', async ({ page }, testInfo) => {
     const label = testInfo.project.name === 'iphone-screenshots' ? 'phone' : 'desktop';
     fs.mkdirSync(OUT, { recursive: true });

@@ -23,6 +23,9 @@ export interface HomeKitHome {
   /** Whether the relay's Apple ID can edit this home in Apple Home
    *  ("Add & Edit Accessories"). null/undefined = unknown (older relay). */
   isAdmin?: boolean | null;
+  /** The home's hub as Apple reports it to this device. Absent on apps older
+   *  than the build that added it; `unknown` is a state we cannot name. */
+  homeHub?: 'connected' | 'disconnected' | 'none' | 'unknown';
 }
 
 import type { AppleHomeAnnouncement, AppleHomeBridgeReport, AppleHomeReadiness, AppleHomeThing } from '@/lib/apple-home/types';
