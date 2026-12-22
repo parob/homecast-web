@@ -17,6 +17,7 @@
 # Logs
 coverage
 dist
+dist-maps
 dist-ssr
 lerna-debug.log*
 logs

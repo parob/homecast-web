@@ -107,9 +107,9 @@ const Privacy = () => {
 
                 <h3 className="text-base font-medium mt-4 mb-2">Google Services</h3>
                 <p className="text-muted-foreground leading-relaxed mb-2">
-                  Our website, apps and the Community Edition load Google Analytics, Google Fonts and
-                  Google's advertising script from Google, which receives your IP address and browser
-                  details when they load. On the website, analytics and advertising cookies are used only if
+                  Our website, apps and the Community Edition load Google Analytics and Google Fonts
+                  from Google, which receives your IP address and browser details when they load. Google's
+                  advertising script is loaded only on the website, on pages that show an advert. There, analytics and advertising cookies are used only if
                   you accept them. Our apps and the Community Edition do not ask, and have them turned on.
                 </p>
 

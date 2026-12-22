@@ -552,7 +552,31 @@ export function getEntityLayout(entityType?: string, entityId?: string) {
 
 // ── Setup all mocks ──────────────────────────────────────────────────────────
 
+/**
+ * Back to the fixtures. The overrides live in this module, which one worker
+ * shares between every spec it runs, so one left set would change the next
+ * test, and which test that is depends on how CI happens to split them.
+ */
+function clearOverrides() {
+  settingsOverride = null;
+  homesOverride = null;
+  homeFields = null;
+  keepRelaySession = false;
+  noCollections = false;
+  accountTypeOverride = null;
+  roomNameOverrides = {};
+  entityLayoutOverrides = {};
+}
+
+/** Contexts that will clear the overrides when they close. */
+const clearing = new WeakSet<object>();
+
 export async function setupMocks(page: Page) {
+  const context = page.context();
+  if (!clearing.has(context)) {
+    clearing.add(context);
+    context.once('close', clearOverrides);
+  }
   // These third-party bootstraps inject iframes and background requests that
   // can delay page load independently of the UI being tested. Keep captures
   // and geometry checks independent of live advertising/analytics services.

@@ -130,3 +130,23 @@ export function reloadForNewBundle(): void {
 export function retryWithoutClearing(): void {
   window.location.reload();
 }
+
+let quietFetches = 0;
+
+/**
+ * Fetch code ahead of need. If that fails nobody was waiting for it, so the
+ * page is not reloaded out from under them: see the preloadError listener in
+ * main.tsx. Whoever does need it asks again, and gets the usual recovery.
+ */
+export async function fetchQuietly<T>(fetchCode: () => Promise<T>): Promise<T> {
+  quietFetches += 1;
+  try {
+    return await fetchCode();
+  } finally {
+    quietFetches -= 1;
+  }
+}
+
+export function isFetchingQuietly(): boolean {
+  return quietFetches > 0;
+}

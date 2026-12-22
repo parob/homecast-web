@@ -259,7 +259,6 @@ try {
 await build({
  configFile:false, envFile:false,publicDir:false,
  resolve:{alias:{'@':resolve('src'),'@homecast/cloud':resolve('src/cloud/index.ts')}},
- esbuild:{keepNames:true},
  plugins:[roomPreset,{name:'example-entries',enforce:'pre',transform(source,id){
   const changes=hooks[id.split('/src/').pop()]
   if(!changes)return

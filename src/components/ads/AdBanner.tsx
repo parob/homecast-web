@@ -8,25 +8,50 @@ interface AdBannerProps {
   onUpgrade: () => void;
 }
 
+type AdWindow = Window & { adsbygoogle?: { push: (request: object) => void } };
+
+let script: Promise<void> | null = null;
+
+/** Google's script, fetched by the first banner shown and by nothing else. */
+function loadAdSense(): Promise<void> {
+  if ((window as AdWindow).adsbygoogle) return Promise.resolve();
+  script ??= new Promise<void>((resolve, reject) => {
+    const tag = document.createElement('script');
+    tag.async = true;
+    tag.crossOrigin = 'anonymous';
+    tag.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${AD_CLIENT}`;
+    tag.onload = () => resolve();
+    // An ad blocker, usually. The next banner may ask again.
+    tag.onerror = () => { script = null; tag.remove(); reject(new Error('AdSense did not load')); };
+    document.head.appendChild(tag);
+  });
+  return script;
+}
+
 export const AdBanner: React.FC<AdBannerProps> = ({ onUpgrade }) => {
   const [dismissed, setDismissed] = useState(false);
+  // No script, no banner: a blocked advert leaves no empty bar behind.
+  const [loaded, setLoaded] = useState(false);
   const pushed = useRef(false);
 
   useEffect(() => {
-    if (pushed.current) return;
-    try {
-      const adsbygoogle = (window as any).adsbygoogle;
-      if (adsbygoogle) {
-        adsbygoogle.push({});
-        pushed.current = true;
-      }
-    } catch {
-      // Ad blocker or script not loaded
-    }
+    let gone = false;
+    loadAdSense().then(() => { if (!gone) setLoaded(true); }, () => {});
+    return () => { gone = true; };
   }, []);
 
-  if (dismissed) return null;
-  if (typeof (window as any).adsbygoogle === 'undefined') return null;
+  // Once the slot below is on the page: the request fills whichever slot is there.
+  useEffect(() => {
+    if (!loaded || pushed.current) return;
+    try {
+      (window as AdWindow).adsbygoogle?.push({});
+      pushed.current = true;
+    } catch {
+      // Nothing to show
+    }
+  }, [loaded]);
+
+  if (dismissed || !loaded) return null;
 
   return (
     <div
