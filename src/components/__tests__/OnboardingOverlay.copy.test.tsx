@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, cleanup, fireEvent } from '@testing-library/react';
+import { render, cleanup, fireEvent, screen } from '@testing-library/react';
 import { getPricing } from '@/lib/pricing';
 
 /**
@@ -14,6 +14,8 @@ import { getPricing } from '@/lib/pricing';
  */
 
 let community = false;
+/** What HomeKit on this device lists; null where there is no HomeKit to ask. */
+let localHomes: unknown[] | null = null;
 
 vi.mock('@/lib/config', () => ({
   get isCommunity() { return community; },
@@ -27,6 +29,8 @@ vi.mock('@/lib/relay-probe', () => ({
 
 vi.mock('@/native/homekit-bridge', () => ({
   isRelayCapable: () => true,
+  isLocalCapable: () => localHomes !== null,
+  HomeKit: { listHomes: () => Promise.resolve(localHomes) },
 }));
 
 // The intent, mac and cloud steps issue no queries; the shared-home step needs
@@ -66,6 +70,7 @@ const PROSE_DASH = /[–—]/;
 
 afterEach(() => {
   community = false;
+  localHomes = null;
   openDemoHome.mockClear();
   cleanup();
 });
@@ -159,5 +164,33 @@ describe('OnboardingOverlay copy', () => {
     expect(cloud).toContain(price);
     expect(cloud).toContain('cloud relay included');
     expect(cloud).toContain('Requires an Apple Home Hub');
+  });
+});
+
+describe('the home hub, before paying for the cloud relay', () => {
+  const home = (homeHub?: string) => ({ id: 'h', name: 'Beach House', isAdmin: true, homeHub });
+
+  it('states the requirement where it cannot be checked', async () => {
+    expect(renderStep('cloud-setup')).toContain('Requires an Apple Home Hub');
+    cleanup();
+    localHomes = [home()]; // an app from before the hub was reported
+    renderStep('cloud-setup');
+    await Promise.resolve();
+    expect(document.body.textContent).toContain('Requires an Apple Home Hub');
+  });
+
+  it('says a home has no hub, and still lets the person subscribe', async () => {
+    localHomes = [home('none')];
+    renderStep('cloud-setup');
+    expect(await screen.findByText(/No home hub/)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(PROSE_DASH);
+    expect((screen.getByRole('button', { name: 'Subscribe' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('says when the hub is connected', async () => {
+    localHomes = [home('connected')];
+    renderStep('cloud-setup');
+    expect(await screen.findByText('Home hub connected')).toBeTruthy();
+    expect(document.body.textContent).not.toContain('Requires an Apple Home Hub');
   });
 });

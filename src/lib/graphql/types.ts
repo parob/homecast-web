@@ -229,6 +229,9 @@ export interface HomeKitHome {
   /** Whether the relay's Apple ID can edit this home in Apple Home
    *  ("Add & Edit Accessories"). null/undefined = unknown (older relay). */
   isAdmin?: boolean | null;
+  /** The home's hub as Apple reports it where the home is served from.
+   *  Absent on apps older than the build that added it. */
+  homeHub?: 'connected' | 'disconnected' | 'none' | 'unknown';
 }
 
 export interface HomeKitRoom {
