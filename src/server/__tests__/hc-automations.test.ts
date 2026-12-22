@@ -500,6 +500,37 @@ describe('round trip', () => {
     expect(listed._meta.engine).toBe('homecast');
   });
 
+  it('takes and gives back a garage door in words', async () => {
+    const accessory = 'bedroom_1_air_conditioner_2222';
+    await handleCreateHcAutomation({
+      home: 'george_street_1111',
+      name: 'Shut the garage',
+      triggers: [{ type: 'device', accessory, characteristic: 'door_state', to: 'open' }],
+      actions: [{ type: 'device', accessory, door_target: 'closed' }],
+    });
+    expect(storedAutomation().triggers[0]).toMatchObject({ characteristicType: 'current_door_state', to: 0 });
+    expect(storedAutomation().actions[0]).toMatchObject({ characteristicType: 'target_door_state', value: 1 });
+
+    const automation = (await handleGetHcAutomations())['george_street_1111'][0];
+    expect(automation.triggers[0]).toMatchObject({ characteristic: 'door_state', to: 'open' });
+    expect(automation.actions[0]).toMatchObject({ door_target: 'closed' });
+  });
+
+  it('keeps a stored door value it has no word for under its own name, so it can be saved again', async () => {
+    automationRows.push({
+      id: 'odd-door', homeId: HOME_ID,
+      data: JSON.stringify({
+        id: 'odd-door', name: 'Odd', homeId: HOME_ID, enabled: true, mode: 'single',
+        triggers: [{ id: 't1', type: 'time', at: '07:00' }], conditions: { operator: 'and', conditions: [] },
+        actions: [{ id: 'a1', type: 'set_characteristic', accessoryId: 'X', characteristicType: 'target_door_state', value: true }],
+        metadata: { createdAt: '', updatedAt: '', triggerCount: 0 },
+      }),
+    });
+    const [action] = (await handleGetHcAutomations())['george_street_1111'][0].actions;
+    expect(action.target_door_state).toBe(true);
+    expect(action).not.toHaveProperty('door_target');
+  });
+
   it('reads a step built in the editor back in full rather than marking it unreadable', async () => {
     automationRows.push({
       id: 'editor-built',

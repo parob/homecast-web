@@ -1,4 +1,5 @@
 import type { HomeKitAccessory, HomeKitCharacteristic, HomeKitService } from '@/lib/graphql/types';
+import { DOOR_WORDS, doorWord } from '@/lib/garage-door';
 
 // MQTT payloads are flat JSON published by the bridges (the cloud's
 // mqtt/bridge.py and the Mac's MQTTBridge.swift). The simple names map 1:1 to
@@ -34,7 +35,8 @@ export interface DeviceInfo {
     min?: number;
     max?: number;
     step?: number;
-    valid?: number[];
+    /** HomeKit's numbers, or a garage door's words. */
+    valid?: (number | string)[];
   }>;
 }
 
@@ -80,13 +82,17 @@ interface KeySpec {
 const toBool = (v: unknown) => v === true || v === 1 || v === '1' || v === 'true';
 const toInt01 = (v: unknown) => toBool(v) ? 1 : 0;
 
-// Both bridges publish HomeKit's own integers. Words are accepted too because
+// Both bridges publish HomeKit's own integers, a garage door aside. Words are accepted too because
 // the Community bridge has always taken them on /set, so a retained payload
 // written by hand can carry them.
 const wordsOr = (words: Record<string, number>) => (v: unknown) =>
   typeof v === 'string' && v.toLowerCase() in words ? words[v.toLowerCase()] : v;
 const HVAC_MODE_WORDS = { auto: 0, heat: 1, cool: 2 };
 const HVAC_STATE_WORDS = { inactive: 0, idle: 1, heating: 2, cooling: 3 };
+
+// A garage door is the one enum published in words: HomeKit's 0 is open, where
+// a blind's 0 is closed. The widget reads and writes HomeKit's number.
+const decodeDoor = wordsOr(Object.fromEntries(Object.entries(DOOR_WORDS.door_state).map(([n, word]) => [word, Number(n)])));
 
 /** `{ [key]: n }` when v is a real number, `{}` otherwise — so an absent or
  *  malformed field stays absent rather than becoming NaN, which the timer
@@ -132,6 +138,9 @@ const KEYS: Record<string, KeySpec> = {
   lock_target:        { characteristicType: 'lock_target_state', writable: true, encode: toBool },
   alarm_state:        { characteristicType: 'security_system_current_state', writable: false },
   alarm_target:       { characteristicType: 'security_system_target_state', writable: true },
+  // Garage door: published and set in words, which is all either bridge accepts.
+  door_state:         { characteristicType: 'current_door_state', writable: false, valid: [0, 1, 2, 3, 4], decode: decodeDoor },
+  door_target:        { characteristicType: 'target_door_state', writable: true, valid: [0, 1], decode: decodeDoor, encode: (v) => doorWord('door_target', v) },
   volume:             { characteristicType: 'volume', writable: true, min: 0, max: 100, step: 1 },
   mute:               { characteristicType: 'mute', writable: true },
   motion:             { characteristicType: 'motion_detected', writable: false },
@@ -166,6 +175,8 @@ export function inferServiceType(payload: Record<string, unknown>, info?: Device
   for (const [key, spec] of Object.entries(VIRTUAL_TYPES)) {
     if (has(key)) return spec.type;
   }
+  // Before /info too, which may name an opener's own light first.
+  if (has('door_state') || has('door_target')) return 'garage_door';
   const fromInfo = primaryServiceFromInfo(info);
   if (fromInfo) return fromInfo as InferredType;
 
@@ -276,7 +287,7 @@ export function mqttToAccessory(
       minValue: meta?.min ?? spec.min,
       maxValue: meta?.max ?? spec.max,
       stepValue: meta?.step ?? spec.step,
-      validValues: meta?.valid ?? spec.valid,
+      validValues: meta?.valid ? meta.valid.map(v => (spec.decode ? spec.decode(v) : v) as number) : spec.valid,
     });
   }
 

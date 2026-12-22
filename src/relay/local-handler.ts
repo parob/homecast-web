@@ -937,10 +937,12 @@ async function executeHomeKitActionInner(
       // arriving here used to vanish — while `_settable` advertised it. Peel
       // them off, then let native have the rest.
       const { applyVirtualStateWrites } = await import('./virtual-accessories');
-      const virtualWrites = applyVirtualStateWrites(state, homeId);
+      // Named for native first: that refuses what it cannot read (a garage
+      // door asked for in anything but words) before any of it is carried out.
+      const virtualWrites = applyVirtualStateWrites(nativeStateTree(state), homeId);
       const hasHomeKitWork = Object.keys(virtualWrites.remaining).length > 0;
       const result = hasHomeKitWork
-        ? await HomeKit.setState(nativeStateTree(virtualWrites.remaining), homeId)
+        ? await HomeKit.setState(virtualWrites.remaining, homeId)
         : { ok: 0, failed: [] as string[], changes: [] as Array<{ accessoryId: string; characteristicType: string; value: unknown }> };
       console.log('[state.set] result:', JSON.stringify(result));
       const changes = [...(result.changes ?? []), ...virtualWrites.changes];

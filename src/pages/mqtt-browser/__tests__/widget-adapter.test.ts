@@ -83,6 +83,24 @@ describe('virtual accessories in the MQTT browser', () => {
     expect(inferServiceType({ on: false })).toBe('switch');
   });
 
+  it('draws a garage door from its words, and writes words back', () => {
+    const topic = 'homecast/home-1111/garage-2222/garage-door-3333';
+    const info = { keys: {
+      on: { service: 'lightbulb', writable: true },
+      door_state: { service: 'garage_door', writable: false, valid: ['open', 'closed', 'opening', 'closing', 'stopped'] },
+      door_target: { service: 'garage_door', writable: true, valid: ['open', 'closed'] },
+    } };
+    for (const seen of [undefined, info]) {
+      const out = mqttToAccessory(topic, '{"on": 1, "door_state": "closing", "door_target": "closed", "obstruction": false}', true, seen)!;
+      expect(out.type).toBe('garage_door');
+      const door = out.accessory.services.find(s => s.serviceType === 'garage_door')!.characteristics;
+      expect(door.find(c => c.characteristicType === 'current_door_state')).toMatchObject({ value: 3, isWritable: false });
+      expect(door.find(c => c.characteristicType === 'target_door_state')).toMatchObject({ value: 1, isWritable: true, validValues: [0, 1] });
+      expect(mqttPublishFor(out.accessory, 'target_door_state', 0)).toEqual({ key: 'door_target', value: 'open' });
+      expect(mqttPublishFor(out.accessory, 'target_door_state', 1)).toEqual({ key: 'door_target', value: 'closed' });
+    }
+  });
+
   it('does not mistake a real accessory for a virtual one', () => {
     expect(inferServiceType({ on: true, brightness: 40 })).toBe('lightbulb');
     expect(inferServiceType({ current_temp: 20.5 })).toBe('temperature_sensor');

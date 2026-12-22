@@ -94,7 +94,7 @@ const TOOLS = [
       properties: {
         filter_by_home: { type: 'string', description: 'Filter by home name substring' },
         filter_by_room: { type: 'string', description: 'Filter by room name or slug substring (e.g. "Living Room", "living_room", "living")' },
-        filter_by_type: { type: 'string', description: 'Filter by device type (light, switch, climate, lock, alarm, fan, blind, etc.)' },
+        filter_by_type: { type: 'string', description: 'Filter by device type (light, switch, climate, lock, alarm, garage, fan, blind, etc.)' },
         filter_by_name: { type: 'string', description: 'Filter by accessory name substring' },
         filter_by_on: { type: 'boolean', description: 'true = only what is switched on right now (lights, plugs, switches, fans, heating); false = only what is switched off. Accessories that are neither (sensors, locks, blinds) are left out. Use this for "what is on?" instead of reading the whole home.' },
       },
@@ -162,7 +162,8 @@ const TOOLS = [
       'Settable properties by type: light (on, brightness, hue, saturation, color_temp), ' +
       'climate (active, heat_target, cool_target, hvac_mode, speed, swing_mode; a thermostat takes ' +
       'target_temp and heating_cooling_target 0 off/1 heat/2 cool/3 auto), switch/outlet (on), ' +
-      'lock (lock_target), alarm (alarm_target), fan (on, active, speed), speaker (volume, mute), ' +
+      'lock (lock_target), alarm (alarm_target), garage (door_target "open" or "closed"; door_state says ' +
+      'what the door is doing now), fan (on, active, speed), speaker (volume, mute), ' +
       'blind (target), valve (active). Where get_state lists `_options` for a property, only those ' +
       'values are accepted by that accessory. Virtual accessories take the characteristic get_state ' +
       'reports for them: virtual_mode, virtual_count (sets the count), virtual_number, virtual_text, ' +
@@ -191,6 +192,7 @@ const TOOLS = [
               hvac_mode: { type: 'string', description: 'auto/heat/cool' },
               lock_target: { type: 'boolean' },
               alarm_target: { type: 'string', description: 'home/away/night/off' },
+              door_target: { type: 'string', description: 'open/closed (garage doors)' },
               speed: { type: 'integer', description: '0-100' },
               volume: { type: 'integer', description: '0-100' },
               mute: { type: 'boolean' },
@@ -232,7 +234,7 @@ const TOOLS = [
       'Create a scene: a named snapshot of device states that can be run on demand (run_scene). ' +
       'actions is a list of {"accessory":"<slug>","room":"<slug>" (optional), plus settable properties as in set_state: ' +
       'on, brightness, hue, saturation, color_temp, active, heat_target, cool_target, hvac_mode, lock_target, ' +
-      'alarm_target, speed, volume, mute, target}. ' +
+      'alarm_target, door_target, speed, volume, mute, target}. ' +
       'Scene names must end with a letter or number (HomeKit rejects trailing punctuation). ' +
       'Get home/accessory slugs and properties from get_state. ' +
       'Requires a relay app version with scene management support; older relays return an unsupported-method error.',
@@ -260,6 +262,7 @@ const TOOLS = [
               hvac_mode: { type: 'string', description: 'auto/heat/cool' },
               lock_target: { type: 'boolean' },
               alarm_target: { type: 'string', description: 'home/away/night/off' },
+              door_target: { type: 'string', description: 'open/closed (garage doors)' },
               speed: { type: 'integer', description: '0-100' },
               volume: { type: 'integer', description: '0-100' },
               mute: { type: 'boolean' },
@@ -382,7 +385,7 @@ const TOOLS = [
       'impossible. ' +
       'ACTIONS is a list of device property changes using the set_state vocabulary: {"accessory":"<slug>","room":"<slug>" (optional), ' +
       'plus any of on, brightness, hue, saturation, color_temp, active, heat_target, cool_target, hvac_mode ("auto"/"heat"/"cool"), ' +
-      'lock_target, alarm_target ("home"/"away"/"night"/"off"), speed, volume, mute, target}. ' +
+      'lock_target, alarm_target ("home"/"away"/"night"/"off"), door_target ("open"/"closed"), speed, volume, mute, target}. ' +
       'Actions can only set device properties — running a scene from an automation is not supported ' +
       '(set the same properties the scene would). ' +
       'NAME rule: automation names must end with a letter or number — HomeKit rejects trailing punctuation ' +
@@ -417,6 +420,7 @@ const TOOLS = [
               hvac_mode: { type: 'string', description: 'auto/heat/cool' },
               lock_target: { type: 'boolean' },
               alarm_target: { type: 'string', description: 'home/away/night/off' },
+              door_target: { type: 'string', description: 'open/closed (garage doors)' },
               speed: { type: 'integer', description: '0-100' },
               volume: { type: 'integer', description: '0-100' },
               mute: { type: 'boolean' },
@@ -585,7 +589,7 @@ const TOOLS = [
       'ACTIONS (a list, at least one, run in order; the blocks nest freely): ' +
       '{"type":"device","accessory":"<key>" or "service_group":"<key>", plus any of on, brightness, hue, ' +
       'saturation, color_temp, active, heat_target, cool_target, hvac_mode, lock_target, alarm_target, ' +
-      'speed, volume, mute, target} — same vocabulary as set_state | ' +
+      'door_target, speed, volume, mute, target} — same vocabulary as set_state | ' +
       '{"type":"virtual","virtual":"<key>","operation":"set","value":<v>} — operations set, turn_on, ' +
       'turn_off, toggle, increment, decrement, reset, start, pause, resume, cancel, finish (optional ' +
       '"duration", "step") | {"type":"scene","scene":"<name>"} | {"type":"delay","seconds":300} | ' +

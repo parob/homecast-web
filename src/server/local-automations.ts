@@ -11,6 +11,7 @@
 
 import { executeHomeKitAction } from '../relay/local-handler';
 import { SIMPLE_TO_CHAR, canonicalCharacteristic, snakeCaseProp } from '@/lib/characteristic-aliases';
+import { doorNumber, isDoorName } from '@/lib/garage-door';
 import { uniqueKey, getSimpleName, formatValue } from './local-rest';
 import { executeHomeKitWrite } from './homekit-write';
 
@@ -168,6 +169,7 @@ export function convertSimpleValue(prop: string, value: unknown): unknown {
   // cloud MCP surface would otherwise match nothing here and store the raw
   // string "cool" where the relay needs 2.
   prop = snakeCaseProp(prop);
+  if (isDoorName(prop)) return doorNumber(prop, value);
   if (prop === 'alarm_target' || prop === 'alarm_state') {
     if (typeof value === 'string') {
       const mapped = ALARM_VALUES[value.toLowerCase()];

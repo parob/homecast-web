@@ -82,6 +82,17 @@ describe('nativeStateTree', () => {
       .toEqual({ r: { a: { target_temperature: 21, on: true } } });
   });
 
+  // HomeKit's 0 is open: a door goes as its own name and number, or not at all.
+  it('sends a garage door as HomeKit counts it', () => {
+    expect(nativeStateTree({ r: { a: { door_target: 'open' }, b: { door_target: 'closed', on: false } } }))
+      .toEqual({ r: { a: { target_door_state: 0 }, b: { target_door_state: 1, on: false } } });
+    expect(nativeStateTree({ r: { a: { on: true, door_target: null } } })).toEqual({ r: { a: { on: true } } });
+  });
+
+  it.each([0, 1, true, false, 'off', 'opening', '0', ''])('refuses a garage door asked for as %j', (value) => {
+    expect(() => nativeStateTree({ r: { a: { door_target: value } } })).toThrow(/r\/a\.door_target: Invalid door_target value.*use open\/closed/);
+  });
+
   it('leaves names native has always known alone, values included', () => {
     const state = { r: { a: { hvac_mode: 'heat', heat_target: 20, target: 50, speed: 30 } } };
     expect(nativeStateTree(state)).toEqual(state);

@@ -90,6 +90,7 @@ import {
 } from '@/relay/local-handler';
 
 import { HomeKit } from '@/native/homekit-bridge';
+import { communityRequest } from '@/server/connection';
 import { OPEN_CALLER } from '@/server/local-access';
 import { handleMCP } from '@/server/local-mcp';
 import { handleREST, simplifyAccessory, SET_STATE_PROPERTIES } from '@/server/local-rest';
@@ -998,6 +999,24 @@ describe('get_state and set_state speak one vocabulary', () => {
     services: [{ serviceType: 'fanv2', characteristics: [char('active', 1, true), char('rotation_speed', 60, true)] }],
   };
 
+  // An opener with a light of its own, as many have. HomeKit's 0 is open.
+  const garage = {
+    id: '11111111-1111-1111-1111-11111111D00F', name: 'Garage Door', roomId: '22222222-2222-2222-2222-222222220001', roomName: 'Garage',
+    services: [
+      { serviceType: 'lightbulb', characteristics: [char('power_state', false, true)] },
+      { serviceType: 'garage_door', characteristics: [
+        char('current_door_state', 2, false, [0, 1, 2, 3, 4]), char('target_door_state', 0, true, [0, 1]), char('obstruction_detected', 0),
+      ] },
+    ],
+  };
+
+  it('reports a garage door in words', () => {
+    const r = simplifyAccessory(garage);
+    expect(r).toMatchObject({ type: 'garage', door_state: 'opening', door_target: 'open', obstruction: false });
+    expect(r._settable.sort()).toEqual(['door_target', 'on']);
+    expect(r._options.door_target).toEqual(['open', 'closed']);
+  });
+
   it('reports a heater-cooler under the names set_state takes', () => {
     const r = simplifyAccessory(airConditioner);
     expect(r.hvac_mode).toBe('cool');
@@ -1037,7 +1056,7 @@ describe('get_state and set_state speak one vocabulary', () => {
 
   it('every settable property is one set_state accepts', () => {
     const offered = new Set<string>();
-    for (const acc of [airConditioner, radiator, thermostat, blind, fan]) {
+    for (const acc of [airConditioner, radiator, thermostat, blind, fan, garage]) {
       for (const k of simplifyAccessory(acc)._settable ?? []) offered.add(k);
     }
     expect([...offered].filter((k) => !SET_STATE_PROPERTIES.has(k))).toEqual([]);
@@ -1049,6 +1068,27 @@ describe('get_state and set_state speak one vocabulary', () => {
     const schemaProps = Object.keys(setState.inputSchema.properties.updates.items.properties)
       .filter((k) => !['home', 'room', 'accessory'].includes(k));
     expect(new Set(schemaProps)).toEqual(new Set(SET_STATE_PROPERTIES));
+  });
+
+  it('POST /rest/state opens and closes a garage by the word, and refuses anything else', async () => {
+    // Through the same relay action the app answers with, so what is asserted is what native gets.
+    vi.mocked(communityRequest).mockImplementation(((action: string, payload: any) => executeHomeKitAction(action, payload)) as any);
+    vi.mocked(HomeKit.setState).mockResolvedValue({ ok: 1, failed: [], changes: [] } as any);
+    const post = async (doors: Record<string, unknown>) => {
+      vi.mocked(HomeKit.listHomes).mockResolvedValueOnce([{ id: '00000000-0000-0000-0000-000000000001', name: 'Home' }] as any);
+      vi.mocked(HomeKit.setState).mockClear();
+      const answer = await handleREST({ method: 'POST', path: '/rest/state', body: JSON.stringify({
+        home_0001: { garage_0001: Object.fromEntries(Object.entries(doors).map(([k, v]) => [k, { door_target: v }])) },
+      }) }, OPEN_CALLER);
+      return { answer: JSON.stringify(answer), sent: vi.mocked(HomeKit.setState).mock.calls.map((c) => c[0]) };
+    };
+    expect((await post({ left: 'open', right: 'closed' })).sent)
+      .toEqual([{ garage_0001: { left: { target_door_state: 0 }, right: { target_door_state: 1 } } }]);
+    const mixed = await post({ left: false, right: 'closed' });
+    expect(mixed.sent).toEqual([{ garage_0001: { right: { target_door_state: 1 } } }]);
+    expect(mixed.answer).toContain('left.door_target: Invalid door_target value');
+    for (const value of [0, 1, true, 'off', 'stopped']) expect((await post({ left: value })).sent).toEqual([]);
+    vi.mocked(communityRequest).mockResolvedValue(null as any);
   });
 
   it('a thermostat setpoint reaches native under a name every build resolves', async () => {
