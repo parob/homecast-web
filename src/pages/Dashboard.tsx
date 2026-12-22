@@ -64,7 +64,7 @@ import { describeWriteFailure } from '@/lib/describe-error';
 import { coalescedWrite, writeKey } from '@/lib/write-coalescer';
 import HomeKit, { isRelayCapable, isRelayEnabled } from '@/native/homekit-bridge';
 import { setAccessoryLimit as setRelayAccessoryLimit, setAllowedAccessoryIds as setRelayAllowedIds } from '@/relay/local-handler';
-import { useHomes, useRooms, useAccessories, useAccessoriesForHomes, useServiceGroups, useAllServiceGroups, updateAccessoryCharacteristicInCache, markPendingUpdate, markGroupPendingUpdate, invalidateHomeKitCache, invalidateAccessoriesForHome, normalizeAccessories, wasHydratedFromStorage, getCachedListLength } from '@/hooks/useHomeKitData';
+import { useHomes, useRooms, useAccessories, useAccessoriesForHomes, useServiceGroups, useAllServiceGroups, updateAccessoryCharacteristicInCache, markPendingUpdate, markGroupPendingUpdate, invalidateHomeKitCache, revalidateHomeKitCache, invalidateAccessoriesForHome, normalizeAccessories, wasHydratedFromStorage, getCachedListLength } from '@/hooks/useHomeKitData';
 import { useLocalMode } from '@/hooks/useLocalMode';
 import { markBoot, reportColdStart } from '@/lib/boot-timing';
 import { buildRelayOfflineSnapshot, logRelayOfflineBanner } from '@/lib/relay-diagnostics';
@@ -167,6 +167,17 @@ import { DealsProvider, useDeals } from '@/contexts/DealsContext';
 import { HistoryProvider, SharedHistoryProvider, useHistory, type AnalyticsScope } from '@/contexts/HistoryContext';
 import { HistoryDialog, type HistoryTarget } from '@/components/widgets/HistoryDialog';
 const AnalyticsContent = React.lazy(() => import('@/components/home-analytics/AnalyticsContent'));
+const OnboardingOverlay = React.lazy(() => import('@/components/OnboardingOverlay').then(m => ({ default: m.OnboardingOverlay })));
+// Settings brings webhooks and every settings page with it.
+const SettingsDialog = lazyDialog(() => import('@/components/settings/SettingsDialog').then(m => m.SettingsDialog));
+/** The dialog and the cloud package's own settings pages, before they are asked for. */
+const preloadSettings = () => {
+  void SettingsDialog.preload();
+  // Absent from the Community build, and from a cloud package older than it.
+  const cloud = getCloud() as { preloadSettings?: () => Promise<unknown> } | null;
+  if (cloud?.preloadSettings) void fetchQuietly(cloud.preloadSettings).catch(() => {});
+};
+const TutorialDialog = lazyDialog(() => import('@/components/TutorialDialog').then(m => m.TutorialDialog));
 import { useAnalyticsScope } from '@/components/home-analytics/scope';
 import { MEASURES } from '@/history/categories';
 import { canonicalHistoryType } from '@/history/keys';
@@ -185,11 +196,12 @@ import { PriceHistoryDialog, type PriceHistoryTarget } from '@/components/widget
 import { findDealForAccessory } from '@/lib/deals';
 import { ErrorWithTrace } from '@/components/shared/ErrorWithTrace';
 import { getCloud } from '@/lib/cloud';
+import { lazyDialog } from '@/lib/lazy-dialog';
+import { fetchQuietly } from '@/lib/stale-bundle';
 import { AccessorySearch } from '@/components/AccessorySearch';
 import { AccessoryWidget, ServiceGroupWidget, getCharacteristic, getAllCharacteristics, formatCharacteristicType, formatCharacteristicValue, hasServiceType, getPrimaryServiceType, normalizeServiceType, getRoomIcon } from '@/components/widgets';
 import { SliderControl } from '@/components/widgets/shared';
 import { WidgetColorContext } from '@/components/widgets/WidgetCard';
-import { WebhookListView } from '@/components/webhooks';
 import { MobileTabBar, type PinnedTabStatus } from '@/components/layout/MobileTabBar';
 import { PinnedControl } from '@/components/layout/PinnedControl';
 import { PinnedActionCard, PinnedSceneCard } from '@/components/layout/PinnedRunCard';
@@ -330,7 +342,7 @@ import { ADD_TO_COLLECTION_LABEL } from '@/components/collections/CollectionDeta
 import { roomIdsOf, sameId } from '@/lib/collection-items';
 import { CreateCollectionDialog } from '@/components/collections/CreateCollectionDialog';
 import { ShareDialog } from '@/components/shared/ShareDialog';
-import { SettingsDialog, type SettingsTab } from '@/components/settings/SettingsDialog';
+import type { SettingsTab } from '@/components/settings/SettingsDialog';
 import { DeleteAccountSection } from '@/components/settings/DeleteAccountSection';
 import { AppHeader, MAC_TITLE_BAR_INSET } from '@/components/layout/AppHeader';
 import { StagingSyncLabel, CommunityBadge } from '@/components/layout/StagingBanner';
@@ -344,19 +356,18 @@ import { AccessorySelectionDialog } from '@/components/AccessorySelectionDialog'
 import { useBackgroundDarkness } from '@/hooks/useBackgroundDarkness';
 import PullToRefresh from 'react-simple-pull-to-refresh';
 import { useCanvasTint } from '@/hooks/useCanvasTint';
+import { createWallpaperImageHolder } from '@/lib/wallpaper-image';
 import { BackgroundContext } from '@/contexts/BackgroundContext';
 import { getAutoPresetId } from '@/lib/colorUtils';
 // Cloud admin components — resolved at render time (not module-load time)
 // because initCloud() is async and hasn't completed when static imports run.
-import { OnboardingOverlay } from '@/components/OnboardingOverlay';
 import { DeveloperModeProvider } from '@/contexts/DeveloperModeContext';
 import { leftMenuIsHidden, readLeftMenuHidden, writeLeftMenuHidden } from '@/lib/left-menu-preference';
-import { TutorialDialog } from '@/components/TutorialDialog';
 import type { SetupPath } from '@/components/OnboardingOverlay';
 import { SetupState, EnrollmentTrackerCard } from '@/components/SetupState';
 import { usePricing, getPricing } from '@/lib/pricing';
 import { purchasePlan, openManageSubscriptions } from '@/lib/purchase';
-import { isNativePurchaseAvailable } from '@/lib/platform';
+import { isInAnyApp, isNativePurchaseAvailable } from '@/lib/platform';
 import { isPaidPlan } from '@/lib/plan';
 import { isDemo } from '@/demo/mode';
 import { DemoHomeBar } from '@/components/layout/DemoHomeBar';
@@ -2235,6 +2246,17 @@ const Dashboard = () => {
       })
       .catch(() => setLaunchAtLoginSupported(false));
   }, [settingsOpen, isInMacApp]);
+  // Settings is the one most people open, so its code is fetched once the page
+  // has settled. Not on the demo or a share link, where hardly anyone does.
+  useEffect(() => {
+    if (isDemo || isShare) return;
+    const timer = setTimeout(() => {
+      // Safari has no requestIdleCallback.
+      if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(preloadSettings, { timeout: 10_000 });
+      else preloadSettings();
+    }, 3_000);
+    return () => clearTimeout(timer);
+  }, []);
   // State for Cloud Relay prefilled home name
   const [cloudRelayPrefilledHome, setCloudRelayPrefilledHome] = useState<string | undefined>();
   // Track when user just completed cloud checkout so we can auto-open the enroll dialog
@@ -2438,9 +2460,8 @@ const Dashboard = () => {
   }, [hasDeviceAccess, hasDeviceSession, isInMacApp, serverConnected]);
 
   // Refetch sessions when relay connects/disconnects so hasDeviceAccess updates immediately.
-  // Also poll sessions when no device is connected — the reconnect broadcast only reaches
-  // web clients on the same Cloud Run instance as the relay, so cross-instance reconnects
-  // need polling to detect.
+  // The broadcast reaches every open app, on whichever server. The poll below is for one that
+  // was missed, and is slow: most accounts never have a relay of their own.
   const refetchSessionsRef = useRef(refetchSessions);
   refetchSessionsRef.current = refetchSessions;
   useEffect(() => {
@@ -2453,7 +2474,7 @@ const Dashboard = () => {
     return unsubscribe;
   }, []);
 
-  // Poll sessions every 10s while no device is connected (pause when tab is hidden)
+  // Poll sessions once a minute while no device is connected (pause when tab is hidden)
   useEffect(() => {
     if (hasDeviceAccess) return;
 
@@ -2464,7 +2485,7 @@ const Dashboard = () => {
       refetchSessionsRef.current();
       intervalId = setInterval(() => {
         refetchSessionsRef.current();
-      }, 10000);
+      }, 60_000);
     };
 
     const stopPolling = () => {
@@ -2531,7 +2552,8 @@ const Dashboard = () => {
     };
   }, [isAuthenticated, refetchAccount]);
   const accessoryLimit = accountData?.account?.accessoryLimit ?? (accountType === 'free' ? 10 : null);
-  const showAdsenseBanner = !!(accountData?.account?.adsenseAdsEnabled) && !(window as any).isHomecastApp;
+  // On the website only. The banner loads Google's script, which no app and no relay's page does.
+  const showAdsenseBanner = !!(accountData?.account?.adsenseAdsEnabled) && !isInAnyApp() && !config.isCommunityHost;
   const showSmartDeals = !!(accountData?.account?.smartDealsEnabled);
   const hasSubscription = !!(accountData?.account?.hasSubscription);
   const cloudSignupsAvailable = accountData?.account?.cloudSignupsAvailable ?? true;
@@ -3422,12 +3444,12 @@ const Dashboard = () => {
   // All home IDs for cross-home data fetching (search, collections, service groups)
   const allHomeIds = useMemo(() => (relayHomesData || []).map(h => h.id), [relayHomesData]);
   // All accessories across all homes — fetches per-home so routing works for cloud/shared users
-  const { data: allAccessoriesDataRaw, refetch: refetchAllAccessories, progress: accessoriesProgress } = useAccessoriesForHomes(allHomeIds, { skip: skipRelayData });
+  const { data: allAccessoriesDataRaw, progress: accessoriesProgress } = useAccessoriesForHomes(allHomeIds, { skip: skipRelayData });
   // useAccessoriesForHomes returns [] for empty homeIds (homes still loading);
   // downstream code expects null to indicate "not yet loaded"
   const allAccessoriesData = allHomeIds.length === 0 ? null : allAccessoriesDataRaw;
   // All service groups across all homes (for search)
-  const { data: allServiceGroupsData, refetch: refetchAllServiceGroups } = useAllServiceGroups(allHomeIds, { skip: skipRelayData });
+  const { data: allServiceGroupsData } = useAllServiceGroups(allHomeIds, { skip: skipRelayData });
 
   // Slot-based accessory count for free plan (each service group = 1 slot)
   // Ref preserves the last computed value so count doesn't inflate when relay disconnects
@@ -3449,23 +3471,15 @@ const Dashboard = () => {
     return slots;
   }, [accountType, includedAccessoryIds, includedServiceGroupIds, allServiceGroupsData]);
 
-  // Force refetch all data when hasDeviceAccess becomes true (relay comes online)
-  const prevHasDeviceAccessRef = useRef(hasDeviceAccess);
+  // This account's own relay came back: re-read what is on screen. The first answer about
+  // sessions is not a return, and everything is being read for the first time by then.
+  const prevHasDeviceAccessRef = useRef<boolean | null>(null);
+  const sessionsKnown = sessionsData !== undefined;
   useEffect(() => {
-    if (hasDeviceAccess && !prevHasDeviceAccessRef.current) {
-      if (import.meta.env.DEV) console.log('[Dashboard] hasDeviceAccess became true, refetching all data...');
-      relayRefetchHomes();
-      refetchAllAccessories();
-      refetchAllServiceGroups();
-      // Also refetch rooms, accessories, and service groups if a home is selected
-      if (selectedHomeId) {
-        relayRefetchRooms();
-        relayRefetchAccessories();
-        relayRefetchServiceGroups();
-      }
-    }
+    if (!sessionsKnown) return;
+    if (hasDeviceAccess && prevHasDeviceAccessRef.current === false) revalidateHomeKitCache();
     prevHasDeviceAccessRef.current = hasDeviceAccess;
-  }, [hasDeviceAccess, selectedHomeId, relayRefetchHomes, relayRefetchRooms, relayRefetchAccessories, relayRefetchServiceGroups, refetchAllAccessories, refetchAllServiceGroups]);
+  }, [hasDeviceAccess, sessionsKnown]);
 
   // Combined data - use relay data when connected
   const homesData = relayHomesData ? { homes: relayHomesData } : null;
@@ -5736,7 +5750,8 @@ const Dashboard = () => {
   // Local override for immediate UI update after saving (bypasses Apollo cache delays)
   const [savedBackgroundOverride, setSavedBackgroundOverride] = useState<BackgroundSettings | null>(null);
   // Image luminance reported by BackgroundImage (synchronized with visual crossfade)
-  const [wallpaperImage, setWallpaperImage] = useState<HTMLImageElement | null>(null);
+  // In a holder, not state: see lib/wallpaper-image for what state leaked.
+  const [wallpaperHolder] = useState(createWallpaperImageHolder);
   const [bgImageLuminance, setBgImageLuminance] = useState<number | null>(null);
   // The strip the header sits on. On a photo this is routinely the opposite
   // verdict to the image as a whole — see `analyzeLoadedImageBand`.
@@ -6061,8 +6076,8 @@ const Dashboard = () => {
   // background would re-render with it. Dashboard renders on every optimistic
   // cache write, which means once per slider commit mid-drag.
   const backgroundContextValue = useMemo(
-    () => ({ hasBackground, isDarkBackground, effectiveLuminance, wallpaperImage, wallpaperBrightness: displayedBackground?.brightness ?? 50 }),
-    [hasBackground, isDarkBackground, effectiveLuminance, wallpaperImage, displayedBackground?.brightness],
+    () => ({ hasBackground, isDarkBackground, effectiveLuminance, wallpaperHolder, wallpaperBrightness: displayedBackground?.brightness ?? 50 }),
+    [hasBackground, isDarkBackground, effectiveLuminance, wallpaperHolder, displayedBackground?.brightness],
   );
   // Light background: has background but not dark enough for dark mode styling
   const isLightBackground = hasBackground && !isDarkBackground;
@@ -7423,7 +7438,7 @@ const Dashboard = () => {
                 settings={activeBackground}
                 entityId={selectedCollectionId || selectedRoomId || selectedHomeId || undefined}
                 autoBackgroundsEnabled={autoBackgrounds}
-                onVisibleImageChange={setWallpaperImage}
+                onVisibleImageChange={wallpaperHolder.set}
                 onLuminanceChange={setBgImageLuminance}
                 onHeaderLuminanceChange={setBgHeaderLuminance}
                 onTopColorChange={setBgImageTopColor}
@@ -7452,7 +7467,7 @@ const Dashboard = () => {
                 settings={activeBackground}
                 entityId={selectedCollectionId || selectedRoomId || selectedHomeId || undefined}
                 autoBackgroundsEnabled={autoBackgrounds}
-                onVisibleImageChange={setWallpaperImage}
+                onVisibleImageChange={wallpaperHolder.set}
                 onLuminanceChange={setBgImageLuminance}
                 onHeaderLuminanceChange={setBgHeaderLuminance}
                 onTopColorChange={setBgImageTopColor}
@@ -10176,6 +10191,7 @@ const Dashboard = () => {
 
       {/* Onboarding Overlay */}
       {showOnboarding && (
+        <React.Suspense fallback={null}>
         <OnboardingOverlay
           isInMacApp={isInMacApp}
           isInMobileApp={isInMobileApp}
@@ -10189,11 +10205,15 @@ const Dashboard = () => {
           hasHomes={homes.length > 0}
           onAddHomeInSettings={handleAddHomeInSettings}
         />
+        </React.Suspense>
       )}
 
       {/* Tutorial Walkthrough */}
       <TutorialDialog
         open={showTutorial}
+        // Not for the rest of this visit: closing it would record it as seen,
+        // and only putting it away would have it asked for again at once.
+        onUnavailable={() => { tutorialDismissedRef.current = true; setShowTutorial(false); }}
         onOpenChange={(open) => { if (!open) handleTutorialComplete(); }}
         onComplete={handleTutorialComplete}
         onDemoActiveChange={setTutorialDemoActive}

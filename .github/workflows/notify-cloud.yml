@@ -123,7 +123,10 @@ jobs:
       - run: npm ci
         working-directory: screenshots
       - name: Browser regressions (desktop and phone)
-        run: npx playwright test --config playwright.ci.config.ts --shard=${{ matrix.shard }}/4
+        # Split by how long each spec takes: screenshots/shards.ts.
+        env:
+          SPEC_SHARD: ${{ matrix.shard }}/4
+        run: npx playwright test --config playwright.ci.config.ts
         working-directory: screenshots
       - uses: actions/upload-artifact@v4
         if: failure()

@@ -2,7 +2,27 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!--
+      Pinch to zoom is the reader's in a browser, and off in the apps, which lay
+      themselves out. The marks below are the ones each app sets before any page
+      code runs (Apple's shells, Android's bridge, Tauri on Windows and Linux);
+      the flags Tauri adds later are too late for this.
+
+      iPhone and iPad browsers keep maximum-scale. Safari ignores it for a pinch
+      and obeys it for the zoom it makes of its own accord when a field with
+      small text is tapped, which leaves the page magnified afterwards.
+    -->
+    <script>
+      (function () {
+        var w = window, n = navigator, m = w.webkit && w.webkit.messageHandlers;
+        w.__HOMECAST_IN_APP__ = !!(w.isHomecastApp || (m && m.homecast) || w.HomecastAndroid
+          || w.isHomecastTauriApp || w.__TAURI_INTERNALS__ || w.__TAURI__);
+        var ios = /iPhone|iPad|iPod/.test(n.userAgent) || (/Macintosh/.test(n.userAgent) && n.maxTouchPoints > 1);
+        var limit = w.__HOMECAST_IN_APP__ ? ', maximum-scale=1.0, user-scalable=no' : ios ? ', maximum-scale=1.0' : '';
+        if (limit) document.querySelector('meta[name=viewport]').content += limit;
+      })();
+    </script>
     <meta name="theme-color" content="#333333">
     <!--
       The app's own font stack is system fonts (see tailwind.config.ts). Ten
@@ -138,8 +158,11 @@
         } catch (e) { /* left on the real storage: src/share/mode.ts sees no marker and refuses */ }
       })();
     </script>
-    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3529699450676628" crossorigin="anonymous"></script>
-    <!-- Google Analytics (Consent Mode v2) -->
+    <!-- Says whose site this is to AdSense. Its script is loaded by the one
+         banner that needs it: see src/components/ads/AdBanner.tsx. -->
+    <meta name="google-adsense-account" content="ca-pub-3529699450676628">
+    <!-- Google Analytics (Consent Mode v2). The defaults are set here, before
+         anything of Google's can load. -->
     <script>
       window.dataLayer = window.dataLayer || [];
       function gtag(){dataLayer.push(arguments);}

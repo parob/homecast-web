@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { MockedProvider } from '@apollo/client/testing/react';
 
-const engine = vi.hoisted(() => ({ current: null as { hasLocation: boolean } | null }));
+const engine = vi.hoisted(() => ({ current: null as { hasLocation: (homeId?: string) => boolean } | null }));
 vi.mock('@/automation', () => ({ getAutomationEngine: () => engine.current }));
 vi.mock('../help/useNodeHelp', () => ({ useNodeHelp: () => ({ content: null, loading: false, error: null }) }));
 
@@ -28,7 +28,7 @@ describe('the location note beside sunrise and sunset', () => {
     ['if', 'logic', { conditionMode: 'simple', conditions: [{ kind: 'sun', accessoryId: '', characteristicType: '', operator: 'eq', sunAfter: 'sunset' }] }],
   ];
   it.each(places)('%s says what is needed', (type, category, config) => {
-    engine.current = { hasLocation: false };
+    engine.current = { hasLocation: () => false };
     show(type, category, config);
     expect(screen.getByTestId('sun-location-note').textContent).toContain('This relay does not know it');
   });
@@ -38,7 +38,7 @@ describe('the location note beside sunrise and sunset', () => {
     expect(screen.getByTestId('sun-location-note').textContent).toContain('If the relay does not know it');
   });
   it('says nothing when the relay knows', () => {
-    engine.current = { hasLocation: true };
+    engine.current = { hasLocation: () => true };
     show(...places[0]);
     expect(screen.queryByTestId('sun-location-note')).toBeNull();
   });

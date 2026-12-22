@@ -86,6 +86,34 @@ function serviceWorkerPlugin(sha: string): Plugin {
 }
 
 /**
+ * Source maps for reading a crash report, kept out of the site.
+ *
+ * Function names are minified, so a stack from a visitor names nothing.
+ * `HOMECAST_CRASH_MAPS=1 npm run build` writes a map per chunk to dist-maps/,
+ * beside dist/ rather than in it: they are never served, and they hold names
+ * and positions but no source. `node scripts/read-stack.mjs dist-maps` puts a
+ * pasted stack back into files and lines. The deploy keeps a copy per release.
+ */
+const crashMaps = process.env.HOMECAST_CRASH_MAPS === '1';
+function crashMapsPlugin(): Plugin {
+  return {
+    name: 'crash-maps',
+    apply: 'build',
+    writeBundle(options, bundle) {
+      const from = options.dir!;
+      const to = path.resolve(__dirname, 'dist-maps');
+      fs.rmSync(to, { recursive: true, force: true });
+      fs.mkdirSync(to, { recursive: true });
+      for (const file of Object.keys(bundle)) {
+        if (!file.endsWith('.map')) continue;
+        fs.copyFileSync(path.join(from, file), path.join(to, path.basename(file)));
+        fs.rmSync(path.join(from, file));
+      }
+    },
+  };
+}
+
+/**
  * The blog: image sizes for the browser, and static pages for everyone else.
  *
  * `virtual:blog-image-sizes` maps each file under public/blog to its pixel
@@ -174,9 +202,6 @@ function blogPlugin(): Plugin {
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => ({
-  esbuild: {
-    keepNames: true,
-  },
   server: {
     host: "::",
     port: 8080,
@@ -202,7 +227,9 @@ export default defineConfig(({ mode }) => ({
     versionPlugin(commitSha, deployTime),
     serviceWorkerPlugin(commitSha),
     blogPlugin(),
+    crashMaps && crashMapsPlugin(),
   ].filter(Boolean),
+  build: crashMaps ? { sourcemap: 'hidden', rollupOptions: { output: { sourcemapExcludeSources: true } } } : {},
   // The tile engine's worker (src/tile-engine) loads its WebAssembly on demand,
   // which splits it into chunks, and only a module worker can be split.
   worker: { format: 'es' },

@@ -4,7 +4,8 @@ import { serverConnection } from '../server/connection';
 import type { BroadcastMessage } from '../server/websocket';
 import { type ConnectionQuality, isDegraded } from '../server/connection-quality';
 import { setPendingWriteUrgency } from '../lib/pending-writes';
-import { invalidateHomeKitCache, invalidateHomeCaches, revalidateHomeKitCache } from '../hooks/useHomeKitData';
+import { invalidateHomeKitCache, revalidateHomeKitCache, revalidateHomesList } from '../hooks/useHomeKitData';
+import { createRelayReturn } from '../lib/relay-return';
 import { recordRelayStatusUpdate } from '../lib/relay-diagnostics';
 import { ingestHomeServingPush, invalidateHomeServing } from '@/server/home-serving';
 import { useLocalMode } from '../hooks/useLocalMode';
@@ -76,6 +77,12 @@ const HIDDEN_GAP_MS = 10_000;
 /** Floor for recovering from an actual drop — short, because everything that
  *  was in flight died with the socket and nothing else will re-ask. */
 const RECONNECT_REVALIDATE_MIN_MS = 2_000;
+
+/** One for the app: a message is handled in one place, whatever is mounted. */
+const relayReturn = createRelayReturn({
+  refreshHome: revalidateHomeKitCache,
+  refreshHomesList: revalidateHomesList,
+});
 
 type BufferedCharacteristicUpdate = {
   accessoryId: string;
@@ -194,14 +201,11 @@ export const WebSocketProvider = ({ children }: { children: ReactNode }) => {
       // subscribers; nothing here re-derives anything from it.
       ingestHomeServingPush(message);
     } else if (message.type === 'relay_status_update') {
-      // Relay came online/offline for ONE home — refresh that home's data and
-      // the homes list (which carries the relay-status field). Scoped: the old
-      // no-arg nuke made a single flapping relay refetch every home for every
-      // client. Record the broadcast first so relay-offline diagnostics can
-      // show what status pushes the client actually received.
+      // The relay of ONE home came or went. Recorded first, so relay-offline
+      // diagnostics can show what status pushes the client actually received.
       recordRelayStatusUpdate(message);
       if (message.homeId) {
-        invalidateHomeCaches(message.homeId);
+        relayReturn.onStatus(message.homeId, message.connected);
       } else {
         invalidateHomeKitCache('all');
       }
@@ -273,11 +277,13 @@ export const WebSocketProvider = ({ children }: { children: ReactNode }) => {
         revalidate('foregrounded', 0);
       }
       hiddenSince = 0;
+      relayReturn.onVisible();
     };
     document.addEventListener('visibilitychange', onVisibility);
 
     return () => {
       unsubscribeState();
+      relayReturn.dispose();
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, []);
