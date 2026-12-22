@@ -636,6 +636,7 @@ export interface UpdateCollectionResponse {
 export type { PinnedTab, PinnedTabType, PinTarget } from '@/lib/pinned-tabs';
 import type { PinnedTab } from '@/lib/pinned-tabs';
 import type { TabBarMode } from '@/lib/tab-bar-mode';
+import type { AppTheme } from '@/lib/app-theme';
 
 // Per-device display/layout settings (stored under devices[deviceId] in settings blob)
 export interface DeviceDisplaySettings {
@@ -652,6 +653,8 @@ export interface DeviceDisplaySettings {
   showHomeStatus?: boolean;
   /** How the pinned tab bar draws itself. See lib/tab-bar-mode.ts. */
   tabBarMode?: TabBarMode;
+  /** The look the app wears. See lib/app-theme.ts. */
+  theme?: AppTheme;
   pinnedTabs?: PinnedTab[];
   lastView?:
     | { type: 'home'; homeId: string; roomId?: string }
@@ -662,7 +665,7 @@ export interface DeviceDisplaySettings {
 export const DEVICE_SETTING_KEYS: readonly (keyof DeviceDisplaySettings)[] = [
   'compactMode', 'hideInfoDevices', 'hideAccessoryCounts',
   'layoutMode', 'groupByRoom', 'iconStyle',
-  'fontSize', 'autoBackgrounds', 'fullWidth', 'showHomeStatus', 'tabBarMode', 'pinnedTabs', 'lastView',
+  'fontSize', 'autoBackgrounds', 'fullWidth', 'showHomeStatus', 'tabBarMode', 'theme', 'pinnedTabs', 'lastView',
 ] as const;
 
 /**
@@ -706,6 +709,8 @@ export interface UserSettingsData {
   showHomeStatus?: boolean;
   /** How the pinned tab bar draws itself. See lib/tab-bar-mode.ts. */
   tabBarMode?: TabBarMode;
+  /** The look the app wears. See lib/app-theme.ts. */
+  theme?: AppTheme;
   pinnedTabs?: PinnedTab[];
   lastView?:
     | { type: 'home'; homeId: string; roomId?: string }

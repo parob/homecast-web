@@ -1,3 +1,5 @@
+import { useAppTheme } from '@/contexts/ThemeContext';
+import { appleGlyphColor } from '@/lib/app-theme';
 import { useId, useState, type ReactNode } from 'react';
 import { Play } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -102,6 +104,13 @@ export function SceneTile({
   // Driven from state rather than `:active`: the glass that shrinks is
   // WidgetWrapper's, an ancestor of the press layer, not the layer itself.
   const [pressed, setPressed] = useState(false);
+  // In the Apple Home theme a scene is an icon and a name, and pressing the
+  // tile runs it: there is no play button, so the run is the tile's press.
+  // One with an Off | On keeps its own press, which opens the panel with both.
+  const appleHome = useAppTheme() === 'apple-home' && pill;
+  const runs = appleHome && !control && !!onRun;
+  const press = runs ? onRun : onPress;
+  const bodyLabel = runs ? (runLabel ?? `Run ${title}`) : pressLabel;
   const pressable = !!onPress && !inert;
   const pressHandlers = pressable ? {
     onPointerDown: () => setPressed(true),
@@ -114,7 +123,11 @@ export function SceneTile({
   // version otherwise — the same two states an accessory's chip has.
   const strong = lit || !!pending || pill;
   const chipSize = tile && !pill ? 'h-8 w-8' : pill ? 'h-7 w-7' : 'h-6 w-6';
-  const chip = (
+  const chip = appleHome ? (
+    <PendingRing pendingKey={pendingKey} pending={pending || undefined} className="h-6 w-6 items-center justify-center">
+      <Icon className="scene-glyph h-[21px] w-[21px]" style={{ color: lit ? appleGlyphColor(null, true) : 'rgb(255 255 255 / 0.85)' }} />
+    </PendingRing>
+  ) : (
     <PendingRing pendingKey={pendingKey} pending={pending || undefined} className={cn(chipSize, strong ? colors.text : colors.textOff)}>
       <div className={cn(
         'flex shrink-0 items-center justify-center rounded-full transition-colors duration-300',
@@ -126,7 +139,7 @@ export function SceneTile({
     </PendingRing>
   );
 
-  const corner = control ?? (onRun && (
+  const corner = appleHome ? null : control ?? (onRun && (
     // A div's worth of reach round a 24px disc: the disc is what you see, the
     // `after:` layer is what a thumb hits, which is the only way a control this
     // small is usable on a phone. Its own colour, like the chip, so it reads
@@ -159,6 +172,8 @@ export function SceneTile({
     <WidgetWrapper isOn={lit} iconStyle={iconStyle} tint={colors.tint} pressed={pressed} hiddenItem={isHidden} fill={pill}>
       <div
         data-testid={testId}
+        data-scene-pill={pill ? '' : undefined}
+        data-scene-lit={lit ? '' : undefined}
         title={hint}
         className={cn(
           'relative transition-opacity duration-300',
@@ -183,11 +198,11 @@ export function SceneTile({
             // Not `disabled`: Edit Layout starts on the press that begins a
             // drag, and a disabled button drops the focus it was holding.
             aria-disabled={inert || undefined}
-            aria-label={pressLabel}
-            aria-labelledby={pressLabel ? undefined : titleId}
+            aria-label={bodyLabel}
+            aria-labelledby={bodyLabel ? undefined : titleId}
             aria-describedby={subtitleId}
             aria-expanded={expanded}
-            onClick={pressable ? onPress : undefined}
+            onClick={pressable ? press : undefined}
             {...pressHandlers}
             className={cn(
               'peer absolute inset-0 rounded-2xl outline-none',

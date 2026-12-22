@@ -343,13 +343,30 @@ export function isNativeHeaderAvailable(): boolean {
 }
 
 /**
+ * Whether the page draws the whole header itself, in the app too: a theme with
+ * a header of its own. The bar is told it is covered for as long as that lasts,
+ * which every build that has the bar understands, so it needs no release.
+ */
+let aside = false;
+
+export function setNativeHeaderAside(next: boolean): void {
+  if (aside === next) return;
+  aside = next;
+  if (!isNativeHeaderAvailable()) return;
+  // Covered, but by the page itself: the status bar's ink is the page's.
+  if (aside) sendHeaderState({ covered: true, coverAppearance: coverPaint ?? pageAppearance }, undefined);
+  else sendHeaderState({ covered: isPageCovered(document.body) }, undefined);
+  window.dispatchEvent(new Event(NATIVE_HEADER_EVENT));
+}
+
+/**
  * Is the native bar on screen right now?
  *
  * The web header row reads this to decide whether to draw itself.
  */
 export function isNativeHeaderEnabled(): boolean {
   const w = win();
-  return w?.homecastNativeHeaderAvailable === true && w?.homecastNativeHeaderEnabled === true;
+  return !aside && w?.homecastNativeHeaderAvailable === true && w?.homecastNativeHeaderEnabled === true;
 }
 
 /**
@@ -425,8 +442,9 @@ export function publishHeaderState(state: NativeHeaderState): boolean {
   if (state.currentHomeId !== undefined) message.currentHomeId = state.currentHomeId;
   if (state.menu !== undefined) message.menu = state.menu;
   if (appearance !== undefined) message.appearance = appearance;
-  if (state.covered !== undefined) message.covered = state.covered;
+  if (state.covered !== undefined) message.covered = aside || state.covered;
   if (state.coverAppearance !== undefined) message.coverAppearance = state.coverAppearance;
+  else if (aside && appearance !== undefined) message.coverAppearance = appearance;
   if (state.dimmed !== undefined) message.dimmed = state.dimmed;
   if (state.navigation !== undefined) message.navigation = state.navigation;
 
@@ -442,8 +460,10 @@ function sendHeaderState(state: NativeHeaderState, appearance: 'dark' | 'light' 
   if (!isNativeHeaderAvailable()) return;
   const message: Record<string, unknown> = { action: 'header.setState' };
   if (appearance !== undefined) message.appearance = appearance;
-  if (state.covered !== undefined) message.covered = state.covered;
+  if (state.covered !== undefined) message.covered = aside || state.covered;
   if (state.coverAppearance !== undefined) message.coverAppearance = state.coverAppearance;
+  // A cover closing hands the status bar back to the page.
+  else if (aside && appearance !== undefined) message.coverAppearance = appearance;
   if (state.dimmed !== undefined) message.dimmed = state.dimmed;
   post(message);
 }

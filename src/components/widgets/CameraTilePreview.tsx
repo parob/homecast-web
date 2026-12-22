@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { HomeKitAccessory } from '@/lib/graphql/types';
-import { describeCaptureAge } from '@/lib/camera-snapshot';
+import { describeCaptureAge, shortCaptureAge } from '@/lib/camera-snapshot';
+import { useAppTheme } from '@/contexts/ThemeContext';
 import { useCameraSnapshot } from '@/hooks/useCameraSnapshot';
 
 /** Full bleed is a still, never a claim that the camera is streaming live. */
 export function CameraTilePreview({ accessory, paused = false }: { accessory: HomeKitAccessory; paused?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  const appleHome = useAppTheme() === 'apple-home';
   const [visible, setVisible] = useState(false);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -41,7 +43,7 @@ export function CameraTilePreview({ accessory, paused = false }: { accessory: Ho
         says the age, never "Live" — that is the open view's word. */}
     <div data-camera-tile-caption className="pointer-events-none relative z-10 flex h-[22px] min-w-0 max-w-full shrink items-center truncate rounded-full bg-black/45 px-2 text-[11px] font-semibold leading-none text-white backdrop-blur-md"
       aria-label={caption} title={`${caption}${picture?.capturedAt ? ` · ${picture.capturedAt}` : ''}`}>
-      {age ? <time dateTime={picture?.capturedAt}>{age}</time> : status.kind === 'error' ? 'Unavailable' : 'Waiting'}
+      {age ? <time dateTime={picture?.capturedAt}>{appleHome && picture?.capturedAt ? shortCaptureAge(picture.capturedAt, now) : age}</time> : status.kind === 'error' ? 'Unavailable' : 'Waiting'}
     </div>
   </>;
 }

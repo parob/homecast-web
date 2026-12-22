@@ -1,3 +1,4 @@
+import { useAppTheme } from '@/contexts/ThemeContext';
 import React, { memo } from 'react';
 import { intensityFrom } from '@/lib/widget-tint';
 import { Speaker, Volume2, VolumeX, Volume1 } from 'lucide-react';
@@ -46,13 +47,14 @@ export const SpeakerWidget: React.FC<WidgetProps> = memo(({
   const VolumeIcon = isMuted ? VolumeX : volume > 50 ? Volume2 : Volume1;
   const hasControls = volumeChar?.isWritable;
 
-  const showHero = expanded && !compact && !!volumeChar?.isWritable && !isMuted;
+  const appleHome = useAppTheme() === 'apple-home';
+  const showHero = expanded && !compact && !!volumeChar?.isWritable && (!isMuted || appleHome);
 
   return (
     <WidgetCard
       hero={showHero ? (
         <VerticalSlider
-          value={volume}
+          value={isMuted ? 0 : volume}
           min={volumeChar.characteristic?.minValue ?? 0}
           max={volumeChar.characteristic?.maxValue ?? 100}
           step={volumeChar.characteristic?.stepValue ?? 5}

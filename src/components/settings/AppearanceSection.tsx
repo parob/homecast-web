@@ -2,6 +2,7 @@ import { SETTINGS_PAGE_META } from '@/lib/settings-nav';
 import {
   TAB_BAR_MODES, TAB_BAR_MODE_HINTS, TAB_BAR_MODE_LABELS, type TabBarMode,
 } from '@/lib/tab-bar-mode';
+import { APP_THEMES, APP_THEME_LABELS, type AppTheme } from '@/lib/app-theme';
 import {
   SaveError, SettingsGroup, SettingsPageHeader, SettingsRow, SettingsSegmented, SettingsSwitchRow, useSettingsLayout,
 } from './kit';
@@ -9,6 +10,8 @@ import {
 type TextSize = 'small' | 'medium' | 'large';
 
 interface AppearanceSectionProps {
+  theme: AppTheme;
+  changeTheme: (theme: AppTheme) => void;
   fontSize: TextSize;
   changeFontSize: (size: TextSize) => void;
   compactMode: boolean;
@@ -38,6 +41,8 @@ const TEXT_SIZES = [
   { value: 'large', label: 'Large' },
 ] as const;
 
+const THEME_OPTIONS = APP_THEMES.map(theme => ({ value: theme, label: APP_THEME_LABELS[theme] }));
+
 const TAB_BAR_OPTIONS = TAB_BAR_MODES.map(mode => ({ value: mode, label: TAB_BAR_MODE_LABELS[mode] }));
 
 /**
@@ -55,6 +60,8 @@ const TAB_BAR_OPTIONS = TAB_BAR_MODES.map(mode => ({ value: mode, label: TAB_BAR
  * the page's width is a browser window's.
  */
 export function AppearanceSection({
+  theme,
+  changeTheme,
   fontSize,
   changeFontSize,
   compactMode,
@@ -85,6 +92,15 @@ export function AppearanceSection({
       <SettingsPageHeader title={SETTINGS_PAGE_META.appearance.label} />
       <SettingsGroup id="appearance">
         <SettingsRow
+          title="Theme"
+          control={(
+            <>
+              {settingSaveError === 'theme' && <SaveError />}
+              <SettingsSegmented ariaLabel="Theme" value={theme} options={THEME_OPTIONS} onChange={changeTheme} />
+            </>
+          )}
+        />
+        <SettingsRow
           title="Text size"
           control={(
             <>
@@ -93,12 +109,15 @@ export function AppearanceSection({
             </>
           )}
         />
-        <SettingsSwitchRow
-          title="Compact tiles"
-          checked={compactMode}
-          onChange={toggleCompactMode}
-          failed={settingSaveError === 'compactMode'}
-        />
+        {/* Apple Home has one size of tile, so there is nothing to choose. */}
+        {theme !== 'apple-home' && (
+          <SettingsSwitchRow
+            title="Compact tiles"
+            checked={compactMode}
+            onChange={toggleCompactMode}
+            failed={settingSaveError === 'compactMode'}
+          />
+        )}
         {phone && (
           <SettingsRow
             title="Tab bar"

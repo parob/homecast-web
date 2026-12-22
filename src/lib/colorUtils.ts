@@ -271,6 +271,8 @@ export const PRESET_GRADIENTS: Record<string, string> = {
   'gradient-coral': 'radial-gradient(at 70% 70%, #f97316 0%, transparent 55%), radial-gradient(at 20% 30%, #c084b8 0%, transparent 55%), radial-gradient(at 80% 20%, #e88ea0 0%, transparent 50%), linear-gradient(135deg, #d47a8e 0%, #cf8a6e 100%)',
   'gradient-lagoon': 'radial-gradient(at 30% 80%, #0d9488 0%, transparent 55%), radial-gradient(at 70% 20%, #5b8ac4 0%, transparent 60%), radial-gradient(at 80% 70%, #6ea5b8 0%, transparent 50%), linear-gradient(180deg, #4a7ea5 0%, #3a9a8e 100%)',
   'gradient-dusk': 'radial-gradient(at 80% 30%, #818cf8 0%, transparent 55%), radial-gradient(at 20% 60%, #c084b8 0%, transparent 55%), radial-gradient(at 50% 90%, #5b6daa 0%, transparent 50%), linear-gradient(135deg, #6a5d9e 0%, #8878b5 100%)',
+  // The Apple Home theme's default: our own mix, not Apple's picture.
+  'gradient-home': 'radial-gradient(at 68% 0%, #ad992a 0%, transparent 18%), radial-gradient(at 94% 2%, #98c069 0%, transparent 45%), radial-gradient(at 77% 74%, #a46d6f 0%, transparent 27%), radial-gradient(at 43% 0%, #325a48 0%, transparent 67%), radial-gradient(at 100% 86%, #9bb1c0 0%, transparent 31%), radial-gradient(at 33% 100%, #0a4242 0%, transparent 22%), radial-gradient(at 90% 57%, #a46197 0%, transparent 32%), radial-gradient(at 42% 38%, #5edaf0 0%, transparent 43%), linear-gradient(180deg, #0090ff 0%, #444e44 100%)',
   'gradient-rose': 'radial-gradient(at 70% 80%, #d48a6e 0%, transparent 50%), radial-gradient(at 20% 30%, #c27090 0%, transparent 55%), radial-gradient(at 80% 20%, #e0a0a0 0%, transparent 50%), linear-gradient(135deg, #c87888 0%, #d49888 100%)',
 };
 

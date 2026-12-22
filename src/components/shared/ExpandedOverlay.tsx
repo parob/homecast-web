@@ -8,10 +8,12 @@ const BACKDROP_DRAG_DISMISS_PX = 10;
 const BACKGROUND_SCROLL_DISMISS_PX = 40;
 import { useBackgroundContext } from '@/contexts/BackgroundContext';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { useAppleMac } from '@/hooks/useAppleMac';
 import { overlayScrim } from '@/lib/overlay-scrim';
 import { EdgeSampleSlivers } from '@/components/shared/EdgeSampleSlivers';
 import { registerPanelElevation } from '@/lib/overlay-elevation';
 import { useOverlayViewport } from '@/hooks/useOverlayViewport';
+import { useAppTheme } from '@/contexts/ThemeContext';
 
 export interface ExpandedOverlayProps {
   isExpanded: boolean;
@@ -70,7 +72,8 @@ export function dismissExpandedOverlays(): void {
 // Carries the caller's elevation down to nested overlays. Portals preserve React
 // context, so a per-accessory overlay opened from inside an already-open group
 // overlay stacks above it instead of dropping back to the dashboard default.
-const OverlayZContext = createContext<number | null>(null);
+/** The level an overlay opened from inside starts at. A dialog that holds tiles provides its own. */
+export const OverlayZContext = createContext<number | null>(null);
 const OverlayWidthContext = createContext<React.Dispatch<React.SetStateAction<number | undefined>> | null>(null);
 const OverlayCloseContext = createContext<(() => void) | undefined>(undefined);
 
@@ -107,6 +110,14 @@ const TOP_OFFSET = 16;
 // bottom too. Also the assumption the height cap is built on: a panel may be as
 // tall as it would fit *here*, wherever it currently sits.
 const MIN_TOP = 8;
+
+/** Where the Home app on a Mac puts an opened card: under the bar, clear of the window's edge. */
+const MAC_CARD_TOP = 63;
+const MAC_CARD_EDGE = 9;
+/** Over its tile, a touch to the right, as measured. */
+function macCardLeft(tile: DOMRect, width: number): number {
+  return Math.max(MAC_CARD_EDGE, Math.min(tile.left + tile.width / 2 + 12 - width / 2, window.innerWidth - width - MAC_CARD_EDGE));
+}
 // How long after a resize a pointer-leave is treated as the panel having moved
 // rather than the user having left.
 const RESIZE_GRACE_MS = 600;
@@ -180,7 +191,7 @@ const getOverlayPositionAndCoords = (element: HTMLElement | null, overlayWidth: 
   return { position, x, y: widgetTopY };
 };
 
-export const ExpandedOverlay: React.FC<ExpandedOverlayProps> = ({ isExpanded, onClose, onMouseEnter, onMouseLeave, width, zIndex, bottomInset = 0, centred = false, children }) => {
+export const ExpandedOverlay: React.FC<ExpandedOverlayProps> = ({ isExpanded, onClose, onMouseEnter, onMouseLeave: onLeave, width, zIndex, bottomInset = 0, centred = false, children }) => {
   const inheritedZ = useContext(OverlayZContext);
   const baseZ = zIndex ?? inheritedZ ?? DEFAULT_Z;
 
@@ -234,13 +245,21 @@ export const ExpandedOverlay: React.FC<ExpandedOverlayProps> = ({ isExpanded, on
   const onMouseLeaveRef = useRef<(() => void) | undefined>(undefined);
   const isPointerOutsideRef = useRef<(x: number, y: number) => boolean>(() => true);
   const { isDarkBackground } = useBackgroundContext();
-  const isMobile = useIsMobile();
+  const appleMac = useAppleMac();
+  const isMobile = useIsMobile() && !appleMac;
   const viewport = useOverlayViewport(isExpanded);
+  // The Home app opens an accessory as a card in the middle of the window that
+  // grows out of the tile, so there the tile gives the motion and not the place.
+  const appleHome = useAppTheme() === 'apple-home';
+  // The Home app's card stays until it is dismissed. Its sheets also sit beside
+  // it, so reaching for one is leaving the card.
+  const onMouseLeave = appleHome ? undefined : onLeave;
+  const [tileBox, setTileBox] = useState<{ x: number; y: number; width: number } | null>(null);
 
   // Clamp before the position math so narrow viewports get correct alignment,
   // not just a squeezed panel.
   const requestedWidth = width ?? contentWidth ?? (isMobile !== false ? PORTRAIT_WIDTH : LANDSCAPE_WIDTH);
-  const effectiveWidth = Math.min(requestedWidth, viewport.width - 32);
+  const effectiveWidth = Math.min(requestedWidth, viewport.width - (appleHome ? 16 + PADDING * 2 : 32));
 
   // Handle open/close state transitions
   useEffect(() => {
@@ -256,10 +275,10 @@ export const ExpandedOverlay: React.FC<ExpandedOverlayProps> = ({ isExpanded, on
         setIsClosing(false);
         setReady(false);
         setSettled(false);
-      }, 150); // Match animation duration
+      }, appleHome ? 260 : 150); // Match animation duration
       return () => clearTimeout(timeout);
     }
-  }, [isExpanded, shouldRender]);
+  }, [isExpanded, shouldRender, appleHome]);
 
   // Arm the glide once the panel has arrived, not the moment it starts to.
   useEffect(() => {
@@ -284,8 +303,15 @@ export const ExpandedOverlay: React.FC<ExpandedOverlayProps> = ({ isExpanded, on
     const parent = parentRef.current?.parentElement ?? null;
     if (!parent) return;
     const anchored = getOverlayPositionAndCoords(parent, effectiveWidth);
-    const pos = centred ? 'center' as const : anchored.position;
-    const x = centred
+    const middle = centred || appleHome;
+    if (appleHome) {
+      const tile = parent.getBoundingClientRect();
+      setTileBox({ x: tile.left + tile.width / 2, y: tile.top + tile.height / 2, width: tile.width });
+    }
+    const pos = middle ? 'center' as const : anchored.position;
+    const x = appleMac
+      ? macCardLeft(parent.getBoundingClientRect(), effectiveWidth) - PADDING
+      : middle
       ? Math.max(0, (window.innerWidth - (effectiveWidth + PADDING * 2)) / 2)
       : anchored.x;
     const y = anchored.y;
@@ -297,7 +323,7 @@ export const ExpandedOverlay: React.FC<ExpandedOverlayProps> = ({ isExpanded, on
     setPosition(pos);
     setCoords({ x, y });
     coordsRef.current = { x, y };
-  }, [effectiveWidth, centred]);
+  }, [effectiveWidth, centred, appleHome, appleMac]);
 
   // Calculate position on mount, before animation
   useLayoutEffect(() => {
@@ -661,7 +687,17 @@ export const ExpandedOverlay: React.FC<ExpandedOverlayProps> = ({ isExpanded, on
   const lowestTop = viewportH && panelHeight
     ? viewport.top + viewportH - panelHeight - PADDING * 2 - MIN_TOP - bottomInset - viewport.safeBottom
     : anchoredTop;
-  const top = Math.max(minTop, Math.min(anchoredTop, Math.max(minTop, lowestTop)));
+  const top = appleMac && tileBox
+    // Beside its tile, between the bar and the window's edge.
+    ? Math.max(MAC_CARD_TOP, Math.min(tileBox.y - panelHeight / 2, viewportH - bottomInset - panelHeight - MAC_CARD_EDGE)) - PADDING
+    : appleHome
+    ? Math.max(minTop, viewport.top + (viewportH - bottomInset - panelHeight - PADDING * 2) / 2)
+    : Math.max(minTop, Math.min(anchoredTop, Math.max(minTop, lowestTop)));
+
+  // The Home app's card grows out of its tile, and goes back into it.
+  const growFrom = tileBox
+    ? `translate(${tileBox.x - (coords.x + PADDING + effectiveWidth / 2)}px, ${tileBox.y - (top + PADDING + panelHeight / 2)}px) scale(${Math.min(0.9, Math.max(0.2, tileBox.width / effectiveWidth))})`
+    : 'scale(0.9)';
 
   /**
    * How tall the panel may be before it has to scroll.
@@ -689,7 +725,9 @@ export const ExpandedOverlay: React.FC<ExpandedOverlayProps> = ({ isExpanded, on
    * Anchoring the cap to MIN_TOP breaks the loop: the ceiling is a constant of
    * the viewport, the panel grows into it, and `top` glides up to meet it.
    */
-  const maxPanelHeight = viewportH
+  const maxPanelHeight = viewportH && appleMac
+    ? Math.max(0, viewportH - MAC_CARD_TOP - MAC_CARD_EDGE - bottomInset)
+    : viewportH
     ? Math.max(0, viewportH - MIN_TOP - PADDING * 2 - MIN_TOP - bottomInset - viewport.safeTop - viewport.safeBottom)
     : undefined;
 
@@ -737,7 +775,7 @@ export const ExpandedOverlay: React.FC<ExpandedOverlayProps> = ({ isExpanded, on
             // with it. The scrim needs no measurement, so it paints at once.
             // Interactivity still waits, so the close animation cannot eat the
             // next tap.
-            className={`fixed-full-screen ${overlayScrim(isDarkBackground)} transition-opacity duration-fast ease-standard ${
+            className={`fixed-full-screen ${appleHome ? 'bg-black/25' : overlayScrim(isDarkBackground)} transition-opacity duration-fast ease-standard ${
               isClosing ? 'opacity-0' : 'opacity-100'
             } ${ready && !isClosing ? 'pointer-events-auto' : 'pointer-events-none'}`}
           />
@@ -800,12 +838,13 @@ export const ExpandedOverlay: React.FC<ExpandedOverlayProps> = ({ isExpanded, on
                 // repeatedly would reflow every control inside it on each
                 // frame, and the glass is already handled by fading its own
                 // layer separately (see below).
-                className={`relative max-w-[calc(100vw-2rem)] rounded-2xl overflow-visible cursor-default transition-transform duration-base ease-standard ${
+                className={`relative ${appleHome ? 'ah-card' : 'max-w-[calc(100vw-2rem)] rounded-2xl transition-transform duration-base ease-standard'} overflow-visible cursor-default ${
                   ready && !isClosing
                     ? 'scale-100'
-                    : 'scale-[0.82]'
+                    : appleHome ? '' : 'scale-[0.82]'
                 }`}
-                style={{ transformOrigin, width: effectiveWidth, maxHeight: maxPanelHeight }}
+                style={{ transformOrigin: appleHome ? 'center' : transformOrigin, width: effectiveWidth, maxHeight: maxPanelHeight, ...(appleHome && (!ready || isClosing) ? { transform: growFrom } : {}) }}
+                data-closing={isClosing ? '' : undefined}
                 onClick={(e) => {
                   if (e.target === e.currentTarget) {
                     e.stopPropagation();
@@ -814,8 +853,8 @@ export const ExpandedOverlay: React.FC<ExpandedOverlayProps> = ({ isExpanded, on
                 }}
               >
                 {/* Blur background layer - animates independently to avoid breaking children's backdrop-blur */}
-                <div className={`absolute inset-0 rounded-2xl shadow-xl transition-opacity duration-fast ease-standard ${
-                  isDarkBackground ? 'material-thin-dark' : 'material-thin shadow-black/10'
+                <div className={`absolute inset-0 transition-opacity duration-fast ease-standard ${
+                  appleHome ? 'ah-glass' : isDarkBackground ? 'rounded-2xl shadow-xl material-thin-dark' : 'rounded-2xl shadow-xl material-thin shadow-black/10'
                 } ${
                   ready && !isClosing ? 'opacity-100' : 'opacity-0'
                 }`} />

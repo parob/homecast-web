@@ -2,6 +2,7 @@ import React, { memo } from 'react';
 import { Warehouse, ChevronUp, ChevronDown } from 'lucide-react';
 import { CircleControl } from './shared';
 import { Button } from '@/components/ui/button';
+import { useAppTheme } from '@/contexts/ThemeContext';
 import { WidgetCard } from './WidgetCard';
 import { WidgetProps } from './types';
 import { GARAGE_WORDS, garageStateOf } from './shared/garageState';
@@ -59,6 +60,7 @@ export const GarageDoorWidget: React.FC<WidgetProps> = memo(({
     : isUnknown || isClosed ? { value: word }
     : { value: partOpen ? `${Math.round(openness!)}%` : word, detail: partOpen ? 'open' : undefined, alert: 'warn' };
 
+  const appleHome = useAppTheme() === 'apple-home';
   const showHero = !!expanded && !compact;
 
   return (
@@ -121,7 +123,8 @@ export const GarageDoorWidget: React.FC<WidgetProps> = memo(({
           This door can be seen here but not controlled.
         </p>
       )}
-      {control && (
+      {/* The slab is the whole control there, unless one press can't say it. */}
+      {control && !(appleHome && showHero && !isUnknown && !partOpen) && (
         <div className="space-y-4">
           {/* Visual garage door indicator */}
           <div className="relative h-24 bg-muted rounded-lg overflow-hidden border-4 border-muted-foreground/20">

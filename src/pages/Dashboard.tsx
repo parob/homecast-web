@@ -1,3 +1,12 @@
+import { useHomeCamerasEnabled } from '@/hooks/useHomeCamerasEnabled';
+import { ThemeContext, useAppTheme } from '@/contexts/ThemeContext';
+import { AppleSideMenu, AppleMenuRow, AppleMenuSection } from '@/components/apple-home/AppleSideMenu';
+import { AppleChips } from '@/components/apple-home/AppleChips';
+import { AppleTabBar } from '@/components/apple-home/AppleTabBar';
+import { pageTransition, type PageMotion } from '@/lib/page-transition';
+import { AutomationSolidGlyph, HomeSolidGlyph, RoomGlyph, HomeGlyph } from '@/components/apple-home/glyphs';
+import { APPLE_CATEGORIES, APPLE_CATEGORY_LABELS, APPLE_MENU_CATEGORIES, APPLE_VIEW_LABELS, appleCategoryOf, appleChips, isAppleCategory, isAppleView, type AppleCategory, type AppleView } from '@/lib/apple-categories';
+import { DEFAULT_APP_THEME, normalizeAppTheme, themeWallpaper, type AppTheme, APPLE_MENU_MIN_WIDTH } from '@/lib/app-theme';
 import { useHeadingVisibility } from '@/hooks/useHeadingVisibility';
 import React, { useState, useMemo, useCallback, useEffect, useLayoutEffect, useRef, useTransition } from 'react';
 import { createPortal } from 'react-dom';
@@ -127,6 +136,15 @@ const HOME_LEVEL_ROOM = '\u0000home-level';
  * bucket (and SCENES_CONTEXT_ID for what it stores) keeps it apart.
  */
 const SCENES_ROW = '\u0000scenes';
+/** The Apple Home theme's row of cameras. Never arranged, so it stores nothing. */
+const CAMERAS_ROW = '\u0000cameras';
+/** The sections of a room's page in the Apple Home theme. A NUL, as above: no room can be called this. */
+const appleSectionKey = (category: AppleCategory | null) => `\u0000section-${category ?? 'other'}`;
+const APPLE_SECTION_LABELS = new Map<string, string>([
+  ...APPLE_CATEGORIES.map(c => [appleSectionKey(c), APPLE_CATEGORY_LABELS[c]] as const),
+  [appleSectionKey(null), 'Other'],
+]);
+const APPLE_SECTION_KEYS = [...APPLE_SECTION_LABELS.keys()];
 
 /**
  * The shelf's id for anything that persists — item order, hidden groups and
@@ -336,6 +354,9 @@ import { switchEnvironment, stagingServerIsUp } from '@/lib/environment-switch';
 import { useStagingWake } from '@/hooks/useStagingWake';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { useIsMobile, useMinWidth, useIsPhone } from '@/hooks/use-mobile';
+import { setNativeHeaderAside } from '@/native/native-header';
+import { HomeBehind, homeShapes, type HomeShape } from '@/components/apple-home/HomeBehind';
+import { useAppleMac, useMediaMatch } from '@/hooks/useAppleMac';
 import { useEdgeSwipeOpen } from '@/hooks/useDrawerSwipe';
 import { CollectionList, CollectionDetail } from '@/components/collections';
 import { ADD_TO_COLLECTION_LABEL } from '@/components/collections/CollectionDetail';
@@ -557,6 +578,9 @@ const SidebarPageRow: React.FC<{
   </button>
 );
 
+/** The Home app's bar on an iPhone, below the status bar: 44 of buttons and 10 of air. */
+const APPLE_PHONE_BAR = 54;
+
 const SortableRoomItem: React.FC<SortableRoomItemProps> = ({ room, isSelected, hideAccessoryCounts, onSelect, isHiddenUi, onToggleVisibility, pinTab, isDarkBackground, dragDisabled, disableContextMenu, editMode, touchMode }) => {
   const {
     attributes,
@@ -579,7 +603,8 @@ const SortableRoomItem: React.FC<SortableRoomItemProps> = ({ room, isSelected, h
      `opacity`, and an inline style beats the stylesheet, so a rule that set
      opacity out there would simply never apply. */
   const hiddenItemMark = isHiddenUi ? { 'data-hidden-item': 'true' } : {};
-  const RoomIcon = getRoomIcon(room.name);
+  // Apple Home gives every room the same icon.
+  const RoomIcon = useAppTheme() === 'apple-home' ? RoomGlyph : getRoomIcon(room.name);
 
   const wiggleOffset = editMode ? { '--wiggle-offset': `${(room.id.charCodeAt(0) % 5) * 0.05}deg` } as React.CSSProperties : undefined;
 
@@ -1036,7 +1061,6 @@ const Dashboard = () => {
   const ManagedRelayDashboard = _cloud?.ManagedRelayDashboard ?? null;
 
   // Check if mobile viewport
-  const isMobile = useIsMobile();
   // Room for Agent's own column beside the page, and whether there is enough
   // of it for the panel's full width; see lib/agent-launch.
   const agentFits = useMinWidth(AGENT_DOCK_MIN_WIDTH);
@@ -1069,8 +1093,6 @@ const Dashboard = () => {
   const leftMenuRef = useCallback((el: HTMLElement | null) => { leftMenuEl.current = el; observeLayout(); }, [observeLayout]);
   useEffect(() => () => layoutObserver.current?.disconnect(), []);
   const agentRoomy = agentPaneIsRoomy({ windowRoomy: agentWindowRoomy, rowWidth: layoutRoom?.row ?? null, menuWidth: layoutRoom?.menu ?? 0 });
-  // Turned sideways an iPhone is wider than the md: breakpoint — see useIsPhone.
-  const isPhone = useIsPhone();
   // Router hooks for admin panel
   const location = useLocation();
   const navigate = useNavigate();
@@ -1082,6 +1104,10 @@ const Dashboard = () => {
   // on mount; `leftMenuHidden`, further down, is what the layout obeys.
   const [leftMenuHiddenPref, setLeftMenuHiddenPref] = useState(readLeftMenuHidden);
   const setLeftMenuHidden = useCallback((hidden: boolean) => {
+    // The Apple Home theme's menu slides (index.css): only when it is asked to,
+    // never as the page loads.
+    document.documentElement.dataset.ahMenu = '';
+    setTimeout(() => { delete document.documentElement.dataset.ahMenu; }, 450);
     setLeftMenuHiddenPref(hidden);
     writeLeftMenuHidden(hidden);
   }, []);
@@ -1442,7 +1468,12 @@ const Dashboard = () => {
   // Track which individual widget is expanded (for click-to-expand in compact mode)
   const [expandedWidgetId, setExpandedWidgetId] = useState<string | null>(null);
   // All user settings - loaded from backend, defaults applied until loaded
-  const [compactMode, setCompactModeRaw] = useState<boolean>(true);
+  const [compactSetting, setCompactModeRaw] = useState<boolean>(true);
+  /** The look the app wears on this device. */
+  const [theme, setTheme] = useState<AppTheme>(DEFAULT_APP_THEME);
+  // Apple Home has one size of tile. The person's own choice is kept, and is
+  // what gets saved, so going back to Homecast finds it as it was.
+  const compactMode = compactSetting || theme === 'apple-home';
   /** How the pinned tab bar draws itself. */
   const [tabBarMode, setTabBarMode] = useState<TabBarMode>(DEFAULT_TAB_BAR_MODE);
   const [isCompactModeTransitioning, startCompactModeTransition] = useTransition();
@@ -2060,8 +2091,24 @@ const Dashboard = () => {
   // them: those are ids of things HomeKit or the user made, this is a fixed
   // destination. It only counts while nothing more specific is selected, so
   // the many places that set a room directly do not each have to know about it.
-  const [homeView, setHomeView] = useState<'automations' | null>(() =>
-    automationsOffered && !urlCollectionId && searchParams.get('view') === 'automations' ? 'automations' : null);
+  const [homeView, setHomeView] = useState<'automations' | AppleView | null>(() => {
+    const view = searchParams.get('view');
+    if (urlCollectionId) return null;
+    if (view === 'automations') return automationsOffered ? view : null;
+    return isAppleView(view) ? view : null;
+  });
+  // The Apple Home theme's Climate, Lights, Security and Speakers pages: the
+  // home's rooms, with only that category in them.
+  const appleTheme = theme === 'apple-home';
+  // On a Mac that theme keeps its one design in a narrow window too.
+  const appleMac = useAppleMac(theme);
+  const isMobile = useIsMobile() && !appleMac;
+  // Turned sideways an iPhone is wider than the md: breakpoint — see useIsPhone.
+  const isPhone = useIsPhone() && !appleMac;
+  // …and there its side menu gives way to the tab bar.
+  const appleNarrow = !useMinWidth(APPLE_MENU_MIN_WIDTH) && appleMac;
+  const appleView = appleTheme && isAppleView(homeView)
+    && !!selectedHomeId && !selectedRoomId && !selectedCollectionId ? homeView : null;
   const automationsView = homeView === 'automations'
     && !!selectedHomeId && !selectedRoomId && !selectedCollectionId;
   // Going anywhere more specific leaves the page. Without this, picking a room
@@ -2078,6 +2125,30 @@ const Dashboard = () => {
     setHomeView('automations');
     updateUrlParams({ room: null, view: 'automations' });
   }, [updateUrlParams]);
+
+  const openAppleView = useCallback((view: AppleView) => {
+    setSelectedRoomId(null);
+    localStorage.removeItem('homecast-selected-room');
+    setHomeView(view);
+    updateUrlParams({ room: null, view });
+  }, [updateUrlParams]);
+
+  /**
+   * Whether this page has a way back in the bar: one opened from a heading on
+   * the home ("Scenes ›"), or a category picked in the side menu. A category
+   * opened from its capsule has none — pressing the capsule again is the way back.
+   */
+  const [applePushed, setApplePushed] = useState(false);
+  /** The home a category was opened from, which stays behind its page. */
+  const [homeBehind, setHomeBehind] = useState<HomeShape[]>([]);
+  const onAppleHome = appleTheme && !!selectedHomeId && !selectedRoomId && !selectedCollectionId && !homeView;
+  /** Changes page with the Home app's motion, in its theme. No motion: a side menu simply changes it. */
+  const go = useCallback((change: () => void, motion?: PageMotion) => {
+    const behind = motion !== 'chip' && motion !== 'menu' ? [] : onAppleHome ? homeShapes() : null;
+    const move = () => { if (behind) setHomeBehind(behind); setApplePushed(motion === 'push' || motion === 'menu'); change(); };
+    if (appleTheme && motion) pageTransition(move, motion); else move();
+  }, [appleTheme, onAppleHome]);
+  const pushed = appleTheme && applePushed && !!(selectedRoomId || appleView);
 
   // Background settings dialog state
   const [backgroundSettingsOpen, setBackgroundSettingsOpen] = useState(false);
@@ -2696,6 +2767,7 @@ const Dashboard = () => {
         // Read per-device display settings (falls back to legacy flat fields for migration)
         const display = getDeviceSettings(parsed, getDeviceId());
         if (typeof display.compactMode === 'boolean') setCompactModeRaw(display.compactMode);
+        setTheme(normalizeAppTheme(display.theme));
         if (display.tabBarMode !== undefined) setTabBarMode(normalizeTabBarMode(display.tabBarMode));
         if (typeof display.hideInfoDevices === 'boolean') setHideInfoDevices(display.hideInfoDevices);
         if (typeof display.hideAccessoryCounts === 'boolean') setHideAccessoryCounts(display.hideAccessoryCounts);
@@ -2892,7 +2964,7 @@ const Dashboard = () => {
 
     // Current device display state
     const currentDeviceSettings = {
-      compactMode, tabBarMode, hideInfoDevices, hideAccessoryCounts, layoutMode,
+      compactMode: compactSetting, tabBarMode, theme, hideInfoDevices, hideAccessoryCounts, layoutMode,
       groupByRoom, iconStyle, fontSize, autoBackgrounds,
       fullWidth, showHomeStatus, pinnedTabs, lastView,
     };
@@ -2939,7 +3011,7 @@ const Dashboard = () => {
       }
       return false;
     }
-  }, [compactMode, tabBarMode, hideInfoDevices, hideAccessoryCounts, layoutMode, groupByRoom, iconStyle, fontSize, autoBackgrounds, fullWidth, showHomeStatus, homeOrder, roomOrderByHome, itemOrder, collectionItemOrder, pinnedTabs, visibility, includedAccessoryIds, includedServiceGroupIds, developerMode, sendActivityLogs, lastView, settingsData, updateSettingsMutation]);
+  }, [compactSetting, tabBarMode, theme, hideInfoDevices, hideAccessoryCounts, layoutMode, groupByRoom, iconStyle, fontSize, autoBackgrounds, fullWidth, showHomeStatus, homeOrder, roomOrderByHome, itemOrder, collectionItemOrder, pinnedTabs, visibility, includedAccessoryIds, includedServiceGroupIds, developerMode, sendActivityLogs, lastView, settingsData, updateSettingsMutation]);
 
   // Keep saveSettingsRef in sync so debouncedSaveLastView (defined early) can call it
   saveSettingsRef.current = saveSettings;
@@ -3536,6 +3608,13 @@ const Dashboard = () => {
   const edgeSwipeBackRef = useRef<() => void>(() => {});
   // The iOS native header has the screen (parob/homecast-cloud#120): the web
   // header row is hidden and the document, not an inner container, scrolls.
+  // The app's own bar has Homecast's look, so in this theme it stands aside and
+  // the page draws the Home app's. Said before the first paint of either.
+  useState(() => setNativeHeaderAside(appleTheme));
+  useLayoutEffect(() => {
+    setNativeHeaderAside(appleTheme);
+    return () => setNativeHeaderAside(false);
+  }, [appleTheme]);
   const nativeHeaderActive = useNativeHeaderActive();
   useEdgeSwipeOpen({
     // Under the native header the swipe is UIKit's own interactive pop (the
@@ -4495,6 +4574,18 @@ const Dashboard = () => {
     saveSettings({ compactMode: value }, 'compactMode');
   }, [saveSettings]);
 
+  const changeTheme = useCallback((next: AppTheme) => {
+    setTheme(next);
+    saveSettings({ theme: next }, 'theme');
+  }, [saveSettings]);
+
+  // The paint half of a theme is CSS, and menus and dialogs are portalled out
+  // of this tree, so the name goes on the document.
+  useLayoutEffect(() => {
+    document.documentElement.dataset.appTheme = theme;
+    return () => { delete document.documentElement.dataset.appTheme; };
+  }, [theme]);
+
   const changeTabBarMode = useCallback((mode: TabBarMode) => {
     setTabBarMode(mode);
     saveSettings({ tabBarMode: mode }, 'tabBarMode');
@@ -4899,6 +4990,55 @@ const Dashboard = () => {
     return grouped;
   }, [accessories, tileAccessories, rooms]);
 
+  /**
+   * The same rooms, as the Apple Home theme's page wants them: only one
+   * category on a category page, and on the home the cameras in a row of their
+   * own. A room's own page keeps its cameras.
+   */
+  const camerasEnabled = useHomeCamerasEnabled(selectedHomeId ?? undefined);
+  const viewByRoom = useMemo(() => {
+    if (!appleTheme || !groupByRoom) return accessoriesByRoom;
+    if (selectedRoomId) {
+      // A room's page is in sections too: its scenes, its cameras, then a
+      // heading for each category. A group goes where its first member does.
+      const lead = new Map(serviceGroups.flatMap(g => {
+        const first = accessories.find(a => g.accessoryIds.includes(a.id));
+        return first ? g.accessoryIds.map(id => [id, first] as const) : [];
+      }));
+      const name = rooms.find(r => r.id === selectedRoomId)?.name;
+      const sections: Record<string, HomeKitAccessory[]> = { [SCENES_ROW]: [], [CAMERAS_ROW]: [] };
+      for (const a of Object.values(accessoriesByRoom).flat()) {
+        if (a.roomId !== selectedRoomId && a.roomName !== name) continue;
+        const camera = camerasEnabled && !isCommunity && !!(a.camera?.snapshot || a.camera?.stream) && !isTileAccessory(a) && !lead.has(a.id);
+        const key = camera ? CAMERAS_ROW : appleSectionKey(isTileAccessory(a) ? null : appleCategoryOf(lead.get(a.id) ?? a));
+        (sections[key] ??= []).push(a);
+      }
+      return sections;
+    }
+    // Cameras in a hidden room stay hidden, and a grouped one is in its group's tile.
+    const hidden = new Set(hiddenRoomsOf(homeLayout?.visibility));
+    const inStrip = (a: HomeKitAccessory) => camerasEnabled && !isCommunity && !!(a.camera?.snapshot || a.camera?.stream)
+      && !isTileAccessory(a) && !groupedAccessoryIds.has(a.id) && !(a.roomId && hidden.has(a.roomId));
+    const cameras = Object.values(accessoriesByRoom).flat().filter(inStrip);
+    if (appleView === 'scenes') return { [SCENES_ROW]: [] };
+    if (appleView === 'cameras') return { [CAMERAS_ROW]: cameras };
+    if (appleView) {
+      return Object.fromEntries(Object.entries(accessoriesByRoom).filter(([name]) => name !== SCENES_ROW)
+        .map(([name, list]) => [name, list.filter(a => !isTileAccessory(a) && appleCategoryOf(a) === appleView)]));
+    }
+    if (!cameras.length) return accessoriesByRoom;
+    return {
+      ...Object.fromEntries(Object.entries(accessoriesByRoom).map(([name, list]) => [name, list.filter(a => !inStrip(a))])),
+      [CAMERAS_ROW]: cameras,
+    };
+  }, [accessoriesByRoom, accessories, serviceGroups, rooms, appleTheme, appleView, selectedRoomId, groupByRoom, camerasEnabled, homeLayout, groupedAccessoryIds]);
+  /** A room's page in the Apple Home theme, whose sections are categories. */
+  const appleRoomPage = appleTheme && groupByRoom && !!selectedRoomId;
+  const appleChipList = useMemo(() => appleTheme
+    ? appleChips(accessories, celsius => celsius.toFixed(1))
+    : [], [appleTheme, accessories]);
+  const appleMenuCategories = APPLE_MENU_CATEGORIES.filter(c => appleChipList.some(chip => chip.category === c));
+
   // Get service groups that have accessories in a specific room
   const getGroupsForRoom = useCallback((roomAccessories: HomeKitAccessory[]) => {
     const accessoryIds = new Set(roomAccessories.map(a => a.id));
@@ -5075,11 +5215,11 @@ const Dashboard = () => {
     const normalizeRoomId = (id: string) => id.toLowerCase().replace(/-/g, '');
 
     const entries = selectedRoomId
-      ? Object.entries(accessoriesByRoom).filter(([name, accs]) =>
+      ? appleRoomPage ? Object.entries(viewByRoom) : Object.entries(viewByRoom).filter(([name, accs]) =>
           rooms.some(room => room.id === selectedRoomId && room.name === name) || accs.some(a => a.roomId === selectedRoomId)
         )
-      : Object.entries(accessoriesByRoom).filter(([roomName]) => {
-          if (roomName === HOME_LEVEL_ROOM || roomName === SCENES_ROW) return true;
+      : Object.entries(viewByRoom).filter(([roomName]) => {
+          if (roomName === HOME_LEVEL_ROOM || roomName === CAMERAS_ROW || roomName === SCENES_ROW) return true;
           // Filter by visible rooms
           const room = rooms.find(r => r.name === roomName);
           return room ? visibleRoomIds.has(room.id) : true;
@@ -5097,8 +5237,11 @@ const Dashboard = () => {
         // The home's own sections lead: Scenes, then Whole home.
         if (aName === SCENES_ROW) return -1;
         if (bName === SCENES_ROW) return 1;
+        if (aName === CAMERAS_ROW) return -1;
+        if (bName === CAMERAS_ROW) return 1;
         if (aName === HOME_LEVEL_ROOM) return -1;
         if (bName === HOME_LEVEL_ROOM) return 1;
+        if (appleRoomPage) return APPLE_SECTION_KEYS.indexOf(aName) - APPLE_SECTION_KEYS.indexOf(bName);
         const aId = roomNameToId.get(aName);
         const bId = roomNameToId.get(bName);
         const aIdx = aId !== undefined ? orderMap.get(normalizeRoomId(aId)) : undefined;
@@ -5132,7 +5275,7 @@ const Dashboard = () => {
         return [roomName, sorted];
       });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedRoomId, accessoriesByRoom, rooms, sortedRooms, getAccessoryCategory, CATEGORY_ORDER, selectedHomeId, isRoomHidden, homeLayout, revealHiddenRooms, visibility, visibilityVersion]);
+  }, [selectedRoomId, appleRoomPage, viewByRoom, rooms, sortedRooms, getAccessoryCategory, CATEGORY_ORDER, selectedHomeId, isRoomHidden, homeLayout, revealHiddenRooms, visibility, visibilityVersion]);
 
   // Every visible accessory in the current view — what the summary row reads.
   // Memoised because both the Status pill and AreaSummary aggregate over it.
@@ -5666,7 +5809,22 @@ const Dashboard = () => {
    * Edit Layout bar keeps its 80 and, for the duration of the mode, overlaps
    * the title's margin, which is empty.
    */
-  const phoneBrowserPageTop = 10 + 40 - 10; // less the container's own 10px margin (`--band-gap`)
+  const phoneBrowserPageTop = appleTheme ? APPLE_PHONE_BAR : 10 + 40 - 10; // less the container's own 10px margin (`--band-gap`)
+
+  // The Home app's own tab bar, unless this person has pinned tabs of their own.
+  // On a Mac it stands in for the side menu, whenever that is not there.
+  const leftMenuHidden = leftMenuIsHidden({
+    // The Home app's shows whenever there is width for it. Having hidden
+    // Homecast's own is a choice about that one, kept for going back to it.
+    preference: appleTheme ? appleNarrow : leftMenuHiddenPref,
+    isMobile,
+    nativeHeaderActive,
+    hasContentAccess,
+    tourRunning: tutorialDemoActive,
+  });
+  const appleTabBar = appleTheme && !isShare && !!selectedHomeId && hasContentAccess
+    && (isPhone ? pinnedTabs.length === 0 : leftMenuHidden);
+  const hasBottomBar = appleTabBar || (isPhone && pinnedTabs.length > 0);
 
   /**
    * The band the scroller keeps clear at the bottom: room for the floating tab
@@ -5674,7 +5832,7 @@ const Dashboard = () => {
    * flush with the screen edge. On top of the safe-area inset, like the strips
    * below.
    */
-  const bottomBandHeight = (isPhone && pinnedTabs.length > 0 ? 72 : 16) + (shellScrolls ? 0 : debugDockHeight);
+  const bottomBandHeight = (hasBottomBar ? 72 : 16) + (shellScrolls ? 0 : debugDockHeight);
 
   /**
    * …and the heights of the two blur strips that float over those bands.
@@ -5700,7 +5858,7 @@ const Dashboard = () => {
    * `--scroll-scrim-size` reads these two.
    */
   const scrimTopHeight = editBarHeight + 24;
-  const scrimBottomHeight = isPhone && pinnedTabs.length > 0 ? 56 : 16;
+  const scrimBottomHeight = hasBottomBar ? 56 : 16;
 
   /** `inert` for the edit bar while it is parked off-screen. See its use. */
   const INERT = { inert: '' } as unknown as React.HTMLAttributes<HTMLDivElement>;
@@ -5842,6 +6000,8 @@ const Dashboard = () => {
     if (activeBackground && (activeBackground.type === 'preset' || activeBackground.type === 'custom')) {
       return activeBackground;
     }
+    const themePreset = themeWallpaper(theme);
+    if (themePreset) return { type: 'preset' as const, presetId: themePreset, blur: 0, brightness: 50 };
     // If auto backgrounds enabled and we have an entity ID, generate auto preset
     if (autoBackgrounds && currentEntityId) {
       const autoPresetId = getAutoPresetId(currentEntityId);
@@ -5854,10 +6014,21 @@ const Dashboard = () => {
     }
     // No background
     return activeBackground;
-  }, [activeBackground, autoBackgrounds, currentEntityId]);
+  }, [activeBackground, autoBackgrounds, currentEntityId, theme]);
 
   // Determine if there's an active background and if it's dark enough for light text
-  const { hasBackground, isDarkBackground, effectiveLuminance } = useBackgroundDarkness(displayedBackground, bgImageLuminance);
+  const { hasBackground, isDarkBackground: wallpaperIsDark, effectiveLuminance } = useBackgroundDarkness(displayedBackground, bgImageLuminance);
+  // The Home app's Automation page has no wallpaper: it is a plain page, and
+  // the side menu with it, light or dark as the Mac is.
+  const applePlain = appleMac && automationsView;
+  const systemDark = useMediaMatch('(prefers-color-scheme: dark)');
+  const isDarkBackground = applePlain ? systemDark : wallpaperIsDark;
+  useLayoutEffect(() => {
+    if (!applePlain) return;
+    const { dataset } = document.documentElement;
+    dataset.ahPlain = systemDark ? 'dark' : 'light';
+    return () => { delete dataset.ahPlain; };
+  }, [applePlain, systemDark]);
   // Agent sits beside the page on a window with room for it, and over it otherwise.
   const agentDocked = agentFits && !isMobile;
   const agentColumnOpen = agentDocked && agentOpen && agentAvailable;
@@ -6770,7 +6941,8 @@ const Dashboard = () => {
     // Create Scene, Add Room Group and Add Accessory, which were three of the
     // seven things this menu led with — and it is the first way to start an
     // automation that does not go through the list of existing ones.
-    section?.items.unshift(
+    // In the Apple Home theme it is the + beside this menu.
+    if (!appleTheme || nativeHeaderActive) section?.items.unshift(
       { id: 'home-create', label: 'Create', icon: Plus, symbol: 'plus', onSelect: () => setCreateOpen(true) },
     );
   }
@@ -6810,7 +6982,8 @@ const Dashboard = () => {
   // is one tap from a room as well as from the home: automations belong to the
   // whole home, and a room's section would read as that room's automations.
   // It goes to a page, as a room does — not a dialog over the dashboard.
-  if (automationsOffered && selectedHomeId && !selectedCollectionId && hasContentAccess) {
+  // Nor beside the Apple Home theme's side menu, which has its own row.
+  if (automationsOffered && selectedHomeId && !selectedCollectionId && hasContentAccess && !(appleTheme && (!isMobile || appleTabBar))) {
     generalItems.push({ id: 'automations', label: 'Automations', icon: Zap, symbol: 'bolt.badge.clock', tour: 'automations-menu-item', onSelect: openAutomations });
   }
   // One Edit, on every device: arrange, resize and hide, with hidden things
@@ -6851,6 +7024,21 @@ const Dashboard = () => {
   if (isAdmin && !isCommunity && AdminDashboard) {
     generalItems.push({ id: 'admin', label: 'Admin', icon: Server, symbol: 'server.rack', onSelect: () => navigate('/portal/admin') });
   }
+  // Apple Home's bar holds only + and ⋯, and ⋯ is where it keeps the other
+  // homes. Search and Agent join them there; the iOS native bar draws its own.
+  if (appleTheme && !nativeHeaderActive && hasContentAccess) {
+    generalItems.unshift({ id: 'search', label: 'Search', icon: Search, symbol: 'magnifyingglass', onSelect: () => { searchInitialKeyRef.current = ''; setSearchOpen(true); } });
+    if (agentAvailable && isMobile) generalItems.unshift({ id: 'agent', label: 'Agent', icon: AgentIcon, symbol: 'sparkles', onSelect: openAgent });
+  }
+  // With the side menu away its rooms and collections are here, where the Home
+  // app keeps its own on a phone.
+  if (appleTheme && (isMobile || leftMenuHidden)) {
+    const asItem = (icon: OverflowItem['icon'], symbol: string, onSelect: () => void) => (thing: { id: string; name: string }): OverflowItem => ({ id: thing.id, label: thing.name, icon, symbol, onSelect });
+    const roomItems = selectedHomeId ? visibleRooms.map(room => asItem(getRoomIcon(room.name), 'square.split.bottomrightquarter', () => go(() => handleSelectRoom(room.id)))(room)) : [];
+    if (roomItems.length > 0) overflowSections.push({ id: 'rooms', title: 'Rooms', items: roomItems });
+    const collectionItems = allCollections.map(collection => asItem(Folder, 'folder', () => go(() => handleSelectCollection(collection)))(collection));
+    if (collectionItems.length > 0) overflowSections.push({ id: 'collections', title: 'Collections', items: collectionItems });
+  }
   overflowSections.push({ id: 'general', items: generalItems });
   // Sign Out is in Settings → Account, where the rest of the account is. It
   // was also the last row of this menu, a step from Settings, for something
@@ -6884,7 +7072,7 @@ const Dashboard = () => {
   // text and hands over to the bar's title on scroll.
   const nativeHeading = selectedCollectionId
     ? (selectedCollection?.name || '')
-    : selectedRoomId ? (statusAreaName ?? '') : automationsView ? 'Automations' : '';
+    : selectedRoomId ? (statusAreaName ?? '') : automationsView ? 'Automations' : appleView ? APPLE_VIEW_LABELS[appleView] : '';
 
   // What the native bar should look like: light-on-dark whenever the page is.
   const nativeAppearance: 'dark' | 'light' = isDarkBackground ? 'dark' : 'light';
@@ -6934,19 +7122,15 @@ const Dashboard = () => {
   // The left menu hidden on a desktop: the column is gone, the header grows a
   // ☰ that brings it back, and the page's name becomes the switcher the way
   // it is on a phone, so changing room does not mean opening the menu first.
-  const leftMenuHidden = leftMenuIsHidden({
-    preference: leftMenuHiddenPref,
-    isMobile,
-    nativeHeaderActive,
-    hasContentAccess,
-    tourRunning: tutorialDemoActive,
-  });
-  const showWebHomeMenu = (isMobile || leftMenuHidden) && !nativeHeaderActive && hasContentAccess && !shareIsOnePlace;
+  const showWebHomeMenu = (isMobile || (leftMenuHidden && !appleTheme)) && !nativeHeaderActive && hasContentAccess && !shareIsOnePlace;
   // The phone's web heading is drawn at the native bar's large-title size.
   // On a room or group page the path (home, group) goes small on the line
   // above and only the page's own name is large; the separator before that
   // name is then a line break, not a slash.
   const largeHeading = isMobile && !nativeHeaderActive;
+  // The Apple Home theme's name: large on the page, then small in the bar's
+  // middle once that has scrolled under it (AppHeader's `appleBar`). Words
+  // only, as there: ⋯ is where homes, rooms and collections are changed.
   const crumbsClass = largeHeading
     // The path line's box is native's eyebrow: a 18pt frame at y=2, with the
     // big name's 41pt line starting at 23.5 (NativeHeaderBar.swift — `eyebrow`
@@ -7040,9 +7224,19 @@ const Dashboard = () => {
   // The switcher's rows — homes, then this home's rooms, groups and
   // collections — shared by the home name, the room name and the bar's
   // collapsed title on a phone, so all three open the same thing.
-  const renderSwitcherItems = (): React.ReactNode => (
+  // On a Mac the homes are plain rows at the foot of the menu.
+  const macHomeItems = nativeHomes.length > 1 && (
     <>
-      {nativeHomes.length > 1 && (
+      <DropdownMenuSeparator />
+      {nativeHomes.map((home) => (
+        <DropdownMenuItem key={home.id} aria-current={home.id === statusHomeId || undefined} onClick={() => handleSelectHome(home.id)}>
+          <span className="truncate">{home.name}</span>
+          {home.id === statusHomeId && <Check className="ml-auto h-4 w-4" />}
+        </DropdownMenuItem>
+      ))}
+    </>
+  );
+  const homeSwitcherItems = nativeHomes.length > 1 && (
         <>
           {/* The homes, as the iOS app's menu lays them out: the first three
               side by side — an icon over a name, the current one filled — and
@@ -7069,7 +7263,10 @@ const Dashboard = () => {
           ))}
           <DropdownMenuSeparator />
         </>
-      )}
+      );
+  const renderSwitcherItems = (): React.ReactNode => (
+    <>
+      {homeSwitcherItems}
       {nativeNavigation.map((section, i) => (
         <React.Fragment key={section.id}>
           {i > 0 && <DropdownMenuSeparator />}
@@ -7090,9 +7287,9 @@ const Dashboard = () => {
   // shown once the big heading has scrolled under the bar.
   // The same pair the native bar carries: the page's name with the chevron,
   // and on a room, group or collection page the home's name small beneath.
-  const compactPageName = automationsView ? 'Automations' : (statusAreaName || (selectedCollectionId ? (selectedCollection?.name ?? '') : (statusHomeName ?? '')));
+  const compactPageName = automationsView ? (appleTheme ? 'Automation' : 'Automations') : appleView ? APPLE_VIEW_LABELS[appleView] : (statusAreaName || (selectedCollectionId ? (selectedCollection?.name ?? '') : (statusHomeName ?? '')));
   const compactHomeName = compactPageName && statusHomeName && compactPageName !== statusHomeName ? statusHomeName : null;
-  const compactTitle = largeHeading && hasContentAccess && compactPageName ? (
+  const compactTitle = largeHeading && !appleTheme && hasContentAccess && compactPageName ? (
     <div className={`transition-opacity duration-base ${headingHidden ? 'opacity-100' : 'opacity-0 pointer-events-none'}`} aria-hidden={!headingHidden}>
       <DropdownMenu>
         <DropdownMenuTrigger asChild plain>
@@ -7119,7 +7316,7 @@ const Dashboard = () => {
   // before it is then a plain link back, so the line carries one ⌄, after the
   // page you are on — "George Street › Bedroom 1 ⌄", never "George Street ⌄ ›
   // Bedroom 1" (Rob, 2026-12-03).
-  const pageNameIsSwitcher = largeHeading || showWebHomeMenu;
+  const pageNameIsSwitcher = !appleTheme && (largeHeading || showWebHomeMenu);
   const pageTitle = (name: string): React.ReactNode => pageNameIsSwitcher ? (
     <DropdownMenu>
       <DropdownMenuTrigger asChild plain>
@@ -7146,7 +7343,7 @@ const Dashboard = () => {
     // The same on a desktop with the left menu hidden: the switcher is on the
     // page's own name (`pageNameIsSwitcher`), so a crumb never carries a ⌄ of
     // its own beside the › that follows it.
-    if (!showWebHomeMenu || className) {
+    if (!showWebHomeMenu || appleTheme || className) {
       if (onPlainClick) return <button type="button" data-expanded-overlay-dismiss className={className} onClick={onPlainClick}>{name}</button>;
       return <>{name}{isHeading && headingStatusDot}</>;
     }
@@ -7241,7 +7438,9 @@ const Dashboard = () => {
   //
   // Only where the web draws its own header and only off the home view: the
   // native bar draws its own back button, and a desktop has the breadcrumb.
-  const headerBackButton = largeHeading && hasContentAccess && (!onWholeHome || automationsView) && selectedHomeId ? (
+  // A category on a phone has none in the Home app: its capsule is the way back.
+  // Automation is a tab in the Apple Home theme, and a tab has nothing to go back to.
+  const headerBackButton = largeHeading && hasContentAccess && !(automationsView && appleTabBar) && !(isAppleCategory(appleView) && showHomeStatus) && (!onWholeHome || automationsView || appleView) && selectedHomeId ? (
     // The same capsule the search and ⋯ controls sit in, with the same
     // control inside it: `headerGlassClass` on a `p-[2px]` box, and a
     // 36x40 `rounded-full` ghost button wearing `headerGlassControlClass`.
@@ -7255,7 +7454,7 @@ const Dashboard = () => {
         variant="ghost"
         size="icon"
         className={`h-[max(2.25rem,36px)] w-[max(2.5rem,40px)] rounded-full focus-visible:ring-0 focus-visible:ring-offset-0 transition-colors duration-300 ${headerGlassControlClass(headerInkLight)}`}
-        onClick={() => handleSelectHome(selectedHomeId)}
+        onClick={() => go(() => handleSelectHome(selectedHomeId), pushed ? 'pop' : undefined)}
       >
         <ChevronLeft className="h-5 w-5" />
       </Button>
@@ -7266,19 +7465,25 @@ const Dashboard = () => {
   // account to search or to open settings for.
   const headerRightMenu = isShare ? <ShareHeaderLabel inkIsLight={headerInkLight} /> : (
     <div data-menu-source="" className={`flex items-center p-[2px] transition-colors duration-300 ${headerGlassClass(headerInkLight)}`}>
-    {hasContentAccess && (
+    {appleTheme && hasContentAccess && createOptions.length > 0 && (
+    <Button variant="ghost" size="icon" aria-label="Add" className={`rounded-full focus-visible:ring-0 focus-visible:ring-offset-0 ${headerGlassControlClass(headerInkLight)}`} disabled={isConnectingOverlay} onClick={() => setCreateOpen(true)}>
+      <svg viewBox="0 0 24 24" aria-hidden><path d="M12 3.6v16.8M3.6 12h16.8" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+    </Button>
+    )}
+    {!appleTheme && hasContentAccess && (
     <Button data-native-header="search" variant="ghost" size="icon" className={`h-[max(2.25rem,36px)] w-[max(2.5rem,40px)] rounded-full focus-visible:ring-0 focus-visible:ring-offset-0 transition-colors duration-300 ${headerGlassControlClass(headerInkLight)}`} disabled={isConnectingOverlay} onClick={() => { searchInitialKeyRef.current = ''; setSearchOpen(true); }}>
       <Search className="h-5 w-5" />
     </Button>
     )}
-    {agentAvailable && hasContentAccess && (
+    {!appleTheme && agentAvailable && hasContentAccess && (
     /* A pill like its neighbours, pressed while Agent is open. The window
        grows out of it (see `agentMorph`) rather than joining it with a tab. */
     <Button ref={agentButtonRef} data-native-header="agent" variant="ghost" size="icon" aria-label="Agent" aria-pressed={agentOpen} className={`h-[max(2.25rem,36px)] w-[max(2.5rem,40px)] rounded-full focus-visible:ring-0 focus-visible:ring-offset-0 transition-colors duration-300 ${agentOpen ? 'bg-primary text-primary-foreground hover:bg-primary/90' : headerGlassControlClass(headerInkLight)}`} disabled={isConnectingOverlay} onClick={() => (agentOpen ? setAgentOpen(false) : openAgent())}>
       <AgentIcon className="h-5 w-5" />
     </Button>
     )}
-    <DropdownMenu>
+    {/* The Home app's Automation page has the + and nothing else. */}
+    {!(applePlain && createOptions.length > 0) && <DropdownMenu>
       <DropdownMenuTrigger asChild plain>
         <Button data-native-header="overflow" data-tour="header-menu" variant="ghost" size="icon" className={`relative h-[max(2.25rem,36px)] w-[max(2.5rem,40px)] rounded-full focus-visible:ring-0 focus-visible:ring-offset-0 transition-colors duration-300 ${headerGlassControlClass(headerInkLight)}`}>
           <MoreHorizontal className="h-5 w-5" />
@@ -7286,12 +7491,13 @@ const Dashboard = () => {
       </DropdownMenuTrigger>
       {/* In the capsule's place, as the system menu opens: the capsule is
           the menu's first frame and is hidden while it is up. */}
-      <DropdownMenuContent native cover align="end">
+      <DropdownMenuContent native cover={!appleMac} align={appleMac ? 'start' : 'end'} alignOffset={appleMac ? -4 : undefined} sideOffset={appleMac ? 0 : undefined}>
         {/* One card with hairline dividers between logical groups — what a
             native UIMenu looks like — rather than the titled section sitting
             in its own boxed, separately-tinted panel (parob/homecast-cloud#199).
             The title is just a header row inside the same card; a separator
             marks it off from whatever comes after, not a background colour. */}
+        {appleTheme && !appleMac && hasContentAccess && homeSwitcherItems}
         {overflowSections.map((section, index) => (
           <React.Fragment key={section.id}>
             {section.title ? (
@@ -7308,6 +7514,7 @@ const Dashboard = () => {
             {section.title && index < overflowSections.length - 1 && <DropdownMenuSeparator />}
           </React.Fragment>
         ))}
+        {appleMac && hasContentAccess && macHomeItems}
         {hasStagingAccess && (() => {
           const appVer = appVersionLabel(window);
           const webVer = config.version !== 'dev' ? config.version : null;
@@ -7333,8 +7540,71 @@ const Dashboard = () => {
           );
         })()}
       </DropdownMenuContent>
-    </DropdownMenu>
+    </DropdownMenu>}
     </div>
+  );
+
+  const goHome = () => {
+    if (selectedHomeId && (selectedRoomId || homeView)) go(() => handleSelectHome(selectedHomeId), isAppleCategory(appleView) ? 'home' : pushed ? 'pop' : undefined);
+    else if (!selectedHomeId && nativeHomes[0]) handleSelectHome(nativeHomes[0].id);
+  };
+
+  // The Apple Home theme's side menu. Rooms are the same sortable rows the
+  // other menu has, so arranging, hiding and pinning them work here too.
+  const renderAppleMenu = (): React.ReactNode => (
+    <AppleSideMenu
+      homeSelected={onWholeHome && !selectedEnrollmentId && (!homeView || (!!appleView && !isAppleCategory(appleView)))}
+      onHome={goHome}
+      automation={automationsOffered && selectedHomeId ? { selected: automationsView, onSelect: () => go(openAutomations) } : undefined}
+      extras={agentAvailable && <AppleMenuRow buttonRef={agentButtonRef} icon={AgentIcon} label="Agent" onSelect={() => (agentOpen ? setAgentOpen(false) : openAgent())} />}
+      categories={selectedHomeId ? appleMenuCategories : []}
+      category={isAppleCategory(appleView) ? appleView : null}
+      onCategory={(view) => go(() => openAppleView(view), 'menu')}
+      rooms={roomsLoading ? <SidebarRowsSkeleton rows={6} tone="dark" compact /> : (
+        <DndContext sensors={activeSensors} collisionDetection={closestCenter} onDragStart={handleSidebarDragStart} onDragEnd={handleSidebarDragEnd} onDragCancel={handleSidebarDragCancel}>
+          <SortableContext items={sidebarSortableIds} strategy={verticalListSortingStrategy}>
+            {sidebarTree.map(({ id, data: room }) => (
+              <SortableRoomItem
+                key={id}
+                touchMode={isTouchDevice}
+                room={room}
+                isSelected={selectedRoomId === room.id}
+                hideAccessoryCounts
+                onSelect={() => go(() => handleSelectRoom(room.id))}
+                isHiddenUi={selectedHomeId ? isRoomHiddenState(selectedHomeId, room.id) : false}
+                onToggleVisibility={() => selectedHomeId && toggleRoomVisibility(selectedHomeId, room.id)}
+                pinTab={selectedHomeId ? { type: 'room', id: room.id, name: room.name, homeId: selectedHomeId } : undefined}
+                isDarkBackground
+                disableContextMenu={isTouchDevice}
+                editMode={editMode}
+              />
+            ))}
+          </SortableContext>
+        </DndContext>
+      )}
+    >
+      {pendingEnrollments.length > 0 && (
+        <AppleMenuSection id="pending-homes" title="Being Set Up">
+          {pendingEnrollments.map(e => <AppleMenuRow key={e.id} icon={HomeGlyph} label={e.homeName} selected={selectedEnrollmentId === e.id}
+            onSelect={() => { setSelectedEnrollmentId(e.id); setSelectedHomeId(null); setSelectedCollection(null); setSelectedCollectionId(null); updateUrlParams({ collection: null, home: null, room: null, enrollment: e.id }); }} />)}
+        </AppleMenuSection>
+      )}
+      <div className="ah-collections" data-tour="sidebar-collections">
+        <CollectionList
+          selectedId={selectedCollectionId}
+          onSelect={handleSelectCollection}
+          onCreated={openPickerForNewCollection}
+          onLoadFromUrl={(collection) => setSelectedCollection(collection)}
+          onRefetchReady={(refetch) => { refetchCollectionsRef.current = refetch; }}
+          onLoadingChange={setCollectionsLoading}
+          hideAccessoryCounts
+          pinTabFor={(collection) => ({ type: 'collection', id: collection.id, name: collection.name })}
+          isDarkBackground
+          touchMode={isTouchDevice}
+          editMode={editMode}
+        />
+      </div>
+    </AppleSideMenu>
   );
 
   return (
@@ -7362,6 +7632,7 @@ const Dashboard = () => {
     <HomeAccessoriesProvider value={homeAccessories}>
     <DashboardHistory
         onRecordingHomesChange={setRecordingHomeIds} homeId={selectedHomeId} homeIds={allHomeIds} onOpenHistory={setHistoryTarget} onOpenAnalytics={openAnalyticsScoped}>
+    <ThemeContext.Provider value={theme}>
     <BackgroundContext.Provider value={backgroundContextValue}>
         {/* Main container */}
         {/* Main container — at least the dynamic viewport tall, so the wallpaper
@@ -7436,7 +7707,7 @@ const Dashboard = () => {
               />
               <BackgroundImage
                 placement="sticky"
-                settings={activeBackground}
+                settings={displayedBackground}
                 entityId={selectedCollectionId || selectedRoomId || selectedHomeId || undefined}
                 autoBackgroundsEnabled={autoBackgrounds}
                 onVisibleImageChange={wallpaperHolder.set}
@@ -7465,7 +7736,7 @@ const Dashboard = () => {
                 )}
               />
               <BackgroundImage
-                settings={activeBackground}
+                settings={displayedBackground}
                 entityId={selectedCollectionId || selectedRoomId || selectedHomeId || undefined}
                 autoBackgroundsEnabled={autoBackgrounds}
                 onVisibleImageChange={wallpaperHolder.set}
@@ -7473,6 +7744,8 @@ const Dashboard = () => {
                 onHeaderLuminanceChange={setBgHeaderLuminance}
                 onTopColorChange={setBgImageTopColor}
               />
+              {isAppleCategory(appleView) && <HomeBehind shapes={homeBehind} />}
+              {applePlain && <div aria-hidden className="ah-plain fixed-full-screen pointer-events-none" />}
             </>
           )}
 
@@ -7507,7 +7780,9 @@ const Dashboard = () => {
               the status bar and the URL bar like every other site. The header
               is the other fixed thing at the top; see AppHeader for its
               10px offset. Measured on the iPhone 17 Pro simulator, 2026-09-17. */}
-          {isInMobileApp && !nativeHeaderActive && (() => {
+          {/* Nor in the Apple Home theme: its bar is glass itself, and the Home
+              app leaves the bottom of the page sharp. */}
+          {isInMobileApp && !nativeHeaderActive && !appleTheme && (() => {
             // The bottom strip is for the app's tab bar and home indicator.
             // The status bar and home indicator are the page's own to fade
             // under, so nothing is painted solid (`--scroll-scrim-solid` 0).
@@ -7537,7 +7812,7 @@ const Dashboard = () => {
           Local Mode has to survive the states where search does not, and
           leftBadge is passed unconditionally, outside the hasContentAccess
           guard that gates the search button. */}
-      <AppHeader nativeTitle={statusHomeName ?? undefined} nativeHeading={nativeHeading} nativeLargeTitle={isMobile} nativeShowMenu={isMobile && hasContentAccess} nativeShowAgent={agentAvailable && hasContentAccess} nativeHomes={nativeHomes} nativeCurrentHomeId={statusHomeId} onNativeSelectHome={handleSelectHome} nativeMenu={nativeMenu} onNativeMenuAction={handleNativeMenuAction} nativeAppearance={nativeAppearance} nativeNavigation={nativeNavigation} onNativeNavigate={handleNativeNavigate} onNativeRefresh={handleNativeRefresh} centerTitle={compactTitle} isInMacApp={isInMacApp} isInMobileApp={isInMobileApp} fullWidth={fullWidth} rightInset={agentColumnOpen && !agentAttached ? agentColumn : 0} rightMenu={headerRightMenu} leftBadge={<><StagingSyncLabel isDarkBackground={headerInkLight} /></>} isDarkBackground={isDarkBackground}>
+      <AppHeader nativeTitle={statusHomeName ?? undefined} nativeHeading={nativeHeading} nativeLargeTitle={isMobile} nativeShowMenu={isMobile && hasContentAccess} nativeShowAgent={agentAvailable && hasContentAccess} nativeHomes={nativeHomes} nativeCurrentHomeId={statusHomeId} onNativeSelectHome={handleSelectHome} nativeMenu={nativeMenu} onNativeMenuAction={handleNativeMenuAction} nativeAppearance={nativeAppearance} nativeNavigation={nativeNavigation} onNativeNavigate={handleNativeNavigate} onNativeRefresh={handleNativeRefresh} centerTitle={compactTitle} isInMacApp={isInMacApp} isInMobileApp={isInMobileApp} fullWidth={fullWidth || appleTheme} appleBar={appleTheme && !nativeHeaderActive ? { onBack: !isMobile && selectedHomeId && (pushed || (leftMenuHidden && (!onWholeHome || appleView === 'scenes' || appleView === 'cameras'))) ? () => go(() => handleSelectHome(selectedHomeId), isAppleCategory(appleView) ? 'home' : 'pop') : undefined, title: compactPageName || null, scrolled: headingHidden, phone: isMobile, menuShown: !isMobile && hasContentAccess && !leftMenuHidden && !shareIsOnePlace } : undefined} rightInset={agentColumnOpen && !agentAttached ? agentColumn : 0} rightMenu={headerRightMenu} leftBadge={<><StagingSyncLabel isDarkBackground={headerInkLight} /></>} isDarkBackground={isDarkBackground}>
           <div className="flex items-center gap-[max(0.75rem,12px)]">
             {headerBackButton}
             {/* Desktop, with the left menu hidden: the way back. A plain
@@ -7548,12 +7823,13 @@ const Dashboard = () => {
                 `headerGlassControlClass`'s `!bg-transparent` wipe out the
                 plate's fill, so ☰ read as a paler, ringed circle beside a
                 dark capsule. */}
-            {leftMenuHidden && (
+            {/* None in the Apple Home theme, whose tab bar takes the menu's place. */}
+            {leftMenuHidden && !appleTheme && (
               <div className={`flex items-center p-[2px] transition-colors duration-300 ${headerGlassClass(headerInkLight)}`}>
                 {/* Back to the home, on a page below it — in the same capsule as
                     ☰, the way the phone puts its ‹ top left. Only while the left
                     menu is hidden: when it shows, the menu is the way back. */}
-                {hasContentAccess && selectedHomeId && (!onWholeHome || automationsView) && (
+                {hasContentAccess && selectedHomeId && (!onWholeHome || automationsView || appleView) && (
                   <Button
                     data-testid="desktop-back"
                     variant="ghost"
@@ -7806,10 +8082,10 @@ const Dashboard = () => {
                 </SheetContent>
               </Sheet>
             )}
-            <div className={`flex items-center justify-center rounded-lg md:hidden transition-colors duration-300 bg-primary ${editMode || (isMobile && hasContentAccess) ? 'hidden' : ''}`} style={{ height: 40, width: 40 }}>
+            <div className={`flex items-center justify-center rounded-lg md:hidden transition-colors duration-300 bg-primary ${editMode || appleMac || (isMobile && hasContentAccess) ? 'hidden' : ''}`} style={{ height: 40, width: 40 }}>
               <HomecastMark className="transition-colors duration-300 text-primary-foreground" style={{ height: 20, width: 20 }} />
             </div>
-            <span className={`font-semibold hidden sm:inline md:hidden transition-colors duration-300 ${isDarkBackground ? 'text-white' : ''} ${editMode || (isMobile && hasContentAccess) ? '!hidden' : ''}`} style={{ fontSize: 18 }}>Homecast</span>
+            <span className={`font-semibold hidden sm:inline md:hidden transition-colors duration-300 ${isDarkBackground ? 'text-white' : ''} ${editMode || appleMac || (isMobile && hasContentAccess) ? '!hidden' : ''}`} style={{ fontSize: 18 }}>Homecast</span>
           </div>
           {/* Center spacer */}
           <div className={`flex-1 ${isInMacApp ? 'window-no-drag' : ''}`} />
@@ -7856,7 +8132,9 @@ const Dashboard = () => {
               changeLayoutMode={changeLayoutMode}
               fullWidth={fullWidth}
               toggleFullWidth={toggleFullWidth}
-              compactMode={compactMode}
+              theme={theme}
+              changeTheme={changeTheme}
+              compactMode={compactSetting}
               toggleCompactMode={toggleCompactMode}
               tabBarMode={tabBarMode}
               changeTabBarMode={changeTabBarMode}
@@ -8020,6 +8298,13 @@ const Dashboard = () => {
       )}
 
       {/* Mobile tab bar - floating bottom bubble. */}
+      {appleTabBar && (
+        <AppleTabBar tabs={[
+          { key: 'home', label: 'Home', icon: HomeSolidGlyph, selected: !automationsView, onSelect: goHome },
+          ...(automationsOffered ? [{ key: 'automation', label: 'Automation', icon: AutomationSolidGlyph, selected: automationsView, onSelect: () => go(openAutomations) }] : []),
+          ...(agentAvailable ? [{ key: 'agent', label: 'Agent', icon: AgentIcon, onSelect: () => openAgent() }] : []),
+        ]} />
+      )}
       {isPhone && pinnedTabs.length > 0 && (
         <MobileTabBar
           pinnedTabs={pinnedTabs}
@@ -8095,7 +8380,7 @@ const Dashboard = () => {
       />
 
       <div className={`${shellScrolls ? 'absolute inset-0' : isInMobileApp || isInMacApp ? 'relative' : 'relative min-h-[100dvh]'} flex justify-center`}>
-        <div ref={layoutRowRef} className={`flex w-full ${isInMacApp || fullWidth ? '' : 'max-w-7xl'}`}>
+        <div ref={layoutRowRef} className={`flex w-full ${isInMacApp || fullWidth || appleTheme ? '' : 'max-w-7xl'}`}>
         {/* Sidebar - hidden on mobile, shown via Sheet. Hidden entirely during onboarding (no content). */}
         <aside
           ref={leftMenuRef}
@@ -8110,7 +8395,9 @@ const Dashboard = () => {
           // itself with `max-height: 100%` of a wrapper that had no height of
           // its own; the percentage resolved to nothing and a window too short
           // for the menu simply cut it off, with nothing to scroll.
-          className={`hidden ${hasContentAccess && !leftMenuHidden && !shareIsOnePlace ? 'md:flex' : ''} flex-col min-h-0 ${isInMacApp ? 'pt-[2rem]' : isInMobileApp ? '' : 'pt-[calc(0.75rem+5px)]'} pl-[calc(0.75rem+5px)] pr-1 pb-3 ${!(isInMobileApp || isInMacApp) ? 'sticky top-0 self-start h-screen' : ''}`}
+          data-left-menu=""
+          data-put-away={leftMenuHidden ? '' : undefined}
+          className={`hidden ${hasContentAccess && !leftMenuHidden && !shareIsOnePlace ? (appleMac ? '!flex' : 'md:flex') : ''} flex-col min-h-0 ${isInMacApp ? 'pt-[2rem]' : isInMobileApp ? '' : 'pt-[calc(0.75rem+5px)]'} pl-[calc(0.75rem+5px)] pr-1 pb-3 ${!(isInMobileApp || isInMacApp) ? 'sticky top-0 self-start h-screen' : ''}`}
           style={{
             width: sidebarWidth,
             ...(isInMobileApp ? {
@@ -8127,6 +8414,7 @@ const Dashboard = () => {
               className={`rounded-2xl p-3 min-h-0 overflow-y-auto scrollbar-hidden scroll-clip-inner transition-all duration-300 ${isDarkBackground ? 'material-menu-dark text-white' : 'material-menu-light'}`}
               style={{ '--scroll-clip-pad': '0.75rem' } as React.CSSProperties}
             >
+              {appleTheme ? renderAppleMenu() : <>
               {/* Header in sidebar */}
               <div className="flex items-center gap-2 mb-4">
                 <div className="flex items-center justify-center rounded-md transition-colors duration-300 bg-primary" style={{ height: 32, width: 32 }}>
@@ -8248,7 +8536,7 @@ const Dashboard = () => {
                                               room={room}
                                               isSelected={selectedRoomId === room.id}
                                               hideAccessoryCounts={hideAccessoryCounts}
-                                              onSelect={() => handleSelectRoom(room.id)}
+                                              onSelect={() => go(() => handleSelectRoom(room.id))}
                                               isHiddenUi={selectedHomeId ? isRoomHiddenState(selectedHomeId, room.id) : false}
                                               onToggleVisibility={() => selectedHomeId && toggleRoomVisibility(selectedHomeId, room.id)}
                                               pinTab={selectedHomeId ? { type: 'room', id: room.id, name: room.name, homeId: selectedHomeId } : undefined}
@@ -8309,6 +8597,7 @@ const Dashboard = () => {
                 editMode={editMode}
               />
               </div>
+              </>}
             </div>
           </div>
         </aside>
@@ -8333,13 +8622,13 @@ const Dashboard = () => {
               // runs its first row about 12pt under the title.
               paddingTop: nativeHeaderActive
                 ? 'calc(var(--native-header-inset, 0px) + 4px)'
-                : `calc(${editBarHeight}px + var(--safe-area-top, 0px))`,
+                : `calc(${appleTheme && isMobile ? APPLE_PHONE_BAR : editBarHeight}px + var(--safe-area-top, 0px))`,
               paddingBottom: `calc(${bottomBandHeight}px + var(--safe-area-bottom, 0px))`,
               // A phone on its side: keep the grid clear of the Dynamic
               // Island and the rounded corner on the right, as the sidebar
               // now is on the left.
               paddingRight: 'var(--safe-area-right, 0px)'
-            } : { paddingTop: isInMacApp ? undefined : phoneBrowser ? phoneBrowserPageTop : editBarHeight, ...(isPhone && pinnedTabs.length > 0 ? { paddingBottom: showAdsenseBanner ? '220px' : '120px' } : showAdsenseBanner ? { paddingBottom: '140px' } : {}) }}
+            } : { paddingTop: isInMacApp ? undefined : phoneBrowser ? phoneBrowserPageTop : editBarHeight, ...(hasBottomBar ? { paddingBottom: showAdsenseBanner ? '220px' : '120px' } : showAdsenseBanner ? { paddingBottom: '140px' } : {}) }}
           >
             <PullToRefresh
               isPullable={!editMode && !nativeHeaderActive}
@@ -8354,7 +8643,7 @@ const Dashboard = () => {
             {/* The hold-anywhere target. This wrapper already fills the
                 viewport, so the empty space below the last tile is covered,
                 and the sidebar and header are outside <main> entirely. */}
-            <div ref={dashboardBodyRef} className="px-3 pt-2 md:px-6 md:pt-3 min-h-full">
+            <div ref={dashboardBodyRef} data-dashboard-body="" className="px-3 pt-2 md:px-6 md:pt-3 min-h-full">
               {/* The demo home's "Demo home" and "Connect yours" on a phone (DemoHomeBar). */}
               <DemoHomeBar placement="page" />
               {/* Pending Invitations Modal */}
@@ -8533,8 +8822,8 @@ const Dashboard = () => {
                    and needs none of the home's accessories to draw. */
                 <div key={`${selectedHomeId}-automations`} data-testid="automations-page">
                   {nativeHeaderActive && isMobile && <div className="h-0">{headingStatusDot}</div>}
-                  <h2 ref={headingRef} className={`font-bold ${largeHeading ? 'mt-[6px] mb-[5.5px] text-[34px] leading-[41px] tracking-tight pl-1' : 'mb-[12px] text-[30px] leading-[36px] tracking-tight'} ${nativeHeaderActive && isMobile ? 'hidden' : ''} ${isDarkBackground ? 'text-white' : 'text-muted-foreground'}`}>
-                    <span className={crumbsClass}>
+                  <h2 ref={headingRef} data-apple-title={appleTheme ? '' : undefined} className={`font-bold ${largeHeading ? 'mt-[6px] mb-[5.5px] text-[34px] leading-[41px] tracking-tight pl-1' : 'mb-[12px] text-[30px] leading-[36px] tracking-tight'} ${nativeHeaderActive && isMobile ? 'hidden' : ''} ${isDarkBackground ? 'text-white' : 'text-muted-foreground'}`}>
+                    <span data-crumbs="" className={crumbsClass}>
                       {renderHomeTitle(homes.find(h => h.id === selectedHomeId)?.name || 'Home', BREADCRUMB_LINK_CLASS, () => handleSelectHome(selectedHomeId))}
                       {crumbSeparator(true)}
                     </span>
@@ -8552,7 +8841,7 @@ const Dashboard = () => {
                         </DropdownMenuContent>
                       </DropdownMenu>
                     ) : (
-                      <span className={crumbNameClass}>Automations</span>
+                      <span className={crumbNameClass}>{appleTheme ? 'Automation' : 'Automations'}</span>
                     )}
                   </h2>
                   <AutomationsSection
@@ -8677,7 +8966,7 @@ const Dashboard = () => {
                    snapped to glass the instant the animation finished. The key
                    stays: remounting on home/room change is what resets
                    widget state. */
-                <div key={`${selectedHomeId}-${selectedRoomId || 'all'}`}>
+                <div key={`${selectedHomeId}-${selectedRoomId || appleView || 'all'}`}>
                 {/* Header with title. Under the iOS native header the bar's
                     large title IS this heading, so it is not drawn twice — but
                     the connection badge inside it is still what the native dot
@@ -8707,14 +8996,14 @@ const Dashboard = () => {
                     Only the title moves. The content below keeps the page's
                     `px-3`, which is what native does and what keeps the tile
                     grid where the reporter's two screenshots agree. */}
-                <h2 ref={headingRef} className={`font-bold ${largeHeading ? 'mt-[6px] mb-[5.5px] text-[34px] leading-[41px] tracking-tight pl-1' : 'mb-[6px] text-[30px] leading-[36px] tracking-tight'} ${nativeHeaderActive && isMobile ? 'hidden' : ''} ${isDarkBackground ? 'text-white' : 'text-muted-foreground'}`}>
+                <h2 ref={headingRef} data-apple-title={appleTheme ? '' : undefined} className={`font-bold ${largeHeading ? 'mt-[6px] mb-[5.5px] text-[34px] leading-[41px] tracking-tight pl-1' : 'mb-[6px] text-[30px] leading-[36px] tracking-tight'} ${nativeHeaderActive && isMobile ? 'hidden' : ''} ${isDarkBackground ? 'text-white' : 'text-muted-foreground'}`}>
                   {selectedRoomId ? (
                     (() => {
                       const currentRoom = rooms.find(r => r.id === selectedRoomId);
                       const roomName = currentRoom?.name || 'Room';
                       return (
                         <>
-                          <span className={crumbsClass}>
+                          <span data-crumbs="" className={crumbsClass}>
                           {selectedHomeId ? (
                             renderHomeTitle(homes.find(h => h.id === selectedHomeId)?.name || 'Home', BREADCRUMB_LINK_CLASS, () => handleSelectHome(selectedHomeId))
                           ) : (
@@ -8726,11 +9015,17 @@ const Dashboard = () => {
                         </>
                       );
                     })()
+                  ) : appleView ? (
+                    pageTitle(APPLE_VIEW_LABELS[appleView])
                   ) : (
                     renderHomeTitle(homes.find(h => h.id === selectedHomeId)?.name || 'Home')
                   )}
                 </h2>
-                {(!isWholeHomeView || showStatus) && <AreaSummary
+                {appleTheme && isWholeHomeView && showStatus && appleView !== 'scenes' && appleView !== 'cameras' && (
+                  <AppleChips chips={appleChipList} selected={isAppleCategory(appleView) ? appleView : null}
+                    onOpen={(view) => go(() => openAppleView(view), 'chip')} onClose={() => selectedHomeId && go(() => handleSelectHome(selectedHomeId), 'home')} />
+                )}
+                {!(appleTheme && isWholeHomeView && !isAppleCategory(appleView)) && (!isWholeHomeView || showStatus) && <AreaSummary
                   accessories={summaryAccessories}
                   isDarkBackground={isDarkBackground}
                   analyticsScope={statusAnalyticsScope}
@@ -8758,8 +9053,11 @@ const Dashboard = () => {
                   onDragCancel={() => { setActiveDragId(null); setDragCrossRoomBlocked(false); endLift(); }}
                   >
                   <RemeasureDuringLift active={editMode} />
-                <div className={compactMode ? "space-y-3" : "space-y-8"}>
-                  {(() => { let visibleRoomIdx = 0; return (
+                <div className={`room-list ${compactMode ? "space-y-3" : "space-y-8"}`}>
+                  {(() => { let visibleRoomIdx = 0;
+                  // Only the grids now on screen can be dropped on.
+                  dragContainersRef.current.clear();
+                  return (
                   (groupByRoom ? filteredRooms : [['All Accessories', filteredRooms.flatMap(([_, accs]) => accs).sort((a, b) => {
                     const aCat = getAccessoryCategory(a);
                     const bCat = getAccessoryCategory(b);
@@ -8769,9 +9067,9 @@ const Dashboard = () => {
                     return a.name.localeCompare(b.name);
                   })] as [string, HomeKitAccessory[]]]).map(([roomName, roomAccessories]) => {
                     // Pre-compute visible items to skip empty rooms
-                    const room = rooms.find(r => r.name === roomName);
+                    const room = rooms.find(r => (appleRoomPage ? r.id === selectedRoomId : r.name === roomName));
                     const contextId = selectedRoomId || room?.id
-                      || (roomName === HOME_LEVEL_ROOM ? HOME_LEVEL_CONTEXT_ID : roomName === SCENES_ROW ? SCENES_CONTEXT_ID : 'all');
+                      || (roomName === HOME_LEVEL_ROOM ? HOME_LEVEL_CONTEXT_ID : roomName === SCENES_ROW ? SCENES_CONTEXT_ID : roomName === CAMERAS_ROW ? 'cameras' : 'all');
                     const roomGroups = getGroupsForRoom(roomAccessories)
                       .filter(group => !selectedHomeId || !isGroupHidden(selectedHomeId, group.id, contextId));
                     const ungrouped = roomAccessories.filter(accessory => !groupedAccessoryIds.has(accessory.id));
@@ -8783,6 +9081,7 @@ const Dashboard = () => {
                     // Whole home keeps the accessories that have no room.
                     const homeSection = (_card: SceneGridCard) => SCENES_ROW;
                     const roomSceneCards = dashboardScenes.cards.filter(card => {
+                      if (appleRoomPage) return roomName === SCENES_ROW && card.roomId === selectedRoomId;
                       if (!groupByRoom) return filteredRooms.some(([name]) => card.roomId
                         ? rooms.find(r => r.id === card.roomId)?.name === name : name === homeSection(card));
                       return card.roomId ? card.roomId === room?.id : roomName === homeSection(card);
@@ -8815,7 +9114,7 @@ const Dashboard = () => {
                       if (!(isWholeHomeView && groupByRoom && canManageScenes)) return null;
                       return (
                         <div key={roomName} data-room-container {...roomContainerAttributes(roomName, HOME_LEVEL_ROOM, SCENES_ROW)}>
-                          <div className={`flex items-center gap-2 ${compactMode ? 'mb-1.5 mt-1' : 'mb-3 mt-2'}`}>
+                          <div className={`room-heading flex items-center gap-2 ${compactMode ? 'mb-1.5 mt-1' : 'mb-3 mt-2'}`}>
                             <span className={`text-sm font-semibold ${isDarkBackground ? 'text-white/70' : 'text-muted-foreground/70'}`}>Scenes</span>
                           </div>
                           <div className={compactMode
@@ -8829,7 +9128,7 @@ const Dashboard = () => {
                         </div>
                       );
                     }
-                    if (isEmpty && !showHiddenItems && !roomRevealed) return null;
+                    if (isEmpty && ((!showHiddenItems && !roomRevealed) || appleView || appleRoomPage || roomName === CAMERAS_ROW)) return null;
 
                     const isFirstVisibleRoom = visibleRoomIdx === 0;
                     visibleRoomIdx++;
@@ -8853,15 +9152,15 @@ const Dashboard = () => {
                           virtual accessories, mostly. "Whole home" named them
                           as if they were a place (Rob, 2026-12-04); they sit
                           under the Scenes row, unheaded, as they once did. */}
-                      {groupByRoom && !selectedRoomId && roomName !== HOME_LEVEL_ROOM && !(roomName === SCENES_ROW && roomSceneCards.length === 0) && !(shareIsOnePlace && roomName === share?.name) && (() => {
+                      {groupByRoom && (!selectedRoomId || appleRoomPage) && appleView !== 'scenes' && appleView !== 'cameras' && roomName !== HOME_LEVEL_ROOM && !(roomName === SCENES_ROW && roomSceneCards.length === 0) && !(shareIsOnePlace && roomName === share?.name) && (() => {
                         // A hidden room only reaches here while hidden things are
                         // being shown, and it comes last — see filteredRooms.
-                        const roomHidden = !!(room && selectedHomeId && isRoomHiddenState(selectedHomeId, room.id));
+                        const roomHidden = !appleRoomPage && !!(room && selectedHomeId && isRoomHiddenState(selectedHomeId, room.id));
                         // Same rule the tiles use: while arranging, every room
                         // offers to hide; outside that, only a revealed one
                         // offers to come back. A room with nothing to act on
                         // would otherwise be a one-way door.
-                        const canToggleRoom = !!room && !!selectedHomeId && !isViewOnly && (editMode || roomHidden);
+                        const canToggleRoom = !appleRoomPage && !!room && !!selectedHomeId && !isViewOnly && (editMode || roomHidden);
                         /*
                          * The same toggle, reachable without entering Edit
                          * Layout first — which on a mouse was the only route to
@@ -8877,11 +9176,12 @@ const Dashboard = () => {
                          * a hold on it does nothing today; touch keeps the
                          * Edit Layout button it already has.
                          */
-                        const canContextToggleRoom = !!room && !!selectedHomeId && !isViewOnly && !isTouchDevice;
+                        const canContextToggleRoom = !appleRoomPage && !!room && !!selectedHomeId && !isViewOnly && !isTouchDevice;
                         const headingRow = (
-                          <div className={`flex items-center gap-2 ${compactMode ? 'mb-1.5 mt-1' : 'mb-3 mt-2'}`}>
+                          <div className={`room-heading flex items-center gap-2 ${compactMode ? 'mb-1.5 mt-1' : 'mb-3 mt-2'}`}>
                             <button
-                              onClick={() => room && handleSelectRoom(room.id)}
+                              onClick={() => { if (!appleRoomPage) go(() => (roomName === CAMERAS_ROW ? openAppleView('cameras') : appleTheme && roomName === SCENES_ROW ? openAppleView('scenes') : room && handleSelectRoom(room.id)), 'push'); }}
+                              data-goes={!appleRoomPage && !isAppleCategory(appleView) && (room || roomName === CAMERAS_ROW || (appleTheme && roomName === SCENES_ROW)) ? '' : undefined}
                               // min-w-0 as well as truncate: a flex item's default
                               // `min-width: auto` refuses to shrink below its text's
                               // intrinsic width, so a long room name would push the
@@ -8890,7 +9190,7 @@ const Dashboard = () => {
                               // the same trap for grid items.
                               className={`min-w-0 truncate text-sm font-semibold selectable text-left transition-opacity hover:opacity-100 ${roomHidden ? 'opacity-40' : ''} ${isDarkBackground ? 'text-white/70 hover:text-white' : 'text-muted-foreground/70 hover:text-muted-foreground'}`}
                             >
-                              {roomName === SCENES_ROW ? 'Scenes' : roomName}
+                              {roomName === SCENES_ROW ? 'Scenes' : roomName === CAMERAS_ROW ? 'Cameras' : APPLE_SECTION_LABELS.get(roomName) ?? roomName}
                               {/* Helper accessories are tiles in this room too, so a
                                   count that excluded them read as wrong beside them. */}
                               {!hideAccessoryCounts && ` (${roomAccessories.length + roomSceneCards.length})`}
@@ -8969,14 +9269,16 @@ const Dashboard = () => {
                         // The Scenes row is buttons, not tiles: its own denser
                         // grid, never masonry, and no sized tiles to make room for.
                         const isScenesRow = roomName === SCENES_ROW;
+                        const isCamerasRow = roomName === CAMERAS_ROW;
                         const gridContent = (
                       <MasonryGrid
+                        packed={appleTheme && !isScenesRow && !isCamerasRow}
                         enabled={layoutMode === 'masonry' && !compactMode && !isMobile && !isScenesRow}
                         compact={compactMode}
                         minColumnWidth={290}
                         // Every room's grid feeds the one measurement. The Scenes
                         // row does not: its buttons are not the height of a tile.
-                        registerGrid={isScenesRow ? undefined : registerDeviceGrid}
+                        registerGrid={isScenesRow || appleTheme ? undefined : registerDeviceGrid}
                         // An explicit row track, and only when this grid holds a
                         // resized tile. Without it a spanning tile has nothing
                         // to stretch into; with it, two rows is exactly twice an
@@ -8997,12 +9299,14 @@ const Dashboard = () => {
                           // The Scenes row is stretched, unlike the tile grids: a
                           // row of buttons is one height, so one with a count
                           // under its name does not stand taller than its neighbour.
-                          isScenesRow
-                            ? 'grid items-stretch gap-2 grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(210px,1fr))]'
+                          isCamerasRow
+                            ? appleView === 'cameras' ? 'camera-page' : 'camera-strip scrollbar-hidden'
+                            : isScenesRow
+                            ? 'scene-grid grid items-stretch gap-2 grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(210px,1fr))]'
                             : layoutMode === 'masonry' && !compactMode && !isMobile
                             ? ''
                             : compactMode
-                              ? 'grid items-start gap-2 grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))]'
+                              ? 'tile-grid grid items-start gap-2 grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))]'
                               : 'grid items-start gap-4 grid-cols-[repeat(auto-fill,minmax(320px,1fr))]'
                         )}
                       >
@@ -9028,7 +9332,7 @@ const Dashboard = () => {
                                   accessories={groupAccessories}
                                   compact={compactMode}
                                   homeName={groupHomeName}
-                                  roomName={roomName}
+                                  roomName={appleRoomPage ? room?.name : roomName}
                                   onToggle={(checked) => handleGroupToggle(group.id, checked)}
                                   onSlider={(charType, value) => handleGroupSlider(group.id, charType, value)}
                                   onAccessoryToggle={handleToggle}
@@ -9162,7 +9466,7 @@ const Dashboard = () => {
                             <SortableItem
                               key={accessory.id}
                               id={accessory.id}
-                              disabled={isHidden}
+                              disabled={isHidden || isCamerasRow}
                               // The span goes on the grid child, which is this.
                               // `undefined` for a regular tile, so a grid with
                               // nothing resized in it is untouched.
@@ -9226,7 +9530,7 @@ const Dashboard = () => {
                                   accessories={groupAccessories}
                                   compact={compactMode}
                                   homeName={groupHomeName}
-                                  roomName={roomName}
+                                  roomName={appleRoomPage ? room?.name : roomName}
                                   onHide={() => {}}
                                   onToggle={() => {}}
                                   onSlider={() => {}}
@@ -9302,7 +9606,8 @@ const Dashboard = () => {
 
                         // Registered on every render so the shared drag-end can
                         // resolve which grid an id belongs to.
-                        dragContainersRef.current.set(contextId, {
+                        const gridId = appleRoomPage ? contextId + roomName : contextId;
+                        dragContainersRef.current.set(gridId, {
                           itemIds: allItemIds,
                           onReorder: handleReorder,
                           roomId: room?.id ?? null,
@@ -9311,7 +9616,7 @@ const Dashboard = () => {
                         return selectedHomeId ? (
                           <DraggableGrid
                             sharedContext
-                            containerId={contextId}
+                            containerId={gridId}
                             enabled
                             touchMode={isTouchDevice}
                             itemIds={allItemIds}
@@ -10286,6 +10591,7 @@ const Dashboard = () => {
       </div>
     )}
     </BackgroundContext.Provider>
+    </ThemeContext.Provider>
     </DashboardHistory>
     </HomeAccessoriesProvider>
     </DealsProvider>

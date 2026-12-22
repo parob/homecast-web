@@ -1,8 +1,9 @@
 import React, { memo } from 'react';
 import { DoorOpen, DoorClosed } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useAppTheme } from '@/contexts/ThemeContext';
 import { WidgetCard } from './WidgetCard';
-import { SliderControl, ValueReadout } from './shared';
+import { SliderControl, ValueReadout, VerticalSlider } from './shared';
 import { WidgetProps, getCharacteristic } from './types';
 import { coveringState } from './shared/coveringStatus';
 import { openingReading } from './shared/TileReading';
@@ -62,12 +63,29 @@ export const DoorWindowWidget: React.FC<DoorWindowWidgetProps> = memo(({
   const isFullyOpen = currentPosition >= 100;
 
   const Icon = isOpen ? DoorOpen : DoorClosed;
+  // One that can be moved is a bar in the Home app, as a blind is.
+  const appleHome = useAppTheme() === 'apple-home';
+  const appleBar = appleHome && !!expanded && !compact && !!targetPositionChar?.isWritable;
 
   return (
     <WidgetCard
       heroShape="block"
       expanded={expanded}
-      hero={expanded && !compact ? (
+      hero={appleBar ? (
+        <div className="h-[260px] w-[128px]">
+          <VerticalSlider
+            value={Number(targetPosition) || 0}
+            min={targetPositionChar.characteristic?.minValue ?? 0}
+            max={targetPositionChar.characteristic?.maxValue ?? 100}
+            step={targetPositionChar.characteristic?.stepValue ?? 5}
+            onCommit={(v) => onSlider(accessory.id, 'target_position', v)}
+            disabled={!accessory.isReachable}
+            icon={Icon}
+            label="Position"
+            className="h-full"
+          />
+        </div>
+      ) : expanded && !compact ? (
         <ValueReadout
           value={isFullyOpen ? 'Open' : isOpen ? `${Math.round(currentPosition)}` : 'Closed'}
           unit={!isFullyOpen && isOpen ? '%' : undefined}
@@ -120,7 +138,7 @@ export const DoorWindowWidget: React.FC<DoorWindowWidgetProps> = memo(({
       onShare={onShare}
       locationSubtitle={locationSubtitle}
     >
-      {targetPositionChar?.isWritable && (
+      {targetPositionChar?.isWritable && !appleBar && (
         <div className="space-y-4">
           <SliderControl
             label="Position"

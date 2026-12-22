@@ -1,5 +1,7 @@
 import React from 'react';
 import type { LucideIcon } from 'lucide-react';
+import { AppleToggle } from './AppleToggle';
+import { useWidgetColors } from '../WidgetCard';
 
 interface CircleControlProps {
   /** Icon for the current state — swap it yourself for locked/unlocked etc. */
@@ -40,7 +42,15 @@ export const CircleControl: React.FC<CircleControlProps> = ({
   disabled = false,
   activeClassName = 'bg-primary text-primary-foreground',
   size = 148,
-}) => (
+}) => {
+  const { applePanel, appleType } = useWidgetColors();
+  if (applePanel) {
+    return (
+      <AppleToggle state={isActive ? 'on' : 'off'} onChange={onPress} disabled={disabled}
+        label={label} description={detail} type={appleType} fallback={<Icon />} />
+    );
+  }
+  return (
   <div className="flex flex-col items-center justify-center gap-[10px]">
     <button
       type="button"
@@ -58,4 +68,5 @@ export const CircleControl: React.FC<CircleControlProps> = ({
     {/* The same secondary ink as the state line, including on translucent glass. */}
     {detail && <div className="tile-ink-secondary text-[12px] text-center">{detail}</div>}
   </div>
-);
+  );
+};

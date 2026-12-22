@@ -27,6 +27,8 @@ import type { EntityNameSource } from '@/components/automation-editor/entity-lab
 import { lastRunFromTraces, runStatus, whenHomeKit, whenHomecast, type LastRun } from './summary';
 import { AUTOMATION_GLYPHS } from './glyphs';
 import { EngineLabel } from './EngineLabel';
+import { useAppleMac } from '@/hooks/useAppleMac';
+import { HomeSolidGlyph } from '@/components/apple-home/glyphs';
 
 interface AutomationCardProps {
   // Pass one or the other
@@ -67,6 +69,7 @@ export function AutomationCard({
   editMode, touchMode, isHidden, onToggleHidden, entityNames, demo, readOnly,
 }: AutomationCardProps) {
   const isHomeKit = !!automation;
+  const appleMac = useAppleMac();
   const [optimisticEnabled, setOptimisticEnabled] = useState<boolean | null>(null);
   const [setEnabled] = useMutation<SetAutomationEnabledResponse>(SET_AUTOMATION_ENABLED);
 
@@ -150,6 +153,12 @@ export function AutomationCard({
       >
         <Glyph className="h-[1.05rem] w-[1.05rem]" strokeWidth={1.8} />
       </span>
+      {appleMac && (
+        <span aria-hidden className="ah-auto-to">
+          <svg viewBox="0 0 13 11"><path d="M.8 5.5h11M7.4 1l4.6 4.5L7.4 10" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          <HomeSolidGlyph />
+        </span>
+      )}
 
       <div className="automation-row__text min-w-0">
         <div className="automation-row__name min-w-0">
@@ -182,7 +191,7 @@ export function AutomationCard({
         // `flex`, not a bare div: `Switch` is `inline-flex`, so a block
         // wrapper gives it a text line box and drops it onto the baseline
         // a couple of pixels off its own centre.
-        <div className="flex shrink-0 items-center" onClick={handleToggle}>
+        <div className="automation-row__switch flex shrink-0 items-center" onClick={handleToggle}>
           <Switch
             checked={isEnabled}
             disabled={readOnly}
@@ -191,6 +200,8 @@ export function AutomationCard({
           />
         </div>
       )}
+
+      {appleMac && !editMode && onClick && <svg aria-hidden viewBox="0 0 6 10" className="ah-auto-chevron"><path d="m1 1 4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>}
 
       {/* Stops click-through to onClick — portals bubble through the React tree,
           so a click inside the dialog would otherwise open the detail view.

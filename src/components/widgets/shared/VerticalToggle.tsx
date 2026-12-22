@@ -3,6 +3,7 @@ import type { LucideIcon } from 'lucide-react';
 import type { TriState } from './powerState';
 import { cn } from '@/lib/utils';
 import { usePendingWrite } from '@/hooks/usePendingWrite';
+import { AppleToggle } from './AppleToggle';
 import { useWidgetColors } from '../WidgetCard';
 
 interface VerticalToggleProps {
@@ -57,11 +58,12 @@ export const VerticalToggle: React.FC<VerticalToggleProps> = ({
   width = 96,
   height = 200,
 }) => {
+  const { pendingKey, applePanel, appleType } = useWidgetColors();
   const descriptionId = React.useId();
   const resolved: TriState = state ?? (checked ? 'on' : 'off');
   // The panel's own accessory: an arc runs round On / Off while its write is
   // on its way, as round the tiles' Off | On.
-  const working = usePendingWrite(useWidgetColors().pendingKey);
+  const working = usePendingWrite(pendingKey);
 
   const segment = (value: boolean, word: string) => {
     const picked = value ? resolved === 'on' : resolved === 'off';
@@ -90,6 +92,14 @@ export const VerticalToggle: React.FC<VerticalToggleProps> = ({
       </button>
     );
   };
+
+  // The Home app's: one tall slab with a knob that fills the half it is in.
+  if (applePanel) {
+    return (
+      <AppleToggle state={resolved} onChange={onChange} disabled={disabled} busy={working}
+        label={label ?? 'Power'} description={description} type={appleType} fallback={Icon && <Icon />} />
+    );
+  }
 
   return (
     <div className="flex flex-col items-center">

@@ -31,6 +31,8 @@ export interface TileReading {
    * about (a door unlocked, a window open); `danger` is an alarm.
    */
   alert?: 'warn' | 'danger';
+  /** The Apple Home theme's colour for the reading: a unit heating or cooling. */
+  color?: string;
 }
 
 /** The phrase a tile shows when the accessory is not answering. */

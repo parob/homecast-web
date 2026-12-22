@@ -1,6 +1,15 @@
+import { useAppTheme } from '@/contexts/ThemeContext';
+import { AppleGlyph, AppleTile } from './shared/AppleTile';
+import { AppleColours } from './shared/AppleColours';
+import { hsvCss, miredCss } from './shared/appleColour';
+import { AppleSettingsSheet } from './AppleSettingsSheet';
+import { applePanelFill } from '@/lib/app-theme';
 import React, { useState, useCallback, useContext, useMemo, useLayoutEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { PowerSegments } from '@/components/ui/power-segments';
+import { ColoredSwitch } from './shared/ColoredSwitch';
+import { useIsPhone } from '@/hooks/use-mobile';
+import { useAppleMac } from '@/hooks/useAppleMac';
 import { isOn as isPowerOn, triState, powerCountDescription } from '@/components/widgets/shared/powerState';
 import { TileNameAndReading, coveringReading, type TileReading } from '@/components/widgets/shared/TileReading';
 import { Slider } from '@/components/ui/slider';
@@ -445,7 +454,9 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
   // Any-on, as it has always been: the icon tint, the wrapper and every
   // "is there anything to show" branch below key off this, and a group with one
   // lamp lit is not an off group.
-  const groupOn = allNoResponse ? false : onCount > 0;
+  const appleHome = useAppTheme() === 'apple-home';
+  // The Home app leaves a group that is not responding as it last was, and marks it.
+  const groupOn = allNoResponse && !appleHome ? false : onCount > 0;
   const brightness = isLightsGroup ? getAverageBrightness() : null;
   const colorTempInfo = hasColorTemp ? getColorTempInfo() : null;
   const position = blinds?.openness ?? 0;
@@ -564,9 +575,12 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
   // This widget renders WidgetWrapper directly rather than through WidgetCard,
   // so it resolves the same tint decision itself. Inputs must match the
   // wrapper's exactly or the ink and the fill will disagree.
-  const { onDark: groupOnDark } = useTileTone({
+  const { onDark: toneOnDark } = useTileTone({
     colors: widgetColors, iconStyle, intensity: groupIntensity, isOn: groupOn,
   });
+  const groupOnDark = appleHome || toneOnDark;
+  const appleMac = useAppleMac();
+  const isPhone = useIsPhone() && !appleMac;
 
   // One provider serves both the inline card and the overlay, so it stays
   // false — the overlay's own controls opt into the larger sizing explicitly.
@@ -632,7 +646,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
 
 
   // No Response styling (same as WidgetCard)
-  const noResponseClass = allNoResponse ? 'opacity-50 grayscale' : '';
+  const noResponseClass = allNoResponse && !appleHome ? 'opacity-50 grayscale' : '';
 
   // Hidden styling
   const hiddenClass = isHidden ? 'opacity-40 grayscale' : '';
@@ -714,6 +728,38 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
   // scattered through this card, so rather than gate each one, the whole card goes
   // inert and the drag handle alone is given its pointer events back. The
   // visibility button is a sibling of the Card, so it keeps working either way.
+  // What the group is made of, for its icon: a group of sockets is not a light.
+  const groupType = isBlindsGroup ? 'window_covering' : isLightsGroup ? 'lightbulb' : (accessories[0] ? getPrimaryServiceType(accessories[0]) : null) ?? 'switch';
+  const appleGroupTile = (
+    <AppleTile
+      title={getDisplayName(group.name, roomName)}
+      litType={groupOn ? groupType : undefined}
+      noResponse={allNoResponse}
+      status={!allNoResponse && compactReading
+        ? <>{compactReading.value}{compactReading.detail ? <> {compactReading.detail}</> : null}</>
+        : compactSubtitle}
+      glyph={(
+        <AppleGlyph
+          serviceType={groupType}
+          on={groupOn}
+          disc
+          fallback={<Power />}
+        />
+      )}
+      control={isBlindsGroup ? blindsToggle() : editMode ? undefined : (
+        <button
+          type="button"
+          role="switch"
+          aria-checked={groupState === 'mixed' ? 'mixed' : groupState === 'on'}
+          aria-label={getDisplayName(group.name, roomName)}
+          aria-description={powerDescription}
+          disabled={effectiveDisabled}
+          onClick={() => onToggle(groupState !== 'on')}
+        />
+      )}
+    />
+  );
+
   const cardContent = (
     <Card
       className={`relative ${groupCardBgClass} ${noResponseClass} ${hiddenClass} ${editMode ? 'pointer-events-none' : 'cursor-pointer'}`}
@@ -724,7 +770,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
           hard-coded 14px sat beside it in the same grid at a visibly different
           size, and by a different amount at each text size back when the setting
           still moved the root font size. Same unit, same tile. */}
-      <CardHeader className={`relative ${showCompact ? 'p-3' : `p-4 ${(isBlindsGroup || (isLightsGroup && groupOn && (brightness !== null || colorTempInfo))) ? 'pb-2' : 'pb-4'}`}`}>
+      <CardHeader className={`relative ${showCompact ? (appleHome ? 'p-0' : 'p-3') : `p-4 ${(isBlindsGroup || (isLightsGroup && groupOn && (brightness !== null || colorTempInfo))) ? 'pb-2' : 'pb-4'}`}`}>
         {/* On the header, not the Card: this card grows in place when the group
             is opened inline, and a badge anchored to the Card would ride down
             to the bottom of the member list. An accessory tile has no such
@@ -739,7 +785,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
             {...(dragHandle?.attributes || {})}
             {...(dragHandle?.listeners || {})}
           >
-            <div className="space-y-2">
+            {appleHome ? appleGroupTile : <div className="space-y-2">
               <div className="flex items-start justify-between">
                 <PendingRing pendingKey={groupKey(group.id)} pending={blinds?.moving || undefined} className={`h-8 w-8 ${groupIconTextClass}`}>
                   <div className={`shrink-0 flex items-center justify-center h-8 w-8 rounded-full ${groupIconBgClass} ${groupIconTextClass}`}>
@@ -796,7 +842,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
                   </>
                 )}
               </div>
-            </div>
+            </div>}
           </div>
         ) : (
           // Non-compact mode - horizontal layout
@@ -1075,7 +1121,150 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
   // group with its accessories folded away offered none of it at all.
   const menuActions = extraActions?.length ? [...groupActions, ...extraActions] : groupActions;
 
-  const expandedCardContent = (
+  const memberTiles = (
+    <div
+      ref={membersGridRef}
+      // A scrollbar allowance belongs on both edges or neither: padding
+      // only the right shifts the tiles off the panel's centre line even
+      // where the scrollbar is an overlay and costs no width at all —
+      // which is every Mac. `stable both-edges` reserves the gutter
+      // symmetrically where one is really taken, and nothing where it is
+      // not. Ignored on WebKit before 18.2, which lands back on "no
+      // gutter" — still centred, which is the half that mattered.
+      className={`grid grid-cols-2 gap-[10px] pt-1 ${membersGridMaxHeight !== null ? 'overflow-y-auto [scrollbar-gutter:stable_both-edges]' : ''}`}
+      style={membersGridMaxHeight !== null ? { maxHeight: membersGridMaxHeight } : undefined}
+    >
+      {accessories.map((accessory) => {
+        const isAccessoryExpanded = expandedAccessoryId === accessory.id;
+        return (
+          <div
+            key={accessory.id}
+            data-expandable-widget
+            className="relative cursor-pointer"
+            onClick={(e) => {
+              e.stopPropagation();
+              setExpandedAccessoryId(isAccessoryExpanded ? null : accessory.id);
+            }}
+          >
+            {onAccessoryToggle && onAccessorySlider && getEffectiveValue && (
+              <>
+                <AccessoryWidget
+                  accessory={accessory}
+                  onToggle={onAccessoryToggle}
+                  onSlider={onAccessorySlider}
+                  getEffectiveValue={getEffectiveValue}
+                  compact
+                  iconStyle={iconStyle}
+                  disabled={effectiveDisabled}
+                />
+                <ExpandedOverlay
+                  isExpanded={isAccessoryExpanded}
+                  onClose={() => setExpandedAccessoryId(null)}
+                >
+                  <AccessoryWidget
+                    accessory={accessory}
+                    onToggle={onAccessoryToggle}
+                    onSlider={onAccessorySlider}
+                    getEffectiveValue={getEffectiveValue}
+                    compact={false}
+                    expanded
+                    iconStyle={iconStyle}
+                    disabled={effectiveDisabled}
+                    onShare={onShareAccessory ? () => onShareAccessory(accessory) : undefined}
+                  />
+                </ExpandedOverlay>
+              </>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  const appleName = getDisplayName(group.name, roomName);
+  const appleState = !allNoResponse && compactReading
+    ? <>{compactReading.value}{compactReading.detail ? <> {compactReading.detail}</> : null}</>
+    : compactSubtitle;
+  const lightHue = hasColorControl ? { h: averageOf('hue'), s: averageOf('saturation') } : null;
+  // As one accessory's card is: a control, its colours, and a gear. Who is in
+  // the group is behind the gear, where the Home app keeps it.
+  const appleCard = () => (
+    <Card
+      className="ah-panel"
+      style={{ ['--ah-fill' as string]: applePanelFill(groupType) }}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <h3 className="ah-panel-title">{appleName}</h3>
+      <p className="ah-panel-state">{appleState}</p>
+      <div className={`ah-panel-body ${effectiveDisabled ? 'pointer-events-none' : ''}`}>
+        <div className="ah-panel-hero">
+          {isBlindsGroup ? (
+            <VerticalSlider
+              value={100 - (blinds?.target ?? position)}
+              ghostValue={100 - position}
+              readoutValue={100 - position}
+              pending={!!blinds?.moving && !blinds.started}
+              commitMode="release"
+              invert
+              step={5}
+              onCommit={(v) => commitBlindsOpenness(100 - v)}
+              disabled={effectiveDisabled}
+              icon={Blinds}
+              label={appleName}
+              formatValue={blindsReadout}
+              fillClassName=""
+            />
+          ) : isLightsGroup && brightness !== null ? (
+            <VerticalSlider
+              value={groupOn ? brightness : 0}
+              onCommit={(v) => { if (!groupOn && v > 0) onToggle(true); onSlider('brightness', v); }}
+              disabled={effectiveDisabled}
+              icon={Lightbulb}
+              label="Brightness"
+              fillClassName=""
+              fillStyle={{ backgroundColor: lightHue ? hsvCss(lightHue.h, lightHue.s) : colorTempInfo ? miredCss(colorTempInfo.value, colorTempInfo.min, colorTempInfo.max) : '#ffd94a' }}
+            />
+          ) : null}
+          {!isBlindsGroup && (
+            <ColoredSwitch state={groupState} onCheckedChange={onToggle} disabled={effectiveDisabled} aria-label={appleName} description={powerDescription} />
+          )}
+        </div>
+        {isLightsGroup && brightness !== null && (lightHue || colorTempInfo) && (
+          <div className="ah-panel-more">
+            <div>
+              <AppleColours
+                colour={lightHue ?? undefined}
+                onColour={(c) => { onSlider('hue', c.h); onSlider('saturation', c.s); }}
+                temperature={colorTempInfo ? { mired: colorTempInfo.value, min: colorTempInfo.min, max: colorTempInfo.max } : undefined}
+                onTemperature={(m) => onSlider('color_temperature', m)}
+                brightness={groupOn ? brightness : 0}
+                onBrightness={(v) => { if (!groupOn && v > 0) onToggle(true); onSlider('brightness', v); }}
+                disabled={effectiveDisabled}
+              />
+            </div>
+          </div>
+        )}
+        {blinds?.moving && blindsWritable && (
+          <CoveringPanelButtons state={blinds} onOpen={() => commitBlindsOpenness(100)} onClose={() => commitBlindsOpenness(0)}
+            onStop={onAccessorySlider ? stopBlinds : undefined} disabled={allNoResponse} viewOnly={effectiveDisabled && !allNoResponse} onDark />
+        )}
+      </div>
+      <AppleSettingsSheet
+        title={appleName}
+        state={appleState}
+        type={groupType}
+        room={roomName}
+        home={onHide ? { shown: !isHidden, onChange: onHide } : undefined}
+        actions={menuActions}
+        members={{ count: accessories.length, content: memberTiles }}
+      />
+      {effectiveDisabled && effectiveOnDisabledClick && (
+        <div className="absolute inset-0 z-50 pointer-events-auto cursor-default" onClick={(e) => { e.stopPropagation(); effectiveOnDisabledClick(); }} />
+      )}
+    </Card>
+  );
+
+  const expandedCardContent = appleHome ? appleCard() : (
     <Card className={`relative ${expandedCardBgClass} ${noResponseClass} cursor-pointer`} onClick={handleExpandedCardClick}>
       <CardHeader className={`p-5 ${(isBlindsGroup || (isLightsGroup && groupOn && (brightness !== null || colorTempInfo))) ? 'pb-2' : 'pb-5'}`}>
         <div className="flex items-center justify-between gap-2">
@@ -1273,63 +1462,7 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
               A list of name-plus-toggle rows could only ever switch a light on
               or off; a tile opens into the light's own expanded controls, which
               is what you want when one bulb in the group is wrong. */}
-          <div
-            ref={membersGridRef}
-            // A scrollbar allowance belongs on both edges or neither: padding
-            // only the right shifts the tiles off the panel's centre line even
-            // where the scrollbar is an overlay and costs no width at all —
-            // which is every Mac. `stable both-edges` reserves the gutter
-            // symmetrically where one is really taken, and nothing where it is
-            // not. Ignored on WebKit before 18.2, which lands back on "no
-            // gutter" — still centred, which is the half that mattered.
-            className={`grid grid-cols-2 gap-[10px] pt-1 ${membersGridMaxHeight !== null ? 'overflow-y-auto [scrollbar-gutter:stable_both-edges]' : ''}`}
-            style={membersGridMaxHeight !== null ? { maxHeight: membersGridMaxHeight } : undefined}
-          >
-            {accessories.map((accessory) => {
-              const isAccessoryExpanded = expandedAccessoryId === accessory.id;
-              return (
-                <div
-                  key={accessory.id}
-                  data-expandable-widget
-                  className="relative cursor-pointer"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setExpandedAccessoryId(isAccessoryExpanded ? null : accessory.id);
-                  }}
-                >
-                  {onAccessoryToggle && onAccessorySlider && getEffectiveValue && (
-                    <>
-                      <AccessoryWidget
-                        accessory={accessory}
-                        onToggle={onAccessoryToggle}
-                        onSlider={onAccessorySlider}
-                        getEffectiveValue={getEffectiveValue}
-                        compact
-                        iconStyle={iconStyle}
-                        disabled={effectiveDisabled}
-                      />
-                      <ExpandedOverlay
-                        isExpanded={isAccessoryExpanded}
-                        onClose={() => setExpandedAccessoryId(null)}
-                      >
-                        <AccessoryWidget
-                          accessory={accessory}
-                          onToggle={onAccessoryToggle}
-                          onSlider={onAccessorySlider}
-                          getEffectiveValue={getEffectiveValue}
-                          compact={false}
-                          expanded
-                          iconStyle={iconStyle}
-                          disabled={effectiveDisabled}
-                          onShare={onShareAccessory ? () => onShareAccessory(accessory) : undefined}
-                        />
-                      </ExpandedOverlay>
-                    </>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+          {memberTiles}
           {effectiveDisabled && effectiveOnDisabledClick && (
             <div
               className="absolute inset-0 z-50 pointer-events-auto cursor-default"
@@ -1340,6 +1473,12 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
       </AnimatedCollapse>
     </Card>
   );
+
+  // The controls inside draw themselves as an opened accessory's do; the tile
+  // they opened from keeps its own.
+  const applePanelContent = appleHome
+    ? <WidgetColorContext.Provider value={{ ...colorContextValue, applePanel: true, isOn: groupOn, appleType: groupType, appleSwitch: isBlindsGroup ? undefined : isLightsGroup && brightness !== null ? 'bar' : 'slab' }}>{expandedCardContent}</WidgetColorContext.Provider>
+    : expandedCardContent;
 
   // Close overlay when mouse leaves
   const handleOverlayMouseLeave = useCallback(() => {
@@ -1357,8 +1496,8 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
   if (expanded) {
     return (
       <WidgetColorContext.Provider value={colorContextValue}>
-        <WidgetWrapper isOn={groupOn} iconStyle={iconStyle} tint={iconColor?.tint} tintAlpha={iconColor?.tintAlpha} intensity={groupIntensity}>
-          {expandedCardContent}
+        <WidgetWrapper isOn={groupOn} iconStyle={iconStyle} tint={iconColor?.tint} tintAlpha={iconColor?.tintAlpha} intensity={groupIntensity} panel>
+          {applePanelContent}
         </WidgetWrapper>
       </WidgetColorContext.Provider>
     );
@@ -1485,11 +1624,11 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
             onMouseLeave={handleOverlayMouseLeave}
             // Wider than a single-device panel: two bars side by side plus a
             // two-column grid of members need the room.
-            width={360}
+            width={appleHome ? (isPhone ? 375 : 289) : 360}
            
           >
-            <WidgetWrapper isOn={groupOn} iconStyle={iconStyle} tint={iconColor?.tint} tintAlpha={iconColor?.tintAlpha} intensity={groupIntensity}>
-              {expandedCardContent}
+            <WidgetWrapper isOn={groupOn} iconStyle={iconStyle} tint={iconColor?.tint} tintAlpha={iconColor?.tintAlpha} intensity={groupIntensity} panel>
+              {applePanelContent}
             </WidgetWrapper>
           </ExpandedOverlay>
         </WidgetWrapper>
@@ -1511,10 +1650,10 @@ export const ServiceGroupWidget: React.FC<ServiceGroupWidgetProps> = ({
           onClose={handleOverlayMouseLeave}
           onMouseEnter={() => {}}
           onMouseLeave={handleOverlayMouseLeave}
-          width={360}
+          width={appleHome ? (isPhone ? 375 : 289) : 360}
         >
-          <WidgetWrapper isOn={groupOn} iconStyle={iconStyle} tint={iconColor?.tint} tintAlpha={iconColor?.tintAlpha} intensity={groupIntensity}>
-            {expandedCardContent}
+          <WidgetWrapper isOn={groupOn} iconStyle={iconStyle} tint={iconColor?.tint} tintAlpha={iconColor?.tintAlpha} intensity={groupIntensity} panel>
+            {applePanelContent}
           </WidgetWrapper>
         </ExpandedOverlay>
       </WidgetWrapper>

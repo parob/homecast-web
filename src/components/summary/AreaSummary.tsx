@@ -16,6 +16,8 @@
  * Analytics is in ⋯.
  */
 
+import { AppleGauge } from '@/components/widgets/shared/appleArt';
+import { useAppTheme } from '@/contexts/ThemeContext';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -72,7 +74,11 @@ interface AreaSummaryProps {
 interface SummaryItemProps {
   appearance?: 'bubbles' | 'inline';
   icon: React.ReactNode;
+  /** The same, as the Apple Home theme marks it. */
+  appleIcon?: React.ReactNode;
   label: string;
+  /** What the reading is of. Said only by themes whose status is a chip with a name. */
+  category?: string;
   tooltip: React.ReactNode;
   /** `warning` is for something that needs you, and nothing else. */
   variant?: 'default' | 'warning';
@@ -86,7 +92,8 @@ interface SummaryItemProps {
 // immediately dismisses the tooltip the user was trying to open.
 const CLICK_CLOSE_GRACE_MS = 1000;
 
-function SummaryItem({ icon, label, tooltip, variant = 'default', isDarkBackground, onAnalytics, appearance = 'bubbles' }: SummaryItemProps) {
+function SummaryItem({ icon, appleIcon, label, category, tooltip, variant = 'default', isDarkBackground, onAnalytics, appearance = 'bubbles' }: SummaryItemProps) {
+  const appleHome = useAppTheme() === 'apple-home';
   const [open, setOpen] = useState(false);
   const openedAtRef = useRef(0);
   // Radix closes an open tooltip on pointerdown, before click fires — so the
@@ -165,13 +172,16 @@ function SummaryItem({ icon, label, tooltip, variant = 'default', isDarkBackgrou
             }}
             className={cn(
               appearance === 'inline'
-                ? 'inline-flex min-h-[24px] items-center gap-[6px] rounded-md py-[2px] text-[13px] font-medium transition-colors cursor-pointer'
+                ? 'status-item inline-flex min-h-[24px] items-center gap-[6px] rounded-md py-[2px] text-[13px] font-medium transition-colors cursor-pointer'
                 : 'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors cursor-default',
               appearance === 'inline' ? inlineStyles[variant] : variantStyles[variant]
             )}
           >
-            {icon}
-            <span>{label}</span>
+            {appleIcon && appleHome ? appleIcon : icon}
+            <span className="status-words">
+              {category && <span className="status-category">{category}</span>}
+              <span>{label}</span>
+            </span>
           </button>
         </TooltipTrigger>
         {/* Tapped open on the dashboard, the panel pushes the page back the way
@@ -331,6 +341,14 @@ function ReadingList({ title, readings, formatValue, getItemVariant, isDarkBackg
 // Format helpers
 // ============================================================================
 
+/** The Home app gives the lowest and the highest, "13.0–14.0°", where we give the average. */
+function spread(readings: ReadonlyArray<{ value: unknown }>, format: (v: number) => string, unit: string): string {
+  const all = readings.map(r => Number(r.value)).filter(Number.isFinite);
+  const low = format(Math.min(...all));
+  const high = format(Math.max(...all));
+  return low === high ? `${low}${unit}` : `${low}–${high}${unit}`;
+}
+
 function formatTemperature(value: number): string {
   return `${value.toFixed(1)}°C`;
 }
@@ -373,6 +391,7 @@ export function AreaSummary({ appearance = 'bubbles',
   analyticsScope,
   areaName,
 }: AreaSummaryProps) {
+  const appleHome = useAppTheme() === 'apple-home';
   const sensorData = useSensorAggregation(accessories);
   const { defaultHomeId, analyticsAvailableFor, openStatusHistory } = useHistory();
 
@@ -423,13 +442,15 @@ export function AreaSummary({ appearance = 'bubbles',
     // Temperature
     if (sensorData.temperature) {
       const { avg, readings } = sensorData.temperature;
-      const label = formatTemperature(avg);
+      const label = appleHome ? spread(readings, v => v.toFixed(1), '°') : formatTemperature(avg);
       result.push(
         <SummaryItem
           appearance={appearance}
           key="temperature"
+          category="Temperature"
           onAnalytics={analyticsFor('temperature')}
           icon={<Thermometer className="h-3.5 w-3.5" />}
+          appleIcon={<AppleGauge of="temperature" />}
           label={label}
           isDarkBackground={isDarkBackground}
           tooltip={
@@ -447,13 +468,15 @@ export function AreaSummary({ appearance = 'bubbles',
     // Humidity
     if (sensorData.humidity) {
       const { avg, readings } = sensorData.humidity;
-      const label = formatHumidity(avg);
+      const label = appleHome ? spread(readings, v => String(Math.round(v)), '%') : formatHumidity(avg);
       result.push(
         <SummaryItem
           appearance={appearance}
           key="humidity"
+          category="Humidity"
           onAnalytics={analyticsFor('humidity')}
           icon={<Droplets className="h-3.5 w-3.5" />}
+          appleIcon={<AppleGauge of="humidity" />}
           label={label}
           isDarkBackground={isDarkBackground}
           tooltip={
@@ -477,6 +500,7 @@ export function AreaSummary({ appearance = 'bubbles',
         <SummaryItem
           appearance={appearance}
           key="motion"
+          category="Motion"
           onAnalytics={analyticsFor('motion')}
           icon={<Activity className="h-3.5 w-3.5" />}
           label={label}
@@ -504,6 +528,7 @@ export function AreaSummary({ appearance = 'bubbles',
         <SummaryItem
           appearance={appearance}
           key="locks"
+          category="Security"
           onAnalytics={analyticsFor('locks')}
           icon={<LockOpen className="h-3.5 w-3.5" />}
           label={label}
@@ -536,6 +561,7 @@ export function AreaSummary({ appearance = 'bubbles',
         <SummaryItem
           appearance={appearance}
           key="contacts"
+          category="Doors"
           onAnalytics={analyticsFor('contacts')}
           icon={<DoorOpen className="h-3.5 w-3.5" />}
           label={label}
@@ -562,6 +588,7 @@ export function AreaSummary({ appearance = 'bubbles',
         <SummaryItem
           appearance={appearance}
           key="battery"
+          category="Battery"
           onAnalytics={analyticsFor('battery')}
           icon={<BatteryWarning className="h-3.5 w-3.5" />}
           label={`${count} low battery`}
@@ -582,7 +609,7 @@ export function AreaSummary({ appearance = 'bubbles',
     }
 
     return result;
-  }, [sensorData, isDarkBackground, analyticsFor, appearance]);
+  }, [sensorData, isDarkBackground, analyticsFor, appearance, appleHome]);
 
   // Nothing to say — no readings, and nothing that needs you — draws nothing.
   if (!sensorData.hasData || items.length === 0) {

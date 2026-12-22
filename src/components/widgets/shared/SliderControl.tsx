@@ -47,7 +47,7 @@ export const SliderControl: React.FC<SliderControlProps> = ({
   commitMode,
 }) => {
   const [dragging, setDragging] = useState<number | null>(null);
-  const { colors, isOn, iconStyle, expanded: ctxExpanded } = useWidgetColors();
+  const { colors, isOn, iconStyle, expanded: ctxExpanded, applePanel } = useWidgetColors();
   const isLarge = !compact && (expanded ?? ctxExpanded);
   // The track is the hit target, and an 18px bar is fiddly with a mouse and
   // worse with a thumb. Anything that isn't a compact tile gets the tall track,
@@ -94,6 +94,7 @@ export const SliderControl: React.FC<SliderControlProps> = ({
           trackColorClass={trackColorClass}
           thumbColorClass={thumbColorClass}
           trackBgClass={trackBgClass}
+          {...(applePanel && { trackBgClass: 'bg-black/30', trackBgStyle: { background: 'none' }, trackFillStyle: { background: 'rgb(255 255 255 / 0.85)' } })}
           fixedGradient={fixedGradient}
           commitMode={commitMode}
         />

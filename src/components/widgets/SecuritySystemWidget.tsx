@@ -1,3 +1,5 @@
+import { AppleChoice } from './shared/AppleToggle';
+import { useAppTheme } from '@/contexts/ThemeContext';
 import React, { memo } from 'react';
 import { Shield, ShieldAlert, ShieldCheck, ShieldOff, Home, Moon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -66,6 +68,10 @@ export const SecuritySystemWidget: React.FC<WidgetProps> = memo(({
   // Get widget colors for theming
   const widgetColors = getIconColor('security_system');
   const { isDarkBackground } = useBackgroundContext();
+  const appleHome = useAppTheme() === 'apple-home';
+  // Only the modes this alarm has. Nothing listed means nothing is ruled out.
+  const offered = targetStateChar?.characteristic?.validValues?.map(Number);
+  const appleModes = ['Home', 'Away', 'Night', 'Off'].map((label, value) => ({ label, value })).filter(m => !offered?.length || offered.includes(m.value));
 
   // Get button classes based on iconStyle and state
   const getButtonClasses = (isActive: boolean) => {
@@ -91,7 +97,8 @@ export const SecuritySystemWidget: React.FC<WidgetProps> = memo(({
       subtitle={isTriggered ? 'Alarm Triggered!' : changingText ?? (isArmed ? stateInfo.name : 'Disarmed')}
       // Armed or not is the news, so it is the big word; which mode is the
       // small one. "Away Arm" as one big phrase read as a typo.
-      reading={isTriggered ? { value: 'Alarm', alert: 'danger' }
+      reading={isTriggered ? { value: appleHome ? 'Triggered' : 'Alarm', alert: 'danger' }
+        : appleHome ? { value: changingText ?? ['Home', 'Away', 'Night', 'Off'][currentState] }
         : changingText ? { value: changingText, detail: security.changing === 'arming' && security.mode !== null ? ['home', 'away', 'night'][security.mode] : undefined }
         : isArmed ? { value: 'Armed', detail: ['home', 'away', 'night'][currentState] }
         : { value: 'Disarmed' }}
@@ -123,7 +130,10 @@ export const SecuritySystemWidget: React.FC<WidgetProps> = memo(({
       onShare={onShare}
       locationSubtitle={locationSubtitle}
     >
-      {targetStateChar?.isWritable && (
+      {appleHome && expanded && targetStateChar?.isWritable ? (
+        <AppleChoice label="Mode" options={appleModes} value={security.mode} disabled={!accessory.isReachable}
+          onSelect={(v) => onSlider(accessory.id, 'security_system_target_state', v)} />
+      ) : targetStateChar?.isWritable && (
         <div className="space-y-3">
           {/* State buttons */}
           <div className={`grid grid-cols-2 ${expanded ? 'gap-[10px]' : 'gap-2'}`}>

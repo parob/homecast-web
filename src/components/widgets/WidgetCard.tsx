@@ -1,3 +1,6 @@
+import { useAppTheme } from '@/contexts/ThemeContext';
+import { isAppleClimate, isTallAppleTile, applePanelFill, appleDiscColor } from '@/lib/app-theme';
+import { AppleGlyph, AppleTile } from './shared/AppleTile';
 import React, { createContext, useContext, useEffect, useLayoutEffect, useRef, memo, useState } from 'react';
 import { requestAccessoryRefresh } from '@/lib/accessoryRefresh';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
@@ -26,7 +29,8 @@ import { PendingRing } from './shared/PendingRing';
 import { PanelReading, TileNameAndReading, type TileReading } from './shared/TileReading';
 import { accessoryKey } from '@/lib/pending-writes';
 import { useDragHandle } from '@/components/shared/SortableItem';
-import { useIsMobile } from '@/hooks/use-mobile';
+import { useIsMobile, useIsPhone } from '@/hooks/use-mobile';
+import { useAppleMac } from '@/hooks/useAppleMac';
 import { useDeals } from '@/contexts/DealsContext';
 import { useHistory } from '@/contexts/HistoryContext';
 import { useAppleHomeShow } from '@/contexts/AppleHomeShowContext';
@@ -34,6 +38,7 @@ import { isTileAccessory } from '@/lib/apple-home/tile-rooms';
 import { usePinnedTabs } from '@/contexts/PinnedTabsContext';
 import { WidgetWrapper } from './WidgetWrapper';
 import { ExpandedActionMenu, type ExpandedAction } from './ExpandedActionMenu';
+import { AppleSettingsSheet } from './AppleSettingsSheet';
 import { launchAgent, useAgentAvailable, type AgentLaunch } from '@/lib/agent-launch';
 import { AgentIcon } from '@/components/icons/AgentIcon';
 import { dismissExpandedOverlays, useExpandedOverlayWidth } from '@/components/shared/ExpandedOverlay';
@@ -64,14 +69,30 @@ export interface WidgetColorContextType {
    */
   pendingKey?: string;
   /**
+   * The control is being drawn as the tile's icon (the Apple Home theme), so
+   * it is a bare press target rather than the words Off | On.
+   */
+  iconControl?: boolean;
+  /**
    * Inside an open panel laid out as one tall control (`panel="tall"`): the
    * controls under it take their large size.
    */
   tallPanel?: boolean;
+  /** Inside an opened accessory in the Apple Home theme. */
+  applePanel?: boolean;
+  /** What it is, for that theme's own icons. */
+  appleType?: string | null;
+  /**
+   * How that theme draws an Off | On: as the icon at the foot of the bar, as a
+   * slab of its own, or as a round button under a dial.
+   */
+  appleSwitch?: 'bar' | 'slab' | 'round';
 }
 
 /** A tall panel's width, phone and desktop alike: one column, as designed. */
 const TALL_PANEL_WIDTH = 330;
+/** The Home app's card: 375pt, and 77% of that on a Mac, where the whole app is drawn smaller. */
+const APPLE_PANEL_WIDTH = { phone: 375, desktop: 289 };
 
 export const WidgetColorContext = createContext<WidgetColorContextType>({
   colors: DEFAULT_ICON_COLOR,
@@ -190,6 +211,8 @@ interface WidgetCardProps {
    * this by default.
    */
   heroImmersive?: boolean;
+  /** The whole opened view in the Apple Home theme, for an accessory that is not a card there. */
+  appleView?: (actions: ExpandedAction[]) => React.ReactNode;
   className?: string;
   style?: React.CSSProperties;
   accessory?: HomeKitAccessory;
@@ -293,6 +316,7 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   heroShape = 'bar',
   heroStack,
   heroImmersive,
+  appleView,
   className = '',
   style,
   accessory,
@@ -342,13 +366,15 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   const effectiveDisabled = disabled || interactionCtx.disabled || false;
   const effectiveOnDisabledClick = interactionCtx.onDisabledClick;
 
+  const appleHome = useAppTheme() === 'apple-home';
   // `isReachable` here is already the derived value — useHomeKitData overrides
   // HomeKit's framework flag with value-presence before accessories hit the
   // cache. Widgets just read it as-is.
   // When not responding, default to off state visually
   const effectiveCompact = compact;
   const showTilePreview = !!collapsedPreview && !expanded;
-  const effectiveIsOn = isReachable ? isOn : false;
+  // The Home app leaves an accessory that is not responding as it last was, and marks it.
+  const effectiveIsOn = isReachable || appleHome ? isOn : false;
   const effectiveOnExpandToggle = onExpandToggle;
 
   // Apple Home reads characteristic values on-demand when it shows a tile.
@@ -374,19 +400,24 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   // It already accounts for on-ness, so callers must NOT re-gate it on `!isOn`:
   // that is precisely the rule this replaces, and re-applying it would put dark
   // ink back on a dimly-lit tile over a dark wallpaper.
-  const { onDark: tileOnDarkWallpaper } = useTileTone({
+  const { onDark: toneOnDark } = useTileTone({
     colors: widgetColors, iconStyle, intensity, isOn: effectiveIsOn,
   });
+  // An opened accessory in the Apple Home theme is dark glass, whatever its state.
+  const tileOnDarkWallpaper = (appleHome && expanded && !effectiveCompact) || toneOnDark;
 
   // The hero only earns its space in the expanded overlay; inline tiles keep
   // the compact stacked controls.
-  const isMobile = useIsMobile();
+  const appleMac = useAppleMac();
+  const isMobile = useIsMobile() && !appleMac;
+  const isPhone = useIsPhone() && !appleMac;
   const showHero = !!hero && expanded && !effectiveCompact;
   // The chosen panel: one column, the same width on a phone and a desktop.
-  const tallPanel = panel === 'tall' && expanded && !effectiveCompact;
+  const applePanel = appleHome && expanded && !effectiveCompact && !(!!hero && heroImmersive);
+  const tallPanel = !applePanel && panel === 'tall' && expanded && !effectiveCompact;
   // Only a tall panel asks: a camera's card asks for its own width, and a
   // card that sent "no preference" here would clear it.
-  useExpandedOverlayWidth(TALL_PANEL_WIDTH, tallPanel);
+  useExpandedOverlayWidth(applePanel ? (isPhone ? APPLE_PANEL_WIDTH.phone : APPLE_PANEL_WIDTH.desktop) : TALL_PANEL_WIDTH, tallPanel || applePanel);
   const heroPortrait = heroStack || isMobile !== false;
 
   // Edit Layout is for arranging, not operating. A tile that still toggled under
@@ -516,7 +547,28 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
     </div>
   );
 
-  const compactHeaderContent = showTilePreview ? previewTileContent : (
+  // Apple Home's tile: the icon beside the name, and the icon is the switch.
+  // Climate and the alarm are two rows tall and have no switch at all; a press
+  // opens them, as it does in the Home app.
+  const appleTall = isTallAppleTile(serviceType);
+  const appleTileContent = (
+    <AppleTile
+      title={displayTitle}
+      tall={appleTall}
+      bigReading={isAppleClimate(serviceType) && reading && isReachable ? reading.value : undefined}
+      noResponse={!isReachable}
+      bigColor={effectiveIsOn ? reading?.color : undefined}
+      litType={effectiveIsOn ? (serviceType ?? null) : undefined}
+      status={!isReachable ? 'No Response'
+        : isAppleClimate(serviceType) && reading ? (effectiveIsOn ? (reading.detail ?? 'On') : 'Off')
+        : reading ? <>{reading.value}{reading.detail && serviceType !== 'outlet' ? <> {reading.detail}</> : null}</>
+        : (effectiveSubtitle || '\u00A0')}
+      glyph={<AppleGlyph serviceType={serviceType} on={effectiveIsOn} disc={!appleTall} fallback={icon} />}
+      control={appleTall ? undefined : effectiveHeaderAction}
+    />
+  );
+
+  const compactHeaderContent = showTilePreview ? previewTileContent : appleHome ? appleTileContent : (
     <div className="space-y-2">
       <div className="flex items-start justify-between">
         <div className={showTilePreview ? 'relative z-10 shrink-0' : undefined}>{iconElement}</div>
@@ -607,7 +659,7 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   const headerContent = renderHeaderContent();
 
   // Apply No Response styling to inner content only, not the tooltip portal
-  const noResponseClass = !isReachable ? 'opacity-50 grayscale' : '';
+  const noResponseClass = !isReachable && !appleHome ? 'opacity-50 grayscale' : '';
 
   // Hidden state styling - applied to content, not visibility button
   // Use isHidden prop (for context menu hide) or isHiddenUi (for edit mode)
@@ -746,6 +798,10 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
     onDark: tileOnDarkWallpaper,
     pendingKey: accessory ? accessoryKey(accessory.id) : undefined,
     tallPanel,
+    applePanel,
+    appleType: serviceType,
+    appleSwitch: isAppleClimate(serviceType) ? 'round' : !hero ? 'slab' : effectiveHeaderAction ? 'bar' : undefined,
+    iconControl: appleHome && effectiveCompact,
   };
 
   // A widget can pass children that render nothing: a fan whose only secondary
@@ -973,6 +1029,49 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
     </div>
   );
 
+  // The Home app's card: the name and state centred at the top, one large
+  // control, whatever else it does under that, and a gear in the corner. The
+  // gear opens what Homecast adds (Analytics, Edit, Share…).
+  const appleState = !isReachable ? 'No Response'
+    : tallReading ? <>{tallReading.value}{tallReading.detail && serviceType !== 'outlet' ? <> {tallReading.detail}</> : null}</>
+    : effectiveSubtitle;
+  const appleInner = (
+    <div
+      className="ah-panel"
+      style={{ ['--ah-fill' as string]: applePanelFill(serviceType), ['--ah-bar-ink' as string]: serviceType === 'speaker' ? '#8e8e93' : '#ffffff' }}
+      onClick={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      <h3 className="ah-panel-title">{displayTitle}</h3>
+      <p className="ah-panel-state">{appleState}</p>
+      <div className={`ah-panel-body ${hiddenClass} ${effectiveDisabled ? 'pointer-events-none' : ''}`}>
+        {(hero || effectiveHeaderAction) && (
+          <div className="ah-panel-hero">
+            {hero}
+            {effectiveHeaderAction}
+          </div>
+        )}
+        {children && showChildren && <div className="ah-panel-more">{children}</div>}
+      </div>
+      <AppleSettingsSheet
+        title={displayTitle}
+        state={appleState}
+        type={serviceType}
+        fallback={icon}
+        room={accessory?.roomName}
+        accessory={accessory}
+        home={onHide ? { shown: !isHidden, onChange: onHide } : undefined}
+        actions={expandedActions}
+      />
+      {effectiveDisabled && effectiveOnDisabledClick && (
+        <div
+          className="absolute inset-0 z-50 pointer-events-auto cursor-default"
+          onClick={(e) => { e.stopPropagation(); effectiveOnDisabledClick(); }}
+        />
+      )}
+    </div>
+  );
+
   // An open classic panel — a switch, a sensor, a speaker, a virtual
   // accessory — carries the same ⋯ as the tall ones, in the header's corner.
   // When it does, a control that used to stand there (an Off | On) moves to
@@ -996,7 +1095,7 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
     </div>
   );
 
-  const cardInner = tallPanel ? tallInner : immersive ? immersiveInner : (
+  const cardInner = appleHome && expanded && appleView ? appleView(expandedActions) : applePanel ? appleInner : tallPanel ? tallInner : immersive ? immersiveInner : (
     <>
       {/* `h-full` on a sized tile is what turns a bigger cell into a bigger
           picture. `collapsedPreview` is `absolute inset-0`, so it fills its
@@ -1005,7 +1104,7 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
           the "expanded and nothing got bigger" failure this feature is for.
           Nothing else changes: the title and the age caption stay in the
           header row exactly where they already sit. */}
-      <CardHeader className={`${sized ? 'h-full' : ''} ${effectiveCompact ? 'p-3' : `${expanded ? 'p-5' : 'p-4'} ${showChildren ? (tightContent ? 'pb-0' : 'pb-2') : (expanded ? 'pb-5' : 'pb-4')}`} ${showTilePreview ? 'relative [&_h3]:!text-white [&_p]:!text-white/80 [&_.text-muted-foreground]:!text-white/80' : ''}`}>
+      <CardHeader className={`${sized ? 'h-full' : ''} ${effectiveCompact ? (appleHome && !showTilePreview ? 'p-0' : 'p-3') : `${expanded ? 'p-5' : 'p-4'} ${showChildren ? (tightContent ? 'pb-0' : 'pb-2') : (expanded ? 'pb-5' : 'pb-4')}`} ${showTilePreview ? 'relative [&_h3]:!text-white [&_p]:!text-white/80 [&_.text-muted-foreground]:!text-white/80' : ''}`}>
         {effectiveCompact || sizedPreview || (previewBare && showTilePreview) ? (
           // Compact mode - vertical layout with switch inside.
           // Also a sized camera tile with compact tiles off: the full-size row
@@ -1136,14 +1235,14 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
   if (hasContextMenuContent && !touchMode && !editMode && !isDragging && !disableTooltip) {
     return (
       <WidgetColorContext.Provider value={colorContextValue}>
-        <WidgetWrapper isOn={effectiveIsOn} iconStyle={iconStyle} tint={widgetColors?.tint} tintAlpha={widgetColors?.tintAlpha} intensity={intensity} pressed={pressed} hiddenItem={isCurrentlyHidden} fill={sized}>
+        <WidgetWrapper isOn={effectiveIsOn} iconStyle={iconStyle} tint={widgetColors?.tint} tintAlpha={widgetColors?.tintAlpha} intensity={intensity} pressed={pressed} hiddenItem={isCurrentlyHidden} fill={sized} panel={applePanel}>
           <ContextMenu>
             <ContextMenuTrigger asChild>
               <Card
                 ref={ref}
                 onClick={handleCardClick}
                 {...pressHandlers}
-                className={`relative ${sized ? 'h-full' : ''} ${cardBgClass} ${effectiveCompact ? 'cursor-pointer' : 'cursor-default'} transition-[transform,opacity] duration-fast ease-standard hover:opacity-80 ${expandedClass} ${hiddenClass} ${className}`}
+                className={`relative ${sized ? 'h-full' : ''} ${cardBgClass} ${effectiveCompact ? 'cursor-pointer' : 'cursor-default'} transition-[transform,opacity] duration-fast ease-standard ${appleHome ? '' : 'hover:opacity-80'} ${expandedClass} ${hiddenClass} ${className}`}
                 style={style}
               >
                 {cardInner}
@@ -1292,12 +1391,12 @@ export const WidgetCard = memo(React.forwardRef<HTMLDivElement, WidgetCardProps>
           wrapper, so without it the wrapper's own `h-full` resolves against a
           content-height parent and nothing stretches. */}
       <div className={`${wiggleClass} ${sized ? 'h-full' : ''}`} style={{ '--wiggle-offset': wiggleOffset } as React.CSSProperties}>
-        <WidgetWrapper isOn={effectiveIsOn} iconStyle={iconStyle} tint={widgetColors?.tint} tintAlpha={widgetColors?.tintAlpha} intensity={intensity} pressed={pressed} hiddenItem={isCurrentlyHidden} fill={sized}>
+        <WidgetWrapper isOn={effectiveIsOn} iconStyle={iconStyle} tint={widgetColors?.tint} tintAlpha={widgetColors?.tintAlpha} intensity={intensity} pressed={pressed} hiddenItem={isCurrentlyHidden} fill={sized} panel={applePanel}>
           <Card
             ref={ref}
             onClick={handleCardClick}
             {...pressHandlers}
-            className={`relative ${sized ? 'h-full' : ''} ${cardBgClass} ${effectiveCompact ? 'cursor-pointer' : 'cursor-default'} transition-[transform,opacity] duration-fast ease-standard hover:opacity-80 ${expandedClass} ${hiddenClass} ${className}`}
+            className={`relative ${sized ? 'h-full' : ''} ${cardBgClass} ${effectiveCompact ? 'cursor-pointer' : 'cursor-default'} transition-[transform,opacity] duration-fast ease-standard ${appleHome ? '' : 'hover:opacity-80'} ${expandedClass} ${hiddenClass} ${className}`}
           >
             {cardInner}
           </Card>

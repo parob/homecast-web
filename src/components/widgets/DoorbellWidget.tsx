@@ -11,6 +11,7 @@ import { useCameraSizeCapability } from '@/hooks/useCameraSizeCapability';
 import { isCommunity } from '@/lib/config';
 import { useOverlayViewport } from '@/hooks/useOverlayViewport';
 import { prefersImmersiveCamera } from '@/lib/camera-viewer';
+import { AppleCameraView } from './AppleCameraView';
 import { CameraRoomRows } from './CameraRoomRows';
 
 export const DoorbellWidget: React.FC<WidgetProps> = memo(({
@@ -112,6 +113,16 @@ export const DoorbellWidget: React.FC<WidgetProps> = memo(({
       heroShape="block"
       heroStack
       heroImmersive={immersive}
+      appleView={showHero ? (actions) => (
+        <AppleCameraView accessory={accessory} actions={actions}
+          note={hasBattery && batteryLevel !== null ? `Battery ${Math.round(batteryLevel)}%` : undefined}
+          room={(camera) => (
+            <CameraRoomRows key={camera.id}
+              camera={camera} iconStyle={iconStyle} disabled={disabled}
+              onToggle={onToggle} onSlider={onSlider} onSetValue={onSetValue} getEffectiveValue={getEffectiveValue}
+            />
+          )} />
+      ) : undefined}
       childrenVisible={immersive && !shortScreen}
       hero={showHero ? <CameraSnapshotHero accessory={accessory} expanded={preview.expanded} immersive={immersive} /> : undefined}
       onExpandToggle={preview.onExpandToggle}

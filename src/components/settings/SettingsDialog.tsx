@@ -1,3 +1,4 @@
+import type { AppTheme } from '@/lib/app-theme';
 import {
   useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode,
 } from 'react';
@@ -112,6 +113,8 @@ export interface SettingsDialogProps {
   changeLayoutMode: (mode: 'grid' | 'masonry') => void;
   fullWidth: boolean;
   toggleFullWidth: (value: boolean) => void;
+  theme: AppTheme;
+  changeTheme: (theme: AppTheme) => void;
   compactMode: boolean;
   toggleCompactMode: (value: boolean) => void;
   tabBarMode: TabBarMode;
@@ -511,6 +514,8 @@ export function SettingsDialog(props: SettingsDialogProps) {
       case 'appearance':
         return (
           <AppearanceSection
+            theme={props.theme}
+            changeTheme={props.changeTheme}
             fontSize={props.fontSize}
             changeFontSize={props.changeFontSize}
             compactMode={props.compactMode}
@@ -998,7 +1003,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
           'settings-grouped flex flex-col gap-0 overflow-hidden p-0',
           phone
             ? '!h-[100dvh] !max-h-[100dvh] !w-[100vw] !max-w-[100vw] !rounded-none border-0'
-            : 'h-[min(47.5rem,calc(100dvh-4rem))] w-[calc(100vw-2rem)] max-w-[65rem] sm:max-w-[65rem]',
+            // As wide as the menu (15.25) and the page's column (40) and no
+            // wider: any more was empty space down the right of every page.
+            : 'h-[min(47.5rem,calc(100dvh-4rem))] w-[calc(100vw-2rem)] max-w-[55.25rem] sm:max-w-[55.25rem]',
           'focus:outline-none',
         )}
         style={{ zIndex: 10010 }}

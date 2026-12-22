@@ -198,6 +198,19 @@ export function snapshotDataUrl(result: Pick<CameraSnapshotResult, 'jpeg' | 'mim
 }
 
 /** "12s ago" for a capture timestamp; `now` injectable for tests. */
+/** The same age as Apple Home writes it on a camera: "now", "40s", "15m", "2h", "3d". */
+export function shortCaptureAge(capturedAt: string, now: number = Date.now()): string {
+  const t = Date.parse(capturedAt);
+  if (Number.isNaN(t)) return '';
+  const seconds = Math.max(0, Math.round((now - t) / 1000));
+  if (seconds < 5) return 'now';
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.round(minutes / 60);
+  return hours < 24 ? `${hours}h` : `${Math.round(hours / 24)}d`;
+}
+
 export function describeCaptureAge(capturedAt: string, now: number = Date.now()): string {
   const t = Date.parse(capturedAt);
   if (Number.isNaN(t)) return '';
