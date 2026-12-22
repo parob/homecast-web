@@ -6,6 +6,7 @@
  * - Local requests in Mac app mode (bypassing WebSocket)
  */
 
+import type { HomeLocationEntry } from '../automation/state/HomeLocations';
 import { HomeKit } from '../native/homekit-bridge';
 import { isHiddenBuiltInScene } from '@/lib/scenes';
 import { announceRelayWrite, announceRelayGroupWrite, type RelayWriteChange } from './relay-write';
@@ -710,8 +711,9 @@ async function executeHomeKitActionInner(
     // change instead of assuming it. The event-based path is kept on the sync
     // manager for older servers.
     case 'automation.sync_all': {
-      const { automations, virtualAccessories, tiles } = payload as {
+      const { automations, virtualAccessories, tiles, locations, relayAtHome } = payload as {
         automations?: unknown[]; virtualAccessories?: unknown[]; tiles?: unknown[];
+        locations?: HomeLocationEntry[]; relayAtHome?: boolean;
       };
       const virtuals = virtualAccessories;
       const { getAutomationEngine } = await import('../automation');
@@ -743,6 +745,8 @@ async function executeHomeKitActionInner(
         engine.syncVirtualAccessories(list, persistedStates);
         syncedHelpers = list.length;
       }
+      // Before the automations, whose sunsets are scheduled as they load.
+      if (Array.isArray(locations)) engine.setHomeLocations(locations, relayAtHome);
       const list = (automations ?? []) as Parameters<typeof engine.loadAutomations>[0];
       engine.loadAutomations(list);
       // Tiles ride the same push, and Apple Home shows whatever of all this is
@@ -902,6 +906,18 @@ async function executeHomeKitActionInner(
       }
       engine.updateAutomation(automation as Parameters<typeof engine.updateAutomation>[0]);
       return { synced: automation.id };
+    }
+
+    // A home's owner said where it is, or took that back.
+    case 'automation.locations': {
+      const { locations } = payload as { locations?: HomeLocationEntry[] };
+      const { getAutomationEngine } = await import('../automation');
+      const engine = getAutomationEngine();
+      if (!engine) {
+        throw Object.assign(new Error('Automation engine not running'), { code: ErrorCode.UNKNOWN_ACTION });
+      }
+      engine.setHomeLocations(Array.isArray(locations) ? locations : []);
+      return { success: true };
     }
 
     // Deliberately NOT 'automation.delete' — that name is already taken by the
