@@ -388,6 +388,7 @@ export default function MQTTBrowser() {
       'homecast/beach-house-1111/bedroom-bbbb/air-conditioner-22a3': mk({ active: 1, current_temp: 20, heat_target: 17, cool_target: 17, hvac_mode: 2, hvac_state: 3, speed: 100, swing_mode: 0 }, 30),
       'homecast/beach-house-1111/bedroom-bbbb/blinds-4216':     mk({ battery: 10, low_battery: 1, position: 0, target: 0, position_state: 2, obstruction: false }, 45),
       'homecast/beach-house-1111/bedroom-bbbb/lock-9911':       mk({ locked: 1 }, 3600),
+      'homecast/beach-house-1111/garage-dddd/garage-door-51c7': mk({ door_state: 'closed', door_target: 'closed', obstruction: false }, 1200),
       'homecast/beach-house-1111/bedroom-bbbb/motion-12cd':     mk({ motion: false, battery: 72 }, 90),
       // --- County Hall (offline relay) ---
       'homecast/county-hall-2222/lounge-cccc/lamp-ff00':        mk({ on: true, brightness: 100 }, 5000),
@@ -405,6 +406,7 @@ export default function MQTTBrowser() {
       'homecast/beach-house-1111/bedroom-bbbb/air-conditioner-22a3': 'online',
       'homecast/beach-house-1111/bedroom-bbbb/blinds-4216':     'online',
       'homecast/beach-house-1111/bedroom-bbbb/lock-9911':       'online',
+      'homecast/beach-house-1111/garage-dddd/garage-door-51c7': 'online',
       'homecast/beach-house-1111/bedroom-bbbb/motion-12cd':     'online',
       'homecast/county-hall-2222/lounge-cccc/lamp-ff00':        'offline',
       'homecast/county-hall-2222/lounge-cccc/speaker-3344':     'offline',
@@ -599,6 +601,7 @@ export default function MQTTBrowser() {
         out.locked = (out.lock_target === true || out.lock_target === 1 || out.lock_target === 'true') ? 1 : 0;
         delete out.lock_target;
       }
+      if ('door_target' in out) out.door_state = out.door_target;
       if ('target' in out) {
         out.position = Number(out.target);
         delete out.target;

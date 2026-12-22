@@ -40,6 +40,7 @@ import { SIMPLE_TO_CHAR, canonicalCharacteristic, snakeCaseProp } from '@/lib/ch
 import { VIRTUAL_CHARACTERISTIC } from '@/automation/types/automation';
 import { uniqueKey } from '@/lib/slug';
 import { executeHomeKitAction } from '../relay/local-handler';
+import { doorWord, isDoorName } from '@/lib/garage-door';
 import { resolveHome, convertSimpleValue } from './local-automations';
 import * as db from './local-db';
 import type {
@@ -138,6 +139,21 @@ function charToSimple(charType: string): string {
     if (char === charType) return simple;
   }
   return charType;
+}
+
+/**
+ * The name a characteristic is described by, with its values in the same terms.
+ *
+ * A garage door is described as it is written, in words. A stored value that is
+ * no door state keeps the characteristic's own name and stays as it is, so that
+ * what is read back can always be saved again.
+ */
+function describeValues(charType: string, values: Raw): [string, Raw] {
+  const simple = charToSimple(charType);
+  if (!isDoorName(simple)) return [simple, values];
+  const words = Object.fromEntries(Object.entries(values)
+    .map(([key, value]) => [key, isTemplate(value) ? value : doorWord(simple, value)]));
+  return Object.values(words).includes(undefined) ? [charType, values] : [simple, words];
 }
 
 function newStepId(): string {
@@ -1195,8 +1211,12 @@ export function describeTrigger(t: Raw, ctx: DescribeContext): Raw {
     case 'numeric_state':
       out.type = t.type === 'numeric_state' ? 'numeric' : 'device';
       describeTarget(t, out, ctx, true);
-      out.characteristic = charToSimple(t.characteristicType ?? '');
-      for (const k of ['to', 'from', 'above', 'below', 'for']) if (present(t[k])) out[k] = t[k];
+      {
+        const compared = Object.fromEntries(['to', 'from'].filter((k) => present(t[k])).map((k) => [k, t[k]]));
+        const [characteristic, values] = describeValues(t.characteristicType ?? '', compared);
+        Object.assign(out, { characteristic }, values);
+      }
+      for (const k of ['above', 'below', 'for']) if (present(t[k])) out[k] = t[k];
       break;
     case 'time':
       out.type = 'time';
@@ -1255,8 +1275,11 @@ export function describeCondition(c: Raw, ctx: DescribeContext): Raw {
     case 'numeric_state':
       out.type = c.type === 'numeric_state' ? 'numeric' : 'device';
       describeTarget(c, out, ctx, true);
-      out.characteristic = charToSimple(c.characteristicType ?? '');
-      for (const k of ['value', 'above', 'below']) if (k === 'value' ? c[k] !== undefined : present(c[k])) out[k] = c[k];
+      {
+        const [characteristic, values] = describeValues(c.characteristicType ?? '', c.value === undefined ? {} : { value: c.value });
+        Object.assign(out, { characteristic }, values);
+      }
+      for (const k of ['above', 'below']) if (present(c[k])) out[k] = c[k];
       break;
     case 'time':
       out.type = 'time';
@@ -1315,7 +1338,10 @@ export function describeAction(a: Raw, ctx: DescribeContext): Raw {
       out.type = 'device';
       if (a.type === 'set_service_group') out.service_group = keyFor(ctx.groups, a.groupId);
       else describeTarget(a, out, ctx, false);
-      out[charToSimple(a.characteristicType ?? '')] = a.value;
+      {
+        const [prop, written] = describeValues(a.characteristicType ?? '', { value: a.value });
+        out[prop] = written.value;
+      }
       break;
     case 'virtual':
       out.type = 'virtual';

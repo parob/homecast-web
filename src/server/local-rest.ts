@@ -7,6 +7,7 @@ import { executeHomeKitAction } from '../relay/local-handler';
 import { executeHomeKitWrite } from './homekit-write';
 import { communityRequest } from './connection';
 import { limitedTo, type Caller } from './local-access';
+import { DOOR_WORDS, doorNumber } from '@/lib/garage-door';
 
 /** `executeHomeKitAction`, or that held to one caller's homes. */
 type Act = (action: string, payload?: Record<string, unknown>) => Promise<unknown>;
@@ -97,9 +98,21 @@ export async function handleREST(req: HTTPRequest, caller: Caller): Promise<unkn
           const homeId = homeKeyToId[homeKey];
           if (!homeId) { errors.push(`${homeKey}: home not found`); failed++; continue; }
 
+          // A garage door asked for in anything but words is refused; the rest goes ahead.
+          const accepted: Record<string, any> = {};
+          for (const [roomKey, roomData] of Object.entries(homeData as Record<string, any>)) {
+            if (typeof roomData !== 'object' || roomData === null) { accepted[roomKey] = roomData; continue; }
+            for (const [accKey, props] of Object.entries(roomData as Record<string, any>)) {
+              const refusal = doorRefusal(props);
+              if (refusal) { errors.push(`${homeKey}/${roomKey}/${accKey}.door_target: ${refusal}`); failed++; continue; }
+              (accepted[roomKey] ??= {})[accKey] = props;
+            }
+          }
+          if (Object.keys(accepted).length === 0) continue;
+
           try {
-            await request('state.set', { state: homeData, homeId });
-            for (const [roomKey, roomData] of Object.entries(homeData as Record<string, any>)) {
+            await request('state.set', { state: accepted, homeId });
+            for (const [roomKey, roomData] of Object.entries(accepted)) {
               if (typeof roomData !== 'object' || roomData === null) continue;
               for (const [accKey, props] of Object.entries(roomData as Record<string, any>)) {
                 if (typeof props !== 'object' || props === null) continue;
@@ -226,6 +239,7 @@ export const CHAR_TO_SIMPLE: Record<string, string> = {
   cooling_threshold: 'cool_target', target_temperature: 'target_temp',
   lock_current_state: 'locked', lock_target_state: 'lock_target',
   security_system_current_state: 'alarm_state', security_system_target_state: 'alarm_target',
+  current_door_state: 'door_state', target_door_state: 'door_target', obstruction_detected: 'obstruction',
   motion_detected: 'motion', contact_state: 'contact',
   battery_level: 'battery', status_low_battery: 'low_battery',
   volume: 'volume', mute: 'mute',
@@ -253,6 +267,7 @@ export const ENUM_WORDS: Record<string, Record<number, string>> = {
   alarm_target: { 0: 'home', 1: 'away', 2: 'night', 3: 'off' },
   hvac_state: { 0: 'inactive', 1: 'idle', 2: 'heating', 3: 'cooling' },
   hvac_mode: { 0: 'auto', 1: 'heat', 2: 'cool' },
+  ...DOOR_WORDS,
 };
 
 /**
@@ -261,7 +276,7 @@ export const ENUM_WORDS: Record<string, Record<number, string>> = {
  */
 export const SET_STATE_PROPERTIES: ReadonlySet<string> = new Set([
   'on', 'brightness', 'hue', 'saturation', 'color_temp', 'active',
-  'heat_target', 'cool_target', 'hvac_mode', 'lock_target', 'alarm_target',
+  'heat_target', 'cool_target', 'hvac_mode', 'lock_target', 'alarm_target', 'door_target',
   'speed', 'volume', 'mute', 'target',
   // Climate settings get_state reports in `_settable` that used to be dropped:
   // a thermostat's setpoint and mode, and an air conditioner's swing.
@@ -291,7 +306,7 @@ export function formatValue(value: any, simpleName: string): any {
     return ENUM_WORDS[simpleName][Number(value)] ?? `unknown_${value}`;
   }
   if (simpleName === 'locked') return value === 1 || value === true;
-  if (['on', 'active', 'motion', 'mute', 'low_battery'].includes(simpleName)) return Boolean(value);
+  if (['on', 'active', 'motion', 'mute', 'low_battery', 'obstruction'].includes(simpleName)) return Boolean(value);
   if (['brightness', 'battery', 'volume', 'speed', 'target'].includes(simpleName)) return Math.round(Number(value));
   if (simpleName.includes('temp') || ['heat_target', 'cool_target'].includes(simpleName)) {
     return Math.round(Number(value) * 10) / 10;
@@ -309,6 +324,10 @@ export function getDeviceType(accessory: any): string {
   // this they came back as 'switch' or 'other' and filter_by_type="virtual"
   // could never match here.
   if (accessory.isVirtual || services.some((s: string) => s.startsWith('virtual_'))) return 'virtual';
+  // Before the rest: an opener often has a light, a motion sensor or a lock of
+  // its own, and none of those is what it is. The relay says `garage_door`;
+  // HomeKit's own name for the service is the other one.
+  if (services.includes('garage_door') || services.includes('garage_door_opener')) return 'garage';
   if (services.includes('lightbulb')) return 'light';
   if (services.includes('switch')) return 'switch';
   if (services.includes('outlet')) return 'outlet';
@@ -328,6 +347,7 @@ export function getDeviceType(accessory: any): string {
   if (category.includes('light')) return 'light';
   if (category.includes('thermostat')) return 'climate';
   if (category.includes('lock')) return 'lock';
+  if (category.includes('garage')) return 'garage';
   if (category.includes('outlet')) return 'outlet';
   if (category.includes('switch')) return 'switch';
   return 'other';
@@ -598,6 +618,18 @@ export async function handleGetState(filters: {
   return getState(params, act);
 }
 
+/** Why one accessory's settings cannot be carried out, for a garage door asked for in anything but words. */
+function doorRefusal(props: unknown): string | null {
+  const target = (props as Record<string, unknown> | null | undefined)?.door_target;
+  if (target == null) return null;
+  try {
+    doorNumber('door_target', target);
+    return null;
+  } catch (e) {
+    return (e as Error).message;
+  }
+}
+
 /**
  * Set state with flat update list (used by MCP and REST).
  * Matches the Cloud edition's HomesAPI.set_state interface.
@@ -632,13 +664,23 @@ export async function handleSetState(updates: Array<Record<string, unknown>>): P
 
   const settableProps = SET_STATE_PROPERTIES;
 
-  for (const [homeKey, homeUpdates] of Object.entries(byHome)) {
+  for (const [homeKey, asked] of Object.entries(byHome)) {
     const homeId = homeKeyToId[homeKey];
     if (!homeId) {
-      failed += homeUpdates.length;
+      failed += asked.length;
       errors.push(`${homeKey}: home not found`);
       continue;
     }
+
+    const homeUpdates = asked.filter((update) => {
+      const refusal = doorRefusal(update);
+      if (refusal) {
+        failed++;
+        errors.push(`${homeKey}/${update.room}/${update.accessory}.door_target: ${refusal}`);
+      }
+      return !refusal;
+    });
+    if (homeUpdates.length === 0) continue;
 
     // Build nested state for this home
     const homeState: Record<string, Record<string, Record<string, unknown>>> = {};

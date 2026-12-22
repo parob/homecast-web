@@ -226,6 +226,14 @@ describe('buildActionsPayload', () => {
     ]);
   });
 
+  it('takes a garage door in words and nothing else', async () => {
+    const idx = await index();
+    const target = (door_target: unknown) => buildActionsPayload([{ accessory: LIGHT_SLUG, door_target }], idx)[0].targetValue;
+    expect(target('open')).toBe(0);
+    expect(target('closed')).toBe(1);
+    for (const value of [0, 1, true, false, 'off', 'opening']) expect(() => target(value)).toThrow(/use open\/closed/);
+  });
+
   it('maps automation-only props (speed/target/hvac_mode)', async () => {
     const idx = await index();
     const payload = buildActionsPayload(

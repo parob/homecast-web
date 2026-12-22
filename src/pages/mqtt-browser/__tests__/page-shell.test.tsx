@@ -102,9 +102,9 @@ describe('MQTT browser: a wide screen', () => {
 describe('MQTT browser: searching', () => {
   it('counts every topic, and says "n of m" only while a search is narrowing them', () => {
     show();
-    expect(screen.getByText('13 under homecast/#')).toBeTruthy();
+    expect(screen.getByText('14 under homecast/#')).toBeTruthy();
     fireEvent.change(screen.getByRole('searchbox', { name: 'Filter topics' }), { target: { value: 'lamp' } });
-    expect(screen.getByText('3 of 13 under homecast/#')).toBeTruthy();
+    expect(screen.getByText('3 of 14 under homecast/#')).toBeTruthy();
   });
 
   it('opens what it finds — a lamp inside a group is on screen without unfolding anything', () => {
@@ -139,7 +139,7 @@ describe('MQTT browser: a narrow screen', () => {
 
   it('opens the session as a sheet from the status bar', () => {
     show();
-    fireEvent.click(within(screen.getByRole('contentinfo')).getByRole('button', { name: /13 topics/ }));
+    fireEvent.click(within(screen.getByRole('contentinfo')).getByRole('button', { name: /14 topics/ }));
     expect(within(screen.getByRole('dialog')).getByText('mock-client-id')).toBeTruthy();
   });
 

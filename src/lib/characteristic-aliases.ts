@@ -14,6 +14,8 @@
 //
 // One table, so the write side and the read side cannot drift apart again.
 
+import { doorNumber } from './garage-door';
+
 /**
  * Simple/short property name → the canonical name HomeKit events carry.
  *
@@ -36,6 +38,9 @@ export const SIMPLE_TO_CHAR: Record<string, string> = {
   lock_target: 'lock_target_state',
   alarm_state: 'security_system_current_state',
   alarm_target: 'security_system_target_state',
+  door_state: 'current_door_state',
+  door_target: 'target_door_state',
+  obstruction: 'obstruction_detected',
   motion: 'motion_detected',
   contact: 'contact_state',
   battery: 'battery_level',
@@ -92,7 +97,13 @@ const NATIVE_STATE_RENAMES: Record<string, string> = {
 
 type StateTree = Record<string, Record<string, Record<string, unknown>>>;
 
-/** A `state.set` tree with every property spelled so any native build resolves it. */
+/**
+ * A `state.set` tree with every property spelled so any native build resolves it.
+ *
+ * A garage door goes as HomeKit's own name and number, which native has taken
+ * for longer than it has known the short name. Throws for a door_target that is
+ * neither "open" nor "closed", so nothing downstream has to guess.
+ */
 export function nativeStateTree(state: StateTree): StateTree {
   const out: StateTree = {};
   for (const [room, accessories] of Object.entries(state)) {
@@ -108,6 +119,15 @@ export function nativeStateTree(state: StateTree): StateTree {
       }
       const renamed: Record<string, unknown> = {};
       for (const [prop, value] of Object.entries(props)) {
+        if (prop === 'door_target') {
+          if (value == null) continue;
+          try {
+            renamed.target_door_state = doorNumber(prop, value);
+          } catch (e) {
+            throw new Error(`${room}/${accessory}.${prop}: ${(e as Error).message}`);
+          }
+          continue;
+        }
         renamed[NATIVE_STATE_RENAMES[prop] ?? prop] = value;
       }
       out[room][accessory] = renamed;
