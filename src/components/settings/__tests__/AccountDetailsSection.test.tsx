@@ -142,7 +142,17 @@ describe('AccountDetailsView — password', () => {
     fireEvent.change(screen.getByLabelText(/^new password$/i), { target: { value: NEW_PASSWORD } });
     fireEvent.click(confirm());
     await waitFor(() => expect(screen.queryByLabelText(/current password/i)).toBeNull());
-    expect(props.onChangePassword).toHaveBeenCalledWith('old-Pass1!', NEW_PASSWORD);
+    expect(props.onChangePassword).toHaveBeenCalledWith('old-Pass1!', NEW_PASSWORD, false);
+  });
+
+  it('asks to sign out other devices only when that is ticked', async () => {
+    const { props } = setup();
+    open();
+    fireEvent.change(screen.getByLabelText(/current password/i), { target: { value: 'old-Pass1!' } });
+    fireEvent.change(screen.getByLabelText(/^new password$/i), { target: { value: NEW_PASSWORD } });
+    fireEvent.click(screen.getByLabelText('Sign out other devices'));
+    fireEvent.click(confirm());
+    await waitFor(() => expect(props.onChangePassword).toHaveBeenCalledWith('old-Pass1!', NEW_PASSWORD, true));
   });
 
   it("keeps the dialog open with the server's reason when refused", async () => {
