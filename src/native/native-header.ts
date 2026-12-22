@@ -356,7 +356,7 @@ export function setNativeHeaderAside(next: boolean): void {
   // Covered, but by the page itself: the status bar's ink is the page's.
   if (aside) sendHeaderState({ covered: true, coverAppearance: coverPaint ?? pageAppearance }, undefined);
   else sendHeaderState({ covered: isPageCovered(document.body) }, undefined);
-  window.dispatchEvent(new Event(NATIVE_HEADER_EVENT));
+  window.dispatchEvent(new CustomEvent(NATIVE_HEADER_EVENT, { detail: { enabled: isNativeHeaderEnabled() } }));
 }
 
 /**
