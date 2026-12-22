@@ -3,17 +3,18 @@ import { useMutation } from '@apollo/client/react';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { PasswordRequirements, validatePassword } from '@/components/ui/password-requirements';
-import { useAuth } from '@/contexts/AuthContext';
+import { setAuthToken, useAuth } from '@/contexts/AuthContext';
 import { rememberSavedName, useAccountName } from '@/hooks/useAccountName';
 import { ACCOUNT_AVATAR_GRADIENT, accountInitials } from '@/lib/account-initials';
-import { CHANGE_MY_PASSWORD, UPDATE_MY_NAME } from '@/lib/graphql/mutations';
+import { CHANGE_MY_PASSWORD, SIGN_OUT_OTHER_DEVICES, UPDATE_MY_NAME } from '@/lib/graphql/mutations';
 import { cn } from '@/lib/utils';
 import { ChevronRight } from 'lucide-react';
-import { SettingsCard, SettingsRow, useSettingsLayout } from './kit';
+import { InfoButton, SettingsCard, SettingsRow, useSettingsLayout } from './kit';
 
 /**
  * Who you are signed in as, and the two things about it you can change: your
@@ -34,7 +35,7 @@ export interface AccountDetailsViewProps {
   email: string;
   name: string | null;
   onSaveName: (name: string) => Promise<AccountChangeResult>;
-  onChangePassword: (currentPassword: string, newPassword: string) => Promise<AccountChangeResult>;
+  onChangePassword: (currentPassword: string, newPassword: string, signOutOthers: boolean) => Promise<AccountChangeResult>;
 }
 
 const MAX_NAME_LENGTH = 100;
@@ -187,6 +188,7 @@ function PasswordRow({ onChange }: { onChange: AccountDetailsViewProps['onChange
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [showNext, setShowNext] = useState(false);
+  const [signOutOthers, setSignOutOthers] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { phone } = useSettingsLayout();
@@ -198,6 +200,7 @@ function PasswordRow({ onChange }: { onChange: AccountDetailsViewProps['onChange
       setCurrent('');
       setNext('');
       setShowNext(false);
+      setSignOutOthers(false);
       setError(null);
     }
   };
@@ -210,7 +213,7 @@ function PasswordRow({ onChange }: { onChange: AccountDetailsViewProps['onChange
     setError(null);
     let result: AccountChangeResult;
     try {
-      result = await onChange(current, next);
+      result = await onChange(current, next, signOutOthers);
     } catch (e) {
       result = failure(e);
     }
@@ -281,6 +284,18 @@ function PasswordRow({ onChange }: { onChange: AccountDetailsViewProps['onChange
               </div>
               <PasswordRequirements password={next} />
             </div>
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="sign-out-others"
+                checked={signOutOthers}
+                onCheckedChange={(checked) => setSignOutOthers(checked === true)}
+                disabled={saving}
+              />
+              <Label htmlFor="sign-out-others" className="font-normal">Sign out other devices</Label>
+              <InfoButton label="About signing out other devices">
+                A relay Mac is signed out too. Its homes go offline until you sign in on it again.
+              </InfoButton>
+            </div>
             {error && <p className="text-destructive" role="alert">{error}</p>}
           </div>
 
@@ -304,6 +319,7 @@ export function AccountDetailsSection({ email }: { email: string }) {
   const name = useAccountName();
   const [updateMyName] = useMutation<{ updateMyName: AccountChangeResult }>(UPDATE_MY_NAME);
   const [changeMyPassword] = useMutation<{ changeMyPassword: AccountChangeResult }>(CHANGE_MY_PASSWORD);
+  const [signOutOtherDevices] = useMutation<{ signOutOtherDevices: AccountChangeResult & { token?: string | null } }>(SIGN_OUT_OTHER_DEVICES);
 
   return (
     <AccountDetailsView
@@ -319,10 +335,26 @@ export function AccountDetailsSection({ email }: { email: string }) {
         }
         return result;
       }}
-      onChangePassword={async (currentPassword, newPassword) => {
+      onChangePassword={async (currentPassword, newPassword, signOutOthers) => {
         const res = await changeMyPassword({ variables: { currentPassword, newPassword } });
         const result = res.data?.changeMyPassword ?? { success: false, error: res.error?.message };
-        if (result.success) toast.success('Password changed');
+        if (!result.success) return result;
+        if (!signOutOthers) {
+          toast.success('Password changed');
+          return result;
+        }
+        // The password is already changed, so a failure here is not a failure
+        // to change it and must not leave the dialog asking for the old one.
+        const signedOut = await signOutOtherDevices({ variables: { password: newPassword } })
+          .then(r => r.data?.signOutOtherDevices, () => undefined);
+        if (signedOut?.success && signedOut.token) {
+          setAuthToken(signedOut.token);
+          toast.success('Password changed and other devices signed out');
+        } else {
+          toast.error('Password changed, but other devices are still signed in', {
+            description: signedOut?.error ?? 'Please try again in a moment.',
+          });
+        }
         return result;
       }}
     />
