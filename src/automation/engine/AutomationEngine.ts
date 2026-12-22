@@ -1,6 +1,7 @@
 // Homecast Automation Engine - Main Orchestrator
 // Lifecycle: initialize → load → register → execute → teardown
 
+import { HomeLocations, type HomeLocationEntry } from '../state/HomeLocations';
 import { StateStore } from '../state/StateStore';
 import { VirtualAccessoryManager } from '../state/VirtualAccessoryManager';
 import { TriggerManager, type ServiceGroupResolver } from './TriggerManager';
@@ -84,7 +85,7 @@ export class AutomationEngine {
   private executionRates = new Map<string, number[]>(); // automationId -> timestamps
   private lastBlockedTraceAt = new Map<string, number>(); // automationId -> timestamp
   private temporaryTriggerCounter = 0;
-  private locationKnown = false;
+  private locations = new HomeLocations();
 
   private config: AutomationEngineConfig;
   private homeKitUnsubscribe?: () => void;
@@ -94,8 +95,8 @@ export class AutomationEngine {
     this.config = config;
     this.stateStore = new StateStore();
     this.serviceGroupResolver = config.serviceGroupResolver;
-    this.triggerManager = new TriggerManager(this.stateStore, config.serviceGroupResolver);
-    this.conditionEvaluator = new ConditionEvaluator(this.stateStore);
+    this.triggerManager = new TriggerManager(this.stateStore, config.serviceGroupResolver, this.locations);
+    this.conditionEvaluator = new ConditionEvaluator(this.stateStore, this.locations);
 
     const callbacks: EngineCallbacks = {
       fireEvent: (type, data) => this.fireEvent(type, data),
@@ -104,7 +105,7 @@ export class AutomationEngine {
       setAutomationEnabled: (id, enabled) => this.setEnabled(id, enabled),
       triggerAutomation: (id, ancestorIds) => this.manualTrigger(id, { ancestorIds }).then(() => {}),
       callAutomation: (id, call) => this.callAutomation(id, call),
-      registerTemporaryTrigger: (triggers, callback) => this.registerTemporaryTrigger(triggers, callback),
+      registerTemporaryTrigger: (triggers, callback, homeId) => this.registerTemporaryTrigger(triggers, callback, homeId),
     };
 
     this.virtualManager = new VirtualAccessoryManager(
@@ -127,9 +128,9 @@ export class AutomationEngine {
    * Register temporary triggers (for wait_for_trigger action).
    * Returns an unregister function.
    */
-  private registerTemporaryTrigger(triggers: Trigger[], callback: (data: TriggerData) => void): () => void {
+  private registerTemporaryTrigger(triggers: Trigger[], callback: (data: TriggerData) => void, homeId?: string): () => void {
     const tempId = `__temp_${++this.temporaryTriggerCounter}`;
-    this.triggerManager.registerTriggers(tempId, triggers, callback);
+    this.triggerManager.registerTriggers(tempId, triggers, callback, homeId);
     return () => this.triggerManager.unregisterTriggers(tempId);
   }
 
@@ -160,20 +161,23 @@ export class AutomationEngine {
   }
 
   /**
-   * Set the home's coordinates for sun trigger/condition maths.
-   *
-   * Until this is called, sun triggers are not scheduled and sun conditions
-   * say they cannot tell.
+   * Where this relay is, for the sunrise and sunset of a home nobody has
+   * placed. Until a home's place is known its sun triggers are not scheduled
+   * and its sun conditions say they cannot tell.
    */
   setLocation(latitude: number, longitude: number): void {
-    this.locationKnown = true;
-    this.triggerManager.setLocation(latitude, longitude);
-    this.conditionEvaluator.setLocation(latitude, longitude);
+    this.locations.setHere(latitude, longitude);
   }
 
-  /** Whether sunrise and sunset can be worked out here. */
-  get hasLocation(): boolean {
-    return this.locationKnown;
+  /** Where the homes are, as their owners said. */
+  setHomeLocations(entries: HomeLocationEntry[], relayAtHome?: boolean): void {
+    if (relayAtHome !== undefined) this.locations.setRelayAtHome(relayAtHome);
+    this.locations.setHomes(entries);
+  }
+
+  /** Whether this home's sunrise and sunset can be worked out here. */
+  hasLocation(homeId?: string): boolean {
+    return this.locations.get(homeId) !== undefined;
   }
 
   /**
@@ -336,6 +340,7 @@ export class AutomationEngine {
       automation.id,
       automation.triggers,
       (triggerData) => this.onTriggerFired(automation.id, triggerData),
+      automation.homeId,
     );
   }
 
@@ -608,6 +613,8 @@ export class AutomationEngine {
       automation.conditions,
       triggerData,
       ctx.variables,
+      undefined,
+      automation.homeId,
     );
 
     ctx.endStep(idx, detail.passed ? 'passed' : 'failed',

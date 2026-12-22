@@ -39,7 +39,7 @@ describe('relay action dispatch', () => {
   it('handles the config-sync actions the server routes to it', () => {
     const labels = caseLabels();
 
-    for (const action of ['automation.sync', 'automation.sync_all', 'automation.unload']) {
+    for (const action of ['automation.sync', 'automation.sync_all', 'automation.locations', 'automation.unload']) {
       expect(labels).toContain(action);
     }
   });

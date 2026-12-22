@@ -2,6 +2,7 @@
 // Recursively evaluates AND/OR/NOT condition trees
 
 import type { StateStore } from '../state/StateStore';
+import { HomeLocations } from '../state/HomeLocations';
 import { valuesMatch } from '../state/valueMatch';
 import type {
   Condition,
@@ -50,13 +51,12 @@ export function undecidedReason(detail: ConditionEvalDetail): string {
  */
 export class ConditionEvaluator {
   private expressionEngine = new ExpressionEngine();
-  /** Undefined until known. Never a default: 0,0 is a real place. */
-  private location?: { latitude: number; longitude: number };
 
-  constructor(private stateStore: StateStore) {}
+  constructor(private stateStore: StateStore, private locations: HomeLocations = new HomeLocations()) {}
 
+  /** Where this relay is, which stands in for a home nobody has placed. */
   setLocation(latitude: number, longitude: number): void {
-    this.location = { latitude, longitude };
+    this.locations.setHere(latitude, longitude);
   }
 
   /**
@@ -82,13 +82,14 @@ export class ConditionEvaluator {
     triggerData: TriggerData,
     variables?: Record<string, unknown>,
     nodes?: NodeOutputs,
+    homeId?: string,
   ): ConditionEvalDetail {
     const count = block.conditions.length;
     if (count === 0) {
       return { passed: true, kind: 'block', operator: block.operator, description: 'No conditions' };
     }
 
-    const children = block.conditions.map((c) => this.evaluateNodeDetailed(c, triggerData, variables, nodes));
+    const children = block.conditions.map((c) => this.evaluateNodeDetailed(c, triggerData, variables, nodes, homeId));
 
     let passed: boolean;
     switch (block.operator) {
@@ -132,6 +133,7 @@ export class ConditionEvaluator {
     triggerData: TriggerData,
     variables?: Record<string, unknown>,
     nodes?: NodeOutputs,
+    homeId?: string,
   ): ConditionEvalDetail {
     // If the node has enabled === false, treat as always passing
     if ('enabled' in node && node.enabled === false) {
@@ -145,10 +147,10 @@ export class ConditionEvaluator {
     }
 
     if (isConditionBlock(node)) {
-      return this.evaluateDetailed(node, triggerData, variables, nodes);
+      return this.evaluateDetailed(node, triggerData, variables, nodes, homeId);
     }
 
-    const detail = this.evaluateLeafDetailed(node, triggerData, variables, nodes);
+    const detail = this.evaluateLeafDetailed(node, triggerData, variables, nodes, homeId);
     return this.isUnfinished(node) ? { ...detail, passed: false, undecided: true, error: UNFINISHED } : detail;
   }
 
@@ -184,6 +186,7 @@ export class ConditionEvaluator {
     triggerData: TriggerData,
     variables?: Record<string, unknown>,
     nodes?: NodeOutputs,
+    homeId?: string,
   ): ConditionEvalDetail {
     switch (condition.type) {
       case 'state':
@@ -193,7 +196,7 @@ export class ConditionEvaluator {
       case 'time':
         return this.evaluateTime(condition);
       case 'sun':
-        return this.evaluateSun(condition);
+        return this.evaluateSun(condition, homeId);
       case 'template':
         return this.evaluateTemplate(condition, triggerData, variables, nodes);
       case 'trigger':
@@ -322,7 +325,7 @@ export class ConditionEvaluator {
   // Sun Condition
   // ============================================================
 
-  private evaluateSun(condition: SunCondition): ConditionEvalDetail {
+  private evaluateSun(condition: SunCondition, homeId?: string): ConditionEvalDetail {
     const now = new Date();
     const after = condition.after
       ? { event: condition.after, offsetMs: condition.afterOffset ? durationToMs(condition.afterOffset) : 0 }
@@ -345,8 +348,9 @@ export class ConditionEvaluator {
       },
     };
 
-    if (!this.location) return { ...base, passed: false, undecided: true, error: LOCATION_UNKNOWN };
-    const { latitude, longitude } = this.location;
+    const location = this.locations.get(homeId);
+    if (!location) return { ...base, passed: false, undecided: true, error: LOCATION_UNKNOWN };
+    const { latitude, longitude } = location;
     const today = sunTimesOnDay(now, 0, latitude, longitude);
     if (Number.isNaN(today.sunrise.getTime()) || Number.isNaN(today.sunset.getTime())) {
       return { ...base, passed: false, undecided: true, error: NO_SUN_EVENT };

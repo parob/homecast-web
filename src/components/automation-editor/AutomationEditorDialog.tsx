@@ -51,6 +51,7 @@ import { HistoryPanel } from './panels/HistoryPanel';
 import { RunStepPanel } from './panels/RunStepPanel';
 import { DescribeAutomation } from './panels/DescribeAutomation';
 import { STATUS_STYLES } from './panels/ExecutionHistoryPanel';
+import { EditorHomeContext } from './editor-home';
 import { EditorCloseContext } from './editor-close';
 import { StepNamesContext } from './step-names-context';
 import { stepText, type StepNames } from './step-text';
@@ -670,6 +671,7 @@ function AutomationEditorInner({
     // Unsaved work is never dropped to make room: with changes pending this
     // raises the same warning the close button does.
     <EditorCloseContext.Provider value={requestClose}>
+    <EditorHomeContext.Provider value={homeId}>
     <StepNamesContext.Provider value={stepNames}>
     {/* Narrower than `sm` the editor fills the window, so its top has to
         clear whatever is drawn there: the notch on an iPhone, the title bar
@@ -878,6 +880,7 @@ function AutomationEditorInner({
       </AlertDialog>
     </div>
     </StepNamesContext.Provider>
+    </EditorHomeContext.Provider>
     </EditorCloseContext.Provider>
   );
 }
