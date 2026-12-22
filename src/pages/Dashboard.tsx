@@ -64,7 +64,7 @@ import { describeWriteFailure } from '@/lib/describe-error';
 import { coalescedWrite, writeKey } from '@/lib/write-coalescer';
 import HomeKit, { isRelayCapable, isRelayEnabled } from '@/native/homekit-bridge';
 import { setAccessoryLimit as setRelayAccessoryLimit, setAllowedAccessoryIds as setRelayAllowedIds } from '@/relay/local-handler';
-import { useHomes, useRooms, useAccessories, useAccessoriesForHomes, useServiceGroups, useAllServiceGroups, updateAccessoryCharacteristicInCache, markPendingUpdate, markGroupPendingUpdate, invalidateHomeKitCache, invalidateAccessoriesForHome, normalizeAccessories, wasHydratedFromStorage, getCachedListLength } from '@/hooks/useHomeKitData';
+import { useHomes, useRooms, useAccessories, useAccessoriesForHomes, useServiceGroups, useAllServiceGroups, updateAccessoryCharacteristicInCache, markPendingUpdate, markGroupPendingUpdate, invalidateHomeKitCache, revalidateHomeKitCache, invalidateAccessoriesForHome, normalizeAccessories, wasHydratedFromStorage, getCachedListLength } from '@/hooks/useHomeKitData';
 import { useLocalMode } from '@/hooks/useLocalMode';
 import { markBoot, reportColdStart } from '@/lib/boot-timing';
 import { buildRelayOfflineSnapshot, logRelayOfflineBanner } from '@/lib/relay-diagnostics';
@@ -2460,9 +2460,8 @@ const Dashboard = () => {
   }, [hasDeviceAccess, hasDeviceSession, isInMacApp, serverConnected]);
 
   // Refetch sessions when relay connects/disconnects so hasDeviceAccess updates immediately.
-  // Also poll sessions when no device is connected — the reconnect broadcast only reaches
-  // web clients on the same Cloud Run instance as the relay, so cross-instance reconnects
-  // need polling to detect.
+  // The broadcast reaches every open app, on whichever server. The poll below is for one that
+  // was missed, and is slow: most accounts never have a relay of their own.
   const refetchSessionsRef = useRef(refetchSessions);
   refetchSessionsRef.current = refetchSessions;
   useEffect(() => {
@@ -2475,7 +2474,7 @@ const Dashboard = () => {
     return unsubscribe;
   }, []);
 
-  // Poll sessions every 10s while no device is connected (pause when tab is hidden)
+  // Poll sessions once a minute while no device is connected (pause when tab is hidden)
   useEffect(() => {
     if (hasDeviceAccess) return;
 
@@ -2486,7 +2485,7 @@ const Dashboard = () => {
       refetchSessionsRef.current();
       intervalId = setInterval(() => {
         refetchSessionsRef.current();
-      }, 10000);
+      }, 60_000);
     };
 
     const stopPolling = () => {
@@ -3445,12 +3444,12 @@ const Dashboard = () => {
   // All home IDs for cross-home data fetching (search, collections, service groups)
   const allHomeIds = useMemo(() => (relayHomesData || []).map(h => h.id), [relayHomesData]);
   // All accessories across all homes — fetches per-home so routing works for cloud/shared users
-  const { data: allAccessoriesDataRaw, refetch: refetchAllAccessories, progress: accessoriesProgress } = useAccessoriesForHomes(allHomeIds, { skip: skipRelayData });
+  const { data: allAccessoriesDataRaw, progress: accessoriesProgress } = useAccessoriesForHomes(allHomeIds, { skip: skipRelayData });
   // useAccessoriesForHomes returns [] for empty homeIds (homes still loading);
   // downstream code expects null to indicate "not yet loaded"
   const allAccessoriesData = allHomeIds.length === 0 ? null : allAccessoriesDataRaw;
   // All service groups across all homes (for search)
-  const { data: allServiceGroupsData, refetch: refetchAllServiceGroups } = useAllServiceGroups(allHomeIds, { skip: skipRelayData });
+  const { data: allServiceGroupsData } = useAllServiceGroups(allHomeIds, { skip: skipRelayData });
 
   // Slot-based accessory count for free plan (each service group = 1 slot)
   // Ref preserves the last computed value so count doesn't inflate when relay disconnects
@@ -3472,23 +3471,15 @@ const Dashboard = () => {
     return slots;
   }, [accountType, includedAccessoryIds, includedServiceGroupIds, allServiceGroupsData]);
 
-  // Force refetch all data when hasDeviceAccess becomes true (relay comes online)
-  const prevHasDeviceAccessRef = useRef(hasDeviceAccess);
+  // This account's own relay came back: re-read what is on screen. The first answer about
+  // sessions is not a return, and everything is being read for the first time by then.
+  const prevHasDeviceAccessRef = useRef<boolean | null>(null);
+  const sessionsKnown = sessionsData !== undefined;
   useEffect(() => {
-    if (hasDeviceAccess && !prevHasDeviceAccessRef.current) {
-      if (import.meta.env.DEV) console.log('[Dashboard] hasDeviceAccess became true, refetching all data...');
-      relayRefetchHomes();
-      refetchAllAccessories();
-      refetchAllServiceGroups();
-      // Also refetch rooms, accessories, and service groups if a home is selected
-      if (selectedHomeId) {
-        relayRefetchRooms();
-        relayRefetchAccessories();
-        relayRefetchServiceGroups();
-      }
-    }
+    if (!sessionsKnown) return;
+    if (hasDeviceAccess && prevHasDeviceAccessRef.current === false) revalidateHomeKitCache();
     prevHasDeviceAccessRef.current = hasDeviceAccess;
-  }, [hasDeviceAccess, selectedHomeId, relayRefetchHomes, relayRefetchRooms, relayRefetchAccessories, relayRefetchServiceGroups, refetchAllAccessories, refetchAllServiceGroups]);
+  }, [hasDeviceAccess, sessionsKnown]);
 
   // Combined data - use relay data when connected
   const homesData = relayHomesData ? { homes: relayHomesData } : null;

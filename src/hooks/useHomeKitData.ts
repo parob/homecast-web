@@ -271,6 +271,12 @@ class DataCache {
     this.epochListeners.forEach(l => l());
   }
 
+  /** As revalidateAll, for the list of homes alone. */
+  revalidateHomes(): void {
+    this.homesEpoch = ++this.revalidateEpoch;
+    this.epochListeners.forEach(l => l());
+  }
+
   private epochFor(key: string): number {
     if (key === 'homes') return this.homesEpoch;
     const homeId = key.split(':')[1]?.toUpperCase();
@@ -1152,7 +1158,7 @@ export function useAllServiceGroups(
  * Pass a key for exact match, or use prefix: true for prefix-based invalidation.
  *
  * Dropping EVERY cache requires the explicit key 'all' — the old no-arg form
- * was a footgun: it ran on every relay_status_update, so a single home's relay
+ * was a footgun: it once ran on every relay_status_update, so a single home's relay
  * flapping made every client refetch every home's data.
  */
 export function invalidateHomeKitCache(key: 'all' | (string & {}), options?: { prefix?: boolean }): void {
@@ -1183,6 +1189,11 @@ export function invalidateHomeKitCache(key: 'all' | (string & {}), options?: { p
  */
 export function revalidateHomeKitCache(homeId?: string): void {
   cache.revalidateAll(homeId);
+}
+
+/** Re-check the list of homes, which says who serves each, and nothing in them. */
+export function revalidateHomesList(): void {
+  cache.revalidateHomes();
 }
 
 /**
