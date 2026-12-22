@@ -78,7 +78,8 @@ export function useNativeHeader(
       onTap: (control) => {
         activateHeaderControl(control);
       },
-      onEnabledChange: setActive,
+      // Asked again rather than taken as said: the page may have the header itself.
+      onEnabledChange: () => setActive(isNativeHeaderEnabled()),
       onSelectHome: (homeId) => {
         handlersRef.current.onSelectHome?.(homeId);
       },
@@ -103,7 +104,7 @@ export function useNativeHeader(
   // reports fresh insets with each page load.
   const [insetsVersion, setInsetsVersion] = useState(0);
   useEffect(() => {
-    const bump = () => setInsetsVersion((v) => v + 1);
+    const bump = () => { setInsetsVersion((v) => v + 1); setActive(isNativeHeaderEnabled()); };
     window.addEventListener(NATIVE_HEADER_EVENT, bump);
     return () => window.removeEventListener(NATIVE_HEADER_EVENT, bump);
   }, []);

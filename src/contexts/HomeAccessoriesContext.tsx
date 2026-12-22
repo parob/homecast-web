@@ -87,3 +87,12 @@ export function useRoomRows(camera: HomeKitAccessory, enabled: boolean, limit = 
   }, [all, groups, camera, enabled, limit]);
   return { rows, onGroupToggle };
 }
+
+/** The home's cameras that have a picture, the given one among them. */
+export function useHomeCameras(camera: HomeKitAccessory): HomeKitAccessory[] {
+  const { accessories } = useContext(HomeAccessoriesContext);
+  return useMemo(() => {
+    const cameras = accessories.filter(a => same(a.homeId, camera.homeId) && (a.camera?.snapshot === true || a.camera?.stream === true));
+    return cameras.some(a => a.id === camera.id) ? cameras : [camera, ...cameras];
+  }, [accessories, camera]);
+}

@@ -17,6 +17,8 @@ function renderAppearance(props: Record<string, unknown> = {}, phone = false) {
   return render(
     <SettingsLayoutProvider value={{ phone, navigate: vi.fn() }}>
       <AppearanceSection
+        theme="homecast"
+        changeTheme={vi.fn()}
         fontSize="medium"
         changeFontSize={noop}
         compactMode={false}
@@ -56,6 +58,16 @@ describe('AppearanceSection', () => {
     expect(group('appearance').queryByRole('heading')).toBeNull();
     expect(group('appearance').getByRole('radiogroup', { name: 'Text size' })).toBeTruthy();
     expect(switches('appearance')).toEqual(['Compact tiles', 'Full width']);
+  });
+
+  it('offers the themes, and drops Compact tiles under the one with a single tile size', () => {
+    const changeTheme = vi.fn();
+    renderAppearance({ changeTheme });
+    fireEvent.click(group('appearance').getByRole('radio', { name: 'Apple Home' }));
+    expect(changeTheme).toHaveBeenCalledWith('apple-home');
+    cleanup();
+    renderAppearance({ theme: 'apple-home' });
+    expect(switches('appearance')).toEqual(['Full width']);
   });
 
   it('lists what a home screen shows under Home screen', () => {

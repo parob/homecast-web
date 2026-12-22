@@ -1,3 +1,5 @@
+import { AppleToggle } from './shared/AppleToggle';
+import { useAppTheme } from '@/contexts/ThemeContext';
 import React, { memo } from 'react';
 import { Lock, LockOpen, AlertTriangle } from 'lucide-react';
 import { WidgetCard } from './WidgetCard';
@@ -109,11 +111,16 @@ export const LockWidget: React.FC<WidgetProps> = memo(({
   // Jammed is a real state, not a spinner — offering the button anyway would
   // pretend the lock is fine.
   const showHero = !!expanded && !compact && !!hasControls;
+  const appleHome = useAppTheme() === 'apple-home';
 
   return (
     <WidgetCard
       heroShape="block"
-      hero={showHero ? (
+      hero={showHero && appleHome ? (
+        // At the foot when locked, at the top when it is not.
+        <AppleToggle state={isLocked ? 'off' : 'on'} onChange={handleToggle} disabled={!accessory.isReachable || isPending} busy={isPending}
+          label={`${accessory.name} unlocked`} type={isLocked ? 'lock' : 'lock_open'} />
+      ) : showHero ? (
         // Slid, not tapped: the panel's one tall control, and a lock is the
         // one thing in a home you should not change by brushing it. The thumb
         // shows what the slide will do — an open shackle to unlock.

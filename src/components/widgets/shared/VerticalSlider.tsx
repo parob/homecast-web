@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
+import { AppleArt } from './appleArt';
 import { useWidgetColors } from '../WidgetCard';
 
 interface VerticalSliderProps {
@@ -96,6 +97,14 @@ interface VerticalSliderProps {
   onDragChange?: (value: number | null) => void;
 }
 
+/** The Off | On that rides on an Apple bar's icon, where there is one. It stays a real button, for the keyboard and a screen reader. */
+const barPower = (track: HTMLElement | null) => track?.closest('.ah-panel-hero')?.querySelector<HTMLButtonElement>('.ah-bar-power:not(:disabled)') ?? null;
+/** Over the icon: the last fifth of the bar. */
+const isBarIcon = (track: HTMLElement | null, clientY: number) => {
+  const r = track?.getBoundingClientRect();
+  return !!r && !!barPower(track) && clientY > r.bottom - r.height * 0.21;
+};
+
 /**
  * The tall drag-anywhere control Apple Home uses for brightness, fan speed,
  * volume and shade position.
@@ -126,10 +135,11 @@ export const VerticalSlider: React.FC<VerticalSliderProps> = ({
   readoutValue,
   dense,
   fixedGradient = false,
-  bare = false,
+  bare: bareGiven = false,
   onDragChange,
 }) => {
-  const { heroDense } = useWidgetColors();
+  const { heroDense, applePanel, appleType, appleSwitch, isOn } = useWidgetColors();
+  const bare = bareGiven || !!applePanel;
   const isDense = dense ?? heroDense;
   const trackRef = useRef<HTMLDivElement>(null);
   const [dragging, setDraggingState] = useState<number | null>(null);
@@ -173,24 +183,52 @@ export const VerticalSlider: React.FC<VerticalSliderProps> = ({
     return Math.round(raw / step) * step;
   }, [display, invert, max, min, step]);
 
+  /**
+   * In the Apple Home theme the bar gives when it is pulled past its end, and
+   * springs back. Straight to the element: it follows the finger, and nothing
+   * else depends on it.
+   */
+  const restRect = useRef<DOMRect | null>(null);
+  const stretch = useCallback((clientY: number | null) => {
+    const el = trackRef.current;
+    const rest = restRect.current;
+    if (!applePanel || !el) return;
+    const past = clientY === null || !rest ? 0 : clientY < rest.top ? rest.top - clientY : Math.min(0, rest.bottom - clientY);
+    const give = 0.09 * (1 - Math.exp(-Math.abs(past) / 160));
+    el.style.transition = past ? 'none' : 'transform 0.45s cubic-bezier(0.3, 1.5, 0.5, 1)';
+    el.style.transformOrigin = past > 0 ? 'bottom' : past < 0 ? 'top' : el.style.transformOrigin;
+    el.style.transform = past ? `scale(${1 - give * 0.6}, ${1 + give})` : '';
+  }, [applePanel]);
+
+  const pressedIcon = useRef<{ x: number; y: number } | null>(null);
   const handlePointerDown = useCallback((e: React.PointerEvent) => {
     if (disabled) return;
     e.preventDefault();
+    restRect.current = trackRef.current?.getBoundingClientRect() ?? null;
     e.currentTarget.setPointerCapture(e.pointerId);
+    // The icon at the foot is the switch: a press there waits to see whether it
+    // is a tap or the start of a drag.
+    pressedIcon.current = applePanel && isBarIcon(trackRef.current, e.clientY) ? { x: e.clientX, y: e.clientY } : null;
+    if (pressedIcon.current) return;
     setDragging(valueFromY(e.clientY));
-  }, [disabled, setDragging, valueFromY]);
+  }, [applePanel, disabled, setDragging, valueFromY]);
 
   const handlePointerMove = useCallback((e: React.PointerEvent) => {
     if (disabled || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    if (pressedIcon.current) {
+      if (Math.hypot(e.clientX - pressedIcon.current.x, e.clientY - pressedIcon.current.y) < 5) return;
+      pressedIcon.current = null;
+    }
     const next = valueFromY(e.clientY);
     setDragging(next);
+    stretch(e.clientY);
     if (commitMode === 'release') return;
     const now = performance.now();
     if (now - lastCommit.current > 250) {
       lastCommit.current = now;
       onCommit(next);
     }
-  }, [commitMode, disabled, onCommit, setDragging, valueFromY]);
+  }, [commitMode, disabled, onCommit, setDragging, stretch, valueFromY]);
 
   /**
    * The drag is over, however it ended. Always clears it; writes only if asked.
@@ -214,12 +252,18 @@ export const VerticalSlider: React.FC<VerticalSliderProps> = ({
     const value = draggingNow.current;
     if (value === null) return;
     setDragging(null);
+    stretch(null);
     if (commit && !disabled) onCommit(value);
-  }, [disabled, onCommit, setDragging]);
+  }, [disabled, onCommit, setDragging, stretch]);
 
   const handlePointerUp = useCallback((e: React.PointerEvent) => {
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    if (pressedIcon.current) {
+      pressedIcon.current = null;
+      barPower(trackRef.current)?.click();
+      return;
     }
     endDrag(true);
   }, [endDrag]);
@@ -343,8 +387,10 @@ export const VerticalSlider: React.FC<VerticalSliderProps> = ({
           </div>
         )}
         {Icon && (
-          <div className={`flex items-center justify-center rounded-full bg-white/25 backdrop-blur-sm ${isDense ? 'h-[32px] w-[32px]' : 'h-[36px] w-[36px]'}`}>
-            <Icon className={isDense ? 'h-[16px] w-[16px]' : 'h-[20px] w-[20px]'} />
+          <div data-off={!isOn && dragging === null ? '' : undefined} className={applePanel ? 'ah-bar-icon' : `flex items-center justify-center rounded-full bg-white/25 backdrop-blur-sm ${isDense ? 'h-[32px] w-[32px]' : 'h-[36px] w-[36px]'}`}>
+            {applePanel
+              ? <AppleArt type={appleType} fallback={<Icon />} struck={appleSwitch === 'bar' && !isOn && dragging === null} />
+              : <Icon className={isDense ? 'h-[16px] w-[16px]' : 'h-[20px] w-[20px]'} />}
           </div>
         )}
       </div>

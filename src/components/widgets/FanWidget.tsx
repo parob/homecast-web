@@ -4,6 +4,7 @@ import { Fan, RotateCcw, RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { WidgetCard } from './WidgetCard';
 import { SliderControl, ColoredSwitch, VerticalSlider, levelReading } from './shared';
+import { ModesOnCard } from './shared/AppleModeMenu';
 import { WidgetProps, getCharacteristic } from './types';
 
 export const FanWidget: React.FC<WidgetProps> = memo(({
@@ -141,6 +142,9 @@ export const FanWidget: React.FC<WidgetProps> = memo(({
           )}
 
           {!compact && directionChar?.isWritable && (
+            <ModesOnCard disabled={!accessory.isReachable} modes={([[0, 'Forward'], [1, 'Reverse']] as const).map(([mode, label]) => ({
+              key: label, label, isSelected: direction === mode, onClick: () => onSlider(accessory.id, 'rotation_direction', mode),
+            }))}>
             <div className="flex gap-2">
               <Button
                 variant={direction === 0 ? 'default' : 'outline'}
@@ -163,6 +167,7 @@ export const FanWidget: React.FC<WidgetProps> = memo(({
                 Reverse
               </Button>
             </div>
+            </ModesOnCard>
           )}
         </div>
       )}

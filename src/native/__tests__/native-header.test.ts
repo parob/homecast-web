@@ -31,6 +31,7 @@ import {
   statusDotHex,
   nativeHeaderInsets,
   watchNativeHeaderCover,
+  setNativeHeaderAside,
   coverAppearance,
   __resetNativeHeaderAppearance,
   isLightPaint,
@@ -583,5 +584,39 @@ describe('stepping aside for web overlays', () => {
     sheet.setAttribute('data-state', 'open');
     document.body.appendChild(sheet);
     expect(() => stop()).not.toThrow();
+  });
+});
+
+describe('standing aside for a page that draws its own header', () => {
+  const sent: Array<Record<string, unknown>> = [];
+  const w = window as unknown as TestWindow;
+  beforeEach(() => {
+    sent.length = 0;
+    __resetNativeHeaderAppearance();
+    w.homecastNativeHeaderAvailable = true;
+    w.homecastNativeHeaderEnabled = true;
+    w.webkit = { messageHandlers: { homecast: { postMessage: (m) => { sent.push(m as Record<string, unknown>); } } } };
+  });
+  afterEach(() => { setNativeHeaderAside(false); delete w.webkit; delete w.homecastNativeHeaderAvailable; delete w.homecastNativeHeaderEnabled; document.body.innerHTML = ''; });
+
+  it('hands the header to the page, says so, and takes it back', () => {
+    let told = 0;
+    const listen = () => { told += 1; };
+    window.addEventListener(NATIVE_HEADER_EVENT, listen);
+    publishHeaderState({ appearance: 'dark' });
+    setNativeHeaderAside(true);
+    expect(isNativeHeaderEnabled()).toBe(false);
+    expect(sent.at(-1)).toMatchObject({ covered: true, coverAppearance: 'dark' });
+    setNativeHeaderAside(false);
+    expect(isNativeHeaderEnabled()).toBe(true);
+    expect(sent.at(-1)).toMatchObject({ covered: false });
+    expect(told).toBe(2);
+    window.removeEventListener(NATIVE_HEADER_EVENT, listen);
+  });
+
+  it('keeps the bar covered when a dialog closes, and the status bar the page’s', () => {
+    setNativeHeaderAside(true);
+    publishHeaderState({ covered: false, appearance: 'light' });
+    expect(sent.at(-1)).toMatchObject({ covered: true, coverAppearance: 'light' });
   });
 });

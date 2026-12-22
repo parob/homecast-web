@@ -1,3 +1,6 @@
+import { AppleColours } from './shared/AppleColours';
+import { hsvCss, miredCss } from './shared/appleColour';
+import { useAppTheme } from '@/contexts/ThemeContext';
 import React, { memo, useState } from 'react';
 import { intensityFrom } from '@/lib/widget-tint';
 import { Lightbulb, Sun, Palette } from 'lucide-react';
@@ -74,7 +77,12 @@ export const LightbulbWidget: React.FC<WidgetProps> = memo(({
   // The bar wears the bulb's own colour, so the control reads as the light
   // rather than as a generic slider. Colour-temperature bulbs get a warm-to-cool
   // approximation of their current temperature instead.
+  const appleHome = useAppTheme() === 'apple-home';
+  const ctRange = { min: colorTempChar?.characteristic?.minValue ?? 140, max: colorTempChar?.characteristic?.maxValue ?? 500 };
   const heroFill = (() => {
+    if (appleHome && hue !== null) return hsvCss(hue, saturation ?? 0);
+    if (appleHome && colorTemp !== null && colorTempChar) return miredCss(colorTemp, ctRange.min, ctRange.max);
+    if (appleHome) return '#ffd94a';
     if (hue !== null && (saturation ?? 0) > 0) {
       return `hsl(${hue} ${saturation}% 55%)`;
     }
@@ -128,7 +136,7 @@ export const LightbulbWidget: React.FC<WidgetProps> = memo(({
 
       serviceType="lightbulb"
       iconStyle={iconStyle}
-      childrenVisible={isOn && !!brightnessChar && accessory.isReachable}
+      childrenVisible={(isOn || (appleHome && expanded)) && !!brightnessChar && accessory.isReachable}
       
       
       editMode={editMode}
@@ -154,7 +162,20 @@ export const LightbulbWidget: React.FC<WidgetProps> = memo(({
         )
       }
     >
-      {brightnessChar && (
+      {appleHome && expanded ? (canPickColor || colorTempChar?.isWritable) && (
+        <AppleColours
+          colour={canPickColor ? { h: hue ?? 0, s: saturation ?? 0 } : undefined}
+          onColour={(c) => {
+            onSlider(accessory.id, 'hue', c.h);
+            onSlider(accessory.id, 'saturation', c.s);
+          }}
+          temperature={colorTempChar?.isWritable ? { mired: colorTemp ?? ctRange.min, ...ctRange } : undefined}
+          onTemperature={(mired) => onSlider(accessory.id, 'color_temperature', mired)}
+          brightness={isOn ? brightness : 0}
+          onBrightness={showHero ? setBrightness : undefined}
+          disabled={!accessory.isReachable}
+        />
+      ) : brightnessChar && (
         <div className={compact ? "space-y-1.5" : (expanded ? "space-y-4" : "space-y-4")}>
           {/* The hero bar already reports brightness — a second slider saying
               the same thing would just be clutter. */}

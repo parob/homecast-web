@@ -2,8 +2,10 @@ import React, { memo } from 'react';
 import { intensityFrom } from '@/lib/widget-tint';
 import { Wind, Gauge, Filter } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import { useAppTheme } from '@/contexts/ThemeContext';
 import { WidgetCard } from './WidgetCard';
 import { SliderControl, ColoredSwitch, VerticalSlider } from './shared';
+import { ModesOnCard } from './shared/AppleModeMenu';
 import { WidgetProps, getCharacteristic } from './types';
 
 const TARGET_STATES = ['Manual', 'Auto'];
@@ -59,19 +61,24 @@ export const AirPurifierWidget: React.FC<WidgetProps> = memo(({
   const airQualityColor = airQuality <= 2 ? 'text-green-500' : airQuality <= 3 ? 'text-yellow-500' : 'text-red-500';
   const hasControls = targetStateChar?.isWritable || speedChar?.isWritable;
 
-  const showHero = !!expanded && !compact && !!speedChar?.isWritable && isActive && targetState === 0;
+  // The Home app keeps the bar when the unit is off, empty.
+  const appleHome = useAppTheme() === 'apple-home';
+  const showHero = !!expanded && !compact && !!speedChar?.isWritable && (isActive || appleHome) && targetState === 0;
 
   return (
     <WidgetCard
       heroShape="block"
       hero={showHero ? (
-        <div className="h-[240px] w-[132px]">
+        <div className={appleHome ? 'h-[260px] w-[128px]' : 'h-[240px] w-[132px]'}>
           <VerticalSlider
-            value={speed ?? 0}
+            value={isActive ? speed ?? 0 : 0}
             min={speedChar.characteristic?.minValue ?? 0}
             max={speedChar.characteristic?.maxValue ?? 100}
             step={speedChar.characteristic?.stepValue ?? 10}
-            onCommit={(v) => onSlider(accessory.id, 'rotation_speed', v)}
+            onCommit={(v) => {
+              if (!isActive && v > 0) onToggle(accessory.id, 'active', false);
+              onSlider(accessory.id, 'rotation_speed', v);
+            }}
             disabled={!accessory.isReachable}
             icon={Wind}
             label="Fan Speed"
@@ -147,6 +154,9 @@ export const AirPurifierWidget: React.FC<WidgetProps> = memo(({
       {hasControls && (
         <div className="space-y-4">
           {targetStateChar?.isWritable && (
+            <ModesOnCard disabled={!accessory.isReachable} modes={([[1, 'Auto'], [0, 'Manual']] as const).map(([mode, label]) => ({
+              key: label, label, isSelected: targetState === mode, onClick: () => onSlider(accessory.id, 'target_air_purifier_state', mode),
+            }))}>
             <div className="flex gap-2">
               {TARGET_STATES.map((mode, index) => (
                 <button
@@ -164,6 +174,7 @@ export const AirPurifierWidget: React.FC<WidgetProps> = memo(({
                 </button>
               ))}
             </div>
+            </ModesOnCard>
           )}
 
           {speedChar?.isWritable && targetState === 0 && !showHero && (

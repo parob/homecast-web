@@ -324,6 +324,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
   { label: 'MQTT broker', tab: 'homes', group: 'A home', homePage: 'mqtt', when: devOnly },
 
   // Appearance
+  { label: 'Theme', tab: 'appearance' },
   { label: 'Text size', tab: 'appearance' },
   { label: 'Compact tiles', tab: 'appearance' },
   // Tab bar (a phone's) and Full width (a browser window's) are not listed:

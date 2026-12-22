@@ -66,6 +66,11 @@ interface AppHeaderProps {
    * the controls, so it cannot reach the capsule.
    */
   centerTitle?: React.ReactNode;
+  /**
+   * The Apple Home theme on a wide screen: a slim bar beside the side menu,
+   * which blurs what scrolls under it and then carries the page's name.
+   */
+  appleBar?: { title: string | null; /** The page has gone under the bar. */ scrolled?: boolean; menuShown: boolean; /** An iPhone's: the full width, under the status bar. */ phone?: boolean; /** On a page opened from the home's own headings. */ onBack?: () => void };
 }
 
 // How far down the Mac app's controls start, to clear the hidden title bar's
@@ -74,7 +79,7 @@ interface AppHeaderProps {
 // 2026-12-01, so the two side columns in Dashboard start at 2rem, not 2rem+5.
 export const MAC_TITLE_BAR_INSET = 28;
 
-export function AppHeader({ children, isInMacApp, isInMobileApp, rightInset = 0, rightMenu, leftBadge, hasBackground, isDarkBackground, fullWidth, badgeLeads, nativeTitle, nativeHeading, nativeLargeTitle, nativeShowMenu, nativeShowAgent, nativeStatusColor, nativeHomes, nativeCurrentHomeId, onNativeSelectHome, nativeMenu, onNativeMenuAction, nativeAppearance, nativeNavigation, onNativeNavigate, onNativeRefresh, centerTitle }: AppHeaderProps) {
+export function AppHeader({ children, isInMacApp, isInMobileApp, rightInset = 0, rightMenu, leftBadge, hasBackground, isDarkBackground, fullWidth, badgeLeads, nativeTitle, nativeHeading, nativeLargeTitle, nativeShowMenu, nativeShowAgent, nativeStatusColor, nativeHomes, nativeCurrentHomeId, onNativeSelectHome, nativeMenu, onNativeMenuAction, nativeAppearance, nativeNavigation, onNativeNavigate, onNativeRefresh, centerTitle, appleBar }: AppHeaderProps) {
   const { isAuthenticated, isLoading } = useAuth();
 
   // The native top chrome, on iOS, behind a preview flag that is off by
@@ -240,6 +245,7 @@ export function AppHeader({ children, isInMacApp, isInMobileApp, rightInset = 0,
   return (
     <header
       data-expanded-overlay-dismiss
+      data-apple-bar={appleBar ? (appleBar.phone ? 'phone' : appleBar.menuShown ? 'menu' : 'full') : undefined}
       ref={headerRef}
       className={cn(
         "fixed left-0 right-0 z-[10001]",
@@ -258,6 +264,14 @@ export function AppHeader({ children, isInMacApp, isInMobileApp, rightInset = 0,
       )}
       style={isInMacApp ? { paddingTop: MAC_TITLE_BAR_INSET } : undefined}
     >
+      {appleBar && <div className="ah-bar" data-scrolled={appleBar.scrolled ? '' : undefined}>
+        {appleBar.onBack && (
+          <button type="button" className="ah-back" aria-label="Back" data-testid="apple-back" onClick={appleBar.onBack}>
+            <svg viewBox="0 0 12 20" aria-hidden><path d="M10 2 2 10l8 8" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          </button>
+        )}
+        {/* The page's own heading is the one read out. */}
+        <span aria-hidden className="ah-bar-title">{appleBar.title}</span></div>}
       {/* In the Mac app the inset above this row already clears the traffic
           lights, so a full 80px row on top of it pushed the whole page down.
           56px is exactly the bubble's height — nothing to spare, nothing wasted. */}
@@ -304,7 +318,7 @@ export function AppHeader({ children, isInMacApp, isInMobileApp, rightInset = 0,
 
         {/* User login state bubble */}
         {!isInMacApp && (
-          <div ref={rightRef} className="relative flex items-center gap-2 pl-0 pr-0 md:pl-[max(1.25rem,20px)] md:pr-[17px] h-[max(3.5rem,56px)] pointer-events-auto">
+          <div ref={rightRef} data-bar-controls="" className="relative flex items-center gap-2 pl-0 pr-0 md:pl-[max(1.25rem,20px)] md:pr-[17px] h-[max(3.5rem,56px)] pointer-events-auto">
             {/* The demo home's pills, beside the controls on a desktop. */}
             <DemoHomeBar placement="header" />
             {!badgeLeads && leftBadge}
@@ -328,7 +342,7 @@ export function AppHeader({ children, isInMacApp, isInMobileApp, rightInset = 0,
         // Centred on the same line as the left cluster: the title-bar inset
         // plus half a 56px row, and this is positioned against the header's
         // padding box, so it starts at the inset.
-        <div className="absolute right-[23px] flex items-center gap-2 pl-[max(1.25rem,20px)] pr-[17px] h-[max(3.5rem,56px)] pointer-events-auto" style={{ top: MAC_TITLE_BAR_INSET, ...(rightInset ? { right: 23 + rightInset } : {}) }}>
+        <div data-bar-controls="" className="absolute right-[23px] flex items-center gap-2 pl-[max(1.25rem,20px)] pr-[17px] h-[max(3.5rem,56px)] pointer-events-auto" style={{ top: MAC_TITLE_BAR_INSET, ...(rightInset ? { right: 23 + rightInset } : {}) }}>
           {leftBadge}
           {!isAuthenticated && !isLoading && (
             <span className={cn(

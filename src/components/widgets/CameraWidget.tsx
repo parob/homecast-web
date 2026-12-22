@@ -15,6 +15,7 @@ import { NATIVE_HEADER_COVER_ATTR } from '@/native/native-header';
 import { prefersImmersiveCamera } from '@/lib/camera-viewer';
 import { CameraTileFrame } from './CameraTileFrame';
 import { CameraTilePreview } from './CameraTilePreview';
+import { AppleCameraView } from './AppleCameraView';
 import { CameraRoomRows } from './CameraRoomRows';
 import { EdgeSampleSlivers } from '@/components/shared/EdgeSampleSlivers';
 import { useCameraSizeCapability } from '@/hooks/useCameraSizeCapability';
@@ -329,6 +330,14 @@ export const CameraWidget: React.FC<WidgetProps> = memo(({
       heroShape="block"
       heroStack
       heroImmersive={immersive}
+      appleView={showHero ? (actions) => (
+        <AppleCameraView accessory={accessory} actions={actions} room={(camera) => (
+          <CameraRoomRows key={camera.id}
+            camera={camera} iconStyle={iconStyle} disabled={disabled}
+            onToggle={onToggle} onSlider={onSlider} onSetValue={onSetValue} getEffectiveValue={getEffectiveValue}
+          />
+        )} />
+      ) : undefined}
       hero={showHero ? <CameraSnapshotHero accessory={accessory} expanded={preview.expanded} immersive={immersive} /> : undefined}
       childrenVisible={preview.expanded && !shortScreen}
 

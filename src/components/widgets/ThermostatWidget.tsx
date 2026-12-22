@@ -1,3 +1,4 @@
+import { useAppTheme } from '@/contexts/ThemeContext';
 import React, { memo, useState, useRef, useEffect } from 'react';
 import { Thermometer, Flame, Snowflake, Power, Fan, AirVent, CheckCircle2, ChevronDown } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -6,12 +7,18 @@ import { WidgetCard, useWidgetColors } from './WidgetCard';
 import { useTileTone } from './useTileTone';
 import { UNSELECTED_CHIP } from './VirtualAccessoryWidget';
 import { SliderControl, ColoredSwitch, type TileReading } from './shared';
+import { AppleModeMenu } from './shared/AppleModeMenu';
+import { AppleDial } from './shared/AppleDial';
+import { APPLE_COOL, APPLE_HEAT } from '@/lib/app-theme';
 import { PanelDial } from './shared/PanelDial';
 import { WordSegments, type WordSegment } from '@/components/ui/power-segments';
 import { accessoryKey } from '@/lib/pending-writes';
 import { WidgetProps, getCharacteristic, hasServiceType, ServiceType } from './types';
 import { getIconColor } from './iconColors';
 import CircularSlider from 'react-circular-slider-svg';
+
+/** The order the Home app lists them in. */
+const APPLE_MODE_ORDER = ['Off', 'Auto', 'Cool', 'Heat'];
 
 // Mode buttons component - always shows text labels, with smaller font when narrow
 const ModeButtons: React.FC<{
@@ -22,6 +29,8 @@ const ModeButtons: React.FC<{
   /** Larger buttons for the expanded overlay */
   large?: boolean;
 }> = ({ buttons, getButtonClasses, disabled, viewOnly, large }) => {
+  const { applePanel } = useWidgetColors();
+  if (applePanel) return <AppleModeMenu modes={APPLE_MODE_ORDER.flatMap(l => buttons.filter(b => b.label === l))} disabled={disabled || viewOnly} />;
   if (large) return <ModeWords buttons={buttons} disabled={disabled} viewOnly={viewOnly} />;
   return <ModeButtonRow buttons={buttons} getButtonClasses={getButtonClasses} disabled={disabled} viewOnly={viewOnly} />;
 };
@@ -684,12 +693,14 @@ export const ThermostatWidget: React.FC<WidgetProps> = memo(({
   // the gap to target describes error rather than intensity. So intensity is
   // null — full strength while it is running — and the mode colour, which is
   // already dynamic, stays the meaningful signal.
-  const { onDark: chipOnDark } = useTileTone({
+  const appleHome = useAppTheme() === 'apple-home';
+  const { onDark: toneOnDark } = useTileTone({
     colors: activeServiceType ? getIconColor(activeServiceType) : null,
     iconStyle,
     intensity: null,
     isOn: isActive,
   });
+  const chipOnDark = (appleHome && expanded) || toneOnDark;
 
   // One source for the mode colour so the selected pill and the dial arc agree —
   // a blue Cool arc under an orange Cool button read as two different states.
@@ -736,8 +747,9 @@ export const ThermostatWidget: React.FC<WidgetProps> = memo(({
     // The open panel's own dial (design A): the setting and what it is for,
     // with − and +; the room is the reading above it.
     if (inline) {
+      const Dial = appleHome ? AppleDial : PanelDial;
       return (
-        <PanelDial
+        <Dial
           value={currentTarget}
           min={minTemp}
           max={maxTemp}
@@ -748,7 +760,8 @@ export const ThermostatWidget: React.FC<WidgetProps> = memo(({
             : effectiveMode === 'cool' ? 'Cool to'
             : effectiveMode === 'auto' ? 'Keep at'
             : 'Heat to'}
-          color={effectiveMode === 'cool' ? '#0ea5e9' : effectiveMode === 'auto' ? '#10b981' : '#f97316'}
+          {...(appleHome && !isRunning ? { off: true } : {})}
+          color={appleHome ? (effectiveMode === 'cool' ? APPLE_COOL : APPLE_HEAT) : effectiveMode === 'cool' ? '#0ea5e9' : effectiveMode === 'auto' ? '#10b981' : '#f97316'}
         />
       );
     }
@@ -896,6 +909,15 @@ export const ThermostatWidget: React.FC<WidgetProps> = memo(({
     if (isActive && targetTemp !== null) {
       // Half degrees are real settings; "21°" for 21.5 would be a different one.
       const target = Number(targetTemp);
+      // Apple Home says what it is doing, to a tenth, and colours the number:
+      // "Heating to 21.0°" in orange. Waiting, it says what it is set to.
+      if (appleHome) {
+        const now = Number(isHeaterCooler ? Number(currentHCStateChar?.value) - 1 : currentModeChar?.value);
+        const cools = effectiveMode === 'cool';
+        const detail = now === 1 ? 'Heating' : now === 2 ? 'Cooling' : inAuto ? 'Auto' : cools ? 'Cool' : 'Heat';
+        const color = now === 1 ? APPLE_HEAT : now === 2 ? APPLE_COOL : undefined;
+        return { value, detail: `${detail} to ${target.toFixed(1)}°`, color };
+      }
       // In Auto nothing on the tile's control is picked, so the words say it.
       return { value, detail: `${inAuto ? 'Auto ' : ''}→ ${Number.isInteger(target) ? target : target.toFixed(1)}°` };
     }
@@ -911,10 +933,12 @@ export const ThermostatWidget: React.FC<WidgetProps> = memo(({
       panel="tall"
       // The room alone, centred: the dial under it says the setting, so
       // "→ 21°" beside the number said it twice and pushed it off centre.
-      panelReading={currentTemp !== null && currentTemp !== undefined ? { value: `${Number(currentTemp).toFixed(1)}°` } : undefined}
+      panelReading={currentTemp !== null && currentTemp !== undefined ? { value: appleHome
+        ? `Current ${Number(currentTemp).toFixed(1)}°${humidity !== null && humidity !== undefined ? ` · Humidity ${Math.round(Number(humidity))}%` : ''}`
+        : `${Number(currentTemp).toFixed(1)}°` } : undefined}
       icon={<DynamicIcon className="h-4 w-4" />}
       multiLineTitle
-      isOn={isActive}
+      isOn={appleHome ? isRunning : isActive}
       isReachable={accessory.isReachable}
       accessory={accessory}
       compact={compact}
@@ -994,7 +1018,7 @@ export const ThermostatWidget: React.FC<WidgetProps> = memo(({
                   expanded card read as symmetrical rather than top-heavy.
                   A gap is load-bearing: without one the fan label sits directly
                   on the mode buttons. */}
-              <div className={`flex-1 flex flex-col justify-between ${expanded ? 'gap-[16px]' : 'gap-2 -mt-1'}`}>
+              <div className={`flex-1 flex ${appleHome && expanded ? 'flex-col-reverse justify-end' : 'flex-col justify-between'} ${expanded ? 'gap-[16px]' : 'gap-2 -mt-1'}`}>
                 {/* Fan speed slider */}
                 {hasFanControls && (
                   <SliderControl

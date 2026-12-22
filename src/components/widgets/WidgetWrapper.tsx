@@ -5,6 +5,8 @@ import { resolveWidgetTint, STANDARD_TINT } from '@/lib/widget-tint';
 import { useWallpaperRegion } from '@/hooks/useWallpaperRegion';
 import { useWallpaperImage } from '@/lib/wallpaper-image';
 import { useLayoutEdit } from '@/contexts/LayoutEditContext';
+import { useAppTheme } from '@/contexts/ThemeContext';
+import { APPLE_TILE } from '@/lib/app-theme';
 
 // A wallpaper's darkness isn't known until its image decodes, so a widget first
 // paints with the light recipe and then recolours. These transitions run at the
@@ -78,6 +80,8 @@ interface WidgetWrapperProps {
    * is on exactly the path it was on before.
    */
   fill?: boolean;
+  /** This is an opened accessory, not a tile. Only the Apple Home theme draws the two apart. */
+  panel?: boolean;
 }
 
 export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
@@ -91,6 +95,7 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
   pressed = false,
   hiddenItem = false,
   fill = false,
+  panel = false,
 }) => {
   const { panelRgb, isDarkBackground, effectiveLuminance, wallpaperImage: givenImage, wallpaperHolder, wallpaperBrightness } = useBackgroundContext();
   const heldImage = useWallpaperImage(wallpaperHolder);
@@ -105,7 +110,7 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
   // The fill, the ink and the hairline all come from one decision so they
   // cannot disagree. 'standard' paints every type the same blue; 'colourful'
   // uses the service type's own colour. See lib/widget-tint.ts.
-  const { backgroundColor, tone, ringColor, foregroundColor, secondaryColor } = resolveWidgetTint({
+  const resolved = resolveWidgetTint({
     tint: iconStyle === 'colourful' ? tint : STANDARD_TINT,
     intensity,
     // Painted as off while it is a hidden slot: a lit fill said "this is on"
@@ -119,6 +124,13 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
     wallpaperRgb,
     alpha: iconStyle === 'colourful' ? tintAlpha : undefined,
   });
+  // Apple Home's tiles are one of two paints, whatever the type or level: a
+  // light at 5% is as white as one at 100%, and the words say which.
+  const appleHome = useAppTheme() === 'apple-home';
+  const { backgroundColor, tone, ringColor, foregroundColor, secondaryColor } = appleHome
+    ? { ...APPLE_TILE[panel ? 'panel' : isOn && !hiddenInEdit ? 'on' : 'off'], ringColor: 'transparent' }
+    : resolved;
+  const radius = appleHome ? (panel ? 'ah-panel-corner' : 'ah-corner') : 'rounded-2xl';
 
   // Ink. This used to be `!isOn && isDarkBackground` — "an ON tile is a pale
   // accent and takes dark ink". That stopped being true once the fill became
@@ -151,7 +163,7 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
   //
   // Scaling only the content, which is what happened before, left the rounded
   // background sitting still while everything inside it moved.
-  const pressClass = `transition-transform duration-fast ease-standard ${pressed ? 'scale-[0.97]' : ''}`;
+  const pressClass = `transition-transform duration-fast ease-standard ${pressed ? (appleHome ? 'scale-[0.95]' : 'scale-[0.97]') : ''}`;
 
   // A hidden thing on show in Edit: dimmed (its content, by the caller) and
   // drawn with a dashed edge, as the mockups draw it — "this is here only
@@ -186,7 +198,7 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
       ref={wrapperRef}
       // Whether the tile is lit — read by tests, and by nothing that styles.
       data-tile-on={isOn ? 'true' : undefined}
-      className={`relative rounded-2xl ${fill ? 'h-full' : 'h-fit'} ${NO_SELECT} ${RECOLOR_TRANSITION} ${borderClass} ${inkClass} ${darkModeClass} ${className}`}
+      className={`relative ${radius} ${fill ? 'h-full' : 'h-fit'} ${NO_SELECT} ${RECOLOR_TRANSITION} ${borderClass} ${inkClass} ${darkModeClass} ${className}`}
       // The alert inks follow the same decision as the ink itself: a light
       // amber or red on a dark tile, a deep one on a pale tile. Read by a tile's
       // reading when the accessory wants you (shared/TileReading).
@@ -195,7 +207,7 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
     >
       {/* Blur layer - separate from content so it doesn't break during height animation */}
       <div
-        className={`absolute inset-0 rounded-2xl backdrop-blur-xl shadow-sm transition-colors duration-300 transform-gpu ${hiddenGlass} ${pressClass}`}
+        className={`absolute inset-0 ${radius} ${panel && appleHome ? '' : 'backdrop-blur-xl'} ${appleHome ? '' : 'shadow-sm'} transition-colors duration-300 transform-gpu ${hiddenGlass} ${pressClass}`}
         style={{ backgroundColor }}
         {...leavingMark}
       />

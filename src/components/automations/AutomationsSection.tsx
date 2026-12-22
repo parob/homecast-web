@@ -6,6 +6,7 @@ import { useLayoutEdit } from '@/contexts/LayoutEditContext';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { useAppleMac } from '@/hooks/useAppleMac';
 import { AutomationCard } from './AutomationCard';
 import { AutomationFormDialog } from './AutomationFormDialog';
 import { AutomationDetailDialog } from './AutomationDetailDialog';
@@ -147,6 +148,7 @@ export function AutomationsSection({
    * Not a nicety — see the same field in ScenesSection for why the drop
    * animation lands in the wrong place without it.
    */
+  const appleMac = useAppleMac();
   const [optimisticOrder, setOptimisticOrder] = useState<string[] | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [editingAutomation, setEditingAutomation] = useState<HomeKitAutomation | null>(null);
@@ -349,6 +351,7 @@ export function AutomationsSection({
               HomeKit automations need a relay update
             </p>
           )}
+          {appleMac && <p className="ah-auto-lead">Have your accessories react to changes at home.</p>}
           {/* No notice here: the HomeKit option below is already disabled and
               labelled "View-only", so a paragraph restating it is noise. The
               fix lives in Settings → the home, where you can act on it. */}

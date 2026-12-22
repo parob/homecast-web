@@ -1,3 +1,4 @@
+import { useAppTheme } from '@/contexts/ThemeContext';
 import React, { memo, useState, useRef, useCallback, useEffect } from 'react';
 import { intensityFrom } from '@/lib/widget-tint';
 import { Blinds, ChevronUp, ChevronDown, Square, BatteryLow, BatteryMedium, BatteryFull } from 'lucide-react';
@@ -264,6 +265,7 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
   // Still show in view-only mode (but with cursor-not-allowed)
   const showExpanded = !compact && hasControls && accessory.isReachable;
   const showHero = expanded && showExpanded;
+  const appleHome = useAppTheme() === 'apple-home';
 
   // Get colors based on icon style
   const widgetColors = getIconColor('window_covering');
@@ -452,7 +454,9 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
               return open >= 100 ? 'Open' : open <= 0 ? 'Closed' : `${open}%`;
             }}
             fillClassName="bg-violet-500"
-            fillStyle={{ backgroundImage: 'repeating-linear-gradient(to bottom, transparent 0 13px, rgba(0,0,0,0.14) 13px 15px)' }}
+            // The Home app's bar is plain, with its icon at the foot.
+            icon={appleHome ? Blinds : undefined}
+            fillStyle={appleHome ? undefined : { backgroundImage: 'repeating-linear-gradient(to bottom, transparent 0 13px, rgba(0,0,0,0.14) 13px 15px)' }}
             trackClassName="bg-gradient-to-b from-sky-200 to-sky-50"
             className="h-full text-slate-900"
           />
@@ -492,7 +496,7 @@ export const WindowCoveringWidget: React.FC<WidgetProps> = memo(({
         ) : undefined
       }
     >
-      {showHero && (
+      {showHero && (!appleHome || isMoving) && (
         <CoveringPanelButtons
           state={covering}
           onOpen={() => writeTarget(100)}

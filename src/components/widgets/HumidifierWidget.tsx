@@ -2,8 +2,10 @@ import React, { memo } from 'react';
 import { intensityFrom } from '@/lib/widget-tint';
 import { Droplets, CloudRain, Sun, Gauge } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import { useAppTheme } from '@/contexts/ThemeContext';
 import { WidgetCard } from './WidgetCard';
 import { SliderControl, ColoredSwitch, VerticalSlider } from './shared';
+import { ModesOnCard } from './shared/AppleModeMenu';
 import { WidgetProps, getCharacteristic } from './types';
 
 const TARGET_STATES = ['Humidifier & Dehumidifier', 'Humidifier', 'Dehumidifier'];
@@ -63,19 +65,24 @@ export const HumidifierWidget: React.FC<WidgetProps> = memo(({
   const StateIcon = isHumidifying ? CloudRain : isDehumidifying ? Sun : Droplets;
   const hasControls = targetStateChar?.isWritable || targetHumidityChar?.isWritable || speedChar?.isWritable;
 
-  const showHero = !!expanded && !compact && !!targetHumidityChar?.isWritable && isActive;
+  // The Home app keeps the bar when the unit is off, empty.
+  const appleHome = useAppTheme() === 'apple-home';
+  const showHero = !!expanded && !compact && !!targetHumidityChar?.isWritable && (isActive || appleHome);
 
   return (
     <WidgetCard
       heroShape="block"
       hero={showHero ? (
-        <div className="h-[240px] w-[132px]">
+        <div className={appleHome ? 'h-[260px] w-[128px]' : 'h-[240px] w-[132px]'}>
           <VerticalSlider
-            value={targetHumidity ?? 50}
+            value={isActive ? targetHumidity ?? 50 : 0}
             min={targetHumidityChar.characteristic?.minValue ?? 0}
             max={targetHumidityChar.characteristic?.maxValue ?? 100}
             step={targetHumidityChar.characteristic?.stepValue ?? 5}
-            onCommit={(v) => onSlider(accessory.id, 'target_humidity', v)}
+            onCommit={(v) => {
+              if (!isActive && v > 0) onToggle(accessory.id, 'active', false);
+              onSlider(accessory.id, 'target_humidity', v);
+            }}
             disabled={!accessory.isReachable}
             icon={Droplets}
             label="Target Humidity"
@@ -149,6 +156,9 @@ export const HumidifierWidget: React.FC<WidgetProps> = memo(({
       {hasControls && (
         <div className="space-y-4">
           {targetStateChar?.isWritable && (
+            <ModesOnCard disabled={!accessory.isReachable} modes={([[1, 'Humidify'], [2, 'Dehumidify']] as const).map(([mode, label]) => ({
+              key: label, label, isSelected: targetState === mode, onClick: () => onSlider(accessory.id, 'target_humidifier_dehumidifier_state', mode),
+            }))}>
             <div className="flex gap-1">
               {[1, 2].map((index) => (
                 <button
@@ -167,6 +177,7 @@ export const HumidifierWidget: React.FC<WidgetProps> = memo(({
                 </button>
               ))}
             </div>
+            </ModesOnCard>
           )}
 
           {targetHumidityChar?.isWritable && !showHero && (

@@ -1,6 +1,9 @@
 import React, { ReactNode, useMemo, useState, useRef, useLayoutEffect } from 'react';
+import { useAppleTilePacking } from '@/hooks/useAppleTilePacking';
 
 interface MasonryGridProps {
+  /** Place the tiles as Apple Home does. Only while this is a plain grid. */
+  packed?: boolean;
   children: ReactNode;
   enabled?: boolean;
   className?: string;
@@ -28,10 +31,12 @@ export const MasonryGrid: React.FC<MasonryGridProps> = ({
   style,
   minColumnWidth = 290,
   registerGrid,
+  packed = false,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const gridElementRef = useRef<HTMLDivElement>(null);
   const [columnCount, setColumnCount] = useState(2);
+  useAppleTilePacking(gridElementRef, packed && !enabled);
   const childArray = useMemo(() => React.Children.toArray(children), [children]);
 
   // Calculate column count based on container width and min column width

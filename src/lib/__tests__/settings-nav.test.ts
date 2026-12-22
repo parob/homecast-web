@@ -200,7 +200,7 @@ describe('searchSettings', () => {
   it('finds every setting on a page by the page name', () => {
     const results = searchSettings('appearance', cloud, 50);
     expect(results.map(e => e.label)).toEqual([
-      'Text size', 'Compact tiles', 'Group by room', 'Show counts', 'Home status', 'Hide info-only accessories', 'Room pictures',
+      'Theme', 'Text size', 'Compact tiles', 'Group by room', 'Show counts', 'Home status', 'Hide info-only accessories', 'Room pictures',
     ]);
   });
 
