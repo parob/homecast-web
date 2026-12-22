@@ -47,6 +47,11 @@ describe('an accessory, as a tile program is handed it', () => {
     expect(garage).toMatchObject({ kind: 'garage', readings: { open: true } });
   });
 
+  it('knows a lock by the name the relay gives it', () => {
+    const lock = accessorySnapshot(accessory({ service: 'lock', chars: [['lock_current_state', 1]] }));
+    expect(lock).toMatchObject({ kind: 'lock', readings: { locked: true } });
+  });
+
   it('gives no plain name to what an accessory does not have', () => {
     const lamp = accessorySnapshot(accessory({ service: 'lightbulb', chars: [['power_state', false]] }));
     expect(Object.keys(lamp.readings).sort()).toEqual(['on', 'power_state']);

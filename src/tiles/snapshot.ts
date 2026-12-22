@@ -18,7 +18,7 @@ export interface SnapshotRoom { id: string; name: string }
 
 /** What an accessory is, by the service that says most about it. First match wins. */
 const KINDS: readonly [service: string, kind: string][] = [
-  ['lightbulb', 'light'], ['lock_mechanism', 'lock'], ['garage_door', 'garage'], ['garage_door_opener', 'garage'], ['window_covering', 'blind'], ['door', 'door'], ['window', 'window'],
+  ['lightbulb', 'light'], ['lock', 'lock'], ['lock_mechanism', 'lock'], ['garage_door', 'garage'], ['garage_door_opener', 'garage'], ['window_covering', 'blind'], ['door', 'door'], ['window', 'window'],
   ['thermostat', 'thermostat'], ['heater_cooler', 'thermostat'], ['fan', 'fan'], ['fanv2', 'fan'], ['air_purifier', 'purifier'],
   ['television', 'tv'], ['speaker', 'speaker'], ['security_system', 'alarm'], ['doorbell', 'doorbell'], ['outlet', 'outlet'], ['switch', 'switch'],
   ['contact_sensor', 'contact'], ['motion_sensor', 'sensor'], ['occupancy_sensor', 'sensor'], ['temperature_sensor', 'sensor'], ['humidity_sensor', 'sensor'],
