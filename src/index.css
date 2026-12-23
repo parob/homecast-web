@@ -2224,6 +2224,9 @@ html[data-ah-nav] [data-left-menu] > div > div { view-transition-name: ah-menu; 
 html[data-ah-nav]::view-transition-group(ah-under) { z-index: 1; }
 html[data-ah-nav]::view-transition-group(ah-page) { z-index: 2; }
 html[data-ah-nav]::view-transition-group(ah-menu) { z-index: 3; }
+/* Moving, it is lifted out of the box that hides the shells' extra 20px
+   (.scroll-clip-inner), which then lay over the page. */
+html[data-ah-nav]:is(.mac-app, .ios-app)::view-transition-group(ah-menu) { clip-path: inset(0 20px 0 0); }
 html[data-ah-nav]::view-transition-old(ah-menu) { display: none; }
 html[data-ah-nav="push"]::view-transition-new(ah-page) { animation: ah-slide 0.33s var(--ah-spring) both; }
 html[data-ah-nav="push"]::view-transition-old(ah-under) { animation: ah-recede 0.33s var(--ah-spring) both; }
