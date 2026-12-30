@@ -543,6 +543,8 @@ export function demoGraphQL(opName: string | null | undefined, variables?: Json)
     case 'GetAccount':
       // A paying account with a home on the cloud relay: no ads, no upsell.
       return { account: { adsenseAdsEnabled: false, hasSubscription: true, subscriptionSource: 'stripe', cloudSignupsAvailable: true, ...MOCK_ACCOUNT, smartDealsEnabled: smartDeals } };
+    case 'GetTrialOffer':
+      return { account: { trialDays: 0 } };
     case 'CloudHomeAllowance':
       return { account: { cloudHomeLimit: 1, cloudHomesUsed: 1 } };
     case 'GetMyEnrollments':

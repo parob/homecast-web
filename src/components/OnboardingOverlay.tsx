@@ -20,6 +20,8 @@ import { setupOptions, type SetupOptionId } from '@/lib/setup-options';
 import { canOfferDemoHome, openDemoHome } from '@/demo/entry';
 import { InfoButton } from '@/components/settings/kit';
 import { HomeHubCheck } from '@/components/HomeHubCheck';
+import { MacLinkButton } from '@/components/MacLinkButton';
+import { recordSetupEvent, type SetupEvent } from '@/lib/setup-events';
 
 export type SetupPath = 'mac-relay' | 'cloud-relay' | 'shared-home' | 'skipped';
 
@@ -34,6 +36,8 @@ interface OnboardingOverlayProps {
   onInvalidateHomes?: () => void;
   cloudSignupsAvailable?: boolean;
   accountType?: string;
+  /** Free days a subscription bought here would start with; 0 for none. */
+  trialDays?: number;
   initialStep?: WizardStep;
   /** The account already has at least one home (owned or shared with them). */
   hasHomes?: boolean;
@@ -85,6 +89,13 @@ const SETUP_OPTION_ICONS: Record<SetupOptionId, typeof Tv> = {
   demo: Sparkle,
 };
 
+const SETUP_OPTION_EVENT: Record<SetupOptionId, SetupEvent> = {
+  mac: 'chose_mac',
+  hub: 'chose_hub',
+  invitation: 'chose_invitation',
+  demo: 'opened_demo',
+};
+
 const SETUP_OPTION_STEP: Record<Exclude<SetupOptionId, 'demo'>, WizardStep> = {
   mac: 'mac-setup',
   hub: 'cloud-setup',
@@ -121,6 +132,7 @@ function IntentStep({ isInMacApp, onSelect, cloudSignupsAvailable = true, accoun
   });
 
   const choose = (id: SetupOptionId, opensSettings?: boolean) => {
+    recordSetupEvent(SETUP_OPTION_EVENT[id]);
     if (id === 'demo') openDemoHome();
     else if (opensSettings) onAddHomeInSettings!();
     else onSelect(SETUP_OPTION_STEP[id]);
@@ -166,7 +178,9 @@ function IntentStep({ isInMacApp, onSelect, cloudSignupsAvailable = true, accoun
   );
 }
 
-function MacSetupStep({ isInMacApp, isInMobileApp, onComplete, onUpgradeStandard, onBack, pricing, accountType }: {
+function MacSetupStep({ isInMacApp, isInMobileApp, userEmail, onComplete, onUpgradeStandard, onBack, pricing, accountType, trialDays }: {
+  userEmail: string;
+  trialDays: number;
   isInMacApp: boolean;
   isInMobileApp?: boolean;
   onComplete: () => void;
@@ -188,20 +202,20 @@ function MacSetupStep({ isInMacApp, isInMobileApp, onComplete, onUpgradeStandard
     <div className="space-y-4 py-2">
       {!isInMacApp && (
         <>
-          <div className="flex justify-center">
-            <Button variant="outline" size="sm" onClick={openAppStore} className="gap-2">
-              <svg viewBox="0 0 384 512" className="h-4 w-4" fill="currentColor"><path d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5c0 26.2 4.8 53.3 14.4 81.2 12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z" /></svg>
-              Download on the App Store
-            </Button>
-          </div>
+          {isMacDevice() ? (
+            <div className="flex justify-center">
+              <Button variant="outline" size="sm" onClick={openAppStore} className="gap-2">
+                Download on the App Store
+              </Button>
+            </div>
+          ) : (
+            <MacLinkButton userEmail={userEmail} />
+          )}
 
           <div className="space-y-1.5 text-xs text-muted-foreground">
-            <p>1. Download Homecast for Mac from the App Store</p>
-            <p>2. Open it and sign in. It connects automatically</p>
-            {isInMobileApp
-              ? <p>3. Then open this app to control your home remotely</p>
-              : <p>3. This page updates when your Mac connects</p>
-            }
+            <p>1. {isMacDevice() ? 'Download Homecast for Mac' : 'Open the link on your Mac and install Homecast'}</p>
+            <p>2. Sign in. It connects automatically</p>
+            <p>3. {isInMobileApp ? 'Your home appears in this app' : 'This page updates when your Mac connects'}</p>
           </div>
 
           <div className="border-t" />
@@ -240,9 +254,9 @@ function MacSetupStep({ isInMacApp, isInMobileApp, onComplete, onUpgradeStandard
             <div className="rounded-lg border border-primary/50 p-3 space-y-2 flex flex-col">
               <h3 className="text-sm font-medium">Standard</h3>
               <p className="text-xs text-muted-foreground flex-1">Unlimited accessories</p>
-              <p className="text-sm font-medium">{pricing.standard.formatted}/mo</p>
+              <p className="text-sm font-medium">{trialDays > 0 ? `${trialDays} days free, then ` : ''}{pricing.standard.formatted}/mo</p>
               <Button size="sm" className="w-full text-xs" onClick={() => { onComplete(); onUpgradeStandard(); }}>
-                Subscribe
+                {trialDays > 0 ? 'Start free trial' : 'Subscribe'}
               </Button>
             </div>
           </div>
@@ -262,7 +276,8 @@ function MacSetupStep({ isInMacApp, isInMobileApp, onComplete, onUpgradeStandard
   );
 }
 
-function CloudSetupStep({ onComplete, onBack, pricing, cloudSignupsAvailable = true, hasPaidPlan, hasHomes, onAddHomeInSettings }: {
+function CloudSetupStep({ onComplete, onBack, pricing, cloudSignupsAvailable = true, hasPaidPlan, hasHomes, onAddHomeInSettings, trialDays }: {
+  trialDays: number;
   onComplete: (enrollmentId?: string) => void;
   onBack: () => void;
   pricing: NonNullable<ReturnType<typeof usePricing>>;
@@ -359,10 +374,13 @@ function CloudSetupStep({ onComplete, onBack, pricing, cloudSignupsAvailable = t
         <h3 className="text-sm font-medium">Standard</h3>
         <p className="text-xs text-muted-foreground flex-1">Unlimited accessories · cloud relay included</p>
         <p className="text-xs text-muted-foreground">{CLOUD_PLAN_HOMES} Email us if you need more.</p>
-        <p className="text-sm font-medium">{pricing.standard.formatted}/mo</p>
+        <p className="text-sm font-medium">{trialDays > 0 ? `${trialDays} days free, then ` : ''}{pricing.standard.formatted}/mo</p>
+        {trialDays > 0 && (
+          <p className="text-xs text-muted-foreground">Card needed. Cancel before the {trialDays} days are up and you pay nothing.</p>
+        )}
         <HomeHubCheck />
         <Button size="sm" className="w-full text-xs" onClick={handleCheckout} disabled={loading}>
-          {loading ? 'Loading...' : 'Subscribe'}
+          {loading ? 'Loading...' : trialDays > 0 ? 'Start free trial' : 'Subscribe'}
         </Button>
       </div>
 
@@ -606,8 +624,11 @@ function CommunitySetupStep({ onComplete, onOpenSettings }: {
   );
 }
 
-export function OnboardingOverlay({ isInMacApp, isInMobileApp, onComplete, onUpgradeStandard, userEmail, onInvalidateHomes, cloudSignupsAvailable = true, accountType, initialStep = 'intent', hasHomes, onAddHomeInSettings }: OnboardingOverlayProps) {
+export function OnboardingOverlay({ isInMacApp, isInMobileApp, onComplete, onUpgradeStandard, userEmail, onInvalidateHomes, cloudSignupsAvailable = true, accountType, trialDays = 0, initialStep = 'intent', hasHomes, onAddHomeInSettings }: OnboardingOverlayProps) {
   const [step, setStep] = useState<WizardStep>(initialStep);
+  useEffect(() => {
+    if (initialStep === 'intent') recordSetupEvent('welcome_shown');
+  }, [initialStep]);
   const pricing = usePricing();
   // The cloud relay comes with Standard; a relay account needs no plan at all.
   const hasPaidPlan = isPaidPlan(accountType) || accountType === 'managed';
@@ -661,8 +682,10 @@ export function OnboardingOverlay({ isInMacApp, isInMobileApp, onComplete, onUpg
 
   return (
     <Dialog open onOpenChange={() => {
-      if (step === 'intent') onComplete('skipped');
-      else setStep('intent');
+      if (step === 'intent') {
+        recordSetupEvent('welcome_closed');
+        onComplete('skipped');
+      } else setStep('intent');
     }}>
       <DialogContent
         // No max-h here: this is the tallest dialog in the app, so it takes
@@ -711,6 +734,8 @@ export function OnboardingOverlay({ isInMacApp, isInMobileApp, onComplete, onUpg
           <MacSetupStep
             isInMacApp={isInMacApp}
             isInMobileApp={isInMobileApp}
+            userEmail={userEmail}
+            trialDays={trialDays}
             onComplete={handleMacComplete}
             onUpgradeStandard={onUpgradeStandard}
             onBack={() => setStep('intent')}
@@ -722,6 +747,7 @@ export function OnboardingOverlay({ isInMacApp, isInMobileApp, onComplete, onUpg
         {step === 'cloud-setup' && (
           <CloudSetupStep
             onComplete={handleCloudComplete}
+            trialDays={trialDays}
             onBack={() => setStep('intent')}
             pricing={pricing}
             cloudSignupsAvailable={cloudSignupsAvailable}

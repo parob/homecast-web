@@ -47,6 +47,12 @@ vi.mock('@/demo/entry', async (original) => ({
   openDemoHome: () => openDemoHome(),
 }));
 
+const recordSetupEvent = vi.fn();
+vi.mock('@/lib/setup-events', () => ({
+  recordSetupEvent: (event: string) => recordSetupEvent(event),
+  sendMacSetupLink: () => Promise.resolve(null),
+}));
+
 const { OnboardingOverlay } = await import('../OnboardingOverlay');
 
 type Step = 'intent' | 'mac-setup' | 'cloud-setup' | 'shared-home';
@@ -192,5 +198,37 @@ describe('the home hub, before paying for the cloud relay', () => {
     renderStep('cloud-setup');
     expect(await screen.findByText('Home hub connected')).toBeTruthy();
     expect(document.body.textContent).not.toContain('Requires an Apple Home Hub');
+  });
+});
+
+describe('the free trial', () => {
+  it('is offered with what it costs afterwards and that a card is needed', () => {
+    const text = renderStep('cloud-setup', { trialDays: 14 });
+    expect(text).toMatch(/14 days free, then [$£]/);
+    expect(text).toContain('Card needed.');
+    expect(screen.getByRole('button', { name: 'Start free trial' })).toBeTruthy();
+    expect(text).not.toMatch(PROSE_DASH);
+  });
+
+  it('is not mentioned to an account that gets none', () => {
+    const text = renderStep('cloud-setup');
+    expect(text).not.toContain('free');
+    expect(screen.getByRole('button', { name: 'Subscribe' })).toBeTruthy();
+  });
+});
+
+describe('setup steps', () => {
+  it('notes the first screen, the answer, and closing it without one', () => {
+    recordSetupEvent.mockClear();
+    const onComplete = vi.fn();
+    renderStep('intent', { onComplete });
+    expect(recordSetupEvent.mock.calls).toEqual([['welcome_shown']]);
+    fireEvent.click(document.querySelector('[data-testid="setup-option-mac"]')!);
+    expect(recordSetupEvent).toHaveBeenLastCalledWith('chose_mac');
+    cleanup();
+    renderStep('intent', { onComplete });
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(recordSetupEvent).toHaveBeenLastCalledWith('welcome_closed');
+    expect(onComplete).toHaveBeenCalledWith('skipped');
   });
 });

@@ -11,6 +11,8 @@ import { GET_MY_ENROLLMENTS } from '@/lib/graphql/queries';
 import { CONFIRM_INVITE_SENT, RESET_INVITE_STATUS } from '@/lib/graphql/mutations';
 import type { MyCloudManagedEnrollmentsResponse, CustomerEnrollmentInfo, HomeKitHome } from '@/lib/graphql/types';
 import type { SetupPath } from '@/components/OnboardingOverlay';
+import { MacLinkButton } from '@/components/MacLinkButton';
+import { recordSetupEvent, type SetupEvent } from '@/lib/setup-events';
 import { isRelayCapable, isRelayEnabled } from '@/native/homekit-bridge';
 import { serverConnection } from '@/server/connection';
 import { buildDiagnosticsBundle, buildRelayOfflineSnapshot } from '@/lib/relay-diagnostics';
@@ -72,6 +74,8 @@ interface SetupStateProps {
   /** A home of this account is part-way onto the cloud relay. */
   hasPendingEnrollment?: boolean;
   cloudSignupsAvailable?: boolean;
+  /** Free days a subscription would start with; 0 for none. */
+  trialDays?: number;
 }
 
 export function CopyButton({ text }: { text: string }) {
@@ -106,7 +110,9 @@ export function CollapsibleHelp({ title, children }: { title: string; children: 
   );
 }
 
-function WaitingForMac({ isDarkBackground, onSetupCloud, onSwitchToCloud, onLookAround, accountType, cloudSignupsAvailable = true }: {
+function WaitingForMac({ isDarkBackground, onSetupCloud, onSwitchToCloud, onLookAround, accountType, cloudSignupsAvailable = true, userEmail, trialDays = 0 }: {
+  userEmail?: string;
+  trialDays?: number;
   isDarkBackground: boolean;
   onSetupCloud?: () => void;
   onSwitchToCloud?: () => void;
@@ -121,16 +127,20 @@ function WaitingForMac({ isDarkBackground, onSetupCloud, onSwitchToCloud, onLook
   // is a switch, and for anyone else it is the reason to subscribe.
   const paid = isPaidPlan(accountType);
 
+  // Everywhere but on a Mac, the next step is on another machine.
+  const elsewhere = !isMacDevice();
+  const muted = isDarkBackground ? 'text-white/70' : 'text-muted-foreground';
+  const rule = isDarkBackground ? 'border-white/20' : '';
+  const outline = isDarkBackground ? 'bg-white/10 border-white/30 text-white hover:bg-white/20' : '';
+  const price = pricing ? `${pricing.standard.formatted}/mo` : null;
+
   return (
     <Card className={isDarkBackground ? 'bg-black/30 border-white/20' : ''}>
       <CardContent className={`flex flex-col items-center py-12 ${isDarkBackground ? 'text-white' : ''}`}>
-        <div className="relative mb-4">
-          <Monitor className={`h-12 w-12 ${isDarkBackground ? 'text-white/60' : 'text-muted-foreground'}`} />
-          <Loader2 className="absolute -bottom-2 -right-2 h-5 w-5 animate-spin text-primary rounded-full bg-background p-0.5" />
-        </div>
-        <h3 className="mb-2 text-lg font-semibold">Waiting for your Mac...</h3>
-        <p className={`text-center text-sm mb-6 max-w-sm ${isDarkBackground ? 'text-white/70' : 'text-muted-foreground'}`}>
-          Your dashboard will update automatically when your Mac connects.
+        <Monitor className={`mb-4 h-12 w-12 ${isDarkBackground ? 'text-white/60' : 'text-muted-foreground'}`} />
+        <h3 className="mb-2 text-lg font-semibold">{elsewhere ? 'Finish on your Mac' : 'Waiting for your Mac...'}</h3>
+        <p className={`text-center text-sm mb-6 max-w-sm ${muted}`}>
+          Your home appears here when your Mac connects.
         </p>
 
         {paid && (
@@ -140,58 +150,47 @@ function WaitingForMac({ isDarkBackground, onSetupCloud, onSwitchToCloud, onLook
           </div>
         )}
 
-        <div className={`w-full max-w-sm border-t pt-6 space-y-4 ${isDarkBackground ? 'border-white/20' : ''}`}>
-          <p className={`text-sm font-medium ${isDarkBackground ? 'text-white/80' : ''}`}>Haven't downloaded yet?</p>
-          <div className="flex justify-center">
-            <Button
-              variant="outline"
-              size="sm"
-              className={isDarkBackground ? 'bg-white/10 border-white/30 text-white hover:bg-white/20' : ''}
-              onClick={() => openExternalUrl(config.appStoreUrl)}
-            >
-              <svg viewBox="0 0 384 512" className="h-3.5 w-3.5 mr-2" fill="currentColor"><path d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5c0 26.2 4.8 53.3 14.4 81.2 12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z" /></svg>
+        <div className="w-full max-w-sm space-y-4">
+          {elsewhere ? (
+            <MacLinkButton userEmail={userEmail} />
+          ) : (
+            <Button variant="outline" className={`w-full ${outline}`} onClick={() => openExternalUrl(config.appStoreUrl)}>
               Download on the App Store
             </Button>
-          </div>
-          <div className="space-y-1 text-xs text-muted-foreground">
-            <p>1. Download Homecast for Mac</p>
+          )}
+          <div className={`space-y-1 text-xs ${muted}`}>
+            <p>1. {elsewhere ? 'Open the link on your Mac and install Homecast' : 'Download Homecast for Mac'}</p>
             <p>2. Open it and sign in</p>
             <p>3. It connects automatically</p>
           </div>
         </div>
 
         {switchAction && (
-          <div className={`w-full max-w-sm border-t pt-6 mt-6 ${isDarkBackground ? 'border-white/20' : ''}`}>
+          <div className={`w-full max-w-sm border-t pt-6 mt-6 flex flex-col items-center gap-2 ${rule}`}>
+            <p className="text-sm font-medium">No Mac to leave on?</p>
             {cloudSignupsAvailable ? (
-              <div className="flex flex-col items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className={`gap-2 ${isDarkBackground ? 'bg-white/10 border-white/30 text-white hover:bg-white/20' : ''}`}
-                  onClick={switchAction}
-                >
-                  <Cloud className="h-3.5 w-3.5" />
-                  {paid ? 'Switch to Cloud relay instead' : 'Set up a Cloud relay instead'}
+              <>
+                <Button variant="outline" size="sm" className={`gap-2 ${outline}`} onClick={() => { recordSetupEvent('chose_hub'); switchAction(); }}>
+                  <Tv className="h-3.5 w-3.5" />
+                  Use an Apple TV or HomePod
                 </Button>
-                <p className={`text-xs text-center ${isDarkBackground ? 'text-white/60' : 'text-muted-foreground'}`}>
-                  Always on · no Mac needed{paid ? ' · included in your plan' : pricing ? ` · with Standard, ${pricing.standard.formatted}/mo` : ''}
+                <p className={`text-xs text-center ${muted}`}>
+                  {paid ? 'Included in your plan' : trialDays > 0 && price ? `${trialDays} days free, then ${price}` : price ? `With Standard, ${price}` : ''}
                 </p>
-              </div>
+              </>
             ) : (
-              <p className={`text-xs text-center ${isDarkBackground ? 'text-white/60' : 'text-muted-foreground'}`}>
-                {CLOUD_RELAY_SIGNUPS_PAUSED}
-              </p>
+              <p className={`text-xs text-center ${muted}`}>{CLOUD_RELAY_SIGNUPS_PAUSED}</p>
             )}
           </div>
         )}
 
         {onLookAround && (
-          <div className={`w-full max-w-sm border-t pt-6 mt-6 flex justify-center ${isDarkBackground ? 'border-white/20' : ''}`}>
+          <div className={`w-full max-w-sm border-t pt-6 mt-6 flex justify-center ${rule}`}>
             <Button
               variant="outline"
               size="sm"
               data-testid="waiting-demo-home"
-              className={`gap-2 ${isDarkBackground ? 'bg-white/10 border-white/30 text-white hover:bg-white/20' : ''}`}
+              className={`gap-2 ${outline}`}
               onClick={onLookAround}
             >
               <Sparkle className="h-3.5 w-3.5" />
@@ -429,6 +428,13 @@ function WaitingForInvite({ isDarkBackground, userEmail, onSetupCloud, onSetupMa
   );
 }
 
+const GET_STARTED_EVENTS: Record<SetupOptionId, SetupEvent> = {
+  mac: 'chose_mac',
+  hub: 'chose_hub',
+  invitation: 'chose_invitation',
+  demo: 'opened_demo',
+};
+
 const GET_STARTED_ICONS: Record<SetupOptionId, typeof Monitor> = {
   mac: LaptopMinimal,
   hub: Tv,
@@ -486,7 +492,7 @@ function GetStarted({ isDarkBackground, isInMacApp, onSetupCloud, onSetupMac, on
               type="button"
               data-testid={`setup-option-${option.id}`}
               disabled={option.disabled}
-              onClick={actions[option.id]}
+              onClick={() => { recordSetupEvent(GET_STARTED_EVENTS[option.id]); actions[option.id]?.(); }}
               className={`flex w-full items-center gap-3 rounded-xl border p-4 text-left transition-colors ${
                 option.highlight
                   ? isDarkBackground ? 'border-primary bg-primary/20 text-white' : 'border-primary bg-primary/5'
@@ -542,6 +548,7 @@ export function SetupState({
   pendingEnrollmentId,
   hasPendingEnrollment = false,
   cloudSignupsAvailable = true,
+  trialDays = 0,
 }: SetupStateProps) {
   // A home on its way onto the cloud relay: show how far it has got. The plan
   // cannot answer this — Standard covers a relay on your own Mac as well — so
@@ -569,7 +576,7 @@ export function SetupState({
       return (
         <>
           <EnableRelayHereBanner isDarkBackground={isDarkBackground} />
-          <WaitingForMac isDarkBackground={isDarkBackground} onSetupCloud={onSetupCloud} onSwitchToCloud={onSwitchToCloud} onLookAround={canOfferDemoHome(isInMacApp) ? () => openDemoHome() : undefined} accountType={accountType} cloudSignupsAvailable={cloudSignupsAvailable} />
+          <WaitingForMac isDarkBackground={isDarkBackground} userEmail={userEmail} trialDays={trialDays} onSetupCloud={onSetupCloud} onSwitchToCloud={onSwitchToCloud} onLookAround={canOfferDemoHome(isInMacApp) ? () => { recordSetupEvent('opened_demo'); openDemoHome(); } : undefined} accountType={accountType} cloudSignupsAvailable={cloudSignupsAvailable} />
         </>
       );
     case 'cloud-relay':

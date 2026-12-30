@@ -391,6 +391,8 @@ import { purchasePlan, openManageSubscriptions } from '@/lib/purchase';
 import { isInAnyApp, isNativePurchaseAvailable } from '@/lib/platform';
 import { isPaidPlan } from '@/lib/plan';
 import { isDemo } from '@/demo/mode';
+import { useTrialDays } from '@/hooks/useTrialDays';
+import { useHomeSetupEvents } from '@/hooks/useHomeSetupEvents';
 import { DemoHomeBar } from '@/components/layout/DemoHomeBar';
 import { isShare } from '@/share/mode';
 import { ShareHeaderLabel, ShareStatusDot, useShareSession } from '@/share/ShareSession';
@@ -2629,6 +2631,8 @@ const Dashboard = () => {
   const showSmartDeals = !!(accountData?.account?.smartDealsEnabled);
   const hasSubscription = !!(accountData?.account?.hasSubscription);
   const cloudSignupsAvailable = accountData?.account?.cloudSignupsAvailable ?? true;
+  const trialDays = useTrialDays(isAuthenticated && accountType === 'free');
+  useHomeSetupEvents(isAuthenticated && !isCommunity && accountType !== 'managed' && isRelayCapable() && isRelayEnabled());
   const dealsEffectivelyEnabled = showSmartDeals && (() => {
     if (accountType === 'free') return true;
     if (!settingsData?.settings?.data) return true;
@@ -8797,6 +8801,7 @@ const Dashboard = () => {
                   onSwitchToCloud={handleSwitchToCloud}
                   accountType={accountType}
                   cloudSignupsAvailable={cloudSignupsAvailable}
+                  trialDays={trialDays}
                 />
               ) : (!tutorialDemoActive && relayOfflinePendingConfirm) ? (
                 /* Relay reported offline but not yet past the initial grace —
@@ -8825,6 +8830,7 @@ const Dashboard = () => {
                   onSwitchToCloud={handleSwitchToCloud}
                   accountType={accountType}
                   cloudSignupsAvailable={cloudSignupsAvailable}
+                  trialDays={trialDays}
                 />
               ) : (automationsView && selectedHomeId) ? (
                 /* Automations, as a page of the home. Ahead of the accessory
@@ -10517,6 +10523,7 @@ const Dashboard = () => {
           onInvalidateHomes={() => invalidateHomeKitCache('all')}
           cloudSignupsAvailable={cloudSignupsAvailable}
           accountType={accountType}
+          trialDays={trialDays}
           initialStep={onboardingInitialStep}
           hasHomes={homes.length > 0}
           onAddHomeInSettings={handleAddHomeInSettings}

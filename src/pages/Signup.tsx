@@ -12,7 +12,8 @@ import { Badge } from '@/components/ui/badge';
 import { Eye, EyeOff, Loader2, Mail } from 'lucide-react';
 import { PasswordRequirements, validatePassword } from '@/components/ui/password-requirements';
 import { isCommunity } from '@/lib/config';
-import { getPricing, usePricing } from '@/lib/pricing';
+import { getPricing, usePricing, WEB_TRIAL_DAYS } from '@/lib/pricing';
+import { isNativePurchaseAvailable } from '@/lib/platform';
 import { parsePlan, rememberSignupPlan, subscribePath } from '@/lib/signup-plan';
 import { adClickRef, forgetAdClick } from '@/lib/ad-click';
 import { dropSignupMarker, newSignupMarker } from '@/lib/signup-verification';
@@ -26,7 +27,7 @@ function PlanSummary() {
     <div className="flex items-center justify-between gap-3 rounded-xl border bg-muted/40 px-4 py-3">
       <div className="min-w-0">
         <p className="text-sm font-medium">{PAID_PLAN_NAME} plan</p>
-        <p className="text-xs text-muted-foreground">{pricing.standard.formatted}/month · checkout after you verify your email</p>
+        <p className="text-xs text-muted-foreground">{isNativePurchaseAvailable() ? '' : `${WEB_TRIAL_DAYS} days free, then `}{pricing.standard.formatted}/month · checkout after you verify your email</p>
       </div>
       <Link to="/plans" className="shrink-0 text-xs font-medium text-primary hover:underline">Change</Link>
     </div>
@@ -178,6 +179,11 @@ const Signup = () => {
             </CardHeader>
             <form onSubmit={handleSubmit}>
               <CardContent className="space-y-4">
+                {!isCommunity && (
+                  <p className="rounded-xl border bg-muted/40 px-4 py-3 text-sm" data-testid="signup-requirement">
+                    Homecast works with Apple Home. You'll need a Mac, Apple TV or HomePod at home, or an invitation to someone else's.
+                  </p>
+                )}
                 {plan && <PlanSummary />}
                 {isWaitlist && (
                   <div className="rounded-lg border bg-muted/50 p-3 text-sm text-muted-foreground">
