@@ -110,7 +110,7 @@ test.describe('The welcome screen', () => {
     await expect(hubs.getByRole('listitem')).toHaveCount(3);
     await expect(hubs.getByText('Home hub connected')).toBeVisible();
     await expect(hubs.getByText('No home hub. It needs an Apple TV or HomePod')).toBeVisible();
-    await expect(dialog.getByRole('button', { name: 'Subscribe' })).toBeEnabled();
+    await expect(dialog.getByRole('button', { name: 'Start free trial' })).toBeEnabled();
     await page.waitForTimeout(250);
     await page.screenshot({ path: path.join(OUT, `${label}-5-hub-step-checked.png`) });
   });

@@ -110,6 +110,13 @@ function resolveGraphQL(
     case 'GetAccount':
       return { account: accountTypeOverride ? { ...MOCK_ACCOUNT, accountType: accountTypeOverride } : MOCK_ACCOUNT };
 
+    case 'GetTrialOffer':
+      return { account: { __typename: 'AccountInfo', trialDays: accountTypeOverride === 'free' ? 14 : 0 } };
+    case 'RecordSetupEvent':
+      return { recordSetupEvent: true };
+    case 'SendMacSetupLink':
+      return { sendMacSetupLink: { __typename: 'AuthResult', success: true, error: null } };
+
     case 'GetSessions':
       // An account given no homes has no relay either; with one signed in the
       // dashboard believes something is serving it and shows an empty home.

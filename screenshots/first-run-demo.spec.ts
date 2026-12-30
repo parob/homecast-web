@@ -124,12 +124,22 @@ test.describe('The demo home', () => {
     fs.mkdirSync(OUT, { recursive: true });
     await openFirstRun(page, { ...FIRST_RUN, onboardingCompleted: true, onboarding: { completed: true, setupPath: 'mac-relay' } });
 
-    await expect(page.getByRole('heading', { name: 'Waiting for your Mac...' })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('heading', { name: 'Finish on your Mac' })).toBeVisible({ timeout: 20000 });
     const lookAround = page.getByRole('button', { name: 'Look around a demo home' });
     await lookAround.scrollIntoViewIfNeeded();
     await expect(lookAround).toBeVisible();
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(OUT, `${label}-3-waiting-for-mac.png`), fullPage: true });
+
+    await page.getByRole('button', { name: 'Email me the Mac link' }).click();
+    await expect(page.getByText(/^Sent to .*Open it on your Mac\.$/)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Use an Apple TV or HomePod' }).click();
+    await expect(page.getByRole('button', { name: 'Start free trial' })).toBeVisible();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(OUT, `${label}-4-hub-trial.png`) });
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
 
     await lookAround.click();
     await page.waitForURL('**/demo');

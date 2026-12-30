@@ -26,6 +26,13 @@ const WEB_PRICING: Record<WebCurrency, Pricing> = {
 };
 
 /**
+ * The free trial a first web subscription starts with, for pages with nobody
+ * signed in to ask about. Matches the server's STANDARD_TRIAL_DAYS, which
+ * decides per account (`useTrialDays`). Not for an App Store build.
+ */
+export const WEB_TRIAL_DAYS = 14;
+
+/**
  * Synchronous pricing for the web context. Inside an App Store build the
  * price comes from StoreKit instead — use the `usePricing()` hook everywhere
  * a price is rendered.

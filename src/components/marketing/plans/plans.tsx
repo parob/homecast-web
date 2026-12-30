@@ -24,7 +24,8 @@
  */
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
-import type { Pricing as PricingShape } from '@/lib/pricing';
+import { WEB_TRIAL_DAYS, type Pricing as PricingShape } from '@/lib/pricing';
+import { isNativePurchaseAvailable } from '@/lib/platform';
 import { subscribePath } from '@/lib/signup-plan';
 import { APP_STORE_URL } from '@/components/marketing/landing/features';
 
@@ -47,7 +48,8 @@ export function tiers(p: PricingShape): Tier[] {
       lines: ['Control your home from iPhone and iPad, at home or away', 'Add a Mac left on at home for Agent, automations, sharing, integrations, and Android, Windows and web access', '10 accessories', 'Ad-supported'] },
     { id: 'standard', name: 'Standard', price: p.standard.formatted, per: '/month',
       lines: ['Control your home from any device, at home or away', 'Agent, automations, sharing and integrations included, with no Mac needed', 'Unlimited accessories', 'No ads. Get 5× the daily Agent allowance of Basic and over 3× the monthly allowance.'],
-      footnote: 'Going without a Mac needs an Apple TV or HomePod at home, and homes connected this way are subject to fair use. You can use your own Mac instead.' },
+      footnote: (isNativePurchaseAvailable() ? '' : `Your first subscription starts with ${WEB_TRIAL_DAYS} days free. A card is needed, and is charged when they end unless you cancel. `)
+        + 'Going without a Mac needs an Apple TV or HomePod at home, and homes connected this way are subject to fair use. You can use your own Mac instead.' },
   ];
 }
 

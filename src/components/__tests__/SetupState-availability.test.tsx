@@ -18,6 +18,12 @@ vi.mock('@/demo/entry', async (original) => ({
   canOfferDemoHome: (isInMacApp: boolean) => !isInMacApp,
   openDemoHome: () => openDemoHome(),
 }));
+const sendMacSetupLink = vi.fn();
+const recordSetupEvent = vi.fn();
+vi.mock('@/lib/setup-events', () => ({
+  sendMacSetupLink: () => sendMacSetupLink(),
+  recordSetupEvent: (event: string) => recordSetupEvent(event),
+}));
 const home = { id: 'HOME-A', name: 'Test Home', isCloudManaged: true, role: 'owner' } as HomeKitHome;
 function fact(id: string, state: string) {
   ingestHomeServingPush({ homeId: id, serving: { state, by: state === 'served' ? 'mini' : null,
@@ -88,7 +94,7 @@ it('answers "None of these yet" with the demo home on the empty dashboard too', 
 
 it('offers a look around a demo home while waiting for the Mac, but not in the Mac app', () => {
   render(<SetupState setupPath="mac-relay" homes={[]} accountType="free" isDarkBackground={false} isInMacApp={false} onSetupCloud={() => {}} />);
-  expect(screen.getByRole('heading', { name: 'Waiting for your Mac...' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Finish on your Mac' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Look around a demo home' }));
   expect(openDemoHome).toHaveBeenCalledTimes(1);
   cleanup();
@@ -98,4 +104,37 @@ it('offers a look around a demo home while waiting for the Mac, but not in the M
   cleanup();
   render(<SetupState homes={[]} accountType="free" isDarkBackground={false} isInMacApp onSetupMac={() => {}} />);
   expect(screen.queryByRole('button', { name: /None of these yet/ })).toBeNull();
+});
+
+function waiting(props: Record<string, unknown> = {}) {
+  return render(<SetupState setupPath="mac-relay" homes={[]} accountType="free" userEmail="me@example.com"
+    isDarkBackground={false} isInMacApp={false} onSetupCloud={() => {}} {...props} />);
+}
+
+it('emails the Mac link from a phone, and says where it went', async () => {
+  sendMacSetupLink.mockResolvedValue(null);
+  waiting();
+  expect(screen.queryByRole('button', { name: /App Store/ })).toBeNull();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Email me the Mac link' })); });
+  expect(screen.getByRole('status').textContent).toContain('Sent to me@example.com');
+});
+
+it('says why when the link could not be sent, and can be tried again', async () => {
+  sendMacSetupLink.mockResolvedValue('The email could not be sent. Please try again.');
+  waiting();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Email me the Mac link' })); });
+  expect(screen.getByRole('alert').textContent).toContain('could not be sent');
+  expect(screen.getByRole('button', { name: 'Email me the Mac link' })).toHaveProperty('disabled', false);
+});
+
+it('offers someone with no Mac the hub, with the trial only when there is one', () => {
+  const onSwitchToCloud = vi.fn();
+  waiting({ onSwitchToCloud, trialDays: 14 });
+  expect(screen.getByText('14 days free, then £5/mo')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Use an Apple TV or HomePod' }));
+  expect(onSwitchToCloud).toHaveBeenCalledTimes(1);
+  expect(recordSetupEvent).toHaveBeenCalledWith('chose_hub');
+  cleanup();
+  waiting();
+  expect(screen.getByText('With Standard, £5/mo')).toBeTruthy();
 });

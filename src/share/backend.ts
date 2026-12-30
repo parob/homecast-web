@@ -320,6 +320,8 @@ export function shareGraphQL(opName: string | null | undefined, variables?: Json
         accountType: 'standard', accessoryLimit: null, smartDealsEnabled: false,
         adsenseAdsEnabled: false, hasSubscription: true, subscriptionSource: null, cloudSignupsAvailable: false,
       } };
+    case 'GetTrialOffer':
+      return { account: { trialDays: 0 } };
     case 'CloudHomeAllowance':
       return { account: { cloudHomeLimit: 0, cloudHomesUsed: 0 } };
     case 'GetMyEnrollments':
